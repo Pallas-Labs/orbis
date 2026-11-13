@@ -373,9 +373,10 @@ final class AppModel {
 
   /// A model already signed in to a service. The launch screen and the settings file are the real
   /// path; this one exists so tests and previews can drive a change without either.
-  init(client: OrbisClient, settings: any ClientSettingsStore) {
+  init(client: OrbisClient, settings: any ClientSettingsStore, player: AudioPlayer? = nil) {
     self.settings = settings
     recentStore = nil
+    if let player { audioPlayer = player }
     self.client = client
     session = client.session
     serviceAddress = client.address
@@ -1139,6 +1140,13 @@ final class AppModel {
     audioPlayer.onFinished = { [weak self] setId in
       Task { await self?.finishedPlaying(setId) }
     }
+    audioPlayer.onStartedPlaying = { [weak self] id, position in
+      self?.reportPositionNow(id, at: position)
+    }
+    audioPlayer.onSeeking = { [weak self] id, from, to in
+      self?.reportPositionNow(id, at: from)
+      self?.reportPositionNow(id, at: to)
+    }
     audioPlayer.onReloadNeeded = { [weak self] id, position in
       guard let self else { return }
       let generation = self.playGeneration
@@ -1639,6 +1647,11 @@ final class AppModel {
     guard pendingActivation == nil else { return }
     if let current = audioPlayer.currentSetId, current != id { return }
     stopReportingPosition()
+    // The Set's end is its last place. It goes out before the completion, so the seconds since
+    // the last tick count and the completion's reset to the start lands after it.
+    let lastPlace =
+      audioPlayer.currentSetId == id
+      ? reportPositionNow(id, at: audioPlayer.settledPosition ?? audioPlayer.elapsed) : nil
     playGeneration += 1
     let generation = playGeneration
     pendingActivation = PendingActivation(
@@ -1648,7 +1661,9 @@ final class AppModel {
       if generation == playGeneration { pendingActivation = nil }
     }
     do {
-      guard let completed = try await reportCompletion(id, to: client, generation: generation)
+      guard
+        let completed = try await reportCompletion(
+          id, to: client, generation: generation, after: lastPlace)
       else { return }
       let loaded = completed.queue
       guard !Task.isCancelled else {
@@ -1688,11 +1703,17 @@ final class AppModel {
   /// the person plays meanwhile is not held up by the waits. Nil when the person played something
   /// else meanwhile; the last failure otherwise.
   private func reportCompletion(
-    _ id: String, to client: OrbisClient, generation: Int
+    _ id: String, to client: OrbisClient, generation: Int, after lastPlace: Task<Bool, Never>?
   ) async throws -> (queue: ListeningQueue, revision: Int)? {
     var waits = completionWaits[...]
+    // The first try waits for the Set's last place, so the completion's reset lands after it.
+    var before = lastPlace
     while true {
-      let request = enqueueQueueMutation { try await client.reportCompletion(id) }
+      let request = enqueueQueueMutation { [before] in
+        _ = await before?.value
+        return try await client.reportCompletion(id)
+      }
+      before = nil
       let revision = queueMutationGeneration
       do {
         let loaded = try await request.value
@@ -1748,13 +1769,37 @@ final class AppModel {
           let seconds = reports.position(
             elapsed: elapsed, state: state)
         else { continue }
-        let answered = await self.reportPosition(
-          id, seconds: seconds, settled: PositionReporting.settles(state))
+        let answered = await self.reportPositionInOrder(
+          id, seconds: seconds, settled: PositionReporting.settles(state)
+        ).value
         // The next tick sends the place the player holds then, so a retry is never older than
         // what this loop already sent.
         if !answered { reports.forget() }
       }
     }
+  }
+
+  /// The last Playback Position report made. Each report waits for the one before it, so a
+  /// report made at once never lands after a newer one.
+  @ObservationIgnored private var positionWrites: Task<Bool, Never>?
+
+  /// Answers, through the task, what `reportPosition` answers.
+  @discardableResult
+  private func reportPositionInOrder(_ id: String, seconds: Int, settled: Bool) -> Task<Bool, Never> {
+    let previous = positionWrites
+    let write = Task { [weak self] in
+      _ = await previous?.value
+      return await self?.reportPosition(id, seconds: seconds, settled: settled) ?? true
+    }
+    positionWrites = write
+    return write
+  }
+
+  /// Reports the place now rather than at the next tick, so the service counts the next step from
+  /// here (PAL-2133).
+  @discardableResult
+  private func reportPositionNow(_ id: String, at elapsed: TimeInterval) -> Task<Bool, Never> {
+    reportPositionInOrder(id, seconds: max(Int(elapsed.rounded(.down)), 0), settled: false)
   }
 
   private func stopReportingPosition() {
