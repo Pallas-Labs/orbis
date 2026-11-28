@@ -150,7 +150,7 @@ export const DownloadBadge = ({
 };
 
 /** Tags as the Person types them: comma separated, trimmed, without repeats. */
-const parseTags = (text: string): string[] => [
+export const parseTags = (text: string): string[] => [
   ...new Set(
     text
       .split(",")
@@ -159,7 +159,7 @@ const parseTags = (text: string): string[] => [
   ),
 ];
 
-const TextDialog = ({
+export const TextDialog = ({
   label,
   onClose,
   onSave,

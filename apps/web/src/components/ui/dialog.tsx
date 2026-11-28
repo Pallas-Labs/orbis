@@ -84,6 +84,12 @@ const styles = stylex.create({
     fontWeight: weights.medium,
     lineHeight: text.leadingNone,
   },
+  wide: {
+    maxWidth: {
+      "@media (min-width: 40rem)": widths.xl,
+      default: `calc(100% - ${space[8]})`,
+    },
+  },
 });
 
 const Dialog = (props: DialogPrimitive.Root.Props) => (
@@ -96,8 +102,12 @@ const DialogTrigger = (props: DialogPrimitive.Trigger.Props) => (
 
 const DialogContent = ({
   children,
+  wide = false,
   ...props
-}: Omit<DialogPrimitive.Popup.Props, "className" | "style">) => (
+}: Omit<DialogPrimitive.Popup.Props, "className" | "style"> & {
+  /** Grows to `widths.xl` rather than `widths.md`, for a dialog that shows more than a form. */
+  readonly wide?: boolean;
+}) => (
   <DialogPrimitive.Portal data-slot="dialog-portal">
     <DialogPrimitive.Backdrop
       className={(state) =>
@@ -107,8 +117,12 @@ const DialogContent = ({
     />
     <DialogPrimitive.Popup
       className={(state) =>
-        stylex.props(modal.popup, styles.popup, zoom(state.open)).className ??
-        ""
+        stylex.props(
+          modal.popup,
+          styles.popup,
+          wide && styles.wide,
+          zoom(state.open)
+        ).className ?? ""
       }
       data-slot="dialog-content"
       {...props}

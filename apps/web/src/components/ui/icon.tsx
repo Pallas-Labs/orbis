@@ -12,6 +12,8 @@ const sizes = stylex.create({
   3: { height: space[3], width: space[3] },
   3.5: { height: space[3.5], width: space[3.5] },
   4: { height: space[4], width: space[4] },
+  5: { height: space[5], width: space[5] },
+  6: { height: space[6], width: space[6] },
 });
 
 /**

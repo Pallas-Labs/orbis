@@ -2,7 +2,7 @@
 
 export type FlagState = "off" | "internal" | "on";
 
-export type FlagKey = never;
+export type FlagKey = "web-set-page-v2";
 
 /** Who reads the flag: `internal` is the owner or a named tester. */
 export interface FlagViewer {
@@ -13,6 +13,7 @@ export const anonymous: FlagViewer = { internal: false };
 
 /** Each flag's declared state on this commit: the compiled default. */
 export const declared: Readonly<Record<FlagKey, FlagState>> = {
+  "web-set-page-v2": "off",
 };
 
 export const evaluate = (state: FlagState, viewer: FlagViewer): boolean =>
@@ -55,9 +56,14 @@ export const makeClient = (provider: FlagProvider): FlagClient => ({
 });
 
 /** One accessor per flag. */
-export type Flags = Record<never, never>;
+export interface Flags {
+  /** The web Set page and player bar in the iPhone Set page v2 design, with an About This Set dialog. (PAL-2295, release). */
+  readonly webSetPageV2: (viewer?: FlagViewer) => boolean;
+}
 
-export const makeFlags = (_client: FlagClient): Flags => ({
+export const makeFlags = (client: FlagClient): Flags => ({
+  webSetPageV2: (viewer) =>
+    client.getBooleanValue("web-set-page-v2", declared["web-set-page-v2"] === "on", viewer),
 });
 
 /** The accessors over the declared states. A server or a debug build passes its own client. */
