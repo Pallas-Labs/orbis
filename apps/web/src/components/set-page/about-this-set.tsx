@@ -56,6 +56,7 @@ const styles = stylex.create({
   intensity: {
     backgroundColor: colors.border,
     borderRadius: radii.full,
+    display: "block",
     flexShrink: 0,
     height: space[1],
     overflow: "hidden",
@@ -64,6 +65,7 @@ const styles = stylex.create({
   intensityCurrent: { backgroundColor: colors.primary },
   intensityFill: {
     backgroundColor: colors.mutedForeground,
+    display: "block",
     height: "100%",
   },
   line: { fill: "none", strokeLinecap: "round", strokeWidth: 2.5 },

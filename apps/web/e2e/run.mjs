@@ -21,6 +21,7 @@ const journeys = [
   "listening-time",
   "journey",
   "tracklist",
+  "set-page-v2",
   "sign-in",
   "devices",
   "apple-music",

@@ -50,7 +50,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Icon } from "@/components/ui/icon";
-import { formatDate } from "@/lib/dates";
+import { formatDate, formatDay } from "@/lib/dates";
 import { detach } from "@/lib/detach";
 import {
   removeSet,
@@ -403,7 +403,7 @@ const sourceLine = (set: SavedSet): string =>
     duration(set.durationSeconds),
     set.releasedAt === null
       ? null
-      : String(new Date(set.releasedAt).getFullYear()),
+      : String(new Date(set.releasedAt).getUTCFullYear()),
   ]
     .filter((part) => part !== null)
     .join(" · ");
@@ -889,7 +889,7 @@ const Facts = ({ set }: { readonly set: SavedSet }) => {
     .join(" · ");
   return (
     <div {...stylex.props(styles.facts)}>
-      {set.releasedAt === null ? null : <p>{formatDate(set.releasedAt)}</p>}
+      {set.releasedAt === null ? null : <p>{formatDay(set.releasedAt)}</p>}
       <p>Added to Library {formatDate(set.createdAt)}</p>
       {set.listenCount === 0 ? null : <p>{listens}</p>}
     </div>
