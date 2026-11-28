@@ -1,6 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 
 import { Button } from "@/components/ui/button";
+import { timeLabel } from "@/lib/time";
 import { layout } from "@/styles/layout";
 import { colors, radii, space } from "@/styles/tokens.stylex";
 import { type } from "@/styles/type";
@@ -57,17 +58,6 @@ export interface Cue {
   readonly title: string;
   readonly artworkUrl: string | null;
 }
-
-/** A clock time such as `6:52` or `1:10:10`. */
-export const timeLabel = (seconds: number): string => {
-  const whole = Math.floor(seconds);
-  const hours = Math.floor(whole / 3600);
-  const minutes = Math.floor((whole % 3600) / 60);
-  const remainder = String(whole % 60).padStart(2, "0");
-  return hours === 0
-    ? `${minutes}:${remainder}`
-    : `${hours}:${String(minutes).padStart(2, "0")}:${remainder}`;
-};
 
 export const Tracklist = ({
   cues,

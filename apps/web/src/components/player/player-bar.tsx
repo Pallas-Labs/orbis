@@ -16,13 +16,13 @@ import {
   AudioPlayerVolumeRange,
 } from "@/components/ai-elements/audio-player";
 import type { Cue } from "@/components/library/tracklist";
-import { timeLabel } from "@/components/library/tracklist";
 import { currentCue } from "@/components/set-page/cues";
 import { Scrubber } from "@/components/set-page/scrubber";
 import { Button, buttonLook } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import type { SavedSet } from "@/lib/library";
 import type { Credentials } from "@/lib/orbis";
+import { timeLabel } from "@/lib/time";
 import { getTracklist } from "@/lib/tracklists";
 import { layout } from "@/styles/layout";
 import {

@@ -49,6 +49,7 @@ import type { SavedSet } from "@/lib/library";
 import { FAILURE_MESSAGES } from "@/lib/orbis";
 import type { ApiResult, Credentials } from "@/lib/orbis";
 import type { Playlist } from "@/lib/playlists";
+import { parseTags } from "@/lib/tags";
 import { layout } from "@/styles/layout";
 import { colors, radii, space } from "@/styles/tokens.stylex";
 import { type } from "@/styles/type";
@@ -148,16 +149,6 @@ export const DownloadBadge = ({
     // no default
   }
 };
-
-/** Tags as the Person types them: comma separated, trimmed, without repeats. */
-export const parseTags = (text: string): string[] => [
-  ...new Set(
-    text
-      .split(",")
-      .map((tag) => tag.trim())
-      .filter((tag) => tag !== "")
-  ),
-];
 
 export const TextDialog = ({
   label,

@@ -22,9 +22,7 @@ import {
   SOURCE_LABELS,
   TextDialog,
   duration,
-  parseTags,
 } from "@/components/library/set-row";
-import { timeLabel } from "@/components/library/tracklist";
 import type { Cue } from "@/components/library/tracklist";
 import { useDownloadProgress } from "@/components/library/use-download-progress";
 import { usePlayer } from "@/components/player/player";
@@ -62,6 +60,8 @@ import type { SavedSet } from "@/lib/library";
 import { FAILURE_MESSAGES } from "@/lib/orbis";
 import type { ApiResult, Credentials } from "@/lib/orbis";
 import type { Playlist } from "@/lib/playlists";
+import { parseTags } from "@/lib/tags";
+import { timeLabel } from "@/lib/time";
 import { retryTracklist } from "@/lib/tracklists";
 import { layout } from "@/styles/layout";
 import {
@@ -1100,9 +1100,11 @@ export const SetPageV2 = ({
   };
   const findTracklist = async () => {
     setRefreshing(true);
-    const result = await retryTracklist(credentials, set.id);
-    setRefreshing(false);
-    await settle(result);
+    try {
+      await settle(await retryTracklist(credentials, set.id));
+    } finally {
+      setRefreshing(false);
+    }
   };
   const close = async () => {
     setDialog(null);

@@ -2,13 +2,13 @@ import type { SetAnalysis } from "@orbis/contracts";
 import * as stylex from "@stylexjs/stylex";
 
 import { duration } from "@/components/library/set-row";
-import { timeLabel } from "@/components/library/tracklist";
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { timeLabel } from "@/lib/time";
 import { layout } from "@/styles/layout";
 import { colors, radii, space, text, weights } from "@/styles/tokens.stylex";
 import { type } from "@/styles/type";

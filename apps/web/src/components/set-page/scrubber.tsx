@@ -1,6 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 
-import { timeLabel } from "@/components/library/tracklist";
+import { timeLabel } from "@/lib/time";
 import { colors, radii, shadows, space } from "@/styles/tokens.stylex";
 
 const styles = stylex.create({
