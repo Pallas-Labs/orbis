@@ -11,7 +11,7 @@
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test test:scripts && turbo run e2e",
-    "test:scripts": "node --test scripts/smoke-cobalt.test.mjs scripts/design-tokens.test.mjs scripts/garden-launcher.test.mjs scripts/local-ci.test.mjs",
+    "test:scripts": "node --test scripts/smoke-cobalt.test.mjs scripts/design-tokens.test.mjs scripts/local-ci.test.mjs",
     "smoke:cobalt": "node scripts/smoke-cobalt.mjs",
     "test:cobalt": "node --test scripts/smoke-cobalt.test.mjs",
     "prepare": "effect-tsgo patch --typescript --oxlint --skip-missing && if git rev-parse --git-dir >/dev/null 2>&1; then lefthook install; fi",
@@ -32,7 +32,6 @@
     "native:format": "xcrun swift-format lint --strict --recursive apps/apple/Orbis apps/apple/OrbisTests apps/apple/OrbisUITests apps/apple/OrbisTVUITests apps/apple/OrbisDesign/Sources apps/apple/OrbisDesign/Tests apps/apple/OrbisDesign/Package.swift apps/apple/OrbisKit/Sources apps/apple/OrbisKit/Tests apps/apple/OrbisKit/Package.swift",
     "native:lanes": "node scripts/native-lanes.mjs",
     "native:perf": "node scripts/native-perf.mjs",
-    "garden": "scripts/garden sense",
     "statecharts": "bun apps/server/src/models.ts --write"
   },
   "devDependencies": {
