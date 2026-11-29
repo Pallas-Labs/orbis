@@ -12,7 +12,8 @@
 // On macOS, the macOS checks run in this checkout unless --mac-host is given. Elsewhere, they
 // take the factory's Xcode slot on a Mac through `factory lease run --needs xcode` (PAL-1336),
 // which copies this checkout to the Mac, runs them there and exits with their code. FACTORY_CLI
-// names the factory command, `~/.local/share/factory/bin/factory` by default. React Doctor
+// names the factory command, `~/.local/share/factory/bin/factory` by default. When the diff from
+// the merge base with --base changes no file the macOS checks read, it skips them. React Doctor
 // reports only issues that HEAD adds against --base (origin/main). Just before posting, it
 // checks the checkout still is the starting commit and still clean; otherwise it posts nothing
 // (PAL-1138).
@@ -174,8 +175,42 @@ const leasedMacStep = [
   ],
 ];
 
-const mac = async () => {
+// The macOS lane reads only Apple sources (the Swift packages, `.swift-format` and the generated
+// flags are all under apps/apple), the `native:format` script in package.json and this file. A
+// diff from the merge base with --base that touches none of them cannot change its result, so the
+// run skips it and posts without a Mac (PAL-3264). With no merge base, the lane runs.
+const macInputs = ["apps/apple/", "package.json", "scripts/local-ci.mjs"];
+const macSkipReason = () => {
+  const mergeBase = spawnSync("git", ["merge-base", base, sha], {
+    cwd: root,
+    encoding: "utf-8",
+  });
+  if (mergeBase.status !== 0) {
+    return;
+  }
+  const changed = git(
+    "diff",
+    "--name-only",
+    "--no-renames",
+    mergeBase.stdout.trim(),
+    sha
+  )
+    .split("\n")
+    .filter(Boolean);
+  const reaches = changed.some((file) =>
+    macInputs.some((input) =>
+      input.endsWith("/") ? file.startsWith(input) : file === input
+    )
+  );
+  return reaches ? undefined : `no change under apps/apple since ${base}`;
+};
+
+const mac = async (skipReason) => {
   const log = [];
+  if (skipReason !== undefined) {
+    log.push(Buffer.from(`\n[macos] skipped: ${skipReason}\n`));
+    return { log };
+  }
   const failed = onThisMac
     ? await lane(
         "macos",
@@ -194,7 +229,8 @@ const mac = async () => {
 };
 
 console.log(`local-ci: ${sha} on Node ${process.version}`);
-const macRun = mac();
+const skipReason = macSkipReason();
+const macRun = mac(skipReason);
 const linuxFailed = await linux();
 const { failed: macFailed, log } = await macRun;
 process.stdout.write(Buffer.concat(log));
@@ -229,7 +265,11 @@ const repo = spawnSync(
   ["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"],
   { cwd: root, encoding: "utf-8" }
 ).stdout.trim();
-const description = `bun run ci passed (macOS checks on ${onThisMac ? "this Mac" : (macHost ?? "a leased Mac")})`;
+const macWhere = onThisMac ? "this Mac" : (macHost ?? "a leased Mac");
+const description =
+  skipReason === undefined
+    ? `bun run ci passed (macOS checks on ${macWhere})`
+    : `bun run ci passed (macOS checks skipped: ${skipReason})`;
 const contexts = ["local-ci", "verify"];
 for (const context of contexts) {
   const posted = spawnSync(

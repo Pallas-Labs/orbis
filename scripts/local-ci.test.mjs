@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -58,7 +59,7 @@ const checkout = (name) => {
 // checkout the way another process in the same worktree would; the rest succeed quietly and
 // the gh stub records any call, so a test can tell that no status was posted. The factory stub
 // stands in for `factory lease run`, so no test waits on a real Mac lease; it fails when
-// LOCAL_CI_TEST_FACTORY is `fail`.
+// LOCAL_CI_TEST_FACTORY is `fail`, and records its call in LOCAL_CI_TEST_FACTORY_LOG.
 const bin = (name) => {
   const dir = path.join(scratch, `bin-${name}`);
   mkdirSync(dir, { recursive: true });
@@ -89,14 +90,14 @@ exit 0
   );
   write(
     "factory",
-    'if [ "$LOCAL_CI_TEST_FACTORY" = "fail" ]; then exit 1; fi\nexit 0\n'
+    'if [ -n "$LOCAL_CI_TEST_FACTORY_LOG" ]; then echo "$@" >> "$LOCAL_CI_TEST_FACTORY_LOG"; fi\nif [ "$LOCAL_CI_TEST_FACTORY" = "fail" ]; then exit 1; fi\nexit 0\n'
   );
   write("gh", 'echo "$@" >> "$LOCAL_CI_TEST_GH_LOG"\nexit 0\n');
   return dir;
 };
 
-const run = (dir, binDir, env) =>
-  spawnSync(process.execPath, [script], {
+const run = (dir, binDir, env, args = []) =>
+  spawnSync(process.execPath, [script, ...args], {
     cwd: dir,
     encoding: "utf-8",
     env: {
@@ -146,4 +147,72 @@ test("a leased Mac step that fails exits 1 and posts no status", () => {
   assert.match(result.stderr, /failed at macos on a leased Mac/u);
   assert.match(result.stderr, /No status posted/u);
   assert.equal(existsSync(ghLog), false);
+});
+
+// Marks the starting commit as the base branch, then commits one new file on top, as a PR does.
+const branch = (dir, file) => {
+  git(dir, "branch", "base");
+  mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+  writeFileSync(path.join(dir, file), "change\n");
+  git(dir, "add", "--all");
+  git(
+    dir,
+    "-c",
+    "user.email=test@example.com",
+    "-c",
+    "user.name=Test",
+    "commit",
+    "--quiet",
+    "-m",
+    "change"
+  );
+};
+
+test("a diff with no Apple file takes no Mac lease and posts the skip", () => {
+  const dir = checkout("web-only");
+  branch(dir, "apps/web/src/page.ts");
+  const ghLog = path.join(scratch, "gh-web-only.log");
+  const factoryLog = path.join(scratch, "factory-web-only.log");
+  const result = run(
+    dir,
+    bin("web-only"),
+    {
+      LOCAL_CI_TEST_FACTORY_LOG: factoryLog,
+      LOCAL_CI_TEST_GH_LOG: ghLog,
+      LOCAL_CI_TEST_MUTATE: "none",
+    },
+    ["--base", "base"]
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(existsSync(factoryLog), false);
+  assert.match(
+    result.stdout,
+    /\[macos\] skipped: no change under apps\/apple/u
+  );
+  const posts = readFileSync(ghLog, "utf-8");
+  assert.match(posts, /context=verify/u);
+  assert.match(
+    posts,
+    /macOS checks skipped: no change under apps\/apple since base/u
+  );
+});
+
+test("a diff that changes apps/apple still runs the macOS checks on a leased Mac", () => {
+  const dir = checkout("apple");
+  branch(dir, "apps/apple/Orbis/View.swift");
+  const ghLog = path.join(scratch, "gh-apple.log");
+  const factoryLog = path.join(scratch, "factory-apple.log");
+  const result = run(
+    dir,
+    bin("apple"),
+    {
+      LOCAL_CI_TEST_FACTORY_LOG: factoryLog,
+      LOCAL_CI_TEST_GH_LOG: ghLog,
+      LOCAL_CI_TEST_MUTATE: "none",
+    },
+    ["--base", "base"]
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(readFileSync(factoryLog, "utf-8"), /lease run --needs xcode/u);
+  assert.match(readFileSync(ghLog, "utf-8"), /macOS checks on a leased Mac/u);
 });
