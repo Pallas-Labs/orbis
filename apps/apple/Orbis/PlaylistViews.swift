@@ -365,6 +365,9 @@ struct PlaylistDetailView: View {
   @Environment(\.setZoom) private var zoom
   /// True once the hero's title has scrolled under the bar, which then names the Playlist.
   @State private var isTitleInBar = false
+  /// The hero's width, and its buttons' width on one line, which decide how the hero lays out.
+  @State private var heroWidth: CGFloat = 0
+  @State private var buttonsWidth: CGFloat = 0
 
   private var heroLayout: HeroLayout { HeroLayout(sizeClass) }
   /// How far the list scrolls before the hero's title is under the bar: the artwork and the
@@ -507,24 +510,55 @@ struct PlaylistDetailView: View {
   /// The Playlist, large: its Sets' artwork fanned out, its name and length, and the two ways to
   /// play it.
   private func hero(_ sets: [SavedSet]) -> some View {
+    heroContent(sets, layout: fitsBeside ? heroLayout : HeroLayout(.compact))
+      .onGeometryChange(for: CGFloat.self) {
+        $0.size.width
+      } action: {
+        heroWidth = $0
+      }
+      // The buttons on one line at their own width, measured unseen.
+      .background {
+        HStack(spacing: 10) {
+          playButton
+          shuffleButton
+        }
+        .controlSize(.large)
+        .fixedSize()
+        .hidden()
+        .accessibilityHidden(true)
+        .onGeometryChange(for: CGFloat.self) {
+          $0.size.width
+        } action: {
+          buttonsWidth = $0
+        }
+      }
+  }
+
+  /// In a wide window the fan sits beside the name and the buttons, as Home's hero does. A
+  /// regular-width column can still be too narrow for the fan and both buttons on one line, as
+  /// beside an unfolded iPhone Duo's sidebar; there the hero stacks, as on a phone.
+  private var fitsBeside: Bool {
+    heroLayout.isBeside && heroWidth >= 220 + 36 + buttonsWidth
+  }
+
+  private func heroContent(_ sets: [SavedSet], layout: HeroLayout) -> some View {
     let seconds = sets.compactMap(\.durationSeconds).reduce(0, +)
     let count = sets.count == 1 ? "1 set" : "\(sets.count) sets"
-    // In a wide window the fan sits beside the name and the buttons, as Home's hero does.
-    let layout = heroLayout.stack(spacing: 14)
-    return layout {
+    let stack = layout.stack(spacing: 14)
+    return stack {
       SleeveFan(
         seed: playlist.name,
         artwork: sets.prefix(3).map { SetPresentation.row($0).artwork },
         category: SetPresentation.category(for: playlist.name),
-        width: heroLayout.isBeside ? 220 : 200
+        width: layout.isBeside ? 220 : 200
       )
-      .frame(height: heroLayout.isBeside ? 170 : 150)
-      VStack(alignment: heroLayout.alignment, spacing: 14) {
-        VStack(alignment: heroLayout.alignment, spacing: 5) {
+      .frame(height: layout.isBeside ? 170 : 150)
+      VStack(alignment: layout.alignment, spacing: 14) {
+        VStack(alignment: layout.alignment, spacing: 5) {
           Eyebrow("Playlist")
           Text(playlist.name)
-            .font(heroLayout.isBeside ? Font.orbis.largeTitle : Font.orbis.title)
-            .multilineTextAlignment(heroLayout.textAlignment)
+            .font(layout.isBeside ? Font.orbis.largeTitle : Font.orbis.title)
+            .multilineTextAlignment(layout.textAlignment)
             .accessibilityAddTraits(.isHeader)
           Text(seconds > 0 ? "\(count) · \(SetPresentation.length(seconds))" : count)
             .font(.subheadline)
@@ -532,37 +566,55 @@ struct PlaylistDetailView: View {
         }
         playButtons
       }
-      .frame(maxWidth: heroLayout.isBeside ? CGFloat.infinity : nil, alignment: .leading)
+      .frame(maxWidth: layout.isBeside ? CGFloat.infinity : nil, alignment: .leading)
     }
-    .frame(maxWidth: .infinity, alignment: heroLayout.frameAlignment)
+    .frame(maxWidth: .infinity, alignment: layout.frameAlignment)
     .padding(.vertical, 8)
   }
 
+  /// Play and Shuffle side by side, or one over the other when a large text size leaves no room,
+  /// so neither label wraps.
   private var playButtons: some View {
-    HStack(spacing: 10) {
-      Button {
-        play(shuffled: false)
-      } label: {
-        Label("Play", systemImage: "play.fill")
-          .font(.headline)
-          .padding(.horizontal, 10)
-          // A List tints a row's symbols with the accent, which is this button's own fill.
-          .foregroundStyle(.white)
-      }
-      .buttonStyle(.glassProminent)
-      .tint(Color.orbis.tint)
-      .accessibilityIdentifier("playlist-play")
-      Button {
-        play(shuffled: true)
-      } label: {
-        Label("Shuffle", systemImage: "shuffle")
-          .font(.headline)
-          .padding(.horizontal, 6)
-      }
-      .buttonStyle(.glass)
-      .accessibilityIdentifier("playlist-shuffle")
+    let layout =
+      buttonsWidth > heroWidth
+      ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+    return layout {
+      playButton
+      shuffleButton
     }
     .controlSize(.large)
+  }
+
+  private var playButton: some View {
+    Button {
+      play(shuffled: false)
+    } label: {
+      Label("Play", systemImage: "play.fill")
+        .font(.headline)
+        // An automatic Label measures as its icon alone, so the hero would think it fits.
+        .labelStyle(.titleAndIcon)
+        .fixedSize()
+        .padding(.horizontal, 10)
+        // A List tints a row's symbols with the accent, which is this button's own fill.
+        .foregroundStyle(.white)
+    }
+    .buttonStyle(.glassProminent)
+    .tint(Color.orbis.tint)
+    .accessibilityIdentifier("playlist-play")
+  }
+
+  private var shuffleButton: some View {
+    Button {
+      play(shuffled: true)
+    } label: {
+      Label("Shuffle", systemImage: "shuffle")
+        .font(.headline)
+        .labelStyle(.titleAndIcon)
+        .fixedSize()
+        .padding(.horizontal, 6)
+    }
+    .buttonStyle(.glass)
+    .accessibilityIdentifier("playlist-shuffle")
   }
 
   private func memberList(_ sets: [SavedSet]) -> some View {
