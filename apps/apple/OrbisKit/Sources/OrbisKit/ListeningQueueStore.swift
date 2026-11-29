@@ -238,7 +238,7 @@ public final class ListeningQueueStore {
 
   /// Whether a request that failed this way may succeed when sent again: no answer came, or the
   /// service was busy or broken rather than refusing the request.
-  static func mayOutlast(_ error: OrbisError) -> Bool {
+  public static func mayOutlast(_ error: OrbisError) -> Bool {
     switch error {
     case .unreachable: true
     case .server(let status, _): status == 429 || status >= 500

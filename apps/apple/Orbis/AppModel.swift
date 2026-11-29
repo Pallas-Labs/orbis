@@ -1710,7 +1710,7 @@ final class AppModel {
     do {
       updated = try await client.reportPosition(id, seconds: seconds)
     } catch let error as OrbisError {
-      return !Self.mayOutlast(error)
+      return !ListeningQueueStore.mayOutlast(error)
     } catch {
       return true
     }
