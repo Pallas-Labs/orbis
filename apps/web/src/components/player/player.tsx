@@ -16,7 +16,9 @@ import {
   AudioPlayerTimeRange,
   AudioPlayerVolumeRange,
 } from "@/components/ai-elements/audio-player";
+import { PlayerBar } from "@/components/player/player-bar";
 import { Button } from "@/components/ui/button";
+import { flags } from "@/flags.gen";
 import { detach } from "@/lib/detach";
 import type { SavedSet } from "@/lib/library";
 import { FAILURE_MESSAGES } from "@/lib/orbis";
@@ -99,6 +101,10 @@ interface Playing {
 
 export interface Player {
   readonly elapsed: number;
+  /** The loaded Set's length as the audio reports it; null until its metadata loads. */
+  readonly duration: number | null;
+  /** True while the loaded Set is not sounding: before it plays, paused, or ended. */
+  readonly paused: boolean;
   readonly playing: Playing | null;
   readonly playPlaylist: (playlistId: string) => Promise<ApiResult<unknown>>;
   /** Makes `set` the active queue entry and plays it from its saved position. */
@@ -111,6 +117,10 @@ export interface Player {
     set: SavedSet,
     placement: "next" | "end"
   ) => Promise<ApiResult<unknown>>;
+  /** Moves the loaded Set's audio to `seconds`; the audio's own seek events save the place. */
+  readonly seek: (seconds: number) => void;
+  /** Plays the loaded Set when it is paused, and pauses it when it plays. */
+  readonly toggle: () => void;
 }
 
 // Outside the signed-in shell there is no player; nothing plays.
@@ -119,12 +129,20 @@ const unavailable = (): Promise<ApiResult<unknown>> =>
   Promise.resolve({ failure: "failed", ok: false, status: undefined });
 
 const PlayerContext = createContext<Player>({
+  duration: null,
   elapsed: 0,
+  paused: true,
   play: unavailable,
   playFrom: unavailable,
   playPlaylist: unavailable,
   playing: null,
   queue: unavailable,
+  seek: () => {
+    // Nothing is loaded outside the signed-in shell.
+  },
+  toggle: () => {
+    // Nothing is loaded outside the signed-in shell.
+  },
 });
 
 export const usePlayer = (): Player => use(PlayerContext);
@@ -143,6 +161,8 @@ export const PlayerProvider = ({
   const [playing, setPlaying] = useState<Playing | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [problem, setProblem] = useState<string | null>(null);
+  const [paused, setPaused] = useState(true);
+  const [duration, setDuration] = useState<number | null>(null);
   const lastReport = useRef(0);
   // The last place the audio reported while it played. A seek saves it before the new place, so
   // Orbis counts the seconds before the seek; it is null until the Set's first second, so the
@@ -296,6 +316,8 @@ export const PlayerProvider = ({
     resumeRead.current += 1;
     setProblem(null);
     setElapsed(startAt);
+    setDuration(null);
+    setPaused(true);
     setPlaying({ attempt, set, src: src.value, startAt });
     return src;
   };
@@ -507,79 +529,148 @@ export const PlayerProvider = ({
     }
   };
 
+  // Both act on the element, so its play, pause and seek events run the same saves and Presence
+  // actions as the bar's own controls.
+  const seek = (seconds: number) => {
+    const audio = audioRef.current;
+    if (audio !== null && audio.readyState > 0) {
+      audio.currentTime = seconds;
+      setElapsed(Math.floor(seconds));
+    }
+  };
+
+  const toggle = () => {
+    const audio = audioRef.current;
+    if (audio === null) {
+      return;
+    }
+    if (!audio.paused) {
+      audio.pause();
+      return;
+    }
+    void (async () => {
+      try {
+        await audio.play();
+      } catch {
+        setProblem("The audio could not play.");
+      }
+    })();
+  };
+
   const retry = async () => {
     if (playing !== null) {
       await start(playing.set, playing.attempt + 1);
     }
   };
 
+  const audio =
+    playing === null ? null : (
+      <AudioPlayerElement
+        autoPlay
+        ref={audioRef}
+        onDurationChange={(event) => {
+          const seconds = event.currentTarget.duration;
+          setDuration(Number.isFinite(seconds) ? seconds : null);
+        }}
+        onEnded={detach(finish)}
+        onError={() => {
+          setProblem("The audio could not load.");
+        }}
+        onLoadedMetadata={(event) => {
+          event.currentTarget.currentTime = playing.startAt;
+        }}
+        onPause={(event) => {
+          // A resume that holds the element for its read is still on its way to sound.
+          setPaused(!holding.current);
+          pause(event);
+        }}
+        onPlay={(event) => {
+          setPaused(false);
+          resume(event);
+        }}
+        onPlaying={() => {
+          act("play");
+        }}
+        onSeeked={seeked}
+        onSeeking={leave}
+        onTimeUpdate={reportNowAndThen}
+        src={playing.src}
+      />
+    );
+
+  let bar = null;
+  if (playing !== null && flags.webSetPageV2()) {
+    bar = (
+      <PlayerBar
+        audio={audio}
+        key={playing.attempt}
+        credentials={credentials}
+        duration={duration}
+        elapsed={elapsed}
+        onRetry={detach(retry)}
+        onSeek={seek}
+        onToggle={toggle}
+        paused={paused}
+        problem={problem}
+        set={playing.set}
+      />
+    );
+  } else if (playing !== null) {
+    bar = (
+      <section aria-label="Audio player" {...stylex.props(styles.bar)}>
+        <div {...stylex.props(layout.fill)}>
+          <p {...stylex.props(type.truncate, type.medium)}>
+            {playing.set.title}
+          </p>
+          <p {...stylex.props(type.truncate, type.sm, type.muted)}>
+            {playing.set.creator ?? "Unknown creator"}
+          </p>
+        </div>
+        <AudioPlayer key={playing.attempt} xstyle={styles.audio}>
+          {audio}
+          <AudioPlayerControlBar>
+            <AudioPlayerPlayButton />
+            <AudioPlayerSeekBackwardButton seekOffset={15} />
+            <AudioPlayerSeekForwardButton seekOffset={30} />
+            <AudioPlayerTimeDisplay />
+            <AudioPlayerTimeRange />
+            <AudioPlayerDurationDisplay />
+            <AudioPlayerMuteButton />
+            <AudioPlayerVolumeRange />
+          </AudioPlayerControlBar>
+        </AudioPlayer>
+        {problem === null ? null : (
+          <div {...stylex.props(layout.rowCenter2)}>
+            <p {...stylex.props(type.sm, type.error)} role="alert">
+              {problem}
+            </p>
+            <Button onClick={detach(retry)} size="sm" variant="outline">
+              Retry audio
+            </Button>
+          </div>
+        )}
+      </section>
+    );
+  }
+
   return (
     <PlayerContext
       value={{
+        duration,
         elapsed,
+        paused,
         play,
         playFrom,
         playPlaylist: playFromPlaylist,
         playing,
         queue,
+        seek,
+        toggle,
       }}
     >
       {/* The page fills the shell, so the player bar rests at the bottom. */}
       <div {...stylex.props(styles.page)}>{children}</div>
-      {playing === null ? null : (
-        <section aria-label="Audio player" {...stylex.props(styles.bar)}>
-          <div {...stylex.props(layout.fill)}>
-            <p {...stylex.props(type.truncate, type.medium)}>
-              {playing.set.title}
-            </p>
-            <p {...stylex.props(type.truncate, type.sm, type.muted)}>
-              {playing.set.creator ?? "Unknown creator"}
-            </p>
-          </div>
-          <AudioPlayer key={playing.attempt} xstyle={styles.audio}>
-            <AudioPlayerElement
-              autoPlay
-              ref={audioRef}
-              onEnded={detach(finish)}
-              onError={() => {
-                setProblem("The audio could not load.");
-              }}
-              onLoadedMetadata={(event) => {
-                event.currentTarget.currentTime = playing.startAt;
-              }}
-              onPause={pause}
-              onPlay={resume}
-              onPlaying={() => {
-                act("play");
-              }}
-              onSeeked={seeked}
-              onSeeking={leave}
-              onTimeUpdate={reportNowAndThen}
-              src={playing.src}
-            />
-            <AudioPlayerControlBar>
-              <AudioPlayerPlayButton />
-              <AudioPlayerSeekBackwardButton seekOffset={15} />
-              <AudioPlayerSeekForwardButton seekOffset={30} />
-              <AudioPlayerTimeDisplay />
-              <AudioPlayerTimeRange />
-              <AudioPlayerDurationDisplay />
-              <AudioPlayerMuteButton />
-              <AudioPlayerVolumeRange />
-            </AudioPlayerControlBar>
-          </AudioPlayer>
-          {problem === null ? null : (
-            <div {...stylex.props(layout.rowCenter2)}>
-              <p {...stylex.props(type.sm, type.error)} role="alert">
-                {problem}
-              </p>
-              <Button onClick={detach(retry)} size="sm" variant="outline">
-                Retry audio
-              </Button>
-            </div>
-          )}
-        </section>
-      )}
+      {bar}
     </PlayerContext>
   );
 };

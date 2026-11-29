@@ -70,6 +70,11 @@ export const colors = stylex.defineVars({
   /** The system colours a native option draws with. */
   canvas: "Canvas",
   canvasText: "CanvasText",
+  /** Text and controls drawn over artwork, and the shade under them. */
+  onArtwork: palette.white,
+  artworkScrim: `color-mix(in oklab, ${palette.black} 45%, transparent)`,
+  /** A round control floating over artwork. */
+  glassFill: `color-mix(in oklab, ${palette.white} 88%, transparent)`,
   /** The scrim behind a dialog. */
   scrim: `color-mix(in oklab, ${palette.black} 30%, transparent)`,
 });
@@ -98,6 +103,7 @@ export const space = stylex.defineVars({
   10: "2.5rem",
   11: "2.75rem",
   12: "3rem",
+  14: "3.5rem",
   16: "4rem",
   18: "4.5rem",
   2: "0.5rem",
@@ -142,10 +148,14 @@ export const text = stylex.defineVars({
   lgLeading: "calc(1.75 / 1.125)",
   sm: "0.875rem",
   smLeading: "calc(1.25 / 0.875)",
+  /** A large heading's tracking. */
+  tight: "-0.015em",
   widest: "0.1em",
   xl: "1.25rem",
   xl2: "1.5rem",
   xl2Leading: "calc(2 / 1.5)",
+  xl3: "1.875rem",
+  xl3Leading: "calc(2.25 / 1.875)",
   xlLeading: "calc(1.75 / 1.25)",
   xs: "0.75rem",
   xsLeading: "calc(1 / 0.75)",
@@ -154,6 +164,7 @@ export const text = stylex.defineVars({
 export const weights = stylex.defineVars({
   medium: "500",
   normal: "400",
+  semibold: "600",
 });
 
 export const shadows = stylex.defineVars({

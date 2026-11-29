@@ -84,6 +84,12 @@ export const cancelDownload = async (credentials: Credentials, id: string) =>
     client.sets.cancelDownload({ params: { id } })
   );
 
+/** One Set with its tempo and loudness (`analysis`, null until the audio node measures it). */
+export const readSet = async (credentials: Credentials, id: string) =>
+  await callOrbis(credentials, (client) =>
+    client.sets.read({ params: { id } })
+  );
+
 export const audioState = async (credentials: Credentials, id: string) =>
   await callOrbis(credentials, (client) =>
     client.sets.audioState({ params: { id } })

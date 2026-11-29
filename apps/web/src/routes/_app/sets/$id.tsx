@@ -9,6 +9,7 @@ import { Tracklist } from "@/components/library/tracklist";
 import { useDownloadProgress } from "@/components/library/use-download-progress";
 import { usePlayer } from "@/components/player/player";
 import { RouteProblem } from "@/components/route-problem";
+import { SetPageV2 } from "@/components/set-page/set-page-v2";
 import { Button, buttonLook } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -17,10 +18,12 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Icon } from "@/components/ui/icon";
+import { flags } from "@/flags.gen";
 import { detach } from "@/lib/detach";
-import { listSets, requestDownload } from "@/lib/library";
+import { listSets, readSet, requestDownload } from "@/lib/library";
 import type { SavedSet } from "@/lib/library";
 import { FAILURE_MESSAGES } from "@/lib/orbis";
+import { listPlaylists } from "@/lib/playlists";
 import { getTracklist, retryTracklist } from "@/lib/tracklists";
 import type { Session } from "@/routes/_app";
 import { layout } from "@/styles/layout";
@@ -325,25 +328,65 @@ const SetPage = ({
   );
 };
 
+const loadSet = async (session: Session, id: string) => {
+  const sets = await listSets(session, {});
+  if (!sets.ok) {
+    throw new Error(FAILURE_MESSAGES[sets.failure]);
+  }
+  const set = sets.value.sets.find((saved) => saved.id === id) ?? null;
+  if (set === null) {
+    return { set, sets: sets.value.sets, tracklist: null, v2: null };
+  }
+  // The v2 page also shows the Set's analysis and offers Add to Playlist.
+  const [tracklist, read, playlists] = await Promise.all([
+    getTracklist(session, set.id),
+    flags.webSetPageV2() ? readSet(session, set.id) : null,
+    flags.webSetPageV2() ? listPlaylists(session) : null,
+  ]);
+  return {
+    set,
+    sets: sets.value.sets,
+    tracklist,
+    v2:
+      read === null
+        ? null
+        : {
+            analysis: read.ok ? read.value.analysis : null,
+            playlists: playlists?.ok === true ? playlists.value.playlists : [],
+          },
+  };
+};
+
+const SetRoute = ({
+  data: { set, sets, tracklist, v2 },
+  session,
+}: {
+  readonly data: Awaited<ReturnType<typeof loadSet>>;
+  readonly session: Session;
+}) => {
+  if (v2 !== null && set !== null && tracklist !== null) {
+    return (
+      <SetPageV2
+        analysis={v2.analysis}
+        credentials={session}
+        playlists={v2.playlists}
+        set={set}
+        sets={sets}
+        tracklist={tracklist}
+      />
+    );
+  }
+  return <SetPage session={session} set={set} tracklist={tracklist} />;
+};
+
 export const Route = createFileRoute("/_app/sets/$id")({
   component: () => (
-    <SetPage
+    <SetRoute
+      data={Route.useLoaderData()}
       session={Route.useRouteContext().session}
-      set={Route.useLoaderData().set}
-      tracklist={Route.useLoaderData().tracklist}
     />
   ),
   errorComponent: RouteProblem,
-  loader: async ({ context, params }) => {
-    const sets = await listSets(context.session, {});
-    if (!sets.ok) {
-      throw new Error(FAILURE_MESSAGES[sets.failure]);
-    }
-    const set = sets.value.sets.find((saved) => saved.id === params.id) ?? null;
-    return {
-      set,
-      tracklist:
-        set === null ? null : await getTracklist(context.session, set.id),
-    };
-  },
+  loader: async ({ context, params }) =>
+    await loadSet(context.session, params.id),
 });
