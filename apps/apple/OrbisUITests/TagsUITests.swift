@@ -60,7 +60,9 @@ final class TagsUITests: LibraryJourney {
     let more = app.buttons["library-more"]
     XCTAssertTrue(
       more.waitForExistence(timeout: 60), "the Library must offer More\n\(app.debugDescription)")
-    XCTAssertTrue(row(first, in: app).waitForExistence(timeout: 30))
+    XCTAssertTrue(
+      row(first, in: app).waitForExistence(timeout: 30),
+      "the Library must show Bulk first\n\(app.debugDescription)")
     more.tap()
     let select = app.buttons["library-select"]
     XCTAssertTrue(
