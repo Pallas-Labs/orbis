@@ -31,8 +31,9 @@ final class PositionReportTimingTests: XCTestCase {
       let parts = path.split(separator: "/")
       if request.httpMethod == "PUT", parts.count == 3, parts[0] == "sets", parts[2] == "position",
         let body = request.httpBody,
-        let fields = try? JSONSerialization.jsonObject(with: body) as? [String: Int],
-        let seconds = fields["seconds"]
+        // The body also carries the time zone (PAL-2131); only the place matters here.
+        let fields = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+        let seconds = fields["seconds"] as? Int
       {
         lock.withLock { entries.append("PUT \(parts[1]) \(seconds)") }
       } else if request.httpMethod == "POST", path == "/queue/completion" {
