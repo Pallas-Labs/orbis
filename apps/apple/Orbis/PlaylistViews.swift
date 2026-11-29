@@ -365,6 +365,9 @@ struct PlaylistDetailView: View {
   @Environment(\.setZoom) private var zoom
   /// True once the hero's title has scrolled under the bar, which then names the Playlist.
   @State private var isTitleInBar = false
+  /// The hero's width, and its buttons' width on one line, which decide how the hero lays out.
+  @State private var heroWidth: CGFloat = 0
+  @State private var buttonsWidth: CGFloat = 0
 
   private var heroLayout: HeroLayout { HeroLayout(sizeClass) }
   /// How far the list scrolls before the hero's title is under the bar: the artwork and the
@@ -506,18 +509,25 @@ struct PlaylistDetailView: View {
 
   /// The Playlist, large: its Sets' artwork fanned out, its name and length, and the two ways to
   /// play it.
-  @ViewBuilder private func hero(_ sets: [SavedSet]) -> some View {
-    // In a wide window the fan sits beside the name and the buttons, as Home's hero does. A
-    // regular-width column can still be too narrow for the fan and both buttons on one line, as
-    // beside an unfolded iPhone Duo's sidebar; there the hero stacks, as on a phone.
-    if heroLayout.isBeside {
-      ViewThatFits(in: .horizontal) {
-        heroContent(sets, layout: heroLayout)
-        heroContent(sets, layout: HeroLayout(.compact))
+  private func hero(_ sets: [SavedSet]) -> some View {
+    heroContent(sets, layout: fitsBeside ? heroLayout : HeroLayout(.compact))
+      .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { heroWidth = $0 }
+      // The buttons on one line at their own width, measured unseen.
+      .background {
+        HStack(spacing: 10) { playButton; shuffleButton }
+          .controlSize(.large)
+          .fixedSize()
+          .hidden()
+          .accessibilityHidden(true)
+          .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { buttonsWidth = $0 }
       }
-    } else {
-      heroContent(sets, layout: heroLayout)
-    }
+  }
+
+  /// In a wide window the fan sits beside the name and the buttons, as Home's hero does. A
+  /// regular-width column can still be too narrow for the fan and both buttons on one line, as
+  /// beside an unfolded iPhone Duo's sidebar; there the hero stacks, as on a phone.
+  private var fitsBeside: Bool {
+    heroLayout.isBeside && heroWidth >= 220 + 36 + buttonsWidth
   }
 
   private func heroContent(_ sets: [SavedSet], layout: HeroLayout) -> some View {
@@ -543,9 +553,6 @@ struct PlaylistDetailView: View {
             .font(.subheadline)
             .foregroundStyle(.secondary)
         }
-        // The name wraps beside the fan, so only the buttons decide whether the beside layout
-        // fits.
-        .frame(idealWidth: layout.isBeside ? 0 : nil)
         playButtons
       }
       .frame(maxWidth: layout.isBeside ? CGFloat.infinity : nil, alignment: .leading)
@@ -557,11 +564,11 @@ struct PlaylistDetailView: View {
   /// Play and Shuffle side by side, or one over the other when a large text size leaves no room,
   /// so neither label wraps.
   private var playButtons: some View {
-    ViewThatFits(in: .horizontal) {
-      HStack(spacing: 10) { playButton; shuffleButton }
-      VStack(spacing: 10) { playButton; shuffleButton }
-    }
-    .controlSize(.large)
+    let layout =
+      buttonsWidth > heroWidth
+      ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+    return layout { playButton; shuffleButton }
+      .controlSize(.large)
   }
 
   private var playButton: some View {
@@ -570,7 +577,9 @@ struct PlaylistDetailView: View {
     } label: {
       Label("Play", systemImage: "play.fill")
         .font(.headline)
-        .lineLimit(1)
+        // An automatic Label measures as its icon alone, so the hero would think it fits.
+        .labelStyle(.titleAndIcon)
+        .fixedSize()
         .padding(.horizontal, 10)
         // A List tints a row's symbols with the accent, which is this button's own fill.
         .foregroundStyle(.white)
@@ -586,7 +595,8 @@ struct PlaylistDetailView: View {
     } label: {
       Label("Shuffle", systemImage: "shuffle")
         .font(.headline)
-        .lineLimit(1)
+        .labelStyle(.titleAndIcon)
+        .fixedSize()
         .padding(.horizontal, 6)
     }
     .buttonStyle(.glass)
