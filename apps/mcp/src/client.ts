@@ -9,12 +9,21 @@ import { HttpApiClient } from "effect/http-api";
 /** How long one call waits for the service to answer. */
 const responseTimeout = "30 seconds";
 
+/** `url` without its trailing slashes, read by a loop: a regex here backtracks on many slashes. */
+const withoutTrailingSlashes = (url: string) => {
+  let end = url.length;
+  while (end > 0 && url[end - 1] === "/") {
+    end -= 1;
+  }
+  return url.slice(0, end);
+};
+
 const makeClient = (options: {
   readonly baseUrl: string;
   readonly token: Redacted.Redacted;
 }) =>
   HttpApiClient.make(OrbisApi, {
-    baseUrl: options.baseUrl.trim().replace(/\/+$/u, ""),
+    baseUrl: withoutTrailingSlashes(options.baseUrl.trim()),
     transformClient: (client) =>
       client.pipe(
         HttpClient.mapRequest(
