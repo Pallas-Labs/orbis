@@ -18,6 +18,7 @@ const journeys = [
   "admin-journey",
   "live-queue",
   "resume-position",
+  "listening-time",
   "journey",
   "tracklist",
   "sign-in",
