@@ -506,63 +506,91 @@ struct PlaylistDetailView: View {
 
   /// The Playlist, large: its Sets' artwork fanned out, its name and length, and the two ways to
   /// play it.
-  private func hero(_ sets: [SavedSet]) -> some View {
+  @ViewBuilder private func hero(_ sets: [SavedSet]) -> some View {
+    // In a wide window the fan sits beside the name and the buttons, as Home's hero does. A
+    // regular-width column can still be too narrow for the fan and both buttons on one line, as
+    // beside an unfolded iPhone Duo's sidebar; there the hero stacks, as on a phone.
+    if heroLayout.isBeside {
+      ViewThatFits(in: .horizontal) {
+        heroContent(sets, layout: heroLayout)
+        heroContent(sets, layout: HeroLayout(.compact))
+      }
+    } else {
+      heroContent(sets, layout: heroLayout)
+    }
+  }
+
+  private func heroContent(_ sets: [SavedSet], layout: HeroLayout) -> some View {
     let seconds = sets.compactMap(\.durationSeconds).reduce(0, +)
     let count = sets.count == 1 ? "1 set" : "\(sets.count) sets"
-    // In a wide window the fan sits beside the name and the buttons, as Home's hero does.
-    let layout = heroLayout.stack(spacing: 14)
-    return layout {
+    let stack = layout.stack(spacing: 14)
+    return stack {
       SleeveFan(
         seed: playlist.name,
         artwork: sets.prefix(3).map { SetPresentation.row($0).artwork },
         category: SetPresentation.category(for: playlist.name),
-        width: heroLayout.isBeside ? 220 : 200
+        width: layout.isBeside ? 220 : 200
       )
-      .frame(height: heroLayout.isBeside ? 170 : 150)
-      VStack(alignment: heroLayout.alignment, spacing: 14) {
-        VStack(alignment: heroLayout.alignment, spacing: 5) {
+      .frame(height: layout.isBeside ? 170 : 150)
+      VStack(alignment: layout.alignment, spacing: 14) {
+        VStack(alignment: layout.alignment, spacing: 5) {
           Eyebrow("Playlist")
           Text(playlist.name)
-            .font(heroLayout.isBeside ? Font.orbis.largeTitle : Font.orbis.title)
-            .multilineTextAlignment(heroLayout.textAlignment)
+            .font(layout.isBeside ? Font.orbis.largeTitle : Font.orbis.title)
+            .multilineTextAlignment(layout.textAlignment)
             .accessibilityAddTraits(.isHeader)
           Text(seconds > 0 ? "\(count) · \(SetPresentation.length(seconds))" : count)
             .font(.subheadline)
             .foregroundStyle(.secondary)
         }
+        // The name wraps beside the fan, so only the buttons decide whether the beside layout
+        // fits.
+        .frame(idealWidth: layout.isBeside ? 0 : nil)
         playButtons
       }
-      .frame(maxWidth: heroLayout.isBeside ? CGFloat.infinity : nil, alignment: .leading)
+      .frame(maxWidth: layout.isBeside ? CGFloat.infinity : nil, alignment: .leading)
     }
-    .frame(maxWidth: .infinity, alignment: heroLayout.frameAlignment)
+    .frame(maxWidth: .infinity, alignment: layout.frameAlignment)
     .padding(.vertical, 8)
   }
 
+  /// Play and Shuffle side by side, or one over the other when a large text size leaves no room,
+  /// so neither label wraps.
   private var playButtons: some View {
-    HStack(spacing: 10) {
-      Button {
-        play(shuffled: false)
-      } label: {
-        Label("Play", systemImage: "play.fill")
-          .font(.headline)
-          .padding(.horizontal, 10)
-          // A List tints a row's symbols with the accent, which is this button's own fill.
-          .foregroundStyle(.white)
-      }
-      .buttonStyle(.glassProminent)
-      .tint(Color.orbis.tint)
-      .accessibilityIdentifier("playlist-play")
-      Button {
-        play(shuffled: true)
-      } label: {
-        Label("Shuffle", systemImage: "shuffle")
-          .font(.headline)
-          .padding(.horizontal, 6)
-      }
-      .buttonStyle(.glass)
-      .accessibilityIdentifier("playlist-shuffle")
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: 10) { playButton; shuffleButton }
+      VStack(spacing: 10) { playButton; shuffleButton }
     }
     .controlSize(.large)
+  }
+
+  private var playButton: some View {
+    Button {
+      play(shuffled: false)
+    } label: {
+      Label("Play", systemImage: "play.fill")
+        .font(.headline)
+        .lineLimit(1)
+        .padding(.horizontal, 10)
+        // A List tints a row's symbols with the accent, which is this button's own fill.
+        .foregroundStyle(.white)
+    }
+    .buttonStyle(.glassProminent)
+    .tint(Color.orbis.tint)
+    .accessibilityIdentifier("playlist-play")
+  }
+
+  private var shuffleButton: some View {
+    Button {
+      play(shuffled: true)
+    } label: {
+      Label("Shuffle", systemImage: "shuffle")
+        .font(.headline)
+        .lineLimit(1)
+        .padding(.horizontal, 6)
+    }
+    .buttonStyle(.glass)
+    .accessibilityIdentifier("playlist-shuffle")
   }
 
   private func memberList(_ sets: [SavedSet]) -> some View {
