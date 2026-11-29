@@ -511,15 +511,26 @@ struct PlaylistDetailView: View {
   /// play it.
   private func hero(_ sets: [SavedSet]) -> some View {
     heroContent(sets, layout: fitsBeside ? heroLayout : HeroLayout(.compact))
-      .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { heroWidth = $0 }
+      .onGeometryChange(for: CGFloat.self) {
+        $0.size.width
+      } action: {
+        heroWidth = $0
+      }
       // The buttons on one line at their own width, measured unseen.
       .background {
-        HStack(spacing: 10) { playButton; shuffleButton }
-          .controlSize(.large)
-          .fixedSize()
-          .hidden()
-          .accessibilityHidden(true)
-          .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { buttonsWidth = $0 }
+        HStack(spacing: 10) {
+          playButton
+          shuffleButton
+        }
+        .controlSize(.large)
+        .fixedSize()
+        .hidden()
+        .accessibilityHidden(true)
+        .onGeometryChange(for: CGFloat.self) {
+          $0.size.width
+        } action: {
+          buttonsWidth = $0
+        }
       }
   }
 
@@ -567,8 +578,11 @@ struct PlaylistDetailView: View {
     let layout =
       buttonsWidth > heroWidth
       ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
-    return layout { playButton; shuffleButton }
-      .controlSize(.large)
+    return layout {
+      playButton
+      shuffleButton
+    }
+    .controlSize(.large)
   }
 
   private var playButton: some View {
