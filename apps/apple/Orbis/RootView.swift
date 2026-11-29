@@ -66,7 +66,9 @@ import SwiftUI
           }
         }
         // The sidebar lists every Playlist, so a person moves between them without going back
-        // to the grid. The tab bar has no room for them.
+        // to the grid. The tab bar has no room for them. A compact width has no sidebar, and there
+        // the bar counts these tabs despite their hidden visibility, so one Playlist would push
+        // Search into a More tab.
         TabSection("Playlists") {
           ForEach(model.playlistItems) { playlist in
             Tab(
@@ -79,6 +81,7 @@ import SwiftUI
           }
         }
         .defaultVisibility(.hidden, for: .tabBar)
+        .hidden(sizeClass != .regular)
       }
       .tabViewStyle(.sidebarAdaptable)
       .sidebarWhereThereIsRoom()
