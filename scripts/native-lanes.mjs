@@ -11,6 +11,7 @@
 //   node scripts/native-lanes.mjs --tvos --journeys # the TV journey on the Apple TV 4K simulator
 //
 // Options: --name <simulator name>  --udid <simulator UUID>  --out <screenshot directory>
+// --only <test> runs only that test, class or bundle; --skip <test> leaves it out. Both repeat.
 // --macos runs the unit tests on the macOS destination instead of the simulator.
 // --unsigned (with --macos) builds without code signing, for a Mac with no development
 // certificate, such as Cortex.
@@ -68,6 +69,9 @@ const onlyTests = process.argv.flatMap((value, index, args) =>
   value === "--only" && args[index + 1] ? [args[index + 1]] : []
 );
 const [onlyTest] = onlyTests;
+const skipTests = process.argv.flatMap((value, index, args) =>
+  value === "--skip" && args[index + 1] ? [args[index + 1]] : []
+);
 const parallelJourneys =
   journeysOnly && !macos && !tvos && !unitOnly && !onlyTest;
 const workerCount = parallelJourneys ? 2 : 1;
@@ -285,6 +289,7 @@ try {
       "-resultBundlePath",
       resultBundle,
       ...only,
+      ...skipTests.map((test) => `-skip-testing:${test}`),
       ...(parallelJourneys
         ? [
             "-parallel-testing-enabled",

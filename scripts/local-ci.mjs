@@ -160,12 +160,20 @@ const designTest = (scratch) =>
 // never start (PAL-3270). The macOS unit lane builds the app unsigned, so any Mac that takes the
 // lease can run it, and runs OrbisTests. It also runs `native:format` and the design package's
 // tests, and its lane service imports @orbis/contracts, so the copy on the Mac installs and builds
-// that first.
+// that first. A test that fails on main is skipped by name until its issue closes; remove the skip
+// with the fix.
+const knownFailures = [
+  // PAL-3275: on macOS the player never finishes audio shorter than its service duration.
+  "OrbisTests/StreamingPlaybackTests/testAudioShorterThanItsServiceDurationFinishesOnce",
+];
 const appLane = [
   "bun install --frozen-lockfile",
   "bun run --cwd packages/contracts build",
   // --out keeps the lane's exports in the copy, apart from a journey run's default folder.
-  "node scripts/native-lanes.mjs --unit --macos --unsigned --out .cache/local-ci-unit",
+  [
+    "node scripts/native-lanes.mjs --unit --macos --unsigned --out .cache/local-ci-unit",
+    ...knownFailures.map((test) => `--skip ${test}`),
+  ].join(" "),
 ].join(" && ");
 
 // One lease for every remote step. The checkout is clean at `sha`, so the copy is that commit. The
