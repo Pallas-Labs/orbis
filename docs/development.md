@@ -78,7 +78,7 @@ The fence (PAL-1543) puts rat-stack's first five principles into the checks, so 
 - Effect diagnostics. `tsconfig.base.json` sets `ignoreEffectWarningsInTscExitCode: false`, so an Effect warning fails the typecheck, and lists the unstable Effect modules Orbis uses in `allowedUnstableApis`.
 - Flags. `bun run flags:check` fails when `flags.json` is malformed or not canonical, a generated file is stale, or no code reads a declared flag. `orbis/no-flag-read-by-string` refuses a `getBooleanValue` call outside `flags.gen.ts`. See [Feature flags](#feature-flags).
 - [`scripts/fence.test.mjs`](../scripts/fence.test.mjs) (`bun run fence`) runs real Oxlint on `lint-plugins/orbis/fixtures`, plants unbounded reads, host details and hook bypasses, and type-checks a planted Effect warning.
-- Root script tests. `bun run test:scripts` (PAL-2438) runs the root `node --test` files: `scripts/smoke-cobalt.test.mjs`, `scripts/design-tokens.test.mjs`, `scripts/garden-launcher.test.mjs` and `scripts/local-ci.test.mjs`. The local CI test replaces `factory` with a stub through `FACTORY_CLI`, so it never waits on a real Mac lease.
+- Root script tests. `bun run test:scripts` (PAL-2438) runs the root `node --test` files: `scripts/smoke-cobalt.test.mjs`, `scripts/design-tokens.test.mjs` and `scripts/local-ci.test.mjs`. The local CI test replaces `factory` with a stub through `FACTORY_CLI`, so it never waits on a real Mac lease.
 
 ### Local CI
 
@@ -118,25 +118,6 @@ A UI change in `apps/apple`, `apps/web` or `apps/raycast` can merge behind an of
 3. Leave `state` alone. When the issue is Live, the factory opens the flip PR that turns the flag on, and Parth merges it. A change to `apps/apple` ships an internal TestFlight build, so that merge is the release.
 
 Every build reads the declared states, internal TestFlight included. A Debug build launched with `-flags all-on` reads every flag as on (`apps/apple/Orbis/Flags.swift`). The generated Swift sits in `apps/apple/Flags/`, outside `Orbis/`, because its indentation is not this repo's swift-format style; `project.yml` adds it to the app target. `scripts/flags/flags.bundle` is the factory's `flags` CLI; [its README](../scripts/flags/README.md) says how to rebuild it.
-
-## Gardening sensor
-
-`bun run garden` runs `scripts/garden sense`, which starts the `garden` CLI (see AGENTS.md "Gardening") on the current checkout and prints one schema-2 JSON report: the run context, then one entry per probe that is `complete`, `skipped` with a reason, or `error`. It needs no network, secrets, or env files and takes a few seconds on Vanta. `garden.config.json` enables these probes:
-
-| Probe | What it counts |
-| --- | --- |
-| `lint.oxlint` | oxlint diagnostics with the repo's configuration |
-| `deadcode.oxlint` | oxlint unused-code diagnostics (`no-unused-vars` and its kin); TypeScript's `noUnusedLocals` runs in the gate |
-| `source.suppressions` | `eslint-disable`, `oxlint-disable`, `biome-ignore`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, `@effect-diagnostics`, `oxfmt-ignore`, `prettier-ignore`, `swiftlint:disable`, `swift-format-ignore`, `periphery:ignore`, and `shellcheck disable` comments |
-| `source.unsafe-operations` | each `as` cast other than `as const`, and each `!` non-null assertion, in TypeScript code; each `try!`, `as!`, and force unwrap in Swift code |
-| `source.skipped-tests`, `source.focused-tests` | `.skip`, `.todo`, and `.only` tests, `XCTSkip`, `withKnownIssue`, and `.disabled` traits in test files |
-| `source.markers` | `TODO`, `FIXME`, `HACK`, and `XXX` markers followed by a colon or a parenthesis |
-| `docs.stale-refs` | backticked repository paths whose parent directory exists but which do not, and `bun run` scripts that no `package.json` defines; the gitignored Xcode project and DerivedData are not stale |
-| `history` | commits in the 14 days before `HEAD` that revert a commit, or whose subject or body names a workaround or a flaky test |
-| `format.swift-format` | the `native:format` command's diagnostics; macOS only, so Vanta reports it skipped |
-| `gate` | with `--with-gate`, the time and exit code of each `bun run check` task run alone with `--force` |
-
-The source probes read comments, code, and syntax by language, so prose, strings, and examples do not count. They skip `.audit`, `docs/plans`, `docs/audits`, `docs/research`, and garden's default exclusions: dependencies, fixtures, generated files, and lock files. `scripts/garden-launcher.test.mjs` keeps the swift-format command and the gate steps equal to `native:format` and `check` in `package.json`.
 
 ## Verification lanes
 
