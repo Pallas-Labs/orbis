@@ -185,15 +185,12 @@ test("a diff with no Apple file takes no Mac lease and posts the skip", () => {
   );
   assert.equal(result.status, 0, result.stderr);
   assert.equal(existsSync(factoryLog), false);
-  assert.match(
-    result.stdout,
-    /\[macos\] skipped: no change under apps\/apple/u
-  );
+  assert.match(result.stdout, /\[macos\] skipped: no change to apps\/apple\//u);
   const posts = readFileSync(ghLog, "utf-8");
   assert.match(posts, /context=verify/u);
   assert.match(
     posts,
-    /macOS checks skipped: no change under apps\/apple since base/u
+    /macOS checks skipped: no change to apps\/apple\/, package\.json or scripts\/local-ci\.mjs since base/u
   );
 });
 
@@ -215,4 +212,22 @@ test("a diff that changes apps/apple still runs the macOS checks on a leased Mac
   assert.equal(result.status, 0, result.stderr);
   assert.match(readFileSync(factoryLog, "utf-8"), /lease run --needs xcode/u);
   assert.match(readFileSync(ghLog, "utf-8"), /macOS checks on a leased Mac/u);
+});
+
+test("a HEAD with no change from the base still runs the macOS checks", () => {
+  const dir = checkout("no-diff");
+  git(dir, "branch", "base");
+  const factoryLog = path.join(scratch, "factory-no-diff.log");
+  const result = run(
+    dir,
+    bin("no-diff"),
+    {
+      LOCAL_CI_TEST_FACTORY_LOG: factoryLog,
+      LOCAL_CI_TEST_GH_LOG: path.join(scratch, "gh-no-diff.log"),
+      LOCAL_CI_TEST_MUTATE: "none",
+    },
+    ["--base", "base"]
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(readFileSync(factoryLog, "utf-8"), /lease run --needs xcode/u);
 });

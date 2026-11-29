@@ -93,7 +93,7 @@ bun run ci --no-status      # run the checks, post no status
 
 - `bun install --frozen-lockfile`, Playwright's Chromium, and `bun run check`. The HTTP download tests need `ffprobe` on `PATH`.
 - React Doctor on `apps/web`, failing on an error that the commit adds against `origin/main` (`--base` changes the ref).
-- At the same time, `bun run native:format` and `swift test` for `OrbisDesign` on a Mac. From Linux, it copies `apps/apple` at `HEAD` to `~/.cache/orbis-local-ci/<sha>` on the host and removes it afterward. On a Mac with no `--mac-host`, it uses the checkout itself. When the diff from the merge base with `--base` changes nothing under `apps/apple/`, `package.json` or `scripts/local-ci.mjs`, it skips this lane and takes no Mac lease, and the status description says so (PAL-3264). With no merge base, the lane runs.
+- At the same time, `bun run native:format` and `swift test` for `OrbisDesign` on a Mac. From Linux, it copies `apps/apple` at `HEAD` to `~/.cache/orbis-local-ci/<sha>` on the host and removes it afterward. On a Mac with no `--mac-host`, it uses the checkout itself.
 
 When every step passes, it posts the commit statuses `local-ci` = `success` and `verify` = `success` on `HEAD`, so push the commit first. A green `local-ci` status is the "checks green" signal for review. `verify` is the status the factory's merge rule reads on every product repo; for Orbis it is the same run. A failed run posts nothing. The verify skill, [`.agents/skills/verify`](../.agents/skills/verify/SKILL.md), runs this command for workers and reviewers and reads both statuses back.
 

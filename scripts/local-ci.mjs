@@ -178,7 +178,8 @@ const leasedMacStep = [
 // The macOS lane reads only Apple sources (the Swift packages, `.swift-format` and the generated
 // flags are all under apps/apple), the `native:format` script in package.json and this file. A
 // diff from the merge base with --base that touches none of them cannot change its result, so the
-// run skips it and posts without a Mac (PAL-3264). With no merge base, the lane runs.
+// run skips it and posts without a Mac (PAL-3264). With no merge base, or no change at all (HEAD
+// is the base, so there is no diff to scope by), the lane runs.
 const macInputs = ["apps/apple/", "package.json", "scripts/local-ci.mjs"];
 const macSkipReason = () => {
   const mergeBase = spawnSync("git", ["merge-base", base, sha], {
@@ -202,7 +203,9 @@ const macSkipReason = () => {
       input.endsWith("/") ? file.startsWith(input) : file === input
     )
   );
-  return reaches ? undefined : `no change under apps/apple since ${base}`;
+  return changed.length === 0 || reaches
+    ? undefined
+    : `no change to apps/apple/, package.json or scripts/local-ci.mjs since ${base}`;
 };
 
 const mac = async (skipReason) => {
