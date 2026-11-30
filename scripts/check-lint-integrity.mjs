@@ -16,8 +16,10 @@
 //   or focused test with no `quarantine:` comment.
 //
 // A commit between the merge base and HEAD with a `Lint-weakened: <why>` trailer accepts the
-// findings: they print, and the check passes. So does that trailer in the message of the commit
-// being made, which the `commit-msg` hook names in `ORBIS_COMMIT_MSG_FILE`. `bun run check` and
+// findings present at that commit: they print, and the check passes. A finding that a later commit
+// adds fails until a trailer on that commit or a later one names it (PAL-3301). The trailer in the
+// message of the commit being made, which the `commit-msg` hook names in `ORBIS_COMMIT_MSG_FILE`,
+// accepts the findings of the working tree. `bun run check` and
 // the pre-push hook run it. It runs on Bun, which loads both TypeScript configs.
 //
 //   bun scripts/check-lint-integrity.mjs            base: origin/main
@@ -353,24 +355,29 @@ const loadConfig = async (file) => {
   return loaded.default;
 };
 
-const loadBaseConfig = async (base) => {
-  if (showAt(base, "oxlint.config.ts") === undefined) {
+/** The config at a commit, or in the working tree when `rev` is undefined. */
+const loadConfigAt = async (rev) => {
+  if (rev === undefined) {
+    return await loadConfig(path.join(root, "oxlint.config.ts"));
+  }
+  if (showAt(rev, "oxlint.config.ts") === undefined) {
     return {};
   }
-  // The base's config with the files it imports, under `node_modules/.cache`: its packages resolve
-  // from the repo's `node_modules`, and `oxlint .` and `oxfmt --check .`, which run beside this
-  // check in `bun run check`, never read it.
+  // The commit's config with the files it imports, under `node_modules/.cache`: its packages
+  // resolve from the repo's `node_modules`, and `oxlint .` and `oxfmt --check .`, which run beside
+  // this check in `bun run check`, never read it. Each commit gets its own folder, because Bun
+  // caches each imported file by its path.
   const dir = path.join(
     root,
     "node_modules/.cache",
-    `lint-integrity-base-${process.pid}`
+    `lint-integrity-${process.pid}-${rev}`
   );
   mkdirSync(dir, { recursive: true });
   try {
     const paths = git([
       "ls-tree",
       "--name-only",
-      base,
+      rev,
       "--",
       "oxlint.config.ts",
       "lint-plugins",
@@ -380,14 +387,14 @@ const loadBaseConfig = async (base) => {
       .filter((line) => line !== "");
     const archive = spawnSync(
       "git",
-      ["archive", "--format=tar", base, ...paths],
+      ["archive", "--format=tar", rev, ...paths],
       { cwd: root, maxBuffer: 256 * 1024 * 1024 }
     );
     const untar = spawnSync("tar", ["-x", "-C", dir], {
       input: archive.stdout,
     });
     if (archive.status !== 0 || untar.status !== 0) {
-      throw new Error(`cannot extract the config of ${base}`);
+      throw new Error(`cannot extract the config of ${rev}`);
     }
     return await loadConfig(path.join(dir, "oxlint.config.ts"));
   } finally {
@@ -397,11 +404,12 @@ const loadBaseConfig = async (base) => {
 
 /**
  * The base's config, or none and one finding when a package it imports is gone from the branch;
- * then the head's config stands in for it, so only that finding needs a `Lint-weakened` reason.
+ * then the compared commit's own config stands in for it, so only that finding needs a
+ * `Lint-weakened` reason.
  */
 const baseConfigOf = async (base) => {
   try {
-    return { config: await loadBaseConfig(base), findings: [] };
+    return { config: await loadConfigAt(base), findings: [] };
   } catch (error) {
     const missing = missingModuleOf(String(error));
     if (missing === undefined) {
@@ -424,19 +432,111 @@ const readHead = (file) =>
   existsSync(path.join(root, file))
     ? readFileSync(path.join(root, file), "utf-8")
     : undefined;
+/** A file at a commit, or in the working tree when `rev` is undefined. */
+const readAt = (rev, file) =>
+  rev === undefined ? readHead(file) : showAt(rev, file);
 
-/** The scripts of each tracked `package.json`, at `base` or in the working tree. */
-const scriptsAt = (base) => {
+/** The scripts of each tracked `package.json`, at `base` and at `rev`. */
+const scriptsAt = (base, rev) => {
   const files = git(["ls-files", "--", "package.json", "*/package.json"])
     .split("\n")
     .filter((file) => file !== "" && !file.includes("node_modules/"));
   const head = Object.fromEntries(
-    files.map((file) => [file, jsonAt(readHead(file)).scripts ?? {}])
+    files.map((file) => [file, jsonAt(readAt(rev, file)).scripts ?? {}])
   );
   const before = Object.fromEntries(
     files.map((file) => [file, jsonAt(showAt(base, file)).scripts ?? {}])
   );
   return { before, head };
+};
+
+/**
+ * Every finding at `rev`, or in the working tree when `rev` is undefined, against `base`. When the
+ * config at a commit cannot load, it gives no config findings, so its trailer accepts none.
+ */
+const findingsAt = async (base, baseConfig, rev) => {
+  let config;
+  try {
+    config = await loadConfigAt(rev);
+  } catch (error) {
+    if (rev === undefined) {
+      throw error;
+    }
+  }
+  const configured =
+    config === undefined
+      ? []
+      : [
+          ...baseConfig.findings,
+          ...configFindings(baseConfig.config ?? config, config),
+          ...baselineFindings(
+            jsonAt(showAt(base, baselineFile)),
+            jsonAt(readAt(rev, baselineFile)),
+            enabledRules(baseConfig.config ?? config)
+          ),
+        ];
+  // Each file is read once: at a commit, each read is a `git show`.
+  const lines = new Map();
+  const fileLines = (file) => {
+    if (!lines.has(file)) {
+      lines.set(file, (readAt(rev, file) ?? "").split("\n"));
+    }
+    return lines.get(file);
+  };
+  const scripts = scriptsAt(base, rev);
+  return [
+    ...configured,
+    ...scriptFindings(scripts.before, scripts.head),
+    ...addedLines(
+      git([
+        "diff",
+        "--unified=0",
+        "--no-color",
+        "--no-ext-diff",
+        base,
+        ...(rev === undefined ? [] : [rev]),
+      ])
+    ).flatMap((added) =>
+      lineFindings(
+        added.file,
+        added.line,
+        added.text,
+        fileLines(added.file)[added.line - 2] ?? ""
+      ).map((finding) => ({ ...finding, text: added.text }))
+    ),
+  ];
+};
+
+/**
+ * A finding's identity across commits: its file and message, and for an added line its text, not
+ * its number, which later lines move.
+ */
+const findingKey = (finding) =>
+  [finding.file, finding.message, finding.text?.trim() ?? ""].join("\t");
+
+/**
+ * The findings that no accepted set covers. Each set is the findings at one commit with a
+ * `Lint-weakened` trailer; a finding counts once per copy, so a second copy of an accepted line
+ * is new.
+ */
+export const unacceptedFindings = (findings, acceptedSets) => {
+  const allowed = new Map();
+  for (const set of acceptedSets) {
+    const counts = new Map();
+    for (const finding of set) {
+      const key = findingKey(finding);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    for (const [key, count] of counts) {
+      allowed.set(key, Math.max(allowed.get(key) ?? 0, count));
+    }
+  }
+  return findings.filter((finding) => {
+    const key = findingKey(finding);
+    const left = allowed.get(key) ?? 0;
+    allowed.set(key, left - 1);
+    return left <= 0;
+  });
 };
 
 /** The `Lint-weakened:` values in one message, as `git interpret-trailers` reads its trailers. */
@@ -450,78 +550,74 @@ export const weakenedReasons = (trailers) =>
     .filter((why) => why !== "");
 
 /**
- * The reasons in the commits between the base and HEAD, and in the message of the commit being
- * made: the `commit-msg` hook names its file in `ORBIS_COMMIT_MSG_FILE`.
+ * The commits between the base and HEAD with a `Lint-weakened` trailer, and the commit being made
+ * when its message has one: the `commit-msg` hook names its file in `ORBIS_COMMIT_MSG_FILE`. A
+ * `rev` of undefined is the working tree.
  */
-const acceptedBy = (base) => {
+const acceptingCommits = (base) => {
   const committed = git([
     "log",
-    "--format=%(trailers:key=Lint-weakened,valueonly)",
+    "--format=%H%x00%(trailers:key=Lint-weakened,valueonly,separator=%x3B )%x1e",
     `${base}..HEAD`,
   ])
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line !== "");
+    .split("\u001E")
+    .map((record) => record.trim().split("\0"))
+    .filter(([, why]) => (why ?? "").trim() !== "")
+    .map(([rev, why]) => ({ rev, why: why.trim() }));
   const pending = process.env.ORBIS_COMMIT_MSG_FILE;
-  if (pending === undefined || pending === "") {
-    return committed;
-  }
-  return [
-    ...committed,
-    ...weakenedReasons(git(["interpret-trailers", "--parse", pending])),
-  ];
+  const reasons =
+    pending === undefined || pending === ""
+      ? []
+      : weakenedReasons(git(["interpret-trailers", "--parse", pending]));
+  return reasons.length === 0
+    ? committed
+    : [...committed, { rev: undefined, why: reasons.join("; ") }];
 };
 
-const main = async () => {
-  const ref = process.env.ORBIS_INTEGRITY_BASE ?? "origin/main";
-  const base = git(["merge-base", ref, "HEAD"]).trim();
-  const { config: loadedBase, findings: baseFindings } =
-    await baseConfigOf(base);
-  const headConfig = await loadConfig(path.join(root, "oxlint.config.ts"));
-  const baseConfig = loadedBase ?? headConfig;
-  const fileLines = (file) => (readHead(file) ?? "").split("\n");
-  const scripts = scriptsAt(base);
-  const findings = [
-    ...baseFindings,
-    ...configFindings(baseConfig, headConfig),
-    ...baselineFindings(
-      jsonAt(showAt(base, baselineFile)),
-      jsonAt(readHead(baselineFile)),
-      enabledRules(baseConfig)
-    ),
-    ...scriptFindings(scripts.before, scripts.head),
-    ...addedLines(
-      git(["diff", "--unified=0", "--no-color", "--no-ext-diff", base])
-    ).flatMap((added) =>
-      lineFindings(
-        added.file,
-        added.line,
-        added.text,
-        fileLines(added.file)[added.line - 2] ?? ""
-      )
-    ),
-  ];
-  console.log(`lint-integrity: compared with ${ref} at ${base.slice(0, 12)}`);
-  if (findings.length === 0) {
-    console.log("lint-integrity: no check is weaker");
-    return 0;
-  }
+const printFindings = (findings, print) => {
   for (const finding of findings) {
     const where =
       finding.line === undefined
         ? finding.file
         : `${finding.file}:${finding.line}`;
-    console.error(`${where}: ${finding.message}`);
+    print(`${where}: ${finding.message}`);
   }
-  const reasons = acceptedBy(base);
-  if (reasons.length > 0) {
-    console.log(
-      `lint-integrity: accepted by Lint-weakened: ${reasons.join("; ")}`
-    );
+};
+
+const main = async () => {
+  const ref = process.env.ORBIS_INTEGRITY_BASE ?? "origin/main";
+  const base = git(["merge-base", ref, "HEAD"]).trim();
+  const baseConfig = await baseConfigOf(base);
+  const findings = await findingsAt(base, baseConfig);
+  console.log(`lint-integrity: compared with ${ref} at ${base.slice(0, 12)}`);
+  if (findings.length === 0) {
+    console.log("lint-integrity: no check is weaker");
     return 0;
   }
+  const accepting = acceptingCommits(base);
+  const acceptedSets = [];
+  for (const { rev } of accepting) {
+    acceptedSets.push(
+      rev === undefined
+        ? findings
+        : // oxlint-disable-next-line no-await-in-loop -- each commit's config loads in turn; a branch holds few trailers
+          await findingsAt(base, baseConfig, rev)
+    );
+  }
+  const open = unacceptedFindings(findings, acceptedSets);
+  const accepted = findings.filter((finding) => !open.includes(finding));
+  if (accepted.length > 0) {
+    printFindings(accepted, console.log);
+    console.log(
+      `lint-integrity: accepted by Lint-weakened: ${accepting.map(({ why }) => why).join("; ")}`
+    );
+  }
+  if (open.length === 0) {
+    return 0;
+  }
+  printFindings(open, console.error);
   console.error(
-    "lint-integrity: fix each finding, or name why in a `Lint-weakened: <why>` commit trailer."
+    "lint-integrity: fix each finding above, or name why in a `Lint-weakened: <why>` trailer on the commit that adds it or a later one. A trailer accepts only the findings present at its commit."
   );
   return 1;
 };
