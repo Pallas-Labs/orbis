@@ -162,10 +162,7 @@ const designTest = (scratch) =>
 // tests, and its lane service imports @orbis/contracts, so the copy on the Mac installs and builds
 // that first. A test that fails on main is skipped by name until its issue closes; remove the skip
 // with the fix.
-const knownFailures = [
-  // PAL-3275: on macOS the player never finishes audio shorter than its service duration.
-  "OrbisTests/StreamingPlaybackTests/testAudioShorterThanItsServiceDurationFinishesOnce",
-];
+const knownFailures = [];
 const appLane = [
   "bun install --frozen-lockfile",
   "bun run --cwd packages/contracts build",
