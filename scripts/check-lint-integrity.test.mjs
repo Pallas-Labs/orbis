@@ -2,6 +2,16 @@
 // way a branch could weaken the checks and expects the finding, or plants a harmless change and
 // expects none.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, test } from "node:test";
 
 import {
@@ -254,5 +264,157 @@ describe("weakenedReasons", () => {
       ["vendored plugin", "pin move"]
     );
     assert.deepEqual(weakenedReasons("Lint-weakened:\n"), []);
+  });
+});
+
+const config = (rules, ignorePatterns = []) =>
+  `export default ${JSON.stringify({ ignorePatterns, rules })};\n`;
+
+// PAL-3301: a trailer accepts only the findings present at the commit that carries it. Each case
+// builds a repository whose `main` holds a small config, commits a branch on it, and runs the
+// script there with Bun, as the hooks do.
+describe("Lint-weakened trailers", () => {
+  const script = path.join(import.meta.dirname, "check-lint-integrity.mjs");
+  // The copy runs from the scripts folder of the temporary repository, as this one does here.
+  const copied = path.join("scripts", path.basename(script));
+  // The `commit-msg` hook runs this test with Git's own variables set; the repository must not
+  // see them, nor the hook's message file.
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([key]) =>
+        !key.startsWith("GIT_") &&
+        key !== "ORBIS_COMMIT_MSG_FILE" &&
+        key !== "ORBIS_INTEGRITY_BASE"
+    )
+  );
+
+  const repo = () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "lint-integrity-"));
+    const git = (...args) => {
+      const result = spawnSync(
+        "git",
+        [
+          "-c",
+          "core.hooksPath=/dev/null",
+          "-c",
+          "commit.gpgsign=false",
+          "-c",
+          "user.name=Test",
+          "-c",
+          "user.email=test@example.test",
+          ...args,
+        ],
+        { cwd: dir, encoding: "utf-8", env }
+      );
+      assert.equal(result.status, 0, result.stderr);
+    };
+    const write = (file, text) => {
+      mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      writeFileSync(path.join(dir, file), text);
+    };
+    const commit = (message, files) => {
+      for (const [file, text] of Object.entries(files)) {
+        write(file, text);
+      }
+      git("add", "-A");
+      git("commit", "-q", "-m", message);
+    };
+    git("init", "-q", "-b", "main");
+    write(copied, readFileSync(script, "utf-8"));
+    commit("base", {
+      "oxlint.config.ts": config({ curly: "error", eqeqeq: "error" }),
+    });
+    git("switch", "-q", "-c", "branch");
+    const run = (extraEnv = {}) =>
+      spawnSync("bun", [copied], {
+        cwd: dir,
+        encoding: "utf-8",
+        env: { ...env, ORBIS_INTEGRITY_BASE: "main", ...extraEnv },
+      });
+    return { commit, dir, run, write };
+  };
+
+  const suppression = "// oxlint-disable-next-line curly\nif (a) b();\n";
+
+  test("fails a finding added after the commit that carries the trailer", () => {
+    const { commit, dir, run } = repo();
+    try {
+      commit("vendor\n\nLint-weakened: vendored code", {
+        "oxlint.config.ts": config({ curly: "error", eqeqeq: "error" }, [
+          "vendor/**",
+        ]),
+      });
+      commit("relax", {
+        "oxlint.config.ts": config({ curly: "error", eqeqeq: "off" }, [
+          "vendor/**",
+        ]),
+      });
+      const result = run();
+      assert.equal(result.status, 1, result.stdout + result.stderr);
+      assert.match(result.stderr, /eqeqeq drops from 2 to 0/u);
+      assert.doesNotMatch(result.stderr, /ignorePatterns adds vendor/u);
+    } finally {
+      rmSync(dir, { force: true, recursive: true });
+    }
+  });
+
+  test("passes when a trailer comes on or after each finding", () => {
+    const { commit, dir, run } = repo();
+    try {
+      commit("vendor", {
+        "oxlint.config.ts": config({ curly: "error", eqeqeq: "error" }, [
+          "vendor/**",
+        ]),
+      });
+      commit("relax\n\nLint-weakened: vendored code and a legacy module", {
+        "oxlint.config.ts": config({ curly: "error", eqeqeq: "off" }, [
+          "vendor/**",
+        ]),
+      });
+      const result = run();
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+    } finally {
+      rmSync(dir, { force: true, recursive: true });
+    }
+  });
+
+  test("keeps an accepted suppression accepted when later lines move it", () => {
+    const { commit, dir, run } = repo();
+    try {
+      commit("suppress\n\nLint-weakened: generated code", {
+        "a.ts": suppression,
+      });
+      commit("move", { "a.ts": `const a = 1;\n${suppression}` });
+      assert.equal(run().status, 0);
+      commit("again", { "a.ts": `const a = 1;\n${suppression}${suppression}` });
+      const result = run();
+      assert.equal(result.status, 1, result.stdout + result.stderr);
+      assert.match(result.stderr, /a\.ts:4: oxlint-disable-next-line/u);
+    } finally {
+      rmSync(dir, { force: true, recursive: true });
+    }
+  });
+
+  test("passes the findings of the working tree when the commit being made carries a trailer", () => {
+    const { commit, dir, run, write } = repo();
+    try {
+      commit("vendor\n\nLint-weakened: vendored code", {
+        "oxlint.config.ts": config({ curly: "error", eqeqeq: "error" }, [
+          "vendor/**",
+        ]),
+      });
+      write(
+        "oxlint.config.ts",
+        config({ curly: "error", eqeqeq: "off" }, ["vendor/**"])
+      );
+      assert.equal(run().status, 1);
+      write("message", "relax\n\nLint-weakened: legacy module\n");
+      const result = run({
+        ORBIS_COMMIT_MSG_FILE: path.join(dir, "message"),
+      });
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+    } finally {
+      rmSync(dir, { force: true, recursive: true });
+    }
   });
 });
