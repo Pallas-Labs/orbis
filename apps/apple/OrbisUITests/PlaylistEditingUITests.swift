@@ -107,7 +107,15 @@ final class PlaylistEditingUITests: PlaylistJourney {
     XCTAssertTrue(
       handles.element(boundBy: 2).waitForExistence(timeout: 10),
       "editing must offer a reorder handle on each member\n\(app.debugDescription)")
-    handles.element(boundBy: 2).press(forDuration: 0.6, thenDragTo: handles.element(boundBy: 0))
+    // The List puts the dragged row at index 0 only once its centre passes the first row's
+    // centre. A drop on the first handle's centre sits on that line, so it lands at index 0 or 1.
+    // Dropping at the handle's top edge, slowly and with a hold, clears the line on a busy
+    // simulator too.
+    let centre = CGVector(dx: 0.5, dy: 0.5)
+    handles.element(boundBy: 2).coordinate(withNormalizedOffset: centre).press(
+      forDuration: 0.6,
+      thenDragTo: handles.element(boundBy: 0).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)),
+      withVelocity: .slow, thenHoldForDuration: 0.5)
     let moved = [third.id, first.id, second.id]
     let afterMove = try storedOrder(of: playlist.id, in: service, becomes: moved)
     steps.append(["step": "move third to top", "expected": moved, "stored": afterMove])
