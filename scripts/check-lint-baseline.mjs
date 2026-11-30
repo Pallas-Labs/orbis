@@ -90,8 +90,12 @@ const lintHits = () => {
   }));
 };
 
+// Writes the list in the repo's format, so `bun run format:check` passes on it unchanged.
 const write = (baseline) => {
   writeFileSync(baselinePath, `${JSON.stringify(baseline, null, 2)}\n`);
+  spawnSync(path.join(root, "node_modules/.bin/oxfmt"), [baselinePath], {
+    cwd: root,
+  });
 };
 
 const main = () => {

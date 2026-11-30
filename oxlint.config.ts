@@ -73,6 +73,9 @@ export default defineConfig({
       rules: {
         "ai-guard/no-placeholder-implementation": "error",
         "ai-guard/no-silent-fallback": "error",
+        // Production code that returns a canned result under a test runner. The factory scopes it to
+        // test files, where it never fires (PAL-3243).
+        "ai-guard/no-test-env-branch": "error",
         "anti-slop-effect/no-ordie-in-service-construction": "error",
         "anti-slop-effect/no-unbounded-retry": "error",
         "anti-slop-effect/stream-large-files": "error",
@@ -100,7 +103,6 @@ export default defineConfig({
       rules: {
         "ai-guard/no-assertionless-test": "error",
         "ai-guard/no-tautological-assertion": "error",
-        "ai-guard/no-test-env-branch": "error",
         "enfect/avoid-expect-in-if": "error",
         "landmines/no-flake-masking": "error",
         "landmines/no-unsignaled-poll": "error",

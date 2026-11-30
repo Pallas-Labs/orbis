@@ -4,7 +4,7 @@ Before locating a subsystem or choosing a verification lane, read the source and
 
 ## The fence
 
-`bun install` installs lefthook hooks: each commit runs `bun run check`, and each push runs the bounded-read ratchet. Never use `--no-verify` or another way to skip a hook; `scripts/agent-guard.mjs` refuses them. When a hook fails, fix the failure or report it. Every lint or Effect diagnostic override names its rule and ends with ` -- <reason>`. [The fence](docs/development.md#the-fence) lists each check.
+`bun install` installs lefthook hooks: each commit runs `bun run check`, and each push runs the bounded-read ratchet and the lint integrity check. The integrity check fails a branch that turns a lint rule off, adds a lint ignore or a baseline file for a rule that already ran, or drops a check step. When a weakening is deliberate, name why in a `Lint-weakened: <why>` commit trailer. A new lint rule gets a fixture in `scripts/cherry-picked-rules.test.mjs`, and its existing hits go to `scripts/lint-rules.baseline.json` with `node scripts/check-lint-baseline.mjs --seed <rule>`. Never use `--no-verify` or another way to skip a hook; `scripts/agent-guard.mjs` refuses them. When a hook fails, fix the failure or report it. Every lint or Effect diagnostic override names its rule and ends with ` -- <reason>`. [The fence](docs/development.md#the-fence) lists each check.
 
 ## Effect Best Practices
 

@@ -14,7 +14,7 @@
     "test:scripts": "node --test scripts/smoke-cobalt.test.mjs scripts/design-tokens.test.mjs scripts/local-ci.test.mjs scripts/cherry-picked-rules.test.mjs scripts/check-lint-integrity.test.mjs",
     "smoke:cobalt": "node scripts/smoke-cobalt.mjs",
     "test:cobalt": "node --test scripts/smoke-cobalt.test.mjs",
-    "prepare": "effect-tsgo patch --typescript --oxlint --tsrs && if git rev-parse --git-dir >/dev/null 2>&1; then lefthook install; fi",
+    "prepare": "effect-tsgo patch --typescript --oxlint --tsrs --skip-missing && if git rev-parse --git-dir >/dev/null 2>&1; then lefthook install; fi",
     "format": "ultracite fix",
     "format:check": "oxfmt --check .",
     "lint": "oxlint --deny-warnings .",
