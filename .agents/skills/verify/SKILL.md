@@ -37,9 +37,9 @@ Read-only. One `PASS` or `FAIL` line each for: a clean tree, HEAD on a remote br
 `gate` runs `doctor`, then `bun run ci`:
 
 - Linux lane, here: `bun install --frozen-lockfile`, Playwright's Chromium, `bun run check` (Oxlint with the fence rules, oxfmt, design tokens, `flags:check`, the bounded-read ratchet, the fence tests, tsgo, tests, Effect diagnostics, React Doctor's task), then React Doctor on `apps/web` against `origin/main`.
-- macOS lane, at the same time: `bun run native:format` and `swift test` for `OrbisDesign`, through `factory lease run --needs xcode` (Cortex or the MacBook). The lease can wait for a free Xcode slot; let it wait. When the diff from the merge base with `origin/main` changes nothing under `apps/apple/`, `package.json` or `scripts/local-ci.mjs`, the run skips this lane, takes no lease, and both statuses read `macOS checks skipped`.
+- macOS lane, at the same time: `bun run native:format` and `swift test` for `OrbisDesign`, through `factory lease run --needs xcode` (Cortex or the MacBook). The lease can wait for a free Xcode slot; let it wait. When the diff reaches `apps/apple/` or the lane scripts, the same lease also builds the app and runs `OrbisTests` with `node scripts/native-lanes.mjs --unit --macos --unsigned`. When the diff from the merge base with `origin/main` changes nothing under `apps/apple/`, `package.json`, `scripts/local-ci.mjs` or `scripts/native-lanes.mjs`, the run skips this lane, takes no lease, and both statuses read `macOS checks skipped`.
 
-The run takes about 10 minutes when the Mac slot is free. Run it in the background and wait on it; do not start a second copy on the same checkout.
+The run takes about 4 to 10 minutes when the Mac slot is free; the app build and `OrbisTests` took 225 s of a warm run (PAL-3270). Run it in the background and wait on it; do not start a second copy on the same checkout.
 
 ## Evidence
 

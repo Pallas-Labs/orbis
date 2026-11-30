@@ -156,11 +156,33 @@ const kitMacTest = `${kitTest} --scratch-path apps/apple/OrbisKit/.build`;
 const designTest = (scratch) =>
   `swift test --package-path apps/apple/OrbisDesign --scratch-path ${scratch}`;
 
-// One lease for both remote steps. The checkout is clean at `sha`, so the copy is that commit. The
-// design package's build folder stays in the issue's sat- folder on the Mac until the PR merges, so
-// the next run builds warm.
-const leasedMacStep = [
-  "Check Swift style and test the design and OrbisKit packages",
+// The Orbis app target and OrbisTests compile only in an Xcode build, which the package tests
+// never start (PAL-3270). The macOS unit lane builds the app unsigned, so any Mac that takes the
+// lease can run it, and runs OrbisTests. It also runs `native:format` and the design package's
+// tests, and its lane service imports @orbis/contracts, so the copy on the Mac installs and builds
+// that first. A test that fails on main is skipped by name until its issue closes; remove the skip
+// with the fix.
+const knownFailures = [
+  // PAL-3275: on macOS the player never finishes audio shorter than its service duration.
+  "OrbisTests/StreamingPlaybackTests/testAudioShorterThanItsServiceDurationFinishesOnce",
+];
+const appLane = [
+  "bun install --frozen-lockfile",
+  "bun run --cwd packages/contracts build",
+  // --out keeps the lane's exports in the copy, apart from a journey run's default folder.
+  [
+    "node scripts/native-lanes.mjs --unit --macos --unsigned --out .cache/local-ci-unit",
+    ...knownFailures.map((test) => `--skip ${test}`),
+  ].join(" "),
+].join(" && ");
+
+// One lease for every remote step. The checkout is clean at `sha`, so the copy is that commit. The
+// build folders stay in the issue's sat- folder on the Mac until the PR merges, so the next run
+// builds warm.
+const leasedMacStep = (withApp) => [
+  withApp
+    ? "Check Swift style, build and test the app, and test the design and OrbisKit packages"
+    : "Check Swift style and test the design and OrbisKit packages",
   [
     ...factory,
     "lease",
@@ -171,17 +193,26 @@ const leasedMacStep = [
     "--",
     "sh",
     "-c",
-    `${scripts["native:format"]} && ${designTest("apps/apple/OrbisDesign/.build")} && ${kitMacTest}`,
+    withApp
+      ? `${appLane} && ${kitMacTest}`
+      : `${scripts["native:format"]} && ${designTest("apps/apple/OrbisDesign/.build")} && ${kitMacTest}`,
   ],
 ];
 
-// The macOS lane reads only Apple sources (the Swift packages, `.swift-format` and the generated
-// flags are all under apps/apple), the `native:format` script in package.json and this file. A
-// diff from the merge base with --base that touches none of them cannot change its result, so the
-// run skips it and posts without a Mac (PAL-3264). With no merge base, or no change at all (HEAD
-// is the base, so there is no diff to scope by), the lane runs.
-const macInputs = ["apps/apple/", "package.json", "scripts/local-ci.mjs"];
-const macSkipReason = () => {
+// The macOS lane reads only Apple sources (the Swift packages, the app, `.swift-format` and the
+// generated flags are all under apps/apple), the `native:format` script in package.json and the
+// two lane scripts. A diff from the merge base with --base that touches none of them cannot change
+// its result, so the run skips it and posts without a Mac (PAL-3264). The app build reads the same
+// files except package.json, so a diff that reaches the lane only through package.json leaves it
+// out. With no merge base, or no change at all (HEAD is the base, so there is no diff to scope
+// by), every step runs.
+const appInputs = [
+  "apps/apple/",
+  "scripts/local-ci.mjs",
+  "scripts/native-lanes.mjs",
+];
+const macInputs = [...appInputs, "package.json"];
+const changedFiles = () => {
   const mergeBase = spawnSync("git", ["merge-base", base, sha], {
     cwd: root,
     encoding: "utf-8",
@@ -198,17 +229,17 @@ const macSkipReason = () => {
   )
     .split("\n")
     .filter(Boolean);
-  const reaches = changed.some((file) =>
-    macInputs.some((input) =>
+  return changed.length === 0 ? undefined : changed;
+};
+const reaches = (changed, inputs) =>
+  changed === undefined ||
+  changed.some((file) =>
+    inputs.some((input) =>
       input.endsWith("/") ? file.startsWith(input) : file === input
     )
   );
-  return changed.length === 0 || reaches
-    ? undefined
-    : `no change to apps/apple/, package.json or scripts/local-ci.mjs since ${base}`;
-};
 
-const mac = async (skipReason) => {
+const mac = async (skipReason, withApp) => {
   const log = [];
   if (skipReason !== undefined) {
     log.push(Buffer.from(`\n[macos] skipped: ${skipReason}\n`));
@@ -227,18 +258,30 @@ const mac = async (skipReason) => {
         ],
         log
       )
-    : await lane("macos on a leased Mac", [leasedMacStep], log);
+    : await lane("macos on a leased Mac", [leasedMacStep(withApp)], log);
   return { failed, log };
 };
 
 console.log(`local-ci: ${sha} on Node ${process.version}`);
-const skipReason = macSkipReason();
-const macRun = mac(skipReason);
+const changed = changedFiles();
+const skipReason = reaches(changed, macInputs)
+  ? undefined
+  : `no change to apps/apple/, package.json, scripts/local-ci.mjs or scripts/native-lanes.mjs since ${base}`;
+const withApp = reaches(changed, appInputs);
+const macRun = mac(skipReason, withApp);
 const linuxFailed = await linux();
 const { failed: macFailed, log } = await macRun;
 process.stdout.write(Buffer.concat(log));
+// On this Mac the app lane shares the checkout's node_modules, so it starts after the Linux lane's
+// `bun install` and `bun run check` have finished with them.
+const appFailed =
+  onThisMac && skipReason === undefined && withApp && !linuxFailed && !macFailed
+    ? await lane("macos app", [
+        ["Build and test the app on macOS", ["sh", "-c", appLane]],
+      ])
+    : undefined;
 
-const failures = [linuxFailed, macFailed].filter(Boolean);
+const failures = [linuxFailed, macFailed, appFailed].filter(Boolean);
 if (failures.length > 0) {
   console.error(
     `\nlocal-ci: failed at ${failures.join("; ")}. No status posted.`

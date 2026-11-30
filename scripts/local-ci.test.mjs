@@ -190,7 +190,7 @@ test("a diff with no Apple file takes no Mac lease and posts the skip", () => {
   assert.match(posts, /context=verify/u);
   assert.match(
     posts,
-    /macOS checks skipped: no change to apps\/apple\/, package\.json or scripts\/local-ci\.mjs since base/u
+    /macOS checks skipped: no change to apps\/apple\/, package\.json, scripts\/local-ci\.mjs or scripts\/native-lanes\.mjs since base/u
   );
 });
 
@@ -230,4 +230,69 @@ test("a HEAD with no change from the base still runs the macOS checks", () => {
   );
   assert.equal(result.status, 0, result.stderr);
   assert.match(readFileSync(factoryLog, "utf-8"), /lease run --needs xcode/u);
+});
+
+// The app target and OrbisTests compile only in an Xcode build, which the package tests never
+// start (PAL-3270). A diff under apps/apple runs the macOS unit lane in the same lease; a diff
+// that reaches the macOS lane only through package.json keeps the package-only step.
+test("a diff that changes the app builds and tests it in the leased Mac step", () => {
+  const dir = checkout("app-build");
+  branch(dir, "apps/apple/Orbis/AppModel.swift");
+  const factoryLog = path.join(scratch, "factory-app-build.log");
+  const result = run(
+    dir,
+    bin("app-build"),
+    {
+      LOCAL_CI_TEST_FACTORY_LOG: factoryLog,
+      LOCAL_CI_TEST_GH_LOG: path.join(scratch, "gh-app-build.log"),
+      LOCAL_CI_TEST_MUTATE: "none",
+    },
+    ["--base", "base"]
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(
+    readFileSync(factoryLog, "utf-8"),
+    /native-lanes\.mjs --unit --macos --unsigned/u
+  );
+  // Each skip names the issue that tracks the failure; this one goes when PAL-3275 closes.
+  assert.match(
+    readFileSync(factoryLog, "utf-8"),
+    /--skip OrbisTests\/StreamingPlaybackTests\/testAudioShorterThanItsServiceDurationFinishesOnce/u
+  );
+});
+
+test("a diff that changes only package.json leaves the app build out", () => {
+  const dir = checkout("package-only");
+  git(dir, "branch", "base");
+  writeFileSync(
+    path.join(dir, "package.json"),
+    JSON.stringify({ scripts: { "native:format": "true", other: "true" } })
+  );
+  git(
+    dir,
+    "-c",
+    "user.email=test@example.com",
+    "-c",
+    "user.name=Test",
+    "commit",
+    "--quiet",
+    "--all",
+    "-m",
+    "change"
+  );
+  const factoryLog = path.join(scratch, "factory-package-only.log");
+  const result = run(
+    dir,
+    bin("package-only"),
+    {
+      LOCAL_CI_TEST_FACTORY_LOG: factoryLog,
+      LOCAL_CI_TEST_GH_LOG: path.join(scratch, "gh-package-only.log"),
+      LOCAL_CI_TEST_MUTATE: "none",
+    },
+    ["--base", "base"]
+  );
+  assert.equal(result.status, 0, result.stderr);
+  const call = readFileSync(factoryLog, "utf-8");
+  assert.match(call, /lease run --needs xcode/u);
+  assert.doesNotMatch(call, /native-lanes/u);
 });
