@@ -1357,7 +1357,7 @@ final class AppModel {
 
   private func attachTracklist(to set: SavedSet) {
     audioPlayer.setCues(tracklists[set.id]?.cues ?? [])
-    if set.tracklistState != .none,
+    if followsTracklist(set),
       tracklists[set.id] == nil || tracklists[set.id]?.state == .pending
     {
       startTracklistLoad(set.id)
@@ -1372,6 +1372,13 @@ final class AppModel {
   /// The screens waiting in `loadTracklist`, by Set. A pending Tracklist is read again only while
   /// one of them is still open, or while its Set is in the player, which shows the Cues.
   @ObservationIgnored private var tracklistReaders: [String: Set<UUID>] = [:]
+
+  /// Whether a screen reads the Set's Tracklist: not when the service found none. The model's
+  /// answer comes before the Library's, so a screen follows the run that Find Tracklist starts on
+  /// a Set the Library still lists with none (PAL-3282).
+  func followsTracklist(_ set: SavedSet) -> Bool {
+    (tracklists[set.id]?.state ?? set.tracklistState) != .none
+  }
 
   /// Reads a Set's Tracklist, and keeps reading a pending one while the caller waits. A screen
   /// calls this from its `.task`, so closing the screen ends its part in the poll. A closed
@@ -2042,7 +2049,7 @@ final class AppModel {
     openedSetId = id
     // Asked for at the tap rather than when the page appears, so the Tracklist is usually in
     // before the page finishes zooming open, instead of pushing the page down once it lands.
-    if let set = savedSet(id), set.tracklistState != .none {
+    if let set = savedSet(id), followsTracklist(set) {
       startTracklistLoad(id)
     }
   }

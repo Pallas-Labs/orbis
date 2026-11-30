@@ -21,7 +21,7 @@ struct SetDetailScreen: View {
             if set.source == .appleMusic { await model.checkAppleMusicAccess() }
           }
           .task(id: model.tracklistRead(setId)) {
-            if set.tracklistState != .none { await model.loadTracklist(setId) }
+            if model.followsTracklist(set) { await model.loadTracklist(setId) }
           }
           // Keyed on whether the Set is downloading, so a download asked for on this page is
           // followed from the moment the service accepts it, and moving from queued to downloading

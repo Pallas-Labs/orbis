@@ -185,4 +185,39 @@ final class SetPageV2UITests: LibraryJourney {
       app.staticTexts["detail-error"].waitForExistence(timeout: 5),
       "asking for the Tracklist must not fail\n\(app.debugDescription)")
   }
+
+  /// PAL-3282: Find Tracklist on a Set with none must follow the run until it ends. The page
+  /// once read the pending answer a single time and stopped, so a Tracklist Versos found a few
+  /// seconds later never showed.
+  func testFindTracklistShowsTheTracklistWhenTheRunEnds() throws {
+    try skipUnlessPhone()
+    let service = try LaneService()
+    let set = try service.saveReadySet(
+      title: "", url: "https://www.youtube.com/watch?v=laneSetPg04")
+    addTeardownBlock { try? service.removeSet(set.id) }
+    try service.seedNoTracklist(set.id)
+
+    let app = try launchWithFlagsOn()
+    openSet(set.id, in: app)
+    app.buttons["detail-actions"].tap()
+    let find = app.buttons["detail-find-tracklist"]
+    XCTAssertTrue(find.waitForExistence(timeout: 5), "More must offer Find Tracklist")
+
+    // The run holds its lease, as one does while Versos scans, so Find Tracklist answers pending.
+    try service.holdTracklistRun(set.id)
+    find.tap()
+    XCTAssertTrue(
+      app.descendants(matching: .any)["tracklist-pending"].waitForExistence(timeout: 10),
+      "the page must say it is finding the Tracklist\n\(app.debugDescription)")
+    capture("set-page-v2-07-finding-tracklist")
+
+    // The run ends with Cues. The open page shows them without being opened again. The app reads
+    // a pending Tracklist again at most 30 s apart.
+    try service.seedTracklist(set.id)
+    let firstCue = app.descendants(matching: .any)["cue-0"]
+    XCTAssertTrue(
+      firstCue.waitForExistence(timeout: 45),
+      "the page must show the Tracklist the run found\n\(app.debugDescription)")
+    capture("set-page-v2-08-found-tracklist")
+  }
 }

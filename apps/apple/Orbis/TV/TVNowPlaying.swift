@@ -73,7 +73,7 @@ import OrbisKit
       }
       .padding(.top, 24)
       .task(id: model.tracklistRead(set.id)) {
-        if set.tracklistState != .none { await model.loadTracklist(set.id) }
+        if model.followsTracklist(set) { await model.loadTracklist(set.id) }
       }
     }
 

@@ -126,12 +126,14 @@ const LANE_PLAYLIST = {
  * Videos the Data API knows that no lane playlist holds, so a journey can save a Set with a
  * creator without colliding with an import. The Set page journey (PAL-2060) saves the first two,
  * by one creator, and the third, whose creator has one Set. The first has landscape artwork, as
- * most Sets do, and the third portrait artwork (PAL-2293); the fixture serves both.
+ * most Sets do, and the third portrait artwork (PAL-2293); the fixture serves both. The Find
+ * Tracklist journey (PAL-3282) saves the fourth.
  */
 const LANE_VIDEOS = [
   ["laneSetPg01", "Sunrise Session", "Kai Moreno", "landscape.png"],
   ["laneSetPg02", "Night Drive", "Kai Moreno"],
   ["laneSetPg03", "Solo Hour", "Lone Creator", "portrait.png"],
+  ["laneSetPg04", "Found Hour", "Quiet Creator"],
 ] as const;
 const LANE_ART = "/lane-art/";
 /** The fixture's own address, known once it listens; it serves the lane's artwork. */
