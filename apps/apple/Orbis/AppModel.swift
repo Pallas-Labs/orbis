@@ -658,6 +658,7 @@ final class AppModel {
     do {
       let sets = try await client.library(playlistId: selectedPlaylistId)
       guard generation == libraryGeneration, !Task.isCancelled else { return }
+      forgetNoneTheLibraryContradicts(sets)
       library = .loaded(sets)
       reloadsAfterCancellation = 0
       if openedLink?.state == .opening { await readOpenedLink() }
@@ -1380,6 +1381,16 @@ final class AppModel {
     (tracklists[set.id]?.state ?? set.tracklistState) != .none
   }
 
+  /// Forgets each none the model holds for a Set the Library now lists with a Tracklist, as when
+  /// another device found one later. The Library's answer then decides, so the screens read the
+  /// Tracklist again (PAL-3292).
+  private func forgetNoneTheLibraryContradicts(_ sets: [SavedSet]) {
+    for set in sets
+    where set.tracklistState != .none && tracklists[set.id]?.state == TracklistState.none {
+      tracklists[set.id] = nil
+    }
+  }
+
   /// Reads a Set's Tracklist, and keeps reading a pending one while the caller waits. A screen
   /// calls this from its `.task`, so closing the screen ends its part in the poll. A closed
   /// screen's task still waits for the poll to end, but it no longer keeps the poll going.
@@ -1429,14 +1440,17 @@ final class AppModel {
   }
 
   /// What a screen keys its Tracklist read on. A retry makes a failed Tracklist pending again, and
-  /// the new key starts the screen's read over, so the screen follows it until it is ready.
+  /// the new key starts the screen's read over, so the screen follows it until it is ready. A none
+  /// the Library contradicts is forgotten, and that too starts an open screen's read over.
   struct TracklistRead: Equatable {
     let setId: String
     let pending: Bool
+    let none: Bool
   }
 
   func tracklistRead(_ id: String) -> TracklistRead {
-    TracklistRead(setId: id, pending: tracklists[id]?.state == .pending)
+    let state = tracklists[id]?.state
+    return TracklistRead(setId: id, pending: state == .pending, none: state == TracklistState.none)
   }
 
   private func pollTracklist(_ id: String) async {
@@ -1766,6 +1780,7 @@ final class AppModel {
     // A Set changed here while the read was out, and the read may be older than the change:
     // read again rather than put the old title or Tags back on screen.
     guard edits == libraryEdits else { return await refreshLibraryQuietly() }
+    forgetNoneTheLibraryContradicts(sets)
     // The same list again wakes every screen that shows the library for nothing.
     if case .loaded(let current) = library, current == sets { return }
     library = .loaded(sets)
