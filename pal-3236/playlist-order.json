@@ -1,0 +1,33 @@
+{
+  "journey" : "playlist-order",
+  "steps" : [
+    {
+      "expected" : [
+        "6c7301bf-d6af-4902-8bd7-64b42ab54e9d",
+        "e28cbfb0-0f05-4106-aba7-866d60f20b70",
+        "10dc4f7a-b349-48ab-bc10-e2aa7a44e6c3"
+      ],
+      "step" : "move third to top",
+      "stored" : [
+        "6c7301bf-d6af-4902-8bd7-64b42ab54e9d",
+        "e28cbfb0-0f05-4106-aba7-866d60f20b70",
+        "10dc4f7a-b349-48ab-bc10-e2aa7a44e6c3"
+      ]
+    },
+    {
+      "expected" : [
+        "6c7301bf-d6af-4902-8bd7-64b42ab54e9d",
+        "10dc4f7a-b349-48ab-bc10-e2aa7a44e6c3"
+      ],
+      "step" : "remove first",
+      "stored" : [
+        "6c7301bf-d6af-4902-8bd7-64b42ab54e9d",
+        "10dc4f7a-b349-48ab-bc10-e2aa7a44e6c3"
+      ]
+    },
+    {
+      "step" : "removed Set stays in the Library",
+      "stored" : true
+    }
+  ]
+}
