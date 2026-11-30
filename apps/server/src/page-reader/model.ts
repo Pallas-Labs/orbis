@@ -35,7 +35,7 @@ Each comment block reads "<author> at <m:ss or h:mm:ss> · Posted ..." then the 
   tracklist: `You read the text of a 1001Tracklists tracklist page. Return JSON only:
 {"kind":"tracklist","title":string|null,"cues":[{"position":number,"startSeconds":number|null,"artist":string,"title":string,"appleMusicId":null,"artworkUrl":null}]}
 One cue per numbered primary track, in order, position from 0. Skip mashup component rows (indented "w/" rows) and rows that are only "ID - ID".
-"startSeconds" comes from the cue time beside the track (m:ss or h:mm:ss); null when absent. Split "Artist - Title" at the first " - ". Keep remix text in the title.`,
+Each row starts "cue=<seconds>" (or "cue=none"): use that number as "startSeconds", or null for none. Rows starting "w/" are mashup components: skip them. Split "Artist - Title" at the first " - ". Keep remix text in the title.`,
 };
 
 const ChatResponse = Schema.Struct({

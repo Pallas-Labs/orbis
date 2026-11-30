@@ -47,9 +47,13 @@ const gradeTracklist = (
   const named = cues.map((cue) => normal(`${cue.artist} - ${cue.title}`));
   const found = (track: string | null) =>
     named.some((cue) => cue.includes(normal(track).slice(0, 25)));
-  return found(evidence.firstTrack) && found(evidence.lastTrack)
-    ? null
-    : "first or last track missing";
+  if (!(found(evidence.firstTrack) && found(evidence.lastTrack))) {
+    return "first or last track missing";
+  }
+  const timed = cues.filter((cue) => cue.startSeconds !== null).length;
+  return timed < Math.floor(evidence.timedRows * 0.9)
+    ? `cue times ${timed} of ${evidence.timedRows}`
+    : null;
 };
 
 /** Same page, two readers: does the model agree with the fixed selectors? */

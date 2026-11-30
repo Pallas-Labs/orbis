@@ -18,6 +18,7 @@ const PageEvidenceSchema = Schema.Struct({
   description: Schema.NullOr(Schema.String),
   firstTrack: Schema.NullOr(Schema.String),
   lastTrack: Schema.NullOr(Schema.String),
+  timedRows: Schema.Finite,
   trackRows: Schema.Finite,
 });
 
@@ -71,7 +72,14 @@ const pageScript = `(() => {
     return meta('name') ?? row.querySelector('.trackValue')?.textContent?.trim() ?? null;
   };
   const sound = (window.__sc_hydration ?? []).find((entry) => entry.hydratable === 'sound')?.data;
-  const main = document.querySelector('#tlTab') ?? document.querySelector('.l-listen-wrapper') ?? document.body;
+  const cueSeconds = (row) => {
+    const value = Number(row.querySelector('input[id$="_cue_seconds"]')?.value ?? Number.NaN);
+    return Number.isInteger(value) && value >= 0 ? value : null;
+  };
+  // Cue times sit in hidden inputs, not in the visible text, so each row carries its own.
+  const main = rows.length
+    ? { innerText: Array.from(document.querySelectorAll('#tlTab .tlpItem')).map((row) => (row.classList.contains('tlpSubTog') ? '  w/ ' : '') + 'cue=' + (cueSeconds(row) ?? 'none') + ' | ' + row.innerText.replace(/\\s+/g, ' ').trim()).join('\\n') }
+    : document.querySelector('.l-listen-wrapper') ?? document.body;
   const comments = Array.from(document.querySelectorAll('.commentItem')).map((item) => item.innerText).join('\\n---\\n');
   return JSON.stringify({
     title: document.title,
@@ -80,6 +88,7 @@ const pageScript = `(() => {
     evidence: {
       challenge,
       trackRows: rows.length,
+      timedRows: rows.filter((row) => cueSeconds(row) !== null).length,
       firstTrack: rows.length ? trackName(rows[0]) : null,
       lastTrack: rows.length ? trackName(rows[rows.length - 1]) : null,
       description: sound ? (sound.description ?? '') : null,
