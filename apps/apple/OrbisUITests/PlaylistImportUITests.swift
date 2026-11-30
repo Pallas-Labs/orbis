@@ -2,7 +2,8 @@ import XCTest
 
 /// Importing a YouTube playlist from the Add Set sheet. The lane's service reads it from the fake
 /// Data API in `scripts/fixture.ts`: 60 entries over two pages, one of which YouTube no longer
-/// serves. The second page answers late, so the import is seen part-way.
+/// serves. Each import journey holds the second page until it has seen the import part-way, so
+/// no step races the import.
 final class PlaylistImportUITests: PlaylistJourney {
   private static let laneMix = "https://music.youtube.com/playlist?list=PLorbisLaneMix"
   private static let laneMixTitles =
@@ -13,6 +14,7 @@ final class PlaylistImportUITests: PlaylistJourney {
   func testPastingAPlaylistImportsItAndOpensIt() throws {
     let service = try LaneService()
     let before = Set(try service.playlists().map(\.id))
+    try holdPage(of: service)
     let app = launchOrbis(address: service.address, token: service.token)
 
     submit(Self.laneMix, in: app)
@@ -23,6 +25,7 @@ final class PlaylistImportUITests: PlaylistJourney {
       "a running import must count the playlist's entries\n\(app.debugDescription)")
     capture("import-02-progress")
     let progressLabel = progress.label
+    let hold = try service.releasePlaylistPage()
 
     let summary = app.descendants(matching: .any)["import-summary"]
     XCTAssertTrue(
@@ -59,7 +62,7 @@ final class PlaylistImportUITests: PlaylistJourney {
     try record(
       "playlist-import",
       [
-        ["step": "progress", "label": progressLabel],
+        ["step": "progress", "label": progressLabel, "heldReads": hold.heldReads],
         ["step": "summary", "label": summaryLabel, "skippedNote": skippedLabel],
         [
           "step": "stored", "playlist": created.name, "count": stored.count,
@@ -86,7 +89,9 @@ final class PlaylistImportUITests: PlaylistJourney {
   /// leaves the import running: its Playlist shows the progress, and the sheet shows the summary
   /// when it opens again.
   func testImportPlaylistFromThePlaylistsScreen() throws {
-    let app = try launch()
+    let service = try LaneService()
+    try holdPage(of: service)
+    let app = launchOrbis(address: service.address, token: service.token)
     openPlaylists(in: app)
     let entry = app.buttons["playlist-import"]
     XCTAssertTrue(entry.waitForExistence(timeout: 30), "Playlists must offer Import Playlist\n\(app.debugDescription)")
@@ -95,12 +100,16 @@ final class PlaylistImportUITests: PlaylistJourney {
     XCTAssertTrue(field.waitForExistence(timeout: 15), "Import Playlist must open with the paste field")
     tapAtCentre(of: field, in: app)
     field.typeText(Self.laneMix)
-    app.buttons["Import"].tap()
+    tapImport(in: app)
+    let tapped = Date()
 
     let progress = app.descendants(matching: .any)
       .matching(NSPredicate(format: "label BEGINSWITH %@", Self.midway)).firstMatch
     XCTAssertTrue(
       progress.waitForExistence(timeout: 30), "the sheet must show the import's progress\n\(app.debugDescription)")
+    // Before the hold, the second page came 4 s after the first: this shows how near to that the
+    // app runs on this host.
+    let secondsToProgress = Date().timeIntervalSince(tapped)
     app.buttons["Close"].firstMatch.tap()
     let rowProgress = app.descendants(matching: .any)["playlist-import-progress"]
     XCTAssertTrue(
@@ -108,6 +117,7 @@ final class PlaylistImportUITests: PlaylistJourney {
       "closing the sheet must leave the import running on its Playlist\n\(app.debugDescription)")
     let rowLabel = rowProgress.label
     capture("import-06-row-progress")
+    let hold = try service.releasePlaylistPage()
 
     entry.tap()
     let summary = app.descendants(matching: .any)["import-summary"]
@@ -131,7 +141,10 @@ final class PlaylistImportUITests: PlaylistJourney {
     try record(
       "playlist-import-closed-midway",
       [
-        ["step": "row", "label": rowLabel],
+        [
+          "step": "row", "label": rowLabel, "heldReads": hold.heldReads,
+          "secondsToProgress": (secondsToProgress * 10).rounded() / 10,
+        ],
         ["step": "summary", "label": summaryLabel],
       ])
   }
@@ -145,13 +158,24 @@ final class PlaylistImportUITests: PlaylistJourney {
     XCTAssertTrue(field.waitForExistence(timeout: 15), "Add Set must open with the paste field")
     tapAtCentre(of: field, in: app)
     field.typeText(link)
+    tapImport(in: app, before: { capture("import-01-link") })
+  }
+
+  /// Presses Import once the typed link has turned it on.
+  private func tapImport(in app: XCUIApplication, before: () -> Void = {}) {
     let importButton = app.buttons["Import"]
     let enabled = XCTNSPredicateExpectation(
       predicate: NSPredicate(format: "exists == true AND enabled == true"), object: importButton)
     XCTAssertEqual(
       XCTWaiter.wait(for: [enabled], timeout: 15), .completed,
-      "a playlist link must turn File it into Import\n\(app.debugDescription)")
-    capture("import-01-link")
+      "a playlist link must turn on Import\n\(app.debugDescription)")
+    before()
     importButton.tap()
+  }
+
+  /// Holds the lane playlist's second page for this test, and lets it go when the test ends.
+  private func holdPage(of service: LaneService) throws {
+    try service.holdPlaylistPage()
+    addTeardownBlock { _ = try? service.releasePlaylistPage() }
   }
 }

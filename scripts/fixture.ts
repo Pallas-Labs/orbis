@@ -2,6 +2,8 @@ import { randomBytes } from "node:crypto";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
+import { Schedule } from "effect";
+
 import { createApp } from "../apps/server/src/app.js";
 import { appleMusicReplay } from "../apps/server/src/apple-music-recordings.js";
 import { startFixtureServer } from "../apps/server/src/fixture-server.js";
@@ -77,7 +79,33 @@ const fixtureAudio = fixtureAudioFile ? Bun.file(audioFile) : undefined;
  * single save without provider metadata, as it was before this fake.
  */
 const LANE_PAGE = 50;
-const LANE_SECOND_PAGE_DELAY_MS = 4000;
+/**
+ * A journey that must act while an import runs holds the playlist's second page. A read of that
+ * page waits until the journey lets go, or until the service gives up on it and asks again, so
+ * the import stays part-way for as long as the journey needs and no longer. Without a hold it
+ * runs straight through. `heldReads` counts the reads that waited.
+ */
+const LANE_HOLD = "/lane/playlist-hold";
+interface PageHold {
+  held: boolean;
+  heldReads: number;
+  release: PromiseWithResolvers<boolean>;
+}
+const pageHold: PageHold = {
+  held: false,
+  heldReads: 0,
+  release: Promise.withResolvers<boolean>(),
+};
+/** Ends when the hold is let go, or when the service abandons the read. */
+const heldPage = async (signal: AbortSignal) => {
+  pageHold.heldReads += 1;
+  const abandoned = Promise.withResolvers<boolean>();
+  signal.addEventListener("abort", () => {
+    abandoned.resolve(true);
+  });
+  await Promise.race([pageHold.release.promise, abandoned.promise]);
+  signal.throwIfAborted();
+};
 const LANE_PLAYLIST = {
   entries: [
     ["laneMix0001", "Sunrise on the Pier", "Avery Coast"],
@@ -123,7 +151,7 @@ interface DataApiAnswer {
   readonly nextPageToken?: string | undefined;
 }
 const answer = (body: DataApiAnswer) => Response.json(body);
-const laneYouTube = async (url: string) => {
+const laneYouTube = async (url: string, signal: AbortSignal) => {
   const parsed = new URL(url);
   const resource = parsed.pathname.split("/").at(-1);
   if (resource === "playlists") {
@@ -141,10 +169,8 @@ const laneYouTube = async (url: string) => {
   }
   if (resource === "playlistItems") {
     const start = Number(parsed.searchParams.get("pageToken") ?? "0");
-    if (start > 0) {
-      // A slow second page keeps the import's progress on screen long enough to see. It stays
-      // under the server's five-second provider timeout, past which the page would fail.
-      await Bun.sleep(LANE_SECOND_PAGE_DELAY_MS);
+    if (start > 0 && pageHold.held) {
+      await heldPage(signal);
     }
     const next = start + LANE_PAGE;
     return answer({
@@ -207,10 +233,10 @@ const app = createApp({
   logging: { silent: true },
   metadata: Metadata.layer({
     appleMusic: appleMusic.credentials,
-    fetch: async (url) =>
+    fetch: async (url, signal) =>
       appleMusic.isAppleMusic(url)
         ? appleMusic.answer(url)
-        : await laneYouTube(url),
+        : await laneYouTube(url, signal),
     youTubeApiKey: "lane",
   }),
   playbackDiagnostics: {
@@ -223,7 +249,27 @@ const app = createApp({
       process.env.ORBIS_FIXTURE_SIGNOZ_OTLP_URL ??
       "https://otlp.parthm.me/v1/logs",
   },
+  // The service gives up on a held read after five seconds; the import asks again until the
+  // journey lets the page go.
+  playlistImports: { retry: Schedule.spaced("200 millis") },
 });
+/** POST holds the second page, DELETE lets it go; both answer the hold as it now stands. */
+const holdLanePage = (request: Request) => {
+  if (request.headers.get("authorization") !== `Bearer ${token}`) {
+    return new Response("unauthorized", { status: 401 });
+  }
+  if (request.method === "POST") {
+    pageHold.held = true;
+    pageHold.heldReads = 0;
+    pageHold.release = Promise.withResolvers<boolean>();
+  } else if (request.method === "DELETE") {
+    pageHold.held = false;
+    pageHold.release.resolve(true);
+  } else if (request.method !== "GET") {
+    return new Response("method not allowed", { status: 405 });
+  }
+  return Response.json({ held: pageHold.held, heldReads: pageHold.heldReads });
+};
 const artworkDirectory = path.join(import.meta.dir, "fixtures", "artwork");
 const fixture = startFixtureServer({
   allowedOrigin: process.env.ORBIS_FIXTURE_ORIGIN,
@@ -231,6 +277,9 @@ const fixture = startFixtureServer({
     ...app,
     handler: async (request, ...rest) => {
       const { pathname } = new URL(request.url);
+      if (pathname === LANE_HOLD) {
+        return holdLanePage(request);
+      }
       if (pathname.startsWith(LANE_ART)) {
         const file = Bun.file(
           path.join(artworkDirectory, path.basename(pathname))
