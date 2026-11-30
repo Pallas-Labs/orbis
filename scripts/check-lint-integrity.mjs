@@ -475,7 +475,14 @@ const findingsAt = async (base, baseConfig, rev) => {
             enabledRules(baseConfig.config ?? config)
           ),
         ];
-  const fileLines = (file) => (readAt(rev, file) ?? "").split("\n");
+  // Each file is read once: at a commit, each read is a `git show`.
+  const lines = new Map();
+  const fileLines = (file) => {
+    if (!lines.has(file)) {
+      lines.set(file, (readAt(rev, file) ?? "").split("\n"));
+    }
+    return lines.get(file);
+  };
   const scripts = scriptsAt(base, rev);
   return [
     ...configured,
