@@ -38,5 +38,40 @@
     "apps/server/src/visibility.test.ts",
     "apps/server/src/ytdlp-metadata.test.ts"
   ],
+  "enfect/effect-promise-vs-trypromise": [
+    "apps/api/src/audio.ts",
+    "apps/server/src/app-core.ts",
+    "apps/server/src/canary.ts",
+    "apps/server/src/cobalt.ts",
+    "apps/server/src/media-store.ts",
+    "apps/server/src/ytdlp.ts"
+  ],
+  "enfect/use-clock-service": [
+    "apps/api/src/group.ts",
+    "apps/api/src/node.ts",
+    "apps/api/src/recovery.ts",
+    "apps/server/src/admin.ts",
+    "apps/server/src/app-core.ts",
+    "apps/server/src/apple-music-token.ts",
+    "apps/server/src/approval-requests.ts",
+    "apps/server/src/attempt-limiter.ts",
+    "apps/server/src/audio-analysis.ts",
+    "apps/server/src/audio-node.ts",
+    "apps/server/src/bench-sets.ts",
+    "apps/server/src/canary.ts",
+    "apps/server/src/db/database.ts",
+    "apps/server/src/heavy-rotation.ts",
+    "apps/server/src/identity.ts",
+    "apps/server/src/library.ts",
+    "apps/server/src/playback-diagnostics.ts",
+    "apps/server/src/playlist-importer.ts",
+    "apps/server/src/presence.ts",
+    "apps/server/src/queue.ts",
+    "apps/server/src/record-apple-music-album.ts",
+    "apps/server/src/set-analysis.ts",
+    "apps/server/src/stream-grant-core.ts",
+    "apps/server/src/tracklists.ts",
+    "apps/server/src/ytdlp-metadata.ts"
+  ],
   "landmines/no-unsignaled-poll": ["apps/api/e2e/group.ts"]
 }
