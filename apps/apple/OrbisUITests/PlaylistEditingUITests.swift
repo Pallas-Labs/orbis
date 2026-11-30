@@ -107,11 +107,24 @@ final class PlaylistEditingUITests: PlaylistJourney {
     XCTAssertTrue(
       handles.element(boundBy: 2).waitForExistence(timeout: 10),
       "editing must offer a reorder handle on each member\n\(app.debugDescription)")
-    handles.element(boundBy: 2).press(forDuration: 0.6, thenDragTo: handles.element(boundBy: 0))
+    // The List puts the dragged row at index 0 only once its centre passes the first row's
+    // centre. A drop on the first handle's centre sits on that line, so it lands at index 0 or 1.
+    // Dropping at the handle's top edge, slowly and with a hold, clears the line on a busy
+    // simulator too.
+    let centre = CGVector(dx: 0.5, dy: 0.5)
+    handles.element(boundBy: 2).coordinate(withNormalizedOffset: centre).press(
+      forDuration: 0.6,
+      thenDragTo: handles.element(boundBy: 0).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)),
+      withVelocity: .slow, thenHoldForDuration: 0.5)
     let moved = [third.id, first.id, second.id]
     let afterMove = try storedOrder(of: playlist.id, in: service, becomes: moved)
     steps.append(["step": "move third to top", "expected": moved, "stored": afterMove])
-    XCTAssertEqual(afterMove, moved, "the service must store the order the drag made")
+    guard afterMove == moved else {
+      try recordMiss(steps, in: app)
+      XCTAssertEqual(
+        afterMove, moved, "the service must store the order the drag made\n\(app.debugDescription)")
+      return
+    }
     app.buttons["playlist-edit"].tap()
     capture("playlist-order-moved")
 
@@ -123,7 +136,13 @@ final class PlaylistEditingUITests: PlaylistJourney {
     let kept = [third.id, second.id]
     let afterRemove = try storedOrder(of: playlist.id, in: service, becomes: kept)
     steps.append(["step": "remove first", "expected": kept, "stored": afterRemove])
-    XCTAssertEqual(afterRemove, kept, "removal must drop only that Set and keep the others' order")
+    guard afterRemove == kept else {
+      try recordMiss(steps, in: app)
+      XCTAssertEqual(
+        afterRemove, kept,
+        "removal must drop only that Set and keep the others' order\n\(app.debugDescription)")
+      return
+    }
     XCTAssertFalse(rows[0].waitForExistence(timeout: 5), "the removed row must leave the playlist")
     XCTAssertLessThan(
       rows[2].frame.minY, rows[1].frame.minY, "the screen must show the order the service stored")
@@ -133,5 +152,12 @@ final class PlaylistEditingUITests: PlaylistJourney {
     steps.append(["step": "removed Set stays in the Library", "stored": library.contains(first.id)])
     XCTAssertTrue(library.contains(first.id), "leaving a playlist must not remove the Set")
     try record("playlist-order", steps)
+  }
+
+  /// A wrong order ends the journey: the later steps would only fail because of it. The record
+  /// keeps the stored order and the screen, so the miss can be read without a rerun.
+  private func recordMiss(_ steps: [[String: Any]], in app: XCUIApplication) throws {
+    try record("playlist-order", steps + [["step": "screen at the miss", "hierarchy": app.debugDescription]])
+    capture("playlist-order-miss")
   }
 }
