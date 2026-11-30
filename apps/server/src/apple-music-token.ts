@@ -17,7 +17,7 @@ const base64Url = (bytes: Uint8Array): string =>
   btoa(String.fromCodePoint(...bytes))
     .replaceAll("+", "-")
     .replaceAll("/", "_")
-    .replace(/=+$/u, "");
+    .replace(/[=]+$/u, "");
 
 const encodeJson = (value: Readonly<Record<string, string | number>>): string =>
   base64Url(new TextEncoder().encode(JSON.stringify(value)));

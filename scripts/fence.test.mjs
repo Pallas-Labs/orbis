@@ -8,7 +8,7 @@
 // - The host check misses a tailnet address, a `.ts.net` name or a home path, flags a stand-in
 //   such as `example.test`, or keeps an allow entry that no longer allows anything.
 // - The agent guard lets `--no-verify` or another hook bypass through, or refuses quoted text.
-// - A tsconfig keeps Effect warnings out of the tsc exit code: a planted warning passes tsc.
+// - A tsconfig keeps Effect warnings out of the tsrs exit code: a planted warning passes tsrs.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
@@ -277,7 +277,7 @@ describe("agent guard", () => {
 });
 
 describe("Effect diagnostics", () => {
-  test("no tsconfig keeps an Effect diagnostic out of the tsc exit code", () => {
+  test("no tsconfig keeps an Effect diagnostic out of the tsrs exit code", () => {
     const tsconfigs = execFileSync(
       "git",
       [
@@ -301,13 +301,39 @@ describe("Effect diagnostics", () => {
     assert.deepEqual(loosened, []);
   });
 
-  test("an Effect warning fails tsc", () => {
+  test("a floating Effect and a chained provide at warning severity fail tsrs", () => {
     const run = spawnSync(
-      bin("tsc"),
+      bin("tsrs"),
       ["-p", "scripts/fixtures/effect-diagnostics/tsconfig.json"],
       { cwd: root, encoding: "utf-8" }
     );
+    assert.match(run.stdout, /warning TS377001: .*effect\(floatingEffect\)/u);
     assert.match(run.stdout, /warning TS377033/u);
     assert.notEqual(run.status, 0);
+  });
+
+  test("a type error fails tsrs, so it still gates what tsc gated", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "tsrs-type-error-"));
+    try {
+      writeFileSync(
+        path.join(dir, "bad.ts"),
+        'export const n: number = "x";\n'
+      );
+      writeFileSync(
+        path.join(dir, "tsconfig.json"),
+        JSON.stringify({
+          compilerOptions: { noEmit: true, strict: true, types: [] },
+          files: ["bad.ts"],
+        })
+      );
+      const run = spawnSync(bin("tsrs"), ["-p", dir], {
+        cwd: root,
+        encoding: "utf-8",
+      });
+      assert.match(run.stdout, /error TS2322/u);
+      assert.notEqual(run.status, 0);
+    } finally {
+      rmSync(dir, { force: true, recursive: true });
+    }
   });
 });

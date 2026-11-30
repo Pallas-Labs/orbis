@@ -1,0 +1,47 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  // Unused files and dependencies (PAL-3243), as the factory runs them. Unused exports and types
+  // touch more than 25 files, so a later issue takes them, and `bun run knip` leaves them out.
+  "ignore": [
+    // Fixtures that a test lints, type-checks or runs by path.
+    "lint-plugins/orbis/fixtures/**",
+    "scripts/fixtures/**",
+  ],
+  // `@effect/language-service`: the tsconfig plugin that `@effect/tsgo` patches into the compilers.
+  "ignoreDependencies": ["@effect/language-service"],
+  // Host tools that a lane script calls, which no package installs.
+  "ignoreBinaries": ["ffmpeg", "swift"],
+  // `scripts/native-lanes.mjs` and `scripts/native-perf.mjs` pass these to `bun` and `node` as
+  // script arguments, not imports.
+  "ignoreUnresolved": ["scripts/fixture.ts", "scripts/seed-lane-audio.mjs"],
+  "workspaces": {
+    ".": {
+      // One-off and lane scripts, run by hand or by another script.
+      "entry": ["scripts/*.{mjs,ts}"],
+    },
+    "apps/api": {
+      // The journeys that `test` runs, and the Workers they start by path.
+      "entry": ["e2e/*.ts", "scripts/*.ts"],
+    },
+    "apps/raycast": {
+      // `@raycast/api` brings React, which the extension's JSX imports.
+      "ignoreDependencies": ["react"],
+    },
+    "apps/server": {
+      // The download canary and the share-image font generator run by hand.
+      "entry": ["src/canary.ts", "src/share-image/generate-inter.ts"],
+      // `.env.schema` loads it when an operator runs `varlock run`.
+      "ignoreDependencies": ["@varlock/1password-plugin"],
+    },
+    "apps/web": {
+      "entry": [
+        "alchemy.run.ts",
+        "e2e/*.{mjs,ts}",
+        "infra/*.ts",
+        "scripts/*.mjs",
+      ],
+      // `scripts/subset-fonts.py` reads its font files to write `src/fonts`.
+      "ignoreDependencies": ["@fontsource-variable/inter"],
+    },
+  },
+}

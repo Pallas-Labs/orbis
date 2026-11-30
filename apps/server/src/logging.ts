@@ -520,9 +520,9 @@ const CREDENTIAL_PAIR =
  */
 const cleanErrorText = (text: string): string => {
   const cleaned = text
-    .replace(QUERY_STRING, "?[redacted]")
-    .replace(BEARER_CREDENTIAL, "Bearer [redacted]")
-    .replace(CREDENTIAL_PAIR, "$<key>=[redacted]");
+    .replaceAll(QUERY_STRING, "?[redacted]")
+    .replaceAll(BEARER_CREDENTIAL, "Bearer [redacted]")
+    .replaceAll(CREDENTIAL_PAIR, "$<key>=[redacted]");
   return cleaned.length > MAX_LOGGED_VALUE_CHARACTERS
     ? `${cleaned.slice(0, MAX_LOGGED_VALUE_CHARACTERS)}…`
     : cleaned;

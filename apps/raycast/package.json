@@ -13,7 +13,7 @@
     "dev": "ray develop",
     "build": "ray build -o dist",
     "test": "bun test",
-    "typecheck": "tsc --noEmit --tsBuildInfoFile .cache/typecheck.tsbuildinfo"
+    "typecheck": "tsrs --noEmit --tsBuildInfoFile .cache/typecheck.tsbuildinfo"
   },
   "dependencies": {
     "@orbis/contracts": "workspace:*",
