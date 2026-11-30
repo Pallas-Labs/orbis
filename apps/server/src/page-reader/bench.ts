@@ -4,7 +4,7 @@
  * the egress differs. Each read is graded against fixed-selector evidence from
  * the same loaded page. Prints one JSON line per read.
  *
- *   BROWSERBASE_API_KEY=… bun src/page-reader/bench.ts <urls.json>
+ *   BROWSERBASE_API_KEY=… bun src/page-reader/bench.ts <urls.json> [vanta,browserbase]
  *
  * Pacing: at least 8 s between any two page loads. Vanta stops reading a site
  * after two challenges in a row, so the home address is not pushed further.
@@ -13,15 +13,17 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 
-import { Console, Effect, Option, Ref, Result, Schema } from "effect";
+import { Console, Effect, Ref, Result, Schema } from "effect";
 
 import type { Egress, LoadedPage } from "./browser.js";
 import { makeBrowser } from "./browser.js";
 import type { PageJob, PageRead } from "./contract.js";
 import { PageJobSchema } from "./contract.js";
-import { PageModel } from "./model.js";
+import { DEFAULT_MODEL, PageModel } from "./model.js";
 
-type Path = "vanta" | "browserbase";
+const PathSchema = Schema.Literals(["vanta", "browserbase"]);
+type Path = typeof PathSchema.Type;
+const decodeRoutes = Schema.decodeUnknownSync(Schema.Array(PathSchema));
 
 const dir =
   process.env.ORBIS_READER_DIR ??
@@ -140,6 +142,7 @@ const readOnce = Effect.fn("Bench.readOnce")(function* readOnce(
   const reason = grade(page, answer.read);
   return {
     challenge: false,
+    costUsd: answer.usage.costUsd,
     evidence: page.evidence,
     inputTokens: answer.usage.inputTokens,
     loadSeconds,
@@ -151,11 +154,14 @@ const readOnce = Effect.fn("Bench.readOnce")(function* readOnce(
         : answer.read.comments.length,
     reason,
     seconds: (performance.now() - started) / 1000,
+    // The loaded text, so other models can be graded on it without a reload.
+    text: page.text,
   };
 });
 
 const program = Effect.fn("Bench.run")(function* bench(
-  jobs: readonly PageJob[]
+  jobs: readonly PageJob[],
+  routes: readonly Path[]
 ) {
   const streaks = yield* Ref.make(new Map<string, number>());
   const one = Effect.fn("Bench.one")(function* one(job: PageJob, route: Path) {
@@ -201,37 +207,26 @@ const program = Effect.fn("Bench.run")(function* bench(
   yield* Effect.forEach(
     jobs,
     (job) =>
-      Effect.forEach(
-        ["vanta", "browserbase"] as const,
-        (route) => one(job, route),
-        {
-          concurrency: 1,
-          discard: true,
-        }
-      ),
+      Effect.forEach(routes, (route) => one(job, route), {
+        concurrency: 1,
+        discard: true,
+      }),
     { concurrency: 1, discard: true }
   );
 });
 
 const main = async () => {
+  const routes = decodeRoutes(
+    (process.argv[3] ?? "vanta,browserbase").split(",")
+  );
   const jobs = decodeJobs(
     readFileSync(process.argv[2] ?? "urls.json", "utf-8")
   );
-  const baseUrl = Option.fromNullishOr(process.env.ORBIS_READER_MODEL_URL);
-  const keyFile = Option.fromNullishOr(process.env.ORBIS_READER_MODEL_KEY_FILE);
-  if (Option.isNone(baseUrl) || Option.isNone(keyFile)) {
-    console.error(
-      "Set ORBIS_READER_MODEL_URL and ORBIS_READER_MODEL_KEY_FILE."
-    );
-    return 2;
-  }
   await Effect.runPromise(
-    program(jobs).pipe(
+    program(jobs, routes).pipe(
       Effect.provide(
         PageModel.layer({
-          baseUrl: baseUrl.value,
-          key: readFileSync(keyFile.value, "utf-8").trim(),
-          model: process.env.ORBIS_READER_MODEL ?? "gemini-3-flash",
+          model: process.env.ORBIS_READER_MODEL ?? DEFAULT_MODEL,
         })
       )
     )

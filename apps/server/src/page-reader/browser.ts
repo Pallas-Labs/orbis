@@ -178,8 +178,30 @@ export const makeBrowser = Effect.fn("Browser.make")(function* makeBrowser(
     url: string,
     kind: PageKind
   ) {
-    yield* run("open", ["open", url], Done);
-    yield* wait(2500);
+    if (kind === "tracklist") {
+      // `open` waits for the load event, which the page's ads hold back for
+      // 5-20 s. The rows are in the HTML, so wait only for the new document's
+      // DOM. The marker tells the old document from the new one.
+      yield* run("open", ["open"], Done);
+      yield* run(
+        "navigate",
+        ["eval", "--stdin"],
+        Done,
+        `window.__orbisLeaving = true; location.href = ${JSON.stringify(url)}; true`
+      );
+      yield* run(
+        "wait",
+        [
+          "wait",
+          "--fn",
+          "!window.__orbisLeaving && document.readyState !== 'loading'",
+        ],
+        Done
+      );
+    } else {
+      yield* run("open", ["open", url], Done);
+      yield* wait(2500);
+    }
     if (kind === "soundcloud") {
       // Comments load as the page scrolls.
       yield* Effect.forEach(

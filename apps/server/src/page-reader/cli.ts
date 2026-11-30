@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 
@@ -10,9 +9,8 @@ import path from "node:path";
  *   bun src/page-reader/cli.ts results
  *
  * Settings come from the environment: ORBIS_READER_DIR (queue file and
- * profiles; default ~/.local/share/orbis-reader), ORBIS_READER_MODEL_URL,
- * ORBIS_READER_MODEL_KEY_FILE, ORBIS_READER_MODEL (default gemini-3-flash),
- * ORBIS_READER_ANVIL (SSH target, default anvil) and ORBIS_READER_HEADLESS=1.
+ * profiles; default ~/.local/share/orbis-reader), ORBIS_READER_MODEL (a Pi
+ * model, default DEFAULT_MODEL in model.ts), ORBIS_READER_ANVIL (SSH target, default anvil) and ORBIS_READER_HEADLESS=1.
  * Nothing in the app imports this folder.
  */
 import * as SqliteClient from "@effect/sql-sqlite-bun/SqliteClient";
@@ -23,7 +21,7 @@ import { SqlClient } from "effect/sql";
 import { Browser } from "./browser.js";
 import type { ReaderHost } from "./contract.js";
 import { PageKindSchema, ReaderHostSchema } from "./contract.js";
-import { PageModel } from "./model.js";
+import { DEFAULT_MODEL, PageModel } from "./model.js";
 import { ensureResults, offer, PAGE_SPACING, workOne } from "./queue.js";
 
 const dir =
@@ -44,20 +42,8 @@ const store = PersistedQueue.layer.pipe(
   )
 );
 
-const modelLayer = () => {
-  const baseUrl = process.env.ORBIS_READER_MODEL_URL;
-  const keyFile = process.env.ORBIS_READER_MODEL_KEY_FILE;
-  if (baseUrl === undefined || keyFile === undefined) {
-    throw new Error(
-      "Set ORBIS_READER_MODEL_URL and ORBIS_READER_MODEL_KEY_FILE."
-    );
-  }
-  return PageModel.layer({
-    baseUrl,
-    key: readFileSync(keyFile, "utf-8").trim(),
-    model: process.env.ORBIS_READER_MODEL ?? "gemini-3-flash",
-  });
-};
+const modelLayer = () =>
+  PageModel.layer({ model: process.env.ORBIS_READER_MODEL ?? DEFAULT_MODEL });
 
 const browserLayer = (host: ReaderHost) =>
   Browser.layer({
