@@ -188,10 +188,15 @@ test("a diff with no Apple file takes no Mac lease and posts the skip", () => {
   assert.match(result.stdout, /\[macos\] skipped: no change to apps\/apple\//u);
   const posts = readFileSync(ghLog, "utf-8");
   assert.match(posts, /context=verify/u);
-  assert.match(
-    posts,
-    /macOS checks skipped: no change to apps\/apple\/, package\.json, scripts\/local-ci\.mjs or scripts\/native-lanes\.mjs since base/u
-  );
+  // GitHub refuses a status description over 140 characters (PAL-3303).
+  const descriptions = [
+    ...posts.matchAll(/description=(?<text>.*?) --silent/gu),
+  ].map((match) => match.groups.text);
+  assert.equal(descriptions.length, 2);
+  for (const description of descriptions) {
+    assert.match(description, /macOS checks skipped/u);
+    assert.ok(description.length <= 140, description);
+  }
 });
 
 test("a diff that changes apps/apple still runs the macOS checks on a leased Mac", () => {

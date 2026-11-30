@@ -309,10 +309,12 @@ const repo = spawnSync(
   { cwd: root, encoding: "utf-8" }
 ).stdout.trim();
 const macWhere = onThisMac ? "this Mac" : (macHost ?? "a leased Mac");
+// GitHub refuses a description over 140 characters, so the skip names no path; the log line
+// above holds the whole reason (PAL-3303).
 const description =
   skipReason === undefined
     ? `bun run ci passed (macOS checks on ${macWhere})`
-    : `bun run ci passed (macOS checks skipped: ${skipReason})`;
+    : "bun run ci passed (macOS checks skipped: the diff reaches no Apple input)";
 const contexts = ["local-ci", "verify"];
 for (const context of contexts) {
   const posted = spawnSync(
