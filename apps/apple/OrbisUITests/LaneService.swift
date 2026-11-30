@@ -236,6 +236,24 @@ struct LaneService {
     }
   }
 
+  /// The fixture's hold on the lane playlist's second page (`scripts/fixture.ts`).
+  struct PageHold: Decodable {
+    let held: Bool
+    /// How many reads of the page the hold refused.
+    let heldReads: Int
+  }
+
+  /// Keeps the next import of the lane playlist part-way, after its first page, until
+  /// `releasePlaylistPage()`.
+  func holdPlaylistPage() throws {
+    let _: PageHold = try send("POST", "lane/playlist-hold", nil)
+  }
+
+  @discardableResult
+  func releasePlaylistPage() throws -> PageHold {
+    try send("DELETE", "lane/playlist-hold", nil)
+  }
+
   func createPlaylist(named name: String) throws -> Playlist {
     try send("POST", "playlists", ["name": name])
   }
