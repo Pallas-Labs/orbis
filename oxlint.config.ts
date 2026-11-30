@@ -71,6 +71,7 @@ export default defineConfig({
       files: ["apps/**", "packages/**"],
       plugins: correctness.plugins,
       rules: {
+        "ai-guard/no-async-array-callback": "error",
         "ai-guard/no-placeholder-implementation": "error",
         "ai-guard/no-silent-fallback": "error",
         // Production code that returns a canned result under a test runner. The factory scopes it to
@@ -85,7 +86,9 @@ export default defineConfig({
         "effect/noManagedRuntimeInEffect": "error",
         "effect/noPerCallCacheConstruction": "error",
         "effect/noRunCollectOnUnboundedStream": "error",
+        "effect/noSequentialEffectAll": "error",
         "effect/noSilentCatchAll": "error",
+        "effect/preferCatchTag": "error",
         "effect/requireForceKillAfter": "error",
         "effecttsgo/abort-controller-in-effect": "error",
         "effecttsgo/global-timers-in-effect": "error",
@@ -93,6 +96,8 @@ export default defineConfig({
         "effecttsgo/promise-all-in-effect": "error",
         "effecttsgo/promise-race-in-effect": "error",
         "enfect/avoid-option-getorthrow": "error",
+        "enfect/avoid-yield-ref": "error",
+        "enfect/effect-promise-vs-trypromise": "error",
         "enfect/no-cause-in-http-response": "error",
         "enfect/prefer-redacted-config": "error",
       },
@@ -103,10 +108,20 @@ export default defineConfig({
       rules: {
         "ai-guard/no-assertionless-test": "error",
         "ai-guard/no-tautological-assertion": "error",
+        "effect/noRepoTempDirectory": "error",
+        "effect/noSharedTestHome": "error",
+        "effect/noTimeoutDieInTests": "error",
         "enfect/avoid-expect-in-if": "error",
         "landmines/no-flake-masking": "error",
         "landmines/no-unsignaled-poll": "error",
       },
+    },
+    {
+      // A clock read in the service hides time from Effect's TestClock (PAL-3247). The web app and
+      // the Raycast extension are React, not Effect, so the rule stays off there.
+      excludeFiles: TEST_CODE,
+      files: ["apps/api/src/**", "apps/server/src/**"],
+      rules: { "enfect/use-clock-service": "error" },
     },
     {
       // typescript/no-generated-empty-object-type -- `Record<never, never>` is how Data.TaggedEnum
