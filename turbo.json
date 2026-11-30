@@ -42,6 +42,17 @@
       "dependsOn": ["@orbis/contracts#build", "@orbis/mcp#build"],
       "outputs": []
     },
+    "//#lint:baseline": {
+      "dependsOn": ["@orbis/contracts#build", "@orbis/mcp#build"],
+      "outputs": []
+    },
+    "//#lint:integrity": {
+      "cache": false,
+      "passThroughEnv": ["ORBIS_COMMIT_MSG_FILE", "ORBIS_INTEGRITY_BASE"]
+    },
+    "//#knip": {
+      "outputs": []
+    },
     "//#bounded-reads": {
       "outputs": []
     },

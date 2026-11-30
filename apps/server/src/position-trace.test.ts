@@ -114,7 +114,7 @@ test("two devices' saves conform to PlaybackPosition.tla", async () => {
     const answer = (device: Device) => {
       devices[device].known = devices[device].reply;
       log("Answer", device, {
-        known: { [device]: devices[device].known, "...": 0 },
+        known: { "...": 0, [device]: devices[device].known },
       });
     };
     // newerSavedPosition: move to the stored position only when it differs from the known one.
@@ -131,7 +131,7 @@ test("two devices' saves conform to PlaybackPosition.tla", async () => {
         state.known = server;
       }
       log("Resume", device, {
-        local: { [device]: state.local, "...": 0 },
+        local: { "...": 0, [device]: state.local },
         server,
       });
     };

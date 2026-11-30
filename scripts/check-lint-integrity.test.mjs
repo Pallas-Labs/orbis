@@ -1,0 +1,258 @@
+// Ported from the factory's `scripts/check-lint-integrity.test.ts` (PAL-3243). Each case plants a
+// way a branch could weaken the checks and expects the finding, or plants a harmless change and
+// expects none.
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+
+import {
+  addedLines,
+  baselineFindings,
+  checkSteps,
+  configFindings,
+  lineFindings,
+  missingModuleOf,
+  scriptFindings,
+  weakenedReasons,
+} from "./check-lint-integrity.mjs";
+
+const messages = (findings) => findings.map((finding) => finding.message);
+
+describe("configFindings", () => {
+  const base = {
+    extends: [{ rules: { "no-console": "error" } }],
+    ignorePatterns: ["dist/**"],
+    jsPlugins: [{ name: "orbis" }],
+    overrides: [{ files: ["apps/**"], rules: { "orbis/x": "error" } }],
+    rules: { curly: "error" },
+  };
+
+  test("passes an unchanged config and one that adds rules", () => {
+    assert.deepEqual(configFindings(base, base), []);
+    assert.deepEqual(
+      configFindings(base, {
+        ...base,
+        rules: { curly: "error", eqeqeq: ["error", "always"] },
+      }),
+      []
+    );
+  });
+
+  test("fails a rule lowered, dropped or turned off in a new override", () => {
+    const head = {
+      ...base,
+      extends: [{ rules: { "no-console": "warn" } }],
+      overrides: [
+        { files: ["apps/**"], rules: {} },
+        { files: ["apps/legacy/**"], rules: { curly: "off" } },
+      ],
+    };
+    assert.deepEqual(messages(configFindings(base, head)), [
+      "no-console drops from 2 to 1 in root extends[0]",
+      'orbis/x is gone from root override {"excludeFiles":[],"files":["apps/**"]}',
+      'curly is turned off in root override {"excludeFiles":[],"files":["apps/legacy/**"]}',
+    ]);
+  });
+
+  test("fails an added ignore pattern and a removed JS plugin", () => {
+    const head = {
+      ...base,
+      ignorePatterns: ["dist/**", "apps/**"],
+      jsPlugins: [],
+    };
+    assert.deepEqual(messages(configFindings(base, head)), [
+      "ignorePatterns adds apps/**",
+      "the JS plugin orbis is gone",
+    ]);
+  });
+});
+
+describe("baselineFindings", () => {
+  test("fails a file added for a rule that already ran, not for a new rule", () => {
+    const findings = baselineFindings(
+      { "a/old": ["x.ts"] },
+      { "a/new": ["y.ts"], "a/old": ["x.ts", "z.ts"] },
+      new Set(["a/old"])
+    );
+    assert.deepEqual(messages(findings), [
+      "z.ts joins the baseline of a/old, which already ran; fix the hit instead",
+    ]);
+  });
+});
+
+describe("checkSteps", () => {
+  test("reads the task names of each turbo run step and keeps other steps whole", () => {
+    assert.deepEqual(
+      checkSteps(
+        "turbo run lint typecheck --concurrency=100% --continue && turbo run e2e && node x.mjs"
+      ),
+      ["lint", "typecheck", "e2e", "node x.mjs"]
+    );
+  });
+});
+
+describe("scriptFindings", () => {
+  const base = {
+    "apps/server/package.json": {
+      dev: "bun --watch src/node.ts",
+      typecheck: "tsrs --noEmit",
+    },
+    "package.json": {
+      check: "turbo run lint typecheck --continue && turbo run e2e",
+      lint: "oxlint --deny-warnings .",
+    },
+  };
+
+  test("passes added tasks and a changed script that is not a check", () => {
+    assert.deepEqual(
+      scriptFindings(base, {
+        "apps/server/package.json": { typecheck: "tsrs --noEmit" },
+        "package.json": {
+          ...base["package.json"],
+          check: "turbo run lint knip typecheck --continue && turbo run e2e",
+        },
+      }),
+      []
+    );
+  });
+
+  test("fails a dropped task, flag or script, and a flag that hides failures", () => {
+    const head = {
+      "apps/server/package.json": { dev: "bun src/node.ts" },
+      "package.json": {
+        check: "turbo run lint typecheck",
+        lint: "oxlint .",
+      },
+    };
+    assert.deepEqual(messages(scriptFindings(base, head)), [
+      "check no longer runs `e2e`",
+      "the script typecheck is gone",
+      "lint drops --deny-warnings",
+    ]);
+    assert.deepEqual(
+      messages(
+        scriptFindings(base, {
+          ...base,
+          "package.json": {
+            ...base["package.json"],
+            lint: "oxlint --deny-warnings . || true",
+          },
+        })
+      ),
+      ["lint adds `|| true`"]
+    );
+  });
+});
+
+describe("lineFindings", () => {
+  test("fails a suppression with no reason and passes one with a reason", () => {
+    assert.deepEqual(
+      messages(
+        lineFindings("a.ts", 1, "// oxlint-disable-next-line curly", "")
+      ),
+      ["oxlint-disable-next-line with no ` -- <reason>`"]
+    );
+    assert.deepEqual(
+      lineFindings(
+        "a.ts",
+        1,
+        "// oxlint-disable-next-line curly -- generated code",
+        ""
+      ),
+      []
+    );
+    assert.deepEqual(messages(lineFindings("a.ts", 1, "// @ts-ignore", "")), [
+      "@ts-ignore with no reason",
+    ]);
+    assert.deepEqual(
+      messages(
+        lineFindings(
+          "a.ts",
+          1,
+          "// @effect-diagnostics-next-line floatingEffect:off",
+          ""
+        )
+      ),
+      ["@effect-diagnostics-next-line with no ` -- <reason>`"]
+    );
+    assert.deepEqual(
+      lineFindings("a.ts", 1, '"// oxlint-disable-next-line curly"', ""),
+      []
+    );
+  });
+
+  test("fails a skipped test unless a quarantine comment names it", () => {
+    assert.deepEqual(
+      messages(lineFindings("a.test.ts", 3, 'test.skip("x", () => {});', "")),
+      ["a test marked .skip with no `// quarantine: PAL-N <why>` above it"]
+    );
+    assert.deepEqual(
+      lineFindings(
+        "a.test.ts",
+        3,
+        'test.skip("x", () => {});',
+        "// quarantine: PAL-12 host gone"
+      ),
+      []
+    );
+  });
+
+  test("skips fixtures, which hold deliberate findings", () => {
+    assert.deepEqual(
+      lineFindings(
+        "lint-plugins/orbis/fixtures/a.ts",
+        1,
+        "// eslint-disable",
+        ""
+      ),
+      []
+    );
+  });
+});
+
+describe("addedLines", () => {
+  test("numbers each added line in the new file", () => {
+    const diff = [
+      "diff --git a/a.ts b/a.ts",
+      "--- a/a.ts",
+      "+++ b/a.ts",
+      "@@ -1,0 +2,2 @@",
+      "+one",
+      "+two",
+      "@@ -9 +11 @@",
+      "-old",
+      "+new",
+    ].join("\n");
+    assert.deepEqual(addedLines(diff), [
+      { file: "a.ts", line: 2, text: "one" },
+      { file: "a.ts", line: 3, text: "two" },
+      { file: "a.ts", line: 11, text: "new" },
+    ]);
+  });
+});
+
+describe("missingModuleOf", () => {
+  test("names the package a failed import could not find", () => {
+    assert.equal(
+      missingModuleOf(
+        "error: Cannot find module '@foldkit/oxlint-plugin/recommended.json' from '/repo/oxlint.config.ts'"
+      ),
+      "@foldkit/oxlint-plugin/recommended.json"
+    );
+  });
+
+  test("names nothing for another failure", () => {
+    assert.equal(missingModuleOf("SyntaxError: Unexpected token"), undefined);
+  });
+});
+
+describe("weakenedReasons", () => {
+  test("reads each Lint-weakened trailer and nothing else", () => {
+    assert.deepEqual(
+      weakenedReasons(
+        "Co-Authored-By: A <a@example.test>\nLint-weakened: vendored plugin\nlint-weakened:  pin move \n"
+      ),
+      ["vendored plugin", "pin move"]
+    );
+    assert.deepEqual(weakenedReasons("Lint-weakened:\n"), []);
+  });
+});

@@ -1,0 +1,42 @@
+{
+  "anti-slop-effect/no-ordie-in-service-construction": [
+    "apps/server/src/download-worker.ts"
+  ],
+  "effecttsgo/abort-controller-in-effect": [
+    "apps/server/src/canary.ts",
+    "apps/server/src/download-worker.ts"
+  ],
+  "effecttsgo/effect-try-without-catch": [
+    "apps/server/src/app-core.ts",
+    "apps/server/src/apple-music-token.ts",
+    "apps/server/src/download-worker.ts",
+    "apps/server/src/media-store.ts",
+    "apps/server/src/playlist-importer.ts",
+    "apps/server/src/presence.ts",
+    "apps/server/src/ytdlp.ts"
+  ],
+  "effecttsgo/global-timers-in-effect": [
+    "apps/api/src/node.ts",
+    "apps/server/src/ytdlp.ts"
+  ],
+  "effecttsgo/missing-concurrency-option": [
+    "apps/server/src/app-core.ts",
+    "apps/server/src/artwork.ts",
+    "apps/server/src/canary.ts",
+    "apps/server/src/library.ts",
+    "apps/server/src/presence.ts",
+    "apps/server/src/queue.ts",
+    "apps/server/src/visibility.ts"
+  ],
+  "enfect/avoid-expect-in-if": [
+    "apps/server/src/apple-music-http.test.ts",
+    "apps/server/src/download-events.test.ts",
+    "apps/server/src/metadata.test.ts",
+    "apps/server/src/openapi.test.ts",
+    "apps/server/src/playback-diagnostics.test.ts",
+    "apps/server/src/presence-actions.test.ts",
+    "apps/server/src/visibility.test.ts",
+    "apps/server/src/ytdlp-metadata.test.ts"
+  ],
+  "landmines/no-unsignaled-poll": ["apps/api/e2e/group.ts"]
+}

@@ -1,16 +1,23 @@
 # The fence (PAL-1543): `bun install` runs `prepare`, which installs these hooks. Each commit runs
-# `bun run check`: lint, formatting, the bounded-read ratchet, type checks, Effect diagnostics and
-# every test. Each push runs the bounded-read ratchet again. scripts/agent-guard.mjs refuses an
+# `bun run check`: lint, the lint rule baseline and integrity check, knip, formatting, the
+# bounded-read ratchet, type checks, Effect diagnostics and every test. Each push runs the
+# bounded-read ratchet and the lint integrity check again. scripts/agent-guard.mjs refuses an
 # agent's `--no-verify`, and `bun run ci` runs every check on the commit it marks.
-pre-commit:
+#
+# The check runs at `commit-msg`, not `pre-commit`, so the lint integrity check can read a
+# `Lint-weakened:` trailer in the message of the commit it checks (PAL-3243).
+commit-msg:
   parallel: false
   commands:
     check:
       # Git exports its own variables to a hook; tests that build temporary repositories must not
       # see them.
-      run: env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_PREFIX -u GIT_EXEC_PATH bun run check
+      run: env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_PREFIX -u GIT_EXEC_PATH ORBIS_COMMIT_MSG_FILE="$(realpath {1})" bun run check
 
 pre-push:
   commands:
     bounded-reads:
       run: node scripts/check-bounded-reads.mjs
+    # PAL-2466, PAL-3243: no push weakens the checks against its merge base with origin/main.
+    lint-integrity:
+      run: bun run lint:integrity

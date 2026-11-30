@@ -3,11 +3,30 @@ import { defineConfig } from "oxlint";
 import antiSlop from "ultracite/oxlint/anti-slop";
 import core from "ultracite/oxlint/core";
 
+import { cherryPickedPlugins } from "./lint-plugins/cherry-picked.mjs";
+import ruleBaseline from "./scripts/lint-rules.baseline.json" with { type: "json" };
+
 const TEST_FILES = ["**/*.{test,spec}.{ts,tsx,js,jsx,mts,cts,mjs,cjs}"];
 // Test journeys and fixtures that drive the app from outside, like tests.
 const TEST_CODE = [...TEST_FILES, "**/e2e/**", "**/evals/**"];
 // Code that runs inside a server process, a Worker isolate or a browser tab.
 const RUNTIME_SOURCES = ["apps/*/src/**", "packages/*/src/**"];
+
+// The files that held a rule's hits when it came in (PAL-2466, PAL-3243). The list only shrinks:
+// `bun run lint:baseline` fails a listed file with no hit left, and `bun run lint:integrity` fails
+// a branch that adds a file for a rule that already ran. `ORBIS_LINT_BASELINE=off` lints as if the
+// list were empty, which is how `scripts/check-lint-baseline.mjs` reads the hits.
+const ruleBaselineOverrides =
+  process.env.ORBIS_LINT_BASELINE === "off"
+    ? []
+    : Object.entries(ruleBaseline).map(([rule, files]) => ({
+        files,
+        // An `effecttsgo/*` rule applies in an override only beside its plugin.
+        plugins: rule.startsWith("effecttsgo/")
+          ? correctness.plugins
+          : undefined,
+        rules: { [rule]: "off" as const },
+      }));
 
 export default defineConfig({
   extends: [core, antiSlop],
@@ -15,16 +34,19 @@ export default defineConfig({
     ...core.ignorePatterns,
     // Vendored upstream plugin source; fix it upstream, not here.
     "lint-plugins/t3code/**",
+    "lint-plugins/anti-slop-effect/**",
     // Each fixture holds the findings its rule must report; scripts/fence.test.mjs checks them.
     "lint-plugins/orbis/fixtures/**",
     "scripts/fixtures/effect-diagnostics/**",
   ],
   // Vendored from t3code; see lint-plugins/t3code/README.md. The orbis plugin is the rat-stack
-  // fence (PAL-1543); see lint-plugins/orbis/index.mjs.
+  // fence (PAL-1543); see lint-plugins/orbis/index.mjs. lint-plugins/cherry-picked.mjs lists the
+  // plugins whose named rules the factory runs (PAL-3243).
   jsPlugins: [
     "./lint-plugins/t3code/index.ts",
     "./lint-plugins/orbis/index.mjs",
     "@stylexjs/eslint-plugin",
+    ...cherryPickedPlugins,
   ],
   // A suppression that no longer hides a diagnostic is noise; delete it.
   options: { reportUnusedDisableDirectives: "error", typeAware: true },
@@ -40,6 +62,60 @@ export default defineConfig({
         // that list; this rule reads no tsconfig for files outside a project, such as e2e.
         "effecttsgo/unstable-api-usage": "off",
       },
+    },
+    {
+      // Cherry-picked runtime rules (PAL-2466, PAL-3243): Effect's own native-API rules and the
+      // named rules of the plugins in `cherryPickedPlugins`, never a preset. Hits that came in with
+      // a rule wait in `scripts/lint-rules.baseline.json`, which only shrinks.
+      excludeFiles: TEST_CODE,
+      files: ["apps/**", "packages/**"],
+      plugins: correctness.plugins,
+      rules: {
+        "ai-guard/no-placeholder-implementation": "error",
+        "ai-guard/no-silent-fallback": "error",
+        // Production code that returns a canned result under a test runner. The factory scopes it to
+        // test files, where it never fires (PAL-3243).
+        "ai-guard/no-test-env-branch": "error",
+        "anti-slop-effect/no-ordie-in-service-construction": "error",
+        "anti-slop-effect/no-unbounded-retry": "error",
+        "anti-slop-effect/stream-large-files": "error",
+        "anti-slop-effect/throw-in-effect-gen": "error",
+        "effect/noAliasTestLayer": "error",
+        "effect/noEagerAcquire": "error",
+        "effect/noManagedRuntimeInEffect": "error",
+        "effect/noPerCallCacheConstruction": "error",
+        "effect/noRunCollectOnUnboundedStream": "error",
+        "effect/noSilentCatchAll": "error",
+        "effect/requireForceKillAfter": "error",
+        "effecttsgo/abort-controller-in-effect": "error",
+        "effecttsgo/global-timers-in-effect": "error",
+        "effecttsgo/missing-concurrency-option": "error",
+        "effecttsgo/promise-all-in-effect": "error",
+        "effecttsgo/promise-race-in-effect": "error",
+        "enfect/avoid-option-getorthrow": "error",
+        "enfect/no-cause-in-http-response": "error",
+        "enfect/prefer-redacted-config": "error",
+      },
+    },
+    {
+      // Cherry-picked test-honesty rules (PAL-2466, PAL-3243).
+      files: TEST_CODE,
+      rules: {
+        "ai-guard/no-assertionless-test": "error",
+        "ai-guard/no-tautological-assertion": "error",
+        "enfect/avoid-expect-in-if": "error",
+        "landmines/no-flake-masking": "error",
+        "landmines/no-unsignaled-poll": "error",
+      },
+    },
+    {
+      // typescript/no-generated-empty-object-type -- `Record<never, never>` is how Data.TaggedEnum
+      // names a case with no fields; `{}` fails ban-types and no-empty-object-type instead.
+      files: [
+        "apps/server/src/download-state.ts",
+        "apps/server/src/playlist-importer.ts",
+      ],
+      rules: { "typescript/no-generated-empty-object-type": "off" },
     },
     {
       // Entry points and bridges build and provide their own layers: tests, journeys, one-off
@@ -163,6 +239,8 @@ export default defineConfig({
       files: ["apps/server/src/presence-actions.test.ts"],
       rules: { "t3code/no-wall-clock-in-tests": "off" },
     },
+    // Last, so each listed file's rule stays off whatever an earlier override sets.
+    ...ruleBaselineOverrides,
   ],
   rules: {
     "orbis/directive-needs-reason": "error",

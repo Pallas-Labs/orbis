@@ -4,7 +4,14 @@
     "noEmit": true,
     "composite": false,
     "incremental": false,
-    "declarationMap": false
+    "declarationMap": false,
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "ignoreEffectWarningsInTscExitCode": false,
+        "diagnosticSeverity": { "floatingEffect": "warning" }
+      }
+    ]
   },
-  "include": ["warning.ts"]
+  "include": ["warning.ts", "floating.ts"]
 }
