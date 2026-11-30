@@ -254,11 +254,8 @@ test("a diff that changes the app builds and tests it in the leased Mac step", (
     readFileSync(factoryLog, "utf-8"),
     /native-lanes\.mjs --unit --macos --unsigned/u
   );
-  // Each skip names the issue that tracks the failure; this one goes when PAL-3275 closes.
-  assert.match(
-    readFileSync(factoryLog, "utf-8"),
-    /--skip OrbisTests\/StreamingPlaybackTests\/testAudioShorterThanItsServiceDurationFinishesOnce/u
-  );
+  // No OrbisTests test fails on main, so the lane skips none (PAL-3275).
+  assert.doesNotMatch(readFileSync(factoryLog, "utf-8"), /--skip /u);
 });
 
 test("a diff that changes only package.json leaves the app build out", () => {
