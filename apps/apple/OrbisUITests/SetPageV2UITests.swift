@@ -220,4 +220,48 @@ final class SetPageV2UITests: LibraryJourney {
       "the page must show the Tracklist the run found\n\(app.debugDescription)")
     capture("set-page-v2-08-found-tracklist")
   }
+
+  /// PAL-3292: a Tracklist found after this device saw none must show once the Library lists it.
+  /// The model's none outranked the Library's ready, so the page never read the Tracklist again
+  /// until a relaunch.
+  func testLibraryRefreshShowsATracklistFoundAfterNone() throws {
+    try skipUnlessPhone()
+    let service = try LaneService()
+    let set = try service.saveReadySet(
+      title: "", url: "https://www.youtube.com/watch?v=laneSetPg05")
+    addTeardownBlock { try? service.removeSet(set.id) }
+    try service.seedNoTracklist(set.id)
+
+    let app = try launchWithFlagsOn()
+    openSet(set.id, in: app)
+    app.buttons["detail-actions"].tap()
+    let find = app.buttons["detail-find-tracklist"]
+    XCTAssertTrue(find.waitForExistence(timeout: 5), "More must offer Find Tracklist")
+    try service.holdTracklistRun(set.id)
+    find.tap()
+    let pending = app.descendants(matching: .any)["tracklist-pending"]
+    XCTAssertTrue(
+      pending.waitForExistence(timeout: 10),
+      "the page must say it is finding the Tracklist\n\(app.debugDescription)")
+
+    // The run finds nothing, so the app holds none. It reads a pending Tracklist again at most
+    // 30 s apart.
+    try service.seedNoTracklist(set.id)
+    XCTAssertTrue(
+      waitUntil(pending, NSPredicate(format: "exists == false"), timeout: 45),
+      "the page must stop finding once the run ends with none\n\(app.debugDescription)")
+    capture("set-page-v2-09-no-tracklist")
+
+    // Another device finds the Tracklist. Returning to the app refreshes the Library, which now
+    // lists the Set as ready, and the open page shows the Cues.
+    try service.seedTracklist(set.id)
+    XCUIDevice.shared.press(.home)
+    XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10), "the app must leave the screen")
+    app.activate()
+    let firstCue = app.descendants(matching: .any)["cue-0"]
+    XCTAssertTrue(
+      firstCue.waitForExistence(timeout: 30),
+      "the page must show the Tracklist the Library lists\n\(app.debugDescription)")
+    capture("set-page-v2-10-tracklist-found-elsewhere")
+  }
 }
