@@ -5,7 +5,8 @@
     "apps/apple/Orbis/BulkImport*.swift",
     "apps/apple/Orbis/CarPlay*.swift",
     "apps/apple/Orbis/Orbis-macOS.entitlements",
-    "apps/apple/OrbisShare/**"
+    "apps/apple/OrbisShare/**",
+    "apps/apple/OrbisKit/Tests/**"
   ],
   "rules": [
     {
