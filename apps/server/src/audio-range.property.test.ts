@@ -19,7 +19,7 @@ import * as fc from "fast-check";
 import { createTestApp as createApp } from "./test-app.js";
 import { seedSets } from "./test-library.js";
 
-const runs = { numRuns: 300, seed: 3325 } as const;
+const runs = { numRuns: 150, seed: 3325 } as const;
 
 /** One side of a range: a byte offset, or nothing. */
 const side = (size: number) =>

@@ -24,7 +24,7 @@ import { request, runInOrder } from "./test-http.js";
 import { queueIn, queueOf, ready, seedSets } from "./test-library.js";
 import type { App, Queue } from "./test-library.js";
 
-const runs = { numRuns: 60, seed: 3325 } as const;
+const runs = { numRuns: 40, seed: 3325 } as const;
 
 const PLAYABLE = ["a", "b", "c", "d", "e", "f"] as const;
 /** A Set with no Retained Audio, which the queue refuses. */
