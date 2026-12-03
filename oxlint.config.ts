@@ -140,8 +140,6 @@ export default defineConfig({
         "scripts/**",
         "apps/server/src/backfill-*.ts",
         "apps/server/src/canary.ts",
-        "apps/server/src/page-reader/bench.ts",
-        "apps/server/src/page-reader/cli.ts",
         "apps/web/src/lib/orbis.ts",
         "apps/raycast/src/orbis-client.ts",
       ],

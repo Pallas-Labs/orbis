@@ -7,7 +7,7 @@
  * ends the job as `needs-human`. Only transient faults fail, so the queue's
  * retries never hit a blocked site again.
  */
-import { Effect, Schema } from "effect";
+import { DateTime, Effect, Schema } from "effect";
 import { PersistedQueue } from "effect/persistence";
 import { SqlClient } from "effect/sql";
 
@@ -70,12 +70,13 @@ const record = Effect.fn("PageQueue.record")(function* recordResult(row: {
 }) {
   // @effect-diagnostics-next-line unstableApiUsage:off -- PAL-3276 experiment: PersistedQueue and its SQL store have no stable form yet
   const sql = yield* SqlClient.SqlClient;
+  const updatedAt = DateTime.formatIso(yield* DateTime.now);
   yield* sql`INSERT INTO page_read_result
     (job_id, url, kind, state, host, outcome, detail, seconds, input_tokens, output_tokens, attempts, updated_at)
     VALUES (${row.job.jobId}, ${row.job.url}, ${row.job.kind}, ${row.state}, ${row.host},
       ${row.outcome === undefined ? null : JSON.stringify(row.outcome)}, ${row.detail ?? null},
       ${row.seconds ?? null}, ${row.usage?.inputTokens ?? null}, ${row.usage?.outputTokens ?? null},
-      ${row.attempts}, ${new Date().toISOString()})
+      ${row.attempts}, ${updatedAt})
     ON CONFLICT(job_id) DO UPDATE SET state = excluded.state, host = excluded.host,
       outcome = excluded.outcome, detail = excluded.detail, seconds = excluded.seconds,
       input_tokens = excluded.input_tokens, output_tokens = excluded.output_tokens,

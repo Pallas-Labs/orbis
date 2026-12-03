@@ -13,8 +13,9 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 
-import { Console, Effect, Ref, Result, Schema } from "effect";
+import { Console, DateTime, Effect, Ref, Result, Schema } from "effect";
 
+import { BrowserError } from "./browser-error.js";
 import type { Egress, LoadedPage } from "./browser.js";
 import { makeBrowser } from "./browser.js";
 import type { PageJob, PageRead } from "./contract.js";
@@ -102,14 +103,25 @@ const browserbase = async (route: string, body: BrowserbaseBody) =>
 
 /** One Browserbase session per page, as Versos opens one per import, released after. */
 const browserbaseSession = Effect.acquireRelease(
-  Effect.tryPromise(async () => {
-    // The same options Versos sends: no proxy, no stealth, no cookie.
-    const response = await browserbase("", { timeout: 120 });
-    return await response.text();
+  Effect.tryPromise({
+    catch: (cause) =>
+      new BrowserError({ detail: String(cause), step: "browserbase-start" }),
+    try: async () => {
+      // The same options Versos sends: no proxy, no stealth, no cookie.
+      const response = await browserbase("", { timeout: 120 });
+      return await response.text();
+    },
   }).pipe(Effect.flatMap((text) => Effect.fromOption(decodeSession(text)))),
   (session) =>
-    Effect.tryPromise(async () => {
-      await browserbase(`/${session.id}`, { status: "REQUEST_RELEASE" });
+    Effect.tryPromise({
+      catch: (cause) =>
+        new BrowserError({
+          detail: String(cause),
+          step: "browserbase-release",
+        }),
+      try: async () => {
+        await browserbase(`/${session.id}`, { status: "REQUEST_RELEASE" });
+      },
     }).pipe(Effect.ignore)
 );
 
@@ -193,9 +205,10 @@ const program = Effect.fn("Bench.run")(function* bench(
     yield* Ref.update(streaks, (map) =>
       new Map(map).set(key, result.challenge ? streak + 1 : 0)
     );
+    const at = DateTime.formatIso(yield* DateTime.now);
     yield* Console.log(
       JSON.stringify({
-        at: new Date().toISOString(),
+        at,
         egress: route,
         kind: job.kind,
         url: job.url,
