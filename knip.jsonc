@@ -28,8 +28,14 @@
       "ignoreDependencies": ["react"],
     },
     "apps/server": {
-      // The download canary and the share-image font generator run by hand.
-      "entry": ["src/canary.ts", "src/share-image/generate-inter.ts"],
+      // The download canary, the share-image font generator, and the
+      // PAL-3276 page-reader CLI and bench run by hand.
+      "entry": [
+        "src/canary.ts",
+        "src/share-image/generate-inter.ts",
+        "src/page-reader/cli.ts",
+        "src/page-reader/bench.ts",
+      ],
       // `.env.schema` loads it when an operator runs `varlock run`.
       "ignoreDependencies": ["@varlock/1password-plugin"],
     },
