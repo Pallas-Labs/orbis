@@ -1,12 +1,12 @@
 # Verify the Apple UI
 
-Automated journeys run through [native lanes](../development.md#native-clients). Use this procedure when checking a real build by hand. [Historical September notes](../audits/2026-09-native-verification-notes.md) retain the measured findings and tool behavior from those builds.
+Automated journeys run through [native lanes](../development.md#native-clients). Use this procedure when checking a real build by hand.
 
 ## Choose the build and target
 
 1. Build and install the revision being checked. Record its commit and the installed app's binary digest. A build on disk is not evidence of what the device runs.
 2. Name the platform, simulator ID, and session before opening the app. Confirm the target before trusting a snapshot. Simulators can share display names across runtimes.
-3. Hold a simulator with a factory lease from the worker's host, never by booting one through the hub or `simctl`: start `factory lease run --hold --needs simulator --device "iPhone 17 Pro"` in the background (`AGENTS.md`, "Simulator and Xcode tests on a Mac host"). It waits for a slot and prints one JSON line `{ lease, host, hubHostId, udid }`.
+3. Hold a simulator with a factory lease from the worker's host, never by booting one through the hub or `simctl`: start `factory lease run --hold --needs simulator --device "iPhone 17 Pro"` in the background ([Mac hosts](../development.md#mac-hosts)). It waits for a slot and prints one JSON line `{ lease, host, hubHostId, udid }`.
 4. Build on the lease with `factory lease run --lease <lease> --out <dir> -- <command>`, where the command copies `Orbis.app` into `$LEASE_OUT`. The build comes back to `<dir>`.
 5. In T3, call `device_open` with `hubHostId` and `udid`, install the `.app` from `<dir>` with the `agent-device` command it returns, then open, drive, screenshot, and record through that command. Keep the exact launcher, host configuration, and session flags returned by `device_open` on each agent-device command. Open no simulator but the lease's.
 6. Take at least one `device_screenshot`. End with `device_close`, then `factory lease release <lease>`, which deletes the clone. A hold with no step for 20 min releases itself.

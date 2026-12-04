@@ -13,7 +13,7 @@ This directory is the maintained source for verifying an Orbis commit. Read this
 
 - Run every command from the repo root.
 - Run the gate through `helpers/gate`, not bare `bun run ci`, so the evidence is kept.
-- Run every Xcode or simulator step through `factory lease run`, never over a bare `ssh` (AGENTS.md, "Simulator and Xcode tests on a Mac host").
+- Run every Xcode or simulator step through `factory lease run`, never over a bare `ssh` (AGENTS.md, "Rules").
 - Never edit the checkout while the gate runs: `bun run ci` then posts nothing.
 
 ## Proof and skip reporting

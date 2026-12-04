@@ -125,7 +125,7 @@ Three conditions attach to the recommendation.
 2. The first processing attempt after a fresh deployment must be retried before its failure is recorded as a source verdict.
 3. YouTube requires a separate deliberate decision by the operator. The options are a session generator, cookies, or accepting YouTube as unsupported. That decision belongs to ticket 10 or a new ticket, not to this trial.
 
-The audio format decision can proceed now. SoundCloud returned complete mp3 audio that decoded fully and matched its duration, so mp3 is a working Apple-compatible candidate. The AVFoundation measurements in `docs/plans/native-clients-program.md` cover the rest.
+The audio format decision can proceed now. SoundCloud returned complete mp3 audio that decoded fully and matched its duration, so mp3 is a working Apple-compatible candidate. The AVFoundation measurements in the native clients plan (archived and removed in PAL-3343) cover the rest.
 
 ## Untested cases
 

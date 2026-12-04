@@ -59,6 +59,9 @@
     "//#hosts": {
       "cache": false
     },
+    "//#prose-budget": {
+      "cache": false
+    },
     "//#fence": {
       "outputs": []
     },
