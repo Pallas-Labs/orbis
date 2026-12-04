@@ -1,0 +1,6 @@
+$ node scripts/check-swift-concurrency.mjs
+apps/apple/OrbisTests/RevealTests.swift:359 wall-clock-sleep: Wall-clock wait in a test: wait on the event itself (an expectation, a predicate, an awaited value) or inject a test clock.
+  try await Task.sleep(for: .milliseconds(100))
+
+swift concurrency: 1 new finding(s) beyond scripts/swift-concurrency.baseline.json
+exit 1
