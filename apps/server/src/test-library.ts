@@ -128,7 +128,7 @@ export const queueOf = async (app: App): Promise<Queue> => {
 
 export const order = async (app: App) => {
   const queue = await queueOf(app);
-  return queue.entries.map((entry) => entry.id);
+  return queue.entries.map((entry): string => entry.id);
 };
 
 export const play = async (app: App, setId: string) => {

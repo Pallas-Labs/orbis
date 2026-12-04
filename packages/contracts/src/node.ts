@@ -2,7 +2,10 @@ import { Schema } from "effect";
 
 import { SetAnalysisSchema } from "./set-analysis.js";
 
-const SetId = Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9_-]+$/u));
+// A Set's id, branded as the HTTP contract brands it, so the node's messages carry the same type.
+const SetId = Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9_-]+$/u)).pipe(
+  Schema.brand("SetId")
+);
 const Identity = { requestId: Schema.String, setId: SetId };
 const Format = Schema.Literals(["mp3", "ogg", "m4a"]);
 const NonNegative = Schema.Number.check(Schema.isGreaterThanOrEqualTo(0));

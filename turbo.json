@@ -56,6 +56,9 @@
     "//#bounded-reads": {
       "outputs": []
     },
+    "//#swift-concurrency": {
+      "outputs": []
+    },
     "//#hosts": {
       "cache": false
     },

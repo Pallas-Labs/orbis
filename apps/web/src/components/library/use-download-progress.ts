@@ -1,4 +1,8 @@
-import { isDownloadInFlight, isDownloadSettled } from "@orbis/contracts";
+import {
+  isDownloadInFlight,
+  isDownloadSettled,
+  SetIdSchema,
+} from "@orbis/contracts";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
@@ -28,7 +32,8 @@ export const useDownloadProgress = (
     if (watched === "") {
       return;
     }
-    const ids = watched.split(",");
+    // The watched ids came from the Sets this page decoded, so they are Set ids.
+    const ids = watched.split(",").map((id) => SetIdSchema.make(id));
     let stopped = false;
     let polling = false;
     const poll = async () => {

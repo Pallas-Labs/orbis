@@ -2176,7 +2176,9 @@ export const createPortableApp = (options: {
                     const sets = yield* personal.byIds([
                       ...new Set(rows.map((row) => row.setId)),
                     ]);
-                    const byId = new Map(sets.map((set) => [set.id, set]));
+                    const byId = new Map<string, SavedSet>(
+                      sets.map((set) => [set.id, set])
+                    );
                     return rows.flatMap((row) => {
                       const set = byId.get(row.setId);
                       return set

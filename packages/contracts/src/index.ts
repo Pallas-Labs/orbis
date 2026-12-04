@@ -24,6 +24,8 @@ import type {
   UpdateTitlePayload,
 } from "./http-api.js";
 
+export type { SetId } from "./http-api.js";
+export { SetIdSchema } from "./http-api.js";
 export type HealthResponse = typeof HealthResponseSchema.Type;
 export type AppleMusicAlbum = typeof AppleMusicAlbumSchema.Type;
 export type AudioState = typeof AudioStateSchema.Type;

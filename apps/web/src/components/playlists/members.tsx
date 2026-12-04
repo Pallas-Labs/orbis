@@ -1,3 +1,4 @@
+import type { SetId } from "@orbis/contracts";
 import { ArrowDownIcon, ArrowUpIcon } from "@phosphor-icons/react";
 import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
@@ -61,13 +62,13 @@ const AddSetsDialog = ({
 }: {
   readonly candidates: readonly SavedSet[];
   readonly emptyLibrary: boolean;
-  readonly onAdd: (setIds: readonly string[]) => Promise<void>;
+  readonly onAdd: (setIds: readonly SetId[]) => Promise<void>;
   readonly onClose: () => void;
   readonly pending: boolean;
   readonly playlistName: string;
 }) => {
-  const [chosen, setChosen] = useState<readonly string[]>([]);
-  const toggle = (id: string, checked: boolean) => {
+  const [chosen, setChosen] = useState<readonly SetId[]>([]);
+  const toggle = (id: SetId, checked: boolean) => {
     setChosen(
       checked ? [...chosen, id] : chosen.filter((picked) => picked !== id)
     );
@@ -137,7 +138,7 @@ export const Members = ({
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const ids = playlist.sets.map((set) => set.id);
-  const change = async (setIds: readonly string[]) => {
+  const change = async (setIds: readonly SetId[]) => {
     setPending(true);
     const result = await replaceMembers(credentials, playlist.id, setIds);
     if (result.ok) {

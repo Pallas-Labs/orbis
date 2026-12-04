@@ -9,6 +9,7 @@ import {
   PresenceActionResultSchema,
   PresenceConflictSchema,
   QueueEventSchema,
+  SetIdSchema,
 } from "@orbis/contracts/http-api";
 import { Effect, Layer, Schema } from "effect";
 
@@ -20,6 +21,9 @@ import type { PresenceTransition } from "./presence-journal.js";
 import { Presence } from "./presence.js";
 import { createTestApp as createApp } from "./test-app.js";
 import { eventStream, waitUntil } from "./test-http.js";
+
+const s1 = SetIdSchema.make("s1");
+const s2 = SetIdSchema.make("s2");
 
 const decodeListenCount = Schema.decodeUnknownSync(
   Schema.Struct({
@@ -391,7 +395,7 @@ test("explicit actions own live Presence through play, pause, resume, stale devi
       actionNumber: 1,
       kind: "play",
       sessionId: "phone-s1",
-      setId: "s1",
+      setId: s1,
     };
     expect(await server.actStatus("host-node", play1)).toBe(403);
     expect(
@@ -406,10 +410,10 @@ test("explicit actions own live Presence through play, pause, resume, stale devi
 
     expect(
       await server.callStatus("a-phone", "/queue/active", "PUT", {
-        setId: "s1",
+        setId: s1,
       })
     ).toBe(200);
-    await server.refused("a-phone", { ...play1, setId: "s2" }, "queue-changed");
+    await server.refused("a-phone", { ...play1, setId: s2 }, "queue-changed");
     expect(transitions).toHaveLength(0);
 
     const first = await server.accepted("a-phone", play1);
@@ -517,7 +521,7 @@ test("explicit actions own live Presence through play, pause, resume, stale devi
       actionNumber,
       kind: "play",
       sessionId: "phone-s1",
-      setId: "s1",
+      setId: s1,
     });
     expect(resumed.session.state).toBe("playing");
     expect(resumed.session.ownerGeneration).toBeGreaterThan(generation1);
@@ -554,7 +558,7 @@ test("explicit actions own live Presence through play, pause, resume, stale devi
       actionNumber: 1,
       kind: "play",
       sessionId: "laptop-s1",
-      setId: "s1",
+      setId: s1,
     });
     expect(laptop.session.ownerGeneration).toBeGreaterThan(generation2);
     const generation3 = laptop.session.ownerGeneration;
@@ -627,7 +631,7 @@ test("explicit actions own live Presence through play, pause, resume, stale devi
         actionNumber: 6,
         kind: "play",
         sessionId: "laptop-s1",
-        setId: "s2",
+        setId: s2,
       },
       "session-set"
     );
@@ -637,7 +641,7 @@ test("explicit actions own live Presence through play, pause, resume, stale devi
       actionNumber: 7,
       kind: "play",
       sessionId: "laptop-s1",
-      setId: "s1",
+      setId: s1,
     };
     const replayed = await server.accepted("a-laptop", replay);
     expect(replayed.outcome).toBe("accepted");
@@ -662,7 +666,7 @@ test("explicit actions own live Presence through play, pause, resume, stale devi
       actionNumber: 8,
       kind: "play",
       sessionId: "laptop-s1",
-      setId: "s1",
+      setId: s1,
     });
     expect(renewAfterPrune.outcome).toBe("accepted");
     expect(renewAfterPrune.session.state).toBe("playing");
@@ -697,7 +701,7 @@ test("explicit actions own live Presence through play, pause, resume, stale devi
         actionNumber: 11,
         kind: "play",
         sessionId: "laptop-s1",
-        setId: "s1",
+        setId: s1,
       },
       "stale"
     );
@@ -716,7 +720,7 @@ test("explicit actions own live Presence through play, pause, resume, stale devi
       actionNumber: 1,
       kind: "play",
       sessionId: "legacy-s1",
-      setId: "s1",
+      setId: s1,
     });
     await server.accepted("a-legacy", {
       actionId: "legacy-pause",
@@ -751,7 +755,7 @@ test("Queue changes, lease expiry, revocation, the session cap, and removal clea
     await viewer.presence((entries) => entries.length === 0);
     expect(
       await server.callStatus("a-phone", "/queue/active", "PUT", {
-        setId: "s1",
+        setId: s1,
       })
     ).toBe(200);
     alarm.failNextSet = true;
@@ -760,7 +764,7 @@ test("Queue changes, lease expiry, revocation, the session cap, and removal clea
       actionNumber: 1,
       kind: "play",
       sessionId: "race-s1",
-      setId: "s1",
+      setId: s1,
     });
     await viewer.presence(listening("a", "s1"));
     if (owner.session.state !== "playing") {
@@ -776,13 +780,13 @@ test("Queue changes, lease expiry, revocation, the session cap, and removal clea
     expect(alarm.calls).toEqual([{ at: ownerDeadline }, { at: ownerDeadline }]);
 
     const [queueChange, raced] = await Promise.all([
-      server.call("a-phone", "/queue/active", "PUT", { setId: "s2" }),
+      server.call("a-phone", "/queue/active", "PUT", { setId: s2 }),
       server.act("a-phone", {
         actionId: "q2",
         actionNumber: 1,
         kind: "play",
         sessionId: "race-s1-late",
-        setId: "s1",
+        setId: s1,
       }),
     ]);
     expect(queueChange.status).toBe(200);
@@ -823,7 +827,7 @@ test("Queue changes, lease expiry, revocation, the session cap, and removal clea
       actionNumber: 1,
       kind: "play",
       sessionId: "phone-s2",
-      setId: "s2",
+      setId: s2,
     });
     if (second.session.state !== "playing") {
       throw new Error("expected a playing session");
@@ -836,7 +840,7 @@ test("Queue changes, lease expiry, revocation, the session cap, and removal clea
     // completion below advances to it.
     const requeued = await server.call("a-phone", "/queue/entries", "POST", {
       placement: "end",
-      setId: "s1",
+      setId: s1,
     });
     expect(requeued.status).toBe(201);
     const completion = await server.call(
@@ -844,7 +848,7 @@ test("Queue changes, lease expiry, revocation, the session cap, and removal clea
       "/queue/completion",
       "POST",
       {
-        setId: "s2",
+        setId: s2,
       }
     );
     expect(completion.status).toBe(200);
@@ -874,7 +878,7 @@ test("Queue changes, lease expiry, revocation, the session cap, and removal clea
       actionNumber: 1,
       kind: "play",
       sessionId: "phone-s1-again",
-      setId: "s1",
+      setId: s1,
     });
     await viewer.presence(listening("a", "s1"));
 
@@ -905,7 +909,7 @@ test("Queue changes, lease expiry, revocation, the session cap, and removal clea
       actionNumber: 3,
       kind: "play",
       sessionId: "phone-s1-again",
-      setId: "s1",
+      setId: s1,
     });
     expect(reacquired.session.ownerGeneration).toBeGreaterThan(
       advanced.session.ownerGeneration
@@ -970,7 +974,7 @@ test("Queue changes, lease expiry, revocation, the session cap, and removal clea
     await server.advance(LEGACY_WINDOW_MS + 100);
     expect(
       await server.callStatus("b-phone", "/queue/active", "PUT", {
-        setId: "s1",
+        setId: s1,
       })
     ).toBe(200);
     await server.refused(
@@ -980,7 +984,7 @@ test("Queue changes, lease expiry, revocation, the session cap, and removal clea
         actionNumber: 1,
         kind: "play",
         sessionId: "b-new",
-        setId: "s1",
+        setId: s1,
       },
       "session-limit"
     );
@@ -989,7 +993,7 @@ test("Queue changes, lease expiry, revocation, the session cap, and removal clea
       actionNumber: 1,
       kind: "play",
       sessionId: "old-42",
-      setId: "s1",
+      setId: s1,
     });
     if (resumedB.session.state !== "playing") {
       throw new Error("expected a playing session");
@@ -1085,7 +1089,7 @@ test("an action whose key row is gone is refused before it writes", async () => 
             actionNumber,
             kind: "play",
             sessionId: "phone-s1",
-            setId: "s1",
+            setId: s1,
           }
         ),
         {

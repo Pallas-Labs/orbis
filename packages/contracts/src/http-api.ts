@@ -43,6 +43,18 @@ export class SetAccess extends HttpApiMiddleware.Service<
   security: { bearer: HttpApiSecurity.bearer },
 }) {}
 
+/**
+ * A Set's id. The brand is compile-time only: on the wire it stays a plain string, so the Apple
+ * and web clients decode it unchanged, but server code cannot pass a Playlist's or a Person's id
+ * where a Set's belongs.
+ */
+export const SetIdSchema = Schema.String.pipe(Schema.brand("SetId"));
+export type SetId = typeof SetIdSchema.Type;
+/** A Set's id in a request body, where the service caps its length. */
+const RequestSetId = Schema.String.check(Schema.isMaxLength(100)).pipe(
+  Schema.brand("SetId")
+);
+
 export const SavedSetSchema = Schema.Struct({
   artworkLargeUrl: Schema.NullOr(Schema.String),
   artworkUrl: Schema.NullOr(Schema.String),
@@ -59,7 +71,7 @@ export const SavedSetSchema = Schema.Struct({
   ]),
   durationSeconds: Schema.NullOr(Schema.Number),
   finishCount: Schema.Number,
-  id: Schema.String,
+  id: SetIdSchema,
   lastListenedAt: Schema.NullOr(Schema.String),
   listenCount: Schema.Number,
   metadataState: Schema.Literals(["pending", "enriched", "failed"]),
@@ -148,7 +160,7 @@ export const AppleMusicSearchSchema = Schema.Struct({
 export const SharedSetSchema = Schema.Struct({
   artworkUrl: Schema.NullOr(Schema.String),
   creator: Schema.NullOr(Schema.String),
-  id: Schema.String,
+  id: SetIdSchema,
   source: SavedSetSchema.fields.source,
   title: Schema.String,
   url: Schema.String,
@@ -169,7 +181,9 @@ export const LibraryFiltersSchema = Schema.Struct({
   tags: Schema.optionalKey(Schema.Array(Schema.String).pipe(Schema.mutable)),
 });
 
-const SetId = { id: Schema.String };
+const SetIdParams = { id: SetIdSchema };
+/** The id of a Playlist, Collection, Person, key or device in a path. */
+const IdParams = { id: Schema.String };
 const BadRequest = ErrorBody.pipe(HttpApiSchema.status(400));
 const NotFound = ErrorBody.pipe(HttpApiSchema.status(404));
 const Conflict = ErrorBody.pipe(HttpApiSchema.status(409));
@@ -237,7 +251,7 @@ const PlaylistName = Schema.String.check(Schema.isMaxLength(100));
 const MembershipId = Schema.String.check(Schema.isMaxLength(100));
 export const PlaylistNamePayload = Schema.Struct({ name: PlaylistName });
 export const PlaylistMembersPayload = Schema.Struct({
-  setIds: Schema.Array(MembershipId).check(
+  setIds: Schema.Array(RequestSetId).check(
     Schema.isMaxLength(MAX_SETS_PER_PLAYLIST)
   ),
 });
@@ -258,22 +272,22 @@ export const SetPlaylistsPayload = Schema.Struct({
 });
 
 export const ListeningQueueSchema = Schema.Struct({
-  activeSetId: Schema.NullOr(Schema.String),
+  activeSetId: Schema.NullOr(SetIdSchema),
   entries: Schema.Array(SavedSetSchema).pipe(Schema.mutable),
 });
 const QueueResponse = Schema.Struct({ queue: ListeningQueueSchema });
-const QueueSetId = Schema.String.check(Schema.isMaxLength(100));
-export const QueueSetPayload = Schema.Struct({ setId: QueueSetId });
+const RequestId = Schema.String.check(Schema.isMaxLength(100));
+export const QueueSetPayload = Schema.Struct({ setId: RequestSetId });
 export const QueueEntryPayload = Schema.Struct({
   placement: Schema.Literals(["next", "end"]),
-  setId: QueueSetId,
+  setId: RequestSetId,
 });
 /**
  * `shuffled` puts the playable members in a random order; without it they keep Playlist order.
  */
 export const QueuePlaylistPayload = Schema.Struct({
   order: Schema.optionalKey(Schema.Literals(["playlist", "shuffled"])),
-  playlistId: QueueSetId,
+  playlistId: RequestId,
 });
 /** The ranges Heavy Rotation covers: the last 30 days, 3 months, or year, today included. */
 export const ListeningRangeSchema = Schema.Literals([
@@ -313,7 +327,7 @@ export const CollectionPayload = Schema.Struct({
   tag: Schema.NullOr(Schema.String.check(Schema.isMaxLength(100))),
 });
 export const QueueCollectionPayload = Schema.Struct({
-  collectionId: QueueSetId,
+  collectionId: RequestId,
   order: Schema.optionalKey(Schema.Literals(["ranked", "shuffled"])),
 });
 export const PositionPayload = Schema.Struct({
@@ -404,7 +418,7 @@ export const PresenceActionPayload = Schema.Union([
   Schema.Struct({
     ...ActionFields,
     kind: Schema.Literal("play"),
-    setId: QueueSetId,
+    setId: RequestSetId,
   }),
   Schema.Struct({ ...OwnedActionFields, kind: Schema.Literal("pause") }),
   Schema.Struct({ ...OwnedActionFields, kind: Schema.Literal("stop") }),
@@ -414,7 +428,7 @@ const SessionFields = {
   actionNumber: Counter,
   ownerGeneration: Counter,
   sessionId: Schema.String,
-  setId: Schema.String,
+  setId: SetIdSchema,
 };
 export const PresenceSessionSchema = Schema.Union([
   Schema.Struct({
@@ -613,33 +627,33 @@ export const SetsApi = HttpApi.make("orbis").add(
       }),
       HttpApiEndpoint.get("read", "/sets/:id", {
         error: [NotFound, InternalError],
-        params: SetId,
+        params: SetIdParams,
         success: SetPageSchema,
       }),
       HttpApiEndpoint.post("retryMetadata", "/sets/:id/metadata", {
         error: [NotFound, InternalError],
-        params: SetId,
+        params: SetIdParams,
         success: SavedSetSchema,
       }),
       HttpApiEndpoint.get("tracklist", "/sets/:id/tracklist", {
         error: [NotFound, InternalError],
-        params: SetId,
+        params: SetIdParams,
         success: TracklistSchema,
       }),
       HttpApiEndpoint.post("retryTracklist", "/sets/:id/tracklist/retry", {
         error: [NotFound, InternalError],
-        params: SetId,
+        params: SetIdParams,
         success: TracklistSchema,
       }),
       HttpApiEndpoint.patch("updateTitle", "/sets/:id/title", {
         error: [BadRequest, NotFound, InternalError],
-        params: SetId,
+        params: SetIdParams,
         payload: UpdateTitlePayload,
         success: SavedSetSchema,
       }),
       HttpApiEndpoint.delete("remove", "/sets/:id", {
         error: [NotFound, InternalError],
-        params: SetId,
+        params: SetIdParams,
         success: SavedSetSchema,
       }),
       HttpApiEndpoint.post("requestDownload", "/sets/:id/audio/download", {
@@ -651,7 +665,7 @@ export const SetsApi = HttpApi.make("orbis").add(
           InternalError,
           ServiceUnavailable,
         ],
-        params: SetId,
+        params: SetIdParams,
         success: [
           SavedSetSchema,
           SavedSetSchema.pipe(HttpApiSchema.status(202)),
@@ -659,22 +673,22 @@ export const SetsApi = HttpApi.make("orbis").add(
       }),
       HttpApiEndpoint.delete("cancelDownload", "/sets/:id/audio/download", {
         error: [BadRequest, NotFound, Conflict, InternalError],
-        params: SetId,
+        params: SetIdParams,
         success: SavedSetSchema,
       }),
       HttpApiEndpoint.get("audioState", "/sets/:id/audio/state", {
         error: [NotFound, InternalError],
-        params: SetId,
+        params: SetIdParams,
         success: AudioStateSchema,
       }),
       HttpApiEndpoint.post("audioGrant", "/sets/:id/audio/grant", {
         error: [NotFound, InternalError],
-        params: SetId,
+        params: SetIdParams,
         success: Schema.Struct({ url: Schema.String }),
       }),
       HttpApiEndpoint.get("audio", "/sets/:id/audio", {
         error: [NotFound, RangeNotSatisfiable, InternalError],
-        params: SetId,
+        params: SetIdParams,
         success: [
           HttpApiSchema.status(200)(HttpApiSchema.StreamUint8Array()),
           Schema.Uint8Array.pipe(
@@ -720,7 +734,7 @@ const PlaylistApi = AppleMusicApi.add(
       }),
       HttpApiEndpoint.get("read", "/playlists/:id", {
         error: [NotFound, InternalError],
-        params: SetId,
+        params: IdParams,
         success: PlaylistDetailSchema,
       }),
       HttpApiEndpoint.post("create", "/playlists", {
@@ -736,46 +750,46 @@ const PlaylistApi = AppleMusicApi.add(
       }),
       HttpApiEndpoint.get("importStatus", "/playlists/imports/:id", {
         error: [NotFound, InternalError],
-        params: SetId,
+        params: IdParams,
         success: PlaylistImportSchema,
       }),
       HttpApiEndpoint.patch("rename", "/playlists/:id", {
         error: [BadRequest, NotFound, Conflict, InternalError],
-        params: SetId,
+        params: IdParams,
         payload: PlaylistNamePayload,
         success: PlaylistSchema,
       }),
       HttpApiEndpoint.delete("remove", "/playlists/:id", {
         error: [NotFound, InternalError],
-        params: SetId,
+        params: IdParams,
         success: PlaylistSchema,
       }),
       HttpApiEndpoint.put("replaceMembers", "/playlists/:id/sets", {
         error: [BadRequest, NotFound, InternalError],
-        params: SetId,
+        params: IdParams,
         payload: PlaylistMembersPayload,
         success: LibraryResponseSchema,
       }),
       HttpApiEndpoint.get("collaboration", "/playlists/:id/collaboration", {
         error: [NotFound, InternalError],
-        params: SetId,
+        params: IdParams,
         success: CollaborationSchema,
       }),
       HttpApiEndpoint.put("setCollaboration", "/playlists/:id/collaboration", {
         error: [BadRequest, NotFound, InternalError],
-        params: SetId,
+        params: IdParams,
         payload: CollaborationPayload,
         success: CollaborationSchema,
       }),
       HttpApiEndpoint.put("setEditors", "/playlists/:id/editors", {
         error: [BadRequest, NotFound, InternalError],
-        params: SetId,
+        params: IdParams,
         payload: PlaylistEditorsPayload,
         success: CollaborationSchema,
       }),
       HttpApiEndpoint.put("replaceSetPlaylists", "/sets/:id/playlists", {
         error: [BadRequest, NotFound, InternalError],
-        params: SetId,
+        params: SetIdParams,
         payload: SetPlaylistsPayload,
         success: SavedSetSchema,
       })
@@ -828,7 +842,7 @@ export const OrbisApi = PlaylistApi.add(
       .add(
         HttpApiEndpoint.put("setPosition", "/sets/:id/position", {
           error: [BadRequest, NotFound, InternalError],
-          params: SetId,
+          params: SetIdParams,
           payload: PositionPayload,
           success: SavedSetSchema,
         }),
@@ -854,23 +868,23 @@ export const OrbisApi = PlaylistApi.add(
         }),
         HttpApiEndpoint.patch("updateCollection", "/collections/:id", {
           error: [BadRequest, NotFound, Conflict, InternalError],
-          params: SetId,
+          params: IdParams,
           payload: CollectionPayload,
           success: CollectionSchema,
         }),
         HttpApiEndpoint.delete("removeCollection", "/collections/:id", {
           error: [NotFound, InternalError],
-          params: SetId,
+          params: IdParams,
           success: CollectionSchema,
         }),
         HttpApiEndpoint.get("collectionSets", "/collections/:id/sets", {
           error: [NotFound, InternalError],
-          params: SetId,
+          params: IdParams,
           success: LibraryResponseSchema,
         }),
         HttpApiEndpoint.patch("updateTags", "/sets/:id/tags", {
           error: [BadRequest, NotFound, InternalError],
-          params: SetId,
+          params: SetIdParams,
           payload: TagsPayload,
           success: SavedSetSchema,
         })
@@ -895,25 +909,25 @@ export const OrbisApi = PlaylistApi.add(
         }),
         HttpApiEndpoint.put("filters", "/people/:id/filters", {
           error: [BadRequest, NotFound, InternalError],
-          params: SetId,
+          params: IdParams,
           payload: SocialFiltersPayload,
           success: SocialFilters,
         }),
         HttpApiEndpoint.get("sets", "/people/:id/sets", {
           error: [NotFound, InternalError],
-          params: SetId,
+          params: IdParams,
           success: LibraryResponseSchema,
         }),
         HttpApiEndpoint.get("friendPlaylists", "/people/:id/playlists", {
           error: [NotFound, InternalError],
-          params: SetId,
+          params: IdParams,
           success: Schema.Struct({
             playlists: Schema.Array(FriendPlaylistSchema),
           }),
         }),
         HttpApiEndpoint.get("friendListens", "/people/:id/listens", {
           error: [BadRequest, NotFound, InternalError],
-          params: SetId,
+          params: IdParams,
           query: {
             before: Schema.optionalKey(ListensCursor),
             limit: Schema.optionalKey(ListensLimit),
@@ -943,7 +957,7 @@ export const OrbisApi = PlaylistApi.add(
         }),
         HttpApiEndpoint.delete("removePerson", "/admin/people/:id", {
           error: [BadRequest, NotFound, InternalError],
-          params: SetId,
+          params: IdParams,
           success: AdminPerson,
         }),
         HttpApiEndpoint.get("keys", "/admin/keys", {
@@ -951,12 +965,12 @@ export const OrbisApi = PlaylistApi.add(
         }),
         HttpApiEndpoint.get("personKeys", "/admin/people/:id/keys", {
           error: NotFound,
-          params: SetId,
+          params: IdParams,
           success: Schema.Struct({ keys: Schema.Array(AdminKey) }),
         }),
         HttpApiEndpoint.post("addKey", "/admin/people/:id/keys", {
           error: [BadRequest, NotFound, InternalError],
-          params: SetId,
+          params: IdParams,
           payload: AdminKeyPayload,
           success: Schema.Struct({
             ...AdminKey.fields,
@@ -965,7 +979,7 @@ export const OrbisApi = PlaylistApi.add(
         }),
         HttpApiEndpoint.delete("revokeKey", "/admin/keys/:id", {
           error: [NotFound, InternalError],
-          params: SetId,
+          params: IdParams,
           success: AdminKey,
         }),
         HttpApiEndpoint.post(
@@ -973,7 +987,7 @@ export const OrbisApi = PlaylistApi.add(
           "/admin/people/:id/sign-in-codes",
           {
             error: [NotFound, InternalError],
-            params: SetId,
+            params: IdParams,
             success: SignInCodeSchema.pipe(HttpApiSchema.status(201)),
           }
         ),
@@ -1031,7 +1045,7 @@ export const OrbisApi = PlaylistApi.add(
         }),
         HttpApiEndpoint.delete("revoke", "/me/devices/:id", {
           error: [NotFound, InternalError],
-          params: SetId,
+          params: IdParams,
           success: DeviceSchema,
         }),
         HttpApiEndpoint.post("signInCode", "/me/sign-in-codes", {
@@ -1089,19 +1103,19 @@ export const OrbisApi = PlaylistApi.add(
     HttpApiGroup.make("share").add(
       HttpApiEndpoint.get("set", "/share/sets/:id", {
         error: [NotFound, InternalError],
-        params: SetId,
+        params: SetIdParams,
         success: SharedSetSchema,
       }),
       HttpApiEndpoint.get("page", "/share/sets/:id/page", {
         error: [NotFound, InternalError],
-        params: SetId,
+        params: SetIdParams,
         success: Schema.String.pipe(
           HttpApiSchema.asText({ contentType: "text/html; charset=utf-8" })
         ),
       }),
       HttpApiEndpoint.get("image", "/share/sets/:id/image.png", {
         error: [NotFound, InternalError],
-        params: SetId,
+        params: SetIdParams,
         success: Schema.Uint8Array.pipe(
           HttpApiSchema.asUint8Array({ contentType: "image/png" })
         ),

@@ -48,7 +48,7 @@ const action: fc.Arbitrary<Action> = fc.oneof(
   })
 );
 
-const idsOf = (queue: Queue) => queue.entries.map((entry) => entry.id);
+const idsOf = (queue: Queue) => queue.entries.map((entry): string => entry.id);
 
 const createPlaylist = async (app: App, name: string) => {
   const created = await request(app, {
@@ -156,7 +156,10 @@ const checkStep = (
   switch (step.kind) {
     case "play": {
       // PAL-2128: the Set playing is first, and nothing ahead of it was dropped.
-      expect([after.activeSetId, now[0]]).toEqual([step.id, step.id]);
+      expect<(string | null | undefined)[]>([
+        after.activeSetId,
+        now[0],
+      ]).toEqual([step.id, step.id]);
       const ahead = aheadOf(was, before.activeSetId, step.id).filter(
         (id) => id !== step.id
       );
@@ -168,12 +171,12 @@ const checkStep = (
       const playable = step.ids.filter((id) => id !== SILENT);
       expect(now).toHaveLength(playable.length);
       expect(new Set(now)).toEqual(new Set(playable));
-      expect(after.activeSetId).toBe(now[0] ?? null);
+      expect<string | null>(after.activeSetId).toBe(now[0] ?? null);
       return;
     }
     case "next":
     case "end": {
-      expect(after.activeSetId).toBe(before.activeSetId);
+      expect<string | null>(after.activeSetId).toBe(before.activeSetId);
       expect(new Set(now)).toEqual(new Set([...was, step.id]));
       expect(
         keepsInOrder(
@@ -186,7 +189,7 @@ const checkStep = (
     case "complete": {
       const finished = before.activeSetId === step.id;
       expect(now).toEqual(finished ? was.filter((id) => id !== step.id) : was);
-      expect(after.activeSetId).toBe(
+      expect<string | null>(after.activeSetId).toBe(
         finished ? (was[was.indexOf(step.id) + 1] ?? null) : before.activeSetId
       );
       return;

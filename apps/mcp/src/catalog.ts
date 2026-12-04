@@ -22,6 +22,7 @@ import {
   PlaylistSchema,
   SavedSetSchema,
   SetPageSchema,
+  SetIdSchema,
   SetPlaylistsPayload,
   SharedPlaylistSchema,
   TagsPayload,
@@ -156,6 +157,7 @@ export const plain = flow(
 
 const NoInput = Schema.Struct({});
 const ById = Schema.Struct({ id: Schema.String });
+const SetById = Schema.Struct({ id: SetIdSchema });
 const Words = Schema.optionalKey(Schema.String);
 const Source = Schema.optionalKey(SavedSetSchema.fields.source);
 
@@ -179,7 +181,7 @@ const setCapabilities = [
   }),
   capability({
     description: "One Set by id, with its library entry.",
-    input: ById,
+    input: SetById,
     name: "read",
     namespace: "sets",
     output: SetPageSchema,
@@ -187,7 +189,7 @@ const setCapabilities = [
   }),
   capability({
     description: "One Set's tracklist and how it was found.",
-    input: ById,
+    input: SetById,
     name: "tracklist",
     namespace: "sets",
     output: TracklistSchema,
@@ -196,7 +198,7 @@ const setCapabilities = [
   capability({
     description:
       "One Set's audio state: `none`, `queued`, `downloading`, `ready`, `failed` or `canceled`, with bytes received and total. Use it to find Sets that cannot play.",
-    input: ById,
+    input: SetById,
     name: "audioState",
     namespace: "sets",
     output: AudioStateSchema,
@@ -390,7 +392,7 @@ const curateCapabilities = [
   capability({
     description:
       "Replaces one Set's tags with `tags` (at most 20, each at most 40 characters). Read the Set first to keep its other tags.",
-    input: Schema.Struct({ id: Schema.String, ...TagsPayload.fields }),
+    input: Schema.Struct({ id: SetIdSchema, ...TagsPayload.fields }),
     name: "setTags",
     namespace: "curate",
     output: SavedSetSchema,
@@ -400,7 +402,7 @@ const curateCapabilities = [
   capability({
     description:
       "Replaces the caller's Playlists that hold one Set with `playlistIds`.",
-    input: Schema.Struct({ id: Schema.String, ...SetPlaylistsPayload.fields }),
+    input: Schema.Struct({ id: SetIdSchema, ...SetPlaylistsPayload.fields }),
     name: "setPlaylists",
     namespace: "curate",
     output: SavedSetSchema,

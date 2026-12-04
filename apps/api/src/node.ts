@@ -1,4 +1,5 @@
-import type { SetAnalysis } from "@orbis/contracts";
+import type { SetAnalysis, SetId } from "@orbis/contracts";
+import { SetIdSchema } from "@orbis/contracts";
 import { NodeMessageSchema } from "@orbis/contracts/node";
 import type {
   NodeCommand,
@@ -313,7 +314,7 @@ export class GroupAudioNode {
         GroupAudioNode.send(socket, {
           kind: "cancel",
           requestId: attached.active.requestId,
-          setId: id,
+          setId: SetIdSchema.make(id),
         });
         socket.serializeAttachment({
           ...GroupAudioNode.attachment(socket),
@@ -334,7 +335,7 @@ export class GroupAudioNode {
     GroupAudioNode.send(socket, {
       kind: "release",
       requestId: crypto.randomUUID(),
-      setId: id,
+      setId: SetIdSchema.make(id),
     });
     if (attached.active?.setId === id) {
       socket.serializeAttachment({
@@ -361,7 +362,7 @@ export class GroupAudioNode {
         const { promise, reject, resolve } = Promise.withResolvers<Details>();
         const socket = this.socket();
         const [set] = this.ctx.storage.sql
-          .exec<{ id: string }>("SELECT id FROM sets WHERE url = ?", url)
+          .exec<{ id: SetId }>("SELECT id FROM sets WHERE url = ?", url)
           .toArray();
         if (!socket || !GroupAudioNode.attachment(socket).ready || !set) {
           reject(new Error("Audio node is unavailable."));

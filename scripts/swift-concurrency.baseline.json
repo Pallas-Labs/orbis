@@ -1,0 +1,148 @@
+{
+  "apps/apple/Orbis/AppModel.swift": {
+    "unstructured-task": [
+      "Task { [weak self] in await self?.loadLibrary() }",
+      "importFollow = Task { [weak self] in",
+      "let task = Task { [weak self] in",
+      "Task { await self?.finishedPlaying(setId) }",
+      "Task { [weak self] in",
+      "Task { [weak self] in",
+      "Task { @MainActor [weak self] in self?.releaseTracklist(id, reader: reader) }",
+      "let task = Task { [weak self] in",
+      "positionReporter = Task { [weak self] in",
+      "let write = Task { [weak self] in",
+      "Task { await playSet(id) }"
+    ]
+  },
+  "apps/apple/Orbis/AudioPlayer.swift": {
+    "unstructured-task": [
+      "stallWatchdog = Task { [weak self] in",
+      "sessionWork = Task { [weak self] in",
+      "artworkFetch = Task { [weak self] in",
+      "Task { [weak self] in",
+      "sessionWork = Task { [weak self] in",
+      "Task { [weak self] in"
+    ]
+  },
+  "apps/apple/Orbis/GroupLibrary.swift": {
+    "unstructured-task": [
+      "Task { await library.load(people.people) }",
+      "Task { await library.save(set) }",
+      "Button(\"Save to Library\", systemImage: \"plus\") { Task { await library.save(set) } }"
+    ]
+  },
+  "apps/apple/Orbis/TV/TVSignIn.swift": {
+    "unstructured-task": ["await Task {"]
+  },
+  "apps/apple/OrbisKit/Sources/OrbisKit/ListeningQueueStore.swift": {
+    "unstructured-task": [
+      "let request = Task { [weak self] in",
+      "mutationChain = Task { _ = await request.result }"
+    ]
+  },
+  "apps/apple/OrbisTests/AudioDownloadTests.swift": {
+    "wall-clock-sleep": [
+      "try await Task.sleep(for: duration / scale)",
+      "try await Task.sleep(for: .milliseconds(20))",
+      "try await Task.sleep(for: .seconds(1.05))",
+      "try await Task.sleep(for: .seconds(0.2))",
+      "try await Task.sleep(for: .milliseconds(5))",
+      "try await Task.sleep(for: .seconds(2))",
+      "model.sleep = { _ in try await Task.sleep(for: .seconds(3600)) }",
+      "try await Task.sleep(for: .milliseconds(5))",
+      "try await Task.sleep(for: .seconds(5))",
+      "try await Task.sleep(for: .seconds(2))"
+    ]
+  },
+  "apps/apple/OrbisTests/AudioPlayerTests.swift": {
+    "wall-clock-sleep": [
+      "try? await Task.sleep(for: .milliseconds(5))",
+      "try? await Task.sleep(for: .milliseconds(5))",
+      "try? await Task.sleep(for: .milliseconds(100))"
+    ]
+  },
+  "apps/apple/OrbisTests/BulkImportLaneTests.swift": {
+    "wall-clock-sleep": ["try await Task.sleep(for: .milliseconds(500))"]
+  },
+  "apps/apple/OrbisTests/PlaybackDiagnosticsSenderTests.swift": {
+    "wall-clock-sleep": [
+      "try await Task.sleep(for: .milliseconds(50))",
+      "try await Task.sleep(for: .milliseconds(50))",
+      "try await Task.sleep(for: .milliseconds(500))",
+      "try await Task.sleep(for: .milliseconds(500))",
+      "try await Task.sleep(for: .seconds(12))",
+      "try await Task.sleep(for: .milliseconds(150))",
+      "try await Task.sleep(for: .milliseconds(300))",
+      "try await Task.sleep(for: .milliseconds(300))",
+      "try await Task.sleep(for: .milliseconds(300))",
+      "try await Task.sleep(for: .milliseconds(500))",
+      "try await Task.sleep(for: .seconds(3))"
+    ]
+  },
+  "apps/apple/OrbisTests/PlaybackReliabilityTests.swift": {
+    "wall-clock-sleep": [
+      "try await Task.sleep(for: .milliseconds(10))",
+      "try await Task.sleep(for: .milliseconds(200))",
+      "try await Task.sleep(for: .milliseconds(200))",
+      "try await Task.sleep(for: .milliseconds(500))"
+    ]
+  },
+  "apps/apple/OrbisTests/PositionReportTimingTests.swift": {
+    "wall-clock-sleep": ["try? await Task.sleep(for: .milliseconds(5))"]
+  },
+  "apps/apple/OrbisTests/RevealTests.swift": {
+    "wall-clock-sleep": ["try await Task.sleep(for: .milliseconds(10))"]
+  },
+  "apps/apple/OrbisTests/StreamingPlaybackTests.swift": {
+    "wall-clock-sleep": [
+      "try await Task.sleep(for: .milliseconds(50))",
+      "try await Task.sleep(for: .milliseconds(50))",
+      "try await Task.sleep(for: .milliseconds(50))"
+    ]
+  },
+  "apps/apple/OrbisTests/SupersessionTests.swift": {
+    "wall-clock-sleep": ["try await Task.sleep(for: .milliseconds(10))"]
+  },
+  "apps/apple/OrbisTVUITests/TVJourney.swift": {
+    "wall-clock-sleep": ["usleep(600_000)"]
+  },
+  "apps/apple/OrbisTVUITests/TVSignInJourney.swift": {
+    "wall-clock-sleep": ["sleep(13)"]
+  },
+  "apps/apple/OrbisUITests/ApprovalUITests.swift": {
+    "wall-clock-sleep": ["usleep(250_000)"]
+  },
+  "apps/apple/OrbisUITests/LaneService.swift": {
+    "wall-clock-sleep": [
+      "usleep(100_000)",
+      "usleep(200_000)",
+      "usleep(250_000)",
+      "if due > Date() { Thread.sleep(until: due) }"
+    ]
+  },
+  "apps/apple/OrbisUITests/LibraryJourney.swift": {
+    "wall-clock-sleep": ["usleep(200_000)", "usleep(200_000)"]
+  },
+  "apps/apple/OrbisUITests/PlaybackRecoveryUITests.swift": {
+    "wall-clock-sleep": ["usleep(500_000)", "usleep(500_000)"]
+  },
+  "apps/apple/OrbisUITests/PlaybackUITests.swift": {
+    "wall-clock-sleep": [
+      "usleep(200_000)",
+      "usleep(100_000)",
+      "usleep(3_000_000)"
+    ]
+  },
+  "apps/apple/OrbisUITests/PlaylistImportUITests.swift": {
+    "wall-clock-sleep": ["usleep(800_000)", "usleep(800_000)"]
+  },
+  "apps/apple/OrbisUITests/PlaylistJourney.swift": {
+    "wall-clock-sleep": ["usleep(200_000)", "usleep(500_000)"]
+  },
+  "apps/apple/OrbisUITests/SignInUITests.swift": {
+    "wall-clock-sleep": ["usleep(250_000)"]
+  },
+  "apps/apple/OrbisUITests/TagsUITests.swift": {
+    "wall-clock-sleep": ["usleep(250_000)"]
+  }
+}

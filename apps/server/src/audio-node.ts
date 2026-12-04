@@ -1,6 +1,7 @@
 import { rm } from "node:fs/promises";
 import path from "node:path";
 
+import { SetIdSchema } from "@orbis/contracts/http-api";
 import type { NodeCommand, NodeMessage } from "@orbis/contracts/node";
 import { NodeCommandSchema, NodeMessageSchema } from "@orbis/contracts/node";
 import { Effect, Layer, ManagedRuntime, Schema } from "effect";
@@ -94,7 +95,11 @@ export const startAudioNode = async (options: AudioNodeOptions) => {
           logging: options.logging,
           report: (setId, measured) => {
             if (inventorySent) {
-              send({ analysis: measured, kind: "analysis", setId });
+              send({
+                analysis: measured,
+                kind: "analysis",
+                setId: SetIdSchema.make(setId),
+              });
             }
           },
         })
@@ -373,7 +378,11 @@ export const startAudioNode = async (options: AudioNodeOptions) => {
           }
           const stored = await readStoredAnalysis(audioDir, file.setId);
           if (stored !== undefined) {
-            send({ analysis: stored, kind: "analysis", setId: file.setId });
+            send({
+              analysis: stored,
+              kind: "analysis",
+              setId: SetIdSchema.make(file.setId),
+            });
           }
           await reportStored(remaining);
         };
