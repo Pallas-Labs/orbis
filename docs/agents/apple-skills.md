@@ -42,7 +42,11 @@ It is the complementary pass to `bun run native:lanes`, not a replacement, and i
 
 The 13 Python helpers in `swiftui-expert-skill` record and analyse `xctrace` profiles. They were reviewed statically and never executed. Recording can capture sensitive data and report output can overwrite an existing file, so use them only for an explicitly scoped profiling task.
 
-macOS UI tests remain unverified on this host for the known reason recorded in `AGENTS.md`: the macOS UI test runner is killed before bootstrap. Adding a skill does not change that.
+macOS UI tests remain unverified on this host : the macOS UI test runner is killed before bootstrap. Adding a skill does not change that.
+
+## Apple documentation
+
+On the Mac, read Xcode's bundled Apple docs first (the `axiom-apple-docs` skill). On Vanta, which has no Xcode, fetch Apple API docs, the Human Interface Guidelines and WWDC transcripts as Markdown with `bunx @nshipster/sosumi fetch <developer.apple.com path or URL>`, or find a page with `bunx @nshipster/sosumi search "<query>"`.
 
 ## Updating
 

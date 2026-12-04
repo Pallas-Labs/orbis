@@ -23,7 +23,7 @@ Source ownership, local setup, and verification.
 | Native fixture setup and HTTP client | [`scripts/native-lanes.mjs`](../scripts/native-lanes.mjs), [`seed-lane-audio.mjs`](../scripts/seed-lane-audio.mjs) with its audio faults and `/via` proxy in [`lane-audio-faults.mjs`](../scripts/lane-audio-faults.mjs), and [`LaneService.swift`](../apps/apple/OrbisUITests/LaneService.swift) |
 | Domain terms and decisions | [GLOSSARY.md](../GLOSSARY.md) and [ADRs](adr) |
 
-Resolve a filename with `rg --files <directory>` before reading it. Server HTTP tests live beside the implementation in `apps/server/src`; native fixture setup lives in the lane runner. Historical plans in `docs/plans` record earlier build sequences and are not current setup instructions.
+Resolve a filename with `rg --files <directory>` before reading it. Server HTTP tests live beside the implementation in `apps/server/src`; native fixture setup lives in the lane runner.
 
 ## Setup
 
@@ -60,7 +60,7 @@ Authorization headers, cookies, request bodies, source links, stream grants, and
 
 ## Checks
 
-Run `bun run check` for cached lint, the lint rule baseline, the lint integrity check, knip, formatting, the bounded-read ratchet, the fence's own tests, TypeScript, tests, Effect diagnostics, and React Doctor. Its `test` task also runs the Rune client's gate, `apps/rune/scripts/check` (rustfmt, clippy, tests and scene goldens), which needs rustup and, on Linux, the `libxkbcommon` and `wayland` development files. Turbo runs independent tasks in parallel, bounded by the available CPU count, and builds shared contracts before consumers. When those tasks pass, a second `turbo run e2e` runs the web journeys (`apps/web` `e2e`) alone: beside the other tasks, their servers and pages miss their time limits (PAL-2472). A failure in the first run skips the journeys. `bun run check:force` bypasses task-cache reads. `bun run fix` applies Ultracite fixes; it is never cached.
+Run `bun run check` for cached lint, the lint rule baseline, the lint integrity check, knip, formatting, the bounded-read ratchet, the prose budget, the fence's own tests, TypeScript, tests, Effect diagnostics, and React Doctor. Its `test` task also runs the Rune client's gate, `apps/rune/scripts/check` (rustfmt, clippy, tests and scene goldens), which needs rustup and, on Linux, the `libxkbcommon` and `wayland` development files. Turbo runs independent tasks in parallel, bounded by the available CPU count, and builds shared contracts before consumers. When those tasks pass, a second `turbo run e2e` runs the web journeys (`apps/web` `e2e`) alone: beside the other tasks, their servers and pages miss their time limits (PAL-2472). A failure in the first run skips the journeys. `bun run check:force` bypasses task-cache reads. `bun run fix` applies Ultracite fixes; it is never cached.
 
 React Doctor is the `doctor` task of `apps/web`: `bunx react-doctor@0.9.18 . --scope changed --base origin/main --blocking error`, the command, version and blocking level the `Code quality` workflow's React Doctor action ran for `apps/web`. It reports only the errors the checkout adds against `origin/main`, so `origin/main` must be fetched. The task is never cached, because its result depends on that ref.
 
@@ -79,10 +79,11 @@ The fence (PAL-1543) puts rat-stack's first five principles into the checks, so 
 - Cherry-picked rules (PAL-2466, PAL-3243). `oxlint.config.ts` turns on, by name, the rules the factory runs from the plugins in [`lint-plugins/cherry-picked.mjs`](../lint-plugins/cherry-picked.mjs) (`eslint-plugin-ai-guard`, `@enfect/oxlint`, `oxlint-plugin-effect`, `@interfere/landmines` and the vendored [`lint-plugins/anti-slop-effect`](../lint-plugins/anti-slop-effect)), and five `effecttsgo` rules. Never a plugin's preset. [`scripts/cherry-picked-rules.test.mjs`](../scripts/cherry-picked-rules.test.mjs) lints one fixture per rule, in `lint-plugins/orbis/fixtures/cherry-picked` and `cherry-picked-typed`, and fails when a rule stops reporting a marked line. A new rule gets a fixture there.
 - Lint rule baseline. [`scripts/lint-rules.baseline.json`](../scripts/lint-rules.baseline.json) lists, for each rule that came in with hits, the files that held them; `oxlint.config.ts` turns the rule off in those files only. `bun run lint:baseline` ([`scripts/check-lint-baseline.mjs`](../scripts/check-lint-baseline.mjs)) fails a listed file with no hit left until `--update-baseline` drops it, so the list only shrinks. `--seed <rule>` lists a new rule's files, in the PR that turns it on.
 - Lint integrity. `bun run lint:integrity` ([`scripts/check-lint-integrity.mjs`](../scripts/check-lint-integrity.mjs)) compares the branch with its merge base on `origin/main`. It fails a lint rule turned off, lowered or dropped, an added `ignorePatterns` entry, a removed JS plugin, a file added to the rule baseline for a rule that already ran, a task dropped from `check`, a check script removed from any `package.json`, a dropped `--deny-warnings`, an added `|| true` or `--passWithNoTests`, an added suppression with no ` -- <reason>`, and an added skipped test with no `// quarantine: PAL-N <why>` above it. A `Lint-weakened: <why>` trailer on a commit of the branch accepts its findings.
+- Prose budget. [`scripts/check-prose-budget.mjs`](../scripts/check-prose-budget.mjs) (`bun run prose-budget`, PAL-3343) fails when `AGENTS.md` or a tracked `.agents/skills/*/SKILL.md` grows past its byte count in [`scripts/prose-budget.baseline.json`](../scripts/prose-budget.baseline.json), has no budget, or falls more than 2,000 bytes under it. `--update-baseline` writes the current sizes and refuses while a file is over, so the budget only shrinks.
 - Knip. `bun run knip` fails an unused file, dependency, binary or unresolved import, as [`knip.jsonc`](../knip.jsonc) sets. Unused exports and types touch 28 files, so the check leaves them out until a later issue takes them.
 - Flags. `bun run flags:check` fails when `flags.json` is malformed or not canonical, a generated file is stale, or no code reads a declared flag. `orbis/no-flag-read-by-string` refuses a `getBooleanValue` call outside `flags.gen.ts`. See [Feature flags](#feature-flags).
 - [`scripts/fence.test.mjs`](../scripts/fence.test.mjs) (`bun run fence`) runs real Oxlint on `lint-plugins/orbis/fixtures`, plants unbounded reads, host details and hook bypasses, and type-checks a planted floating Effect, Effect warning and type error with tsrs.
-- Root script tests. `bun run test:scripts` (PAL-2438) runs the root `node --test` files: `scripts/smoke-cobalt.test.mjs`, `scripts/design-tokens.test.mjs`, `scripts/local-ci.test.mjs`, `scripts/cherry-picked-rules.test.mjs` and `scripts/check-lint-integrity.test.mjs`. The local CI test replaces `factory` with a stub through `FACTORY_CLI`, so it never waits on a real Mac lease.
+- Root script tests. `bun run test:scripts` (PAL-2438) runs the root `node --test` files: `scripts/smoke-cobalt.test.mjs`, `scripts/design-tokens.test.mjs`, `scripts/local-ci.test.mjs`, `scripts/cherry-picked-rules.test.mjs`, `scripts/check-lint-integrity.test.mjs` and `scripts/check-prose-budget.test.mjs`. The local CI test replaces `factory` with a stub through `FACTORY_CLI`, so it never waits on a real Mac lease.
 
 ### Local CI
 
@@ -145,6 +146,8 @@ Build shared contracts before running a focused lane from the repository root:
 
 These local checks use disposable storage. Record production acceptance separately on the issue.
 
+The server's expect tests print a flow as text, one `request  -> answer` line per step, into a `toMatchInlineSnapshot()` beside the steps; `transcript` in `apps/server/src/test-http.ts` renders the lines. When a behavior change is intended, accept the new text with `bun run --filter @orbis/server test:update`, then read the snapshot diff before you commit it. `CI=true bun run --filter @orbis/server test` fails on any snapshot that is not committed.
+
 ### Retain verification evidence
 
 Before rerunning a lane, copy its logs, result JSON, screenshots, and result bundles to a unique directory for that run. Native runs replace `apps/apple/DerivedData/result.xcresult` and the screenshot output directory. Preserve the xcresult and console output even when a failed run exports no screenshots.
@@ -206,6 +209,23 @@ log stream --level debug --predicate 'subsystem == "app.orbis" AND category == "
 
 For a reported jump or repeat, compare `Command seek`, `Seek completed`, `Time jumped`, and `Timeline discontinuity` with the numeric buffer and access records. A generation identifies one player item and a seek number identifies an app-requested seek. A discontinuity compares actual media time with monotonic time during uninterrupted playback. These records can distinguish requested seeks from unexplained timeline movement; they cannot prove that the audio file contains no repeated sound.
 
+### Mac hosts
+
+Run each Xcode or simulator step on a Mac host (Cortex or the MacBook) through `~/.local/share/factory/bin/factory lease run`; `factory lease run --help` lists its flags. On Anvil, update `~/Developer/factory` to `origin/main`, run `bun install` there, and use `FACTORY_LEASE_LOG=vanta bun ~/Developer/factory/apps/observer/src/cli/main.ts`.
+
+```sh
+~/.local/share/factory/bin/factory lease run --needs simulator --device "iPhone 17 Pro" -- \
+  sh -c 'bun install --frozen-lockfile && bun run --cwd packages/contracts build && node scripts/native-lanes.mjs --journeys --only OrbisUITests/PeopleUITests --udid "$LEASE_SIMULATOR_UDID"'
+```
+
+- The lease copies the checkout to the issue's `~/.cache/agent-scratch/sat-orbis-<issue>/` folder on the Mac host, which stays until the PR merges. The first copy has no `node_modules` or `dist`, so the command runs `bun install` and builds `@orbis/contracts`.
+- `factory journeys` reads `simulator-scope.json`. Run the full `--journeys` suite only when it names the whole `OrbisUITests` target; it tests on two clones in parallel. A `tvos` line runs `node scripts/native-lanes.mjs --tvos --journeys` on `Apple TV 4K (3rd generation)`.
+- Add a rule to `simulator-scope.json` when you add a journey class or an app file. `node scripts/check-simulator-scope.mjs`, which `bun run fence` runs, fails when a glob matches no file, or when a file's rules leave out the tests of another rule whose files use a type it declares; give the declaring file a rule with those tests. The tvOS app builds every file in `Orbis/` except those `project.yml` lists in `EXCLUDED_SOURCE_FILE_NAMES[sdk=appletv*]`, so shared code that the TV screens reach names `OrbisTVUITests`. A named rule hides the iOS fallback, so a file that had only the fallback also needs an `ios` rule with `OrbisUITests`.
+- `LayoutUITests/testMainScreensInLandscape` runs only on an iPad, so it skips on the lease devices.
+- Cortex takes Xcode steps only, such as `--needs xcode` for `--unit --macos` or `swift test`. Simulators go to the MacBook, which holds 2 booted simulators at most and takes tests only from 23:00 to 09:00 America/Los_Angeles, or when Parth opens it. On the 8 GB Cortex, run one journey class at a time.
+- A wait over 30 min exits 75 and prints why; report that reason on the issue.
+- For a UI check by hand, hold the simulator: [Verify the Apple UI](agents/ui-verification.md).
+
 ### Playback reports
 
 On iPhone or Mac, open Settings and choose Copy Playback Report after a playback problem. The action builds JSON at tap time, including a fresh player snapshot and recent typed playback events from the current app run. Closing Orbis loses the report. Signing out clears it.
@@ -232,7 +252,7 @@ Run the focused native probes with:
 node scripts/native-lanes.mjs --only OrbisTests/PlaybackDiagnosticsSenderTests --only OrbisTests/PlaybackDiagnosticsTests --only OrbisTests/StreamingPlaybackTests --out ~/.cache/orbis-playback-evidence/signoz-native-$(date +%Y%m%d-%H%M%S)
 ```
 
-The sender probes use real URLSession HTTP against the lane fixture. Its `/diagnostics-control` route sets a `status`, a `fault` (`close-before-body` drops the connection before reading the batch; `close-after-body` keeps the batch, then drops the connection without a response), and `times`, the number of requests the status or fault applies to. `/diagnostics-state` returns what the relay would have written: every delivered sequence and every loss range, through the relay's own `playbackLosses`. The probes cover transport failure, a stored but unacknowledged batch, 429 and 503, HTTP 400, a ring full of incidents followed by samples, and the 1,024-entry bound, and assert that every recorded sequence arrives or lies in a declared loss range. They also exercise cancellation and refusal behavior, and play the real Ogg fixture while an upload is blocked. `StreamingPlaybackTests` checks at each timeline sample that the report's `bufferRanges` equal `loadedTimeRanges`. They retain `native-http-playback-upload.json` and `playback-upload.json` as JSON attachments. Replace `apps/server/src/fixtures/playback-upload.json` with the actual HTTP attachment after the lane, update its provenance in `.audit/signoz-failures.md`, then run:
+The sender probes use real URLSession HTTP against the lane fixture. Its `/diagnostics-control` route sets a `status`, a `fault` (`close-before-body` drops the connection before reading the batch; `close-after-body` keeps the batch, then drops the connection without a response), and `times`, the number of requests the status or fault applies to. `/diagnostics-state` returns what the relay would have written: every delivered sequence and every loss range, through the relay's own `playbackLosses`. The probes cover transport failure, a stored but unacknowledged batch, 429 and 503, HTTP 400, a ring full of incidents followed by samples, and the 1,024-entry bound, and assert that every recorded sequence arrives or lies in a declared loss range. They also exercise cancellation and refusal behavior, and play the real Ogg fixture while an upload is blocked. `StreamingPlaybackTests` checks at each timeline sample that the report's `bufferRanges` equal `loadedTimeRanges`. They retain `native-http-playback-upload.json` and `playback-upload.json` as JSON attachments. Replace `apps/server/src/fixtures/playback-upload.json` with the actual HTTP attachment after the lane, record its SHA256 and provenance in the PR, then run:
 
 ```sh
 bun run --filter @orbis/contracts build

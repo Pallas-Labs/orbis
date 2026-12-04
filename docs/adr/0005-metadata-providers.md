@@ -12,7 +12,7 @@ The default layer configures no provider. Tests build the application without na
 
 Rejected alternatives:
 
-- **Enrich on every save, including a save with a typed title.** Records better metadata on the desktop path. Rejected because it puts a network call inside a save that has always been local, so a provider stall would become a stalled save. `docs/plans/native-clients-program.md` lane one of unit U3 originally expected this behaviour and was reworded to match.
+- **Enrich on every save, including a save with a typed title.** Records better metadata on the desktop path. Rejected because it puts a network call inside a save that has always been local, so a provider stall would become a stalled save. Lane one of unit U3 in the native clients plan (archived and removed in PAL-3343) originally expected this behaviour and was reworded to match.
 - **A per-source branch and a separate configured boolean.** The same facts held twice, and the two can disagree. A registry makes the not-configured state the absence of an entry.
 - **Enrich in a background job after the save responds.** The client would have to poll for a title it could have had immediately, and the temporary title becomes visible in the common case rather than the failure case.
 - **Let a failure fail the request.** The Set is the user's, the metadata is not. A provider outage would make the library unwritable.
