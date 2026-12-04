@@ -136,8 +136,8 @@ test("tapping a playable Set replaces the Set playing now and keeps what lies ah
     const { queue, response } = await play(app, "a");
 
     expect(response.statusCode).toBe(200);
-    expect(queue.activeSetId).toBe("a");
-    expect(queue.entries.map((entry) => entry.id)).toEqual(["a", "c"]);
+    expect<string | null>(queue.activeSetId).toBe("a");
+    expect(queue.entries.map((entry): string => entry.id)).toEqual(["a", "c"]);
   });
 });
 
@@ -150,8 +150,8 @@ test("a Set already in the queue takes the active place without moving, and the 
 
     const { queue } = await play(app, "c");
 
-    expect(queue.activeSetId).toBe("c");
-    expect(queue.entries.map((entry) => entry.id)).toEqual(["c", "d"]);
+    expect<string | null>(queue.activeSetId).toBe("c");
+    expect(queue.entries.map((entry): string => entry.id)).toEqual(["c", "d"]);
   });
 });
 
@@ -199,7 +199,7 @@ test("a queued action with nothing playing queues the Set and starts nothing", a
 
     const queue = await queueOf(app);
     expect(queue.activeSetId).toBeNull();
-    expect(queue.entries.map((entry) => entry.id)).toEqual(["a", "b"]);
+    expect(queue.entries.map((entry): string => entry.id)).toEqual(["a", "b"]);
   });
 });
 
@@ -211,7 +211,7 @@ test("Play Next inserts directly after the active Set", async () => {
 
     expect(await order(app)).toEqual(["a", "b", "c"]);
     const queue = await queueOf(app);
-    expect(queue.activeSetId).toBe("a");
+    expect<string | null>(queue.activeSetId).toBe("a");
   });
 });
 
@@ -234,8 +234,8 @@ test("a queued action on the active Set leaves the queue alone", async () => {
     await playNext(app, "a");
 
     const queue = await queueOf(app);
-    expect(queue.activeSetId).toBe("a");
-    expect(queue.entries.map((entry) => entry.id)).toEqual(["a", "b"]);
+    expect<string | null>(queue.activeSetId).toBe("a");
+    expect(queue.entries.map((entry): string => entry.id)).toEqual(["a", "b"]);
   });
 });
 
@@ -267,8 +267,12 @@ test("playing a Playlist replaces the queue in Playlist order, with its playable
       expect(replaced.statusCode).toBe(200);
       // The route answers with the whole queue, which is asserted by field here.
       const queue = queueIn(replaced);
-      expect(queue.entries.map((entry) => entry.id)).toEqual(["c", "a", "b"]);
-      expect(queue.activeSetId).toBe("c");
+      expect(queue.entries.map((entry): string => entry.id)).toEqual([
+        "c",
+        "a",
+        "b",
+      ]);
+      expect<string | null>(queue.activeSetId).toBe("c");
     }
   );
 });
@@ -306,10 +310,10 @@ test("shuffling a Playlist replaces the whole queue with its playable members in
         });
         expect(shuffled.statusCode).toBe(200);
         const queue = queueIn(shuffled);
-        const ids = queue.entries.map((entry) => entry.id);
+        const ids = queue.entries.map((entry): string => entry.id);
         expect(ids).toHaveLength(6);
         expect(new Set(ids)).toEqual(new Set(["a", "b", "c", "e", "f", "g"]));
-        expect(queue.activeSetId).toBe(ids[0] ?? null);
+        expect<string | null>(queue.activeSetId).toBe(ids[0] ?? null);
         expect(await order(app)).toEqual(ids);
         orders.add(ids.join(" "));
       });
@@ -374,8 +378,8 @@ test("completion removes the finished Set, resets its position, and starts the n
     const { queue, response } = await complete(app, "a");
 
     expect(response.statusCode).toBe(200);
-    expect(queue.entries.map((entry) => entry.id)).toEqual(["b"]);
-    expect(queue.activeSetId).toBe("b");
+    expect(queue.entries.map((entry): string => entry.id)).toEqual(["b"]);
+    expect<string | null>(queue.activeSetId).toBe("b");
     const sets = await request(app, { method: "GET", url: "/sets" });
     const finished = sets
       .json()
@@ -402,8 +406,8 @@ test("a completion for a Set that is not active leaves the queue alone", async (
     const { queue, response } = await complete(app, "b");
 
     expect(response.statusCode).toBe(200);
-    expect(queue.activeSetId).toBe("a");
-    expect(queue.entries.map((entry) => entry.id)).toEqual(["a", "b"]);
+    expect<string | null>(queue.activeSetId).toBe("a");
+    expect(queue.entries.map((entry): string => entry.id)).toEqual(["a", "b"]);
   });
 });
 
@@ -462,8 +466,11 @@ test("the queue keeps its order and its active Set across a restart", async () =
     const second = createApp({ databasePath });
     try {
       const queue = await queueOf(second);
-      expect(queue.activeSetId).toBe("b");
-      expect(queue.entries.map((entry) => entry.id)).toEqual(["b", "c"]);
+      expect<string | null>(queue.activeSetId).toBe("b");
+      expect(queue.entries.map((entry): string => entry.id)).toEqual([
+        "b",
+        "c",
+      ]);
     } finally {
       await second.dispose();
     }

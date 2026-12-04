@@ -154,8 +154,10 @@ test("live Queue snapshots stay personal and reconnect to current state", async 
     if (changed.kind !== "queue") {
       throw new Error("Expected Queue snapshot");
     }
-    expect(changed.queue.activeSetId).toBe(set.id);
-    expect(changed.queue.entries.map((entry) => entry.id)).toEqual([set.id]);
+    expect<string | null>(changed.queue.activeSetId).toBe(set.id);
+    expect(changed.queue.entries.map((entry): string => entry.id)).toEqual([
+      set.id,
+    ]);
     const peer = frames(await call("a2", "/events"));
     opened.push(peer);
     expect(await peer.next()).toEqual(changed);

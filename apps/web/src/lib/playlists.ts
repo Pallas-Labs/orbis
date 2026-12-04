@@ -1,3 +1,5 @@
+import type { SetId } from "@orbis/contracts";
+
 import { callOrbis } from "@/lib/orbis";
 import type { ApiResult, Credentials } from "@/lib/orbis";
 
@@ -38,7 +40,7 @@ export const deletePlaylist = async (credentials: Credentials, id: string) =>
 export const replaceMembers = async (
   credentials: Credentials,
   id: string,
-  setIds: readonly string[]
+  setIds: readonly SetId[]
 ) =>
   await callOrbis(credentials, (client) =>
     client.playlists.replaceMembers({
@@ -50,7 +52,7 @@ export const replaceMembers = async (
 /** Puts one Set in exactly these of the caller's own Playlists. */
 export const replaceSetPlaylists = async (
   credentials: Credentials,
-  setId: string,
+  setId: SetId,
   playlistIds: readonly string[]
 ) =>
   await callOrbis(credentials, (client) =>

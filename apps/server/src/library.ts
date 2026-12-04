@@ -7,6 +7,7 @@ import type {
   SaveSetInput,
   SetSource,
 } from "@orbis/contracts";
+import { SetIdSchema } from "@orbis/contracts";
 import { and, asc, count, desc, eq, gte, inArray, ne, sql } from "drizzle-orm";
 import { Context, Effect, Layer, Schema } from "effect";
 
@@ -392,6 +393,7 @@ export class Library extends Context.Service<
         ...visible,
         createdAt: built.entrySavedAt ?? row.createdAt,
         finishCount: built.finishCount ?? 0,
+        id: SetIdSchema.make(row.id),
         lastListenedAt: built.lastListenedAt,
         listenCount: built.listenCount ?? 0,
         playbackPositionSeconds: built.positionSeconds ?? 0,

@@ -1,5 +1,8 @@
 import type { PresenceAction, PresenceActionResult } from "@orbis/contracts";
-import { PresenceActionResultSchema } from "@orbis/contracts/http-api";
+import {
+  PresenceActionResultSchema,
+  SetIdSchema,
+} from "@orbis/contracts/http-api";
 import {
   and,
   count,
@@ -206,7 +209,7 @@ const toContract = (session: Session): PresenceActionResult["session"] => {
     actionNumber: session.actionNumber,
     ownerGeneration: session.ownerGeneration,
     sessionId: session.sessionId,
-    setId: session.setId,
+    setId: SetIdSchema.make(session.setId),
   };
   return session.state === "playing"
     ? {

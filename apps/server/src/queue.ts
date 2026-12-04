@@ -4,7 +4,7 @@ import type {
   QueuePlacement,
   SavedSet,
 } from "@orbis/contracts";
-import { isPlayableSet } from "@orbis/contracts";
+import { isPlayableSet, SetIdSchema } from "@orbis/contracts";
 import { and, asc, desc, eq, isNull } from "drizzle-orm";
 import type { Stream } from "effect";
 import { Context, Effect, Random } from "effect";
@@ -197,8 +197,9 @@ export class Queue extends Context.Service<
 
     const read = Effect.gen(function* readQueue() {
       const rows = yield* execute(queueRows(db, personId));
+      const active = activeIn(rows);
       return {
-        activeSetId: activeIn(rows),
+        activeSetId: active === null ? null : SetIdSchema.make(active),
         entries: yield* library.byIds(rows.map((row) => row.setId)),
       } satisfies ListeningQueue;
     }).pipe(Effect.withSpan("Queue.read"));

@@ -80,7 +80,7 @@ test("the Sets contract decodes live HTTP responses", async () => {
     const listedResponse = await send("/sets?tag=house");
     expect(listedResponse.status).toBe(200);
     const listed = decodeSetList(await listedResponse.json());
-    expect(listed.sets.map((set) => set.id)).toEqual([saved.id]);
+    expect(listed.sets.map((set): string => set.id)).toEqual([saved.id]);
 
     const repeatedFilters = await send(
       "/sets?q=Contract&q=missing&source=youtube&source=soundcloud"
@@ -209,13 +209,13 @@ test("the queue, position, and Tag contract decodes live HTTP responses", async 
     const initial = await queue("/queue");
     expect(initial.body.queue.entries).toEqual([]);
     const active = await queue("/queue/active", json("PUT", { setId: "a" }));
-    expect(active.body.queue.activeSetId).toBe("a");
+    expect<string | null>(active.body.queue.activeSetId).toBe("a");
     const inserted = await queue(
       "/queue/entries",
       json("POST", { placement: "end", setId: "b" })
     );
     expect(inserted.status).toBe(201);
-    expect(inserted.body.queue.entries.map((set) => set.id)).toEqual([
+    expect(inserted.body.queue.entries.map((set): string => set.id)).toEqual([
       "a",
       "b",
     ]);
@@ -223,7 +223,7 @@ test("the queue, position, and Tag contract decodes live HTTP responses", async 
       "/queue/completion",
       json("POST", { setId: "a" })
     );
-    expect(completed.body.queue.activeSetId).toBe("b");
+    expect<string | null>(completed.body.queue.activeSetId).toBe("b");
 
     const position = await send(
       "/sets/b/position",

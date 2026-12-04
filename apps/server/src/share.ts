@@ -1,4 +1,5 @@
 import type { SharedSet } from "@orbis/contracts";
+import { SetIdSchema } from "@orbis/contracts";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -39,7 +40,7 @@ export const sharedSet = Effect.fn("Share.sharedSet")(function* readSharedSet(
   const set: SharedSet = {
     artworkUrl: row.artworkLargeUrl ?? row.artworkUrl,
     creator: row.creator,
-    id: row.id,
+    id: SetIdSchema.make(row.id),
     source: row.source,
     title: row.title,
     url: row.url,

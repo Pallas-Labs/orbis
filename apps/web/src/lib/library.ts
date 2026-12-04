@@ -1,3 +1,5 @@
+import type { SetId } from "@orbis/contracts";
+
 import { callOrbis } from "@/lib/orbis";
 import type { Credentials } from "@/lib/orbis";
 
@@ -53,7 +55,7 @@ export const saveSet = async (credentials: Credentials, url: string) =>
 
 export const renameSet = async (
   credentials: Credentials,
-  id: string,
+  id: SetId,
   title: string
 ) =>
   await callOrbis(credentials, (client) =>
@@ -62,35 +64,35 @@ export const renameSet = async (
 
 export const updateTags = async (
   credentials: Credentials,
-  id: string,
+  id: SetId,
   tags: readonly string[]
 ) =>
   await callOrbis(credentials, (client) =>
     client.library.updateTags({ params: { id }, payload: { tags: [...tags] } })
   );
 
-export const removeSet = async (credentials: Credentials, id: string) =>
+export const removeSet = async (credentials: Credentials, id: SetId) =>
   await callOrbis(credentials, (client) =>
     client.sets.remove({ params: { id } })
   );
 
-export const requestDownload = async (credentials: Credentials, id: string) =>
+export const requestDownload = async (credentials: Credentials, id: SetId) =>
   await callOrbis(credentials, (client) =>
     client.sets.requestDownload({ params: { id } })
   );
 
-export const cancelDownload = async (credentials: Credentials, id: string) =>
+export const cancelDownload = async (credentials: Credentials, id: SetId) =>
   await callOrbis(credentials, (client) =>
     client.sets.cancelDownload({ params: { id } })
   );
 
 /** One Set with its tempo and loudness (`analysis`, null until the audio node measures it). */
-export const readSet = async (credentials: Credentials, id: string) =>
+export const readSet = async (credentials: Credentials, id: SetId) =>
   await callOrbis(credentials, (client) =>
     client.sets.read({ params: { id } })
   );
 
-export const audioState = async (credentials: Credentials, id: string) =>
+export const audioState = async (credentials: Credentials, id: SetId) =>
   await callOrbis(credentials, (client) =>
     client.sets.audioState({ params: { id } })
   );

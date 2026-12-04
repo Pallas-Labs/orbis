@@ -1,4 +1,4 @@
-import type { PresenceAction } from "@orbis/contracts";
+import type { PresenceAction, SetId } from "@orbis/contracts";
 import { Duration, Effect } from "effect";
 
 import { callOrbis } from "@/lib/orbis";
@@ -7,7 +7,7 @@ import type { ApiResult, Credentials } from "@/lib/orbis";
 /** Playback Position bounds the API accepts, in seconds (one week). */
 const MAX_POSITION = 604_800;
 
-export const playSet = async (credentials: Credentials, setId: string) =>
+export const playSet = async (credentials: Credentials, setId: SetId) =>
   await callOrbis(credentials, (client) =>
     client.queue.play({ payload: { setId } })
   );
@@ -25,7 +25,7 @@ export const playPlaylist = async (
 
 export const queueSet = async (
   credentials: Credentials,
-  setId: string,
+  setId: SetId,
   placement: "next" | "end"
 ) =>
   await callOrbis(credentials, (client) =>
@@ -35,7 +35,7 @@ export const queueSet = async (
 /** How long the player waits before it sends a completion that got no answer again. */
 const COMPLETION_WAITS_MS: readonly number[] = [1000, 2000, 4000];
 
-const completeOnce = async (credentials: Credentials, setId: string) =>
+const completeOnce = async (credentials: Credentials, setId: SetId) =>
   await callOrbis(credentials, (client) =>
     client.queue.complete({ payload: { setId } })
   );
@@ -52,7 +52,7 @@ export const mayOutlast = (result: ApiResult<unknown>): boolean =>
 
 const completeAfter = async (
   credentials: Credentials,
-  setId: string,
+  setId: SetId,
   waits: readonly number[]
 ): Promise<Awaited<ReturnType<typeof completeOnce>>> => {
   const completed = await completeOnce(credentials, setId);
@@ -70,7 +70,7 @@ const completeAfter = async (
  * again up to three times before the player gives up. Without that, one dropped request at the
  * end of a Set stops the queue.
  */
-export const completeSet = async (credentials: Credentials, setId: string) =>
+export const completeSet = async (credentials: Credentials, setId: SetId) =>
   await completeAfter(credentials, setId, COMPLETION_WAITS_MS);
 
 export const sendPresence = async (
@@ -102,7 +102,7 @@ export const sendPresence = async (
 
 export const reportPosition = async (
   credentials: Credentials,
-  setId: string,
+  setId: SetId,
   seconds: number
 ) =>
   await callOrbis(credentials, (client) =>
@@ -123,7 +123,7 @@ export const reportPosition = async (
  */
 export const streamUrl = async (
   credentials: Credentials,
-  setId: string
+  setId: SetId
 ): Promise<ApiResult<string>> => {
   const grant = await callOrbis(credentials, (client) =>
     client.sets.audioGrant({ params: { id: setId } })

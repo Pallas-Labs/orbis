@@ -1,4 +1,4 @@
-import type { PresenceAction } from "@orbis/contracts";
+import type { PresenceAction, SetId } from "@orbis/contracts";
 import * as stylex from "@stylexjs/stylex";
 import { createContext, use, useRef, useState } from "react";
 import type { ReactNode, SyntheticEvent } from "react";
@@ -85,7 +85,7 @@ const PRESENCE_MOVES: Record<
 /** One Presence session per Set the player makes active. */
 interface PresenceSession {
   readonly sessionId: string;
-  readonly setId: string;
+  readonly setId: SetId;
   actionNumber: number;
   ownerGeneration: number | null;
   state: PresenceState;
@@ -178,7 +178,7 @@ export const PlayerProvider = ({
   const written = useRef<Promise<unknown>>(Promise.resolve());
   // The Playback Position this player last knew the service held for the loaded Set: the one it
   // loaded, or the last one it saved. A different value on the service came from another device.
-  const savedPosition = useRef<{ setId: string; seconds: number } | null>(null);
+  const savedPosition = useRef<{ setId: SetId; seconds: number } | null>(null);
   // True from a pause until the next play, so that play is a resume that reads the service first.
   const resumable = useRef(false);
   // True while a resume waits for that read. The element stays paused and reports nothing, so its
@@ -215,7 +215,7 @@ export const PlayerProvider = ({
   // a save is answered. The resend reads the element's place when it goes and joins the write
   // order, so it never lands after a newer save. A playing element reports on its own tick; an
   // ended one has its completion.
-  const save = (setId: string, seconds: number) => {
+  const save = (setId: SetId, seconds: number) => {
     void write(async () => {
       const saved = await reportPosition(credentials, setId, seconds);
       if (saved.ok && savedPosition.current?.setId === setId) {

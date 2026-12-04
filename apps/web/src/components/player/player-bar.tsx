@@ -1,3 +1,4 @@
+import type { SetId } from "@orbis/contracts";
 import {
   ArrowClockwiseIcon,
   ArrowCounterClockwiseIcon,
@@ -143,8 +144,8 @@ const styles = stylex.create({
 });
 
 /** The playing Set's Cues, read once per Set; none while they load or when the read fails. */
-const useCues = (credentials: Credentials, setId: string): readonly Cue[] => {
-  const [cues, setCues] = useState<{ setId: string; cues: readonly Cue[] }>({
+const useCues = (credentials: Credentials, setId: SetId): readonly Cue[] => {
+  const [cues, setCues] = useState<{ setId: SetId; cues: readonly Cue[] }>({
     cues: [],
     setId,
   });

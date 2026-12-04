@@ -5,6 +5,8 @@
 //   `expect:` lines no longer match what real Oxlint reports.
 // - The bounded-read scanner misses a read, flags a bounded one, or the baseline stops
 //   shrinking: planted sources and baselines give the wrong findings.
+// - The Swift concurrency ratchet misses an unstructured Task in an @Observable model or a
+//   wall-clock wait in a test, flags one in a comment or string, or its baseline stops shrinking.
 // - The host check misses a tailnet address, a `.ts.net` name or a home path, flags a stand-in
 //   such as `example.test`, or keeps an allow entry that no longer allows anything.
 // - The agent guard lets `--no-verify` or another hook bypass through, or refuses quoted text.
@@ -25,6 +27,13 @@ import { describe, test } from "node:test";
 import { decide, refusal } from "./agent-guard.mjs";
 import { newFindings, scanSource, staleReads } from "./check-bounded-reads.mjs";
 import { run as checkHosts } from "./check-host-addresses.mjs";
+import {
+  declaresObservable,
+  newFindings as newSwiftFindings,
+  scanRepo as scanSwiftRepo,
+  scanSource as scanSwift,
+  staleFindings as staleSwiftFindings,
+} from "./check-swift-concurrency.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
 const bin = (name) => path.join(root, "node_modules/.bin", name);
@@ -142,6 +151,119 @@ describe("bounded reads", () => {
     assert.deepEqual(staleReads(findings, baseline), [
       rawRead("SELECT b FROM t"),
     ]);
+  });
+});
+
+const swiftLines = (source, rule) =>
+  scanSwift(source, "apps/apple/Orbis/X.swift", rule).map(({ line }) => line);
+
+const swiftFinding = (text) => ({
+  file: "apps/apple/OrbisTests/X.swift",
+  rule: "wall-clock-sleep",
+  text,
+});
+
+describe("swift concurrency", () => {
+  test("finds unstructured Tasks, but not Task APIs, types or text", () => {
+    assert.deepEqual(
+      swiftLines(
+        [
+          "work = Task { [weak self] in await self?.load() }",
+          "Task(priority: .low) { await save() }",
+          "let handle = Task<Void, Never> { await save() }",
+          "Task.detached { await save() }",
+          "try await Task.sleep(for: .seconds(1))",
+          "var work: Task<Void, Never>?",
+          "func start() -> Task<Bool, Never> {",
+          "group.addTask { await save() }",
+          "// Task { await save() }",
+          '/* outer /* Task { } */ Task { } */ let text = "Task { }"',
+        ].join("\n"),
+        "unstructured-task"
+      ),
+      [1, 2, 3, 4]
+    );
+  });
+
+  test("finds wall-clock waits in tests, but not a function named sleep", () => {
+    assert.deepEqual(
+      swiftLines(
+        [
+          "try await Task.sleep(for: .milliseconds(50))",
+          "usleep(200_000)",
+          "Thread.sleep(forTimeInterval: 1)",
+          "sleep(13)",
+          "func sleep(_ duration: Duration) async throws {",
+          "try await clock.sleep(for: .seconds(1))",
+          '// usleep(1) and "Task.sleep"',
+        ].join("\n"),
+        "wall-clock-sleep"
+      ),
+      [1, 2, 3, 4]
+    );
+  });
+
+  test("scopes Tasks to files that declare an @Observable model", () => {
+    assert.equal(declaresObservable("@Observable\nfinal class Model {}"), true);
+    assert.equal(declaresObservable("// @Observable\nstruct V {}"), false);
+  });
+
+  test("a Task.sleep planted in a test fails against the real baseline", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "orbis-swift-"));
+    try {
+      for (const folder of ["apps/apple/OrbisTests", "apps/apple/Orbis"]) {
+        mkdirSync(path.join(dir, folder), { recursive: true });
+      }
+      writeFileSync(
+        path.join(dir, "apps/apple/OrbisTests/PlantedTests.swift"),
+        "func testWaits() async throws {\n  try await Task.sleep(for: .seconds(1))\n}\n"
+      );
+      writeFileSync(
+        path.join(dir, "apps/apple/Orbis/Planted.swift"),
+        "@Observable final class Planted {\n  func go() { Task { await go() } }\n}\n"
+      );
+      const baseline = JSON.parse(
+        readFileSync(
+          path.join(root, "scripts/swift-concurrency.baseline.json"),
+          "utf-8"
+        )
+      );
+      assert.deepEqual(
+        newSwiftFindings(scanSwiftRepo(dir), baseline).map(
+          ({ file, line, rule }) => `${file}:${line} ${rule}`
+        ),
+        [
+          "apps/apple/Orbis/Planted.swift:2 unstructured-task",
+          "apps/apple/OrbisTests/PlantedTests.swift:2 wall-clock-sleep",
+        ]
+      );
+    } finally {
+      rmSync(dir, { force: true, recursive: true });
+    }
+  });
+
+  test("the baseline holds known findings, fails new ones, and only shrinks", () => {
+    const baseline = {
+      "apps/apple/OrbisTests/X.swift": {
+        "wall-clock-sleep": ["usleep(1)", "usleep(2)"],
+      },
+    };
+    const findings = [swiftFinding("usleep(1)"), swiftFinding("usleep(1)")];
+    assert.deepEqual(newSwiftFindings(findings, baseline), [
+      swiftFinding("usleep(1)"),
+    ]);
+    assert.deepEqual(staleSwiftFindings(findings, baseline), [
+      swiftFinding("usleep(2)"),
+    ]);
+  });
+
+  test("the repository holds at its baseline", () => {
+    const run = spawnSync(
+      process.execPath,
+      [path.join(root, "scripts/check-swift-concurrency.mjs")],
+      { cwd: root, encoding: "utf-8" }
+    );
+    assert.equal(run.status, 0, run.stderr);
   });
 });
 
