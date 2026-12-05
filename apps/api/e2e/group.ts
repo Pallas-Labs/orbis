@@ -9,6 +9,7 @@ import { Effect, Layer } from "effect";
 import { HttpServerResponse } from "effect/http";
 import { Miniflare } from "miniflare";
 
+import serverPackage from "../../server/package.json" with { type: "json" };
 import { createPortableApp } from "../../server/src/app-core.js";
 import { releaseAudio } from "../../server/src/audio-release.js";
 import { layer } from "../../server/src/db/database.js";
@@ -40,6 +41,7 @@ assert.doesNotMatch(production, /bun:sqlite|node:fs|Bun\.|yt-dlp|cobalt/u);
 const options = {
   bindings: {
     AUDIO_NODE_URL: "https://audio.example",
+    ORBIS_COMMIT: "0123456789abcdef0123456789abcdef01234567",
     STREAM_GRANT_SECRET: "ab".repeat(32),
   },
   compatibilityDate: "2026-07-30",
@@ -231,7 +233,11 @@ let runtime = new Miniflare(options);
 try {
   const health = await runtime.dispatchFetch("http://orbis/api/health");
   assert.equal(health.status, 200, await health.clone().text());
-  assert.deepEqual(await health.json(), { status: "ok" });
+  assert.deepEqual(await health.json(), {
+    commit: options.bindings.ORBIS_COMMIT,
+    status: "ok",
+    version: serverPackage.version,
+  });
   assert.notEqual(health.headers.get("x-smoke-group") ?? "", "");
   const second = await runtime.dispatchFetch("http://other/api/health");
   assert.equal(

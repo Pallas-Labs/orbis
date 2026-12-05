@@ -7,6 +7,11 @@ import { createPortableApp } from "./app-core.js";
 import { releaseAudio } from "./audio-release.js";
 import { Audio } from "./audio.js";
 import type { AudioFile, AudioOptions } from "./audio.js";
+import {
+  buildInfo,
+  commitFromEnvironment,
+  unknownCommit,
+} from "./build-info.js";
 import type { Database, DatabaseStartupError } from "./db/database.js";
 import { layer as databaseLayer } from "./db/database.js";
 import type { ObservedMove } from "./download-state.js";
@@ -88,6 +93,28 @@ const audioFileResponse = (file: AudioFile, range: AudioRange | null) => {
   );
 };
 
+// The commit is read once, when the process starts: from the environment, else from git,
+// else `unknown`. A health check reads this value and spawns nothing.
+const gitCommit = () => {
+  try {
+    const run = Bun.spawnSync(["git", "rev-parse", "HEAD"], {
+      cwd: import.meta.dir,
+      stderr: "ignore",
+      stdout: "pipe",
+    });
+    const commit = run.stdout.toString().trim();
+    return run.exitCode === 0 && /^[0-9a-f]{40}$/u.test(commit)
+      ? commit
+      : unknownCommit;
+  } catch {
+    return unknownCommit;
+  }
+};
+const namedCommit = commitFromEnvironment(process.env);
+const hostBuild = buildInfo(
+  namedCommit === unknownCommit ? gitCommit() : namedCommit
+);
+
 export const createApp = (
   options: {
     audio?: AudioOptions;
@@ -135,6 +162,7 @@ export const createApp = (
     audio: Audio.layer({ ...options.audio, logging: options.logging }),
     audioResponse: (file, range) =>
       audioFileResponse(file, audioRange(range, file.bytes)),
+    build: hostBuild,
     database:
       options.database ??
       databaseLayer({

@@ -8,6 +8,7 @@ import {
 } from "@orbis/contracts/http-api";
 import { Schema } from "effect";
 
+import serverPackage from "../package.json" with { type: "json" };
 import { createTestApp as createApp } from "./test-app.js";
 import { ready, withSeededApp } from "./test-library.js";
 
@@ -244,6 +245,10 @@ test("the queue, position, and Tag contract decodes live HTTP responses", async 
     expect(decodeTagList(await tags.json()).tags).toEqual(["house"]);
     const health = await send("/health");
     expect(health.status).toBe(200);
-    expect(await health.json()).toEqual({ status: "ok" });
+    expect(await health.json()).toEqual({
+      commit: expect.stringMatching(/^(?:[0-9a-f]{40}|unknown)$/u),
+      status: "ok",
+      version: serverPackage.version,
+    });
   });
 });

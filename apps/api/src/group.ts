@@ -5,6 +5,10 @@ import { HttpServerResponse } from "effect/http";
 import { makeAlarmScheduler } from "../../server/src/alarm-scheduler.js";
 import { createPortableApp } from "../../server/src/app-core.js";
 import { releaseAudio } from "../../server/src/audio-release.js";
+import {
+  buildInfo,
+  commitFromEnvironment,
+} from "../../server/src/build-info.js";
 import { Library } from "../../server/src/library.js";
 import {
   finishRequestLog,
@@ -119,6 +123,9 @@ export class Group extends DurableObject<Environment> {
         );
         return HttpServerResponse.redirect(url.toString(), { status: 302 });
       },
+      build: buildInfo(
+        commitFromEnvironment({ ORBIS_COMMIT: env.ORBIS_COMMIT })
+      ),
       database,
       logging: this.logging,
       metadata: Metadata.layer({
