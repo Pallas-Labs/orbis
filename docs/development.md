@@ -91,8 +91,8 @@ The fence (PAL-1543) puts rat-stack's first five principles into the checks, so 
 Orbis runs no GitHub Actions of its own. The `Code quality` and `Release` workflows stay in `.github/workflows` but are disabled. GitHub's own Dependabot and CodeQL default setup run on GitHub-hosted runners; CodeQL scans each pull request and each push to `main`. CI is one local command on a clean checkout of the commit to check:
 
 ```sh
-bun run ci                  # Linux checks here, macOS checks on cortex over ssh
-bun run ci --mac-host mac   # macOS checks on another ssh host
+bun run ci                  # Linux checks here, macOS checks on a leased Mac
+bun run ci --mac-host mac   # pin the lease to a Mac host: cortex or mac
 bun run ci --no-status      # run the checks, post no status
 ```
 
@@ -100,7 +100,8 @@ bun run ci --no-status      # run the checks, post no status
 
 - `bun install --frozen-lockfile`, Playwright's Chromium, and `bun run check`. The HTTP download tests need `ffprobe` on `PATH`.
 - React Doctor on `apps/web`, failing on an error that the commit adds against `origin/main` (`--base` changes the ref).
-- At the same time, `bun run native:format` and `swift test` for `OrbisDesign` on a Mac. From Linux, it copies `apps/apple` at `HEAD` to `~/.cache/orbis-local-ci/<sha>` on the host and removes it afterward. On a Mac with no `--mac-host`, it uses the checkout itself.
+- At the same time, the macOS checks. From Linux, the run takes one Xcode lease with `factory lease run --needs xcode` (PAL-1336), which copies the checkout to a Mac, and runs there `bun run native:format`, the unsigned Orbis app build with OrbisTests (PAL-3270), and `swift test` for `OrbisDesign` and `OrbisKit`. `--mac-host` adds `--host` to pin the lease host. On a Mac with no `--mac-host`, it runs the same checks in the checkout. A test that fails on `main` is skipped by name in `knownFailures` until its issue closes.
+- The macOS skip (PAL-3264). When the diff from the merge base with `--base` touches nothing under `apps/apple/`, nor `scripts/local-ci.mjs`, `scripts/native-lanes.mjs` or the root `package.json` (`macInputs`), the run skips the macOS lane, takes no Mac lease, and the status description says so. A diff that reaches the lane only through `package.json` runs it without the app build (`appInputs`). With no merge base, or no diff, every step runs.
 
 When every step passes, it posts the commit statuses `local-ci` = `success` and `verify` = `success` on `HEAD`, so push the commit first. A green `local-ci` status is the "checks green" signal for review. `verify` is the status the factory's merge rule reads on every product repo; for Orbis it is the same run. A failed run posts nothing. The verify skill, [`.agents/skills/verify`](../.agents/skills/verify/SKILL.md), runs this command for workers and reviewers and reads both statuses back.
 
