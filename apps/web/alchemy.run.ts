@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 
 import * as Cloudflare from "@alchemy.run/cloudflare";
@@ -8,6 +9,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 
+import { deployCommit } from "./infra/commit.ts";
 import { DEV_AUDIO_NODE_URL, devSecrets, usesLocalState } from "./infra/dev.ts";
 import { stagePlan } from "./infra/stage.ts";
 
@@ -16,6 +18,18 @@ const dev = usesLocalState(process.env);
 const audioNodeUrl = dev
   ? Config.String("AUDIO_NODE_URL").pipe(Config.withDefault(DEV_AUDIO_NODE_URL))
   : Config.String("AUDIO_NODE_URL");
+
+// `/health` reports this commit; the Worker has no git to ask. See infra/commit.ts.
+const commit = deployCommit({
+  env: process.env,
+  gitHead: () => {
+    try {
+      return execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf-8" });
+    } catch {
+      return null;
+    }
+  },
+});
 
 const SECRETS = [
   "APPLE_MUSIC_KEY_ID",
@@ -65,6 +79,7 @@ export default Alchemy.Stack(
       env: {
         AUDIO_NODE_URL: audioNodeUrl,
         GROUP: Cloudflare.DurableObject("Group", { className: "Group" }),
+        ORBIS_COMMIT: commit,
         SIGNOZ_OTLP_URL: Config.String("SIGNOZ_OTLP_URL").pipe(
           Config.withDefault("https://otlp.parthm.me/v1/logs")
         ),
