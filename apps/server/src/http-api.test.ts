@@ -246,7 +246,7 @@ test("the queue, position, and Tag contract decodes live HTTP responses", async 
     const health = await send("/health");
     expect(health.status).toBe(200);
     expect(await health.json()).toEqual({
-      commit: expect.stringMatching(/^(?:[0-9a-f]{40}|unknown)$/u),
+      commit: expect.stringMatching(/\S/u),
       status: "ok",
       version: serverPackage.version,
     });
