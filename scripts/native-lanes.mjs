@@ -18,6 +18,9 @@
 // --tvos runs the OrbisTV scheme on a tvOS simulator (default name "Apple TV 4K (3rd
 // generation)", the device type every Mac's tvOS runtime has), with
 // silent audio seeded so a playback check never sounds in the room.
+// --build-for-testing builds the app and test bundles and starts no service; the destination
+// is --udid or --name, and a simulator need not be booted. --test-without-building then runs
+// the tests on those products, with the same other options, in the same checkout.
 
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -53,6 +56,16 @@ const tvos = process.argv.includes("--tvos");
 const unsigned = process.argv.includes("--unsigned");
 if (unsigned && !macos) {
   console.error("--unsigned applies only to --macos runs");
+  process.exit(2);
+}
+// The split lane (PAL-2257): a lease builds under an Xcode slot, then tests in the same folder
+// under a simulator slot, so the simulator is held only while tests run.
+const buildForTesting = process.argv.includes("--build-for-testing");
+const testWithoutBuilding = process.argv.includes("--test-without-building");
+if (buildForTesting && testWithoutBuilding) {
+  console.error(
+    "give --build-for-testing or --test-without-building, not both"
+  );
   process.exit(2);
 }
 const simulator = argument(
@@ -168,22 +181,54 @@ process.on("SIGINT", () => {
   process.exit(130);
 });
 
-try {
-  // A journeys-only run is for UI journeys, so the style gate and the design package are left
-  // to the unit run and CI.
-  if (!journeysOnly && !onlyTest) {
-    // swift-format ships with the Xcode toolchain, so the native style gate needs no install.
-    run(["bun", "run", "native:format"], { cwd: root });
+/// Runs one xcodebuild action on the lane's scheme and destination and returns its output.
+const xcodebuild = (action, env = {}) =>
+  run(
+    [
+      "xcodebuild",
+      "-project",
+      "Orbis.xcodeproj",
+      "-scheme",
+      tvos ? "OrbisTV" : "Orbis",
+      "-destination",
+      macos
+        ? "platform=macOS"
+        : `platform=${tvos ? "tvOS" : "iOS"} Simulator,${simulatorUdid ? `id=${simulatorUdid}` : `name=${simulator}`}`,
+      // Ad-hoc signing gives the simulator build the entitlement its keychain needs, while
+      // leaving the committed project device-ready. The macOS host cannot ad-hoc sign that
+      // entitlement, so the macOS run uses automatic signing with the local development
+      // identity from project.yml instead, or no signing at all with --unsigned.
+      ...(macos ? [] : ["CODE_SIGN_IDENTITY=-"]),
+      ...(unsigned ? ["CODE_SIGNING_ALLOWED=NO"] : []),
+      "-derivedDataPath",
+      path.join(native, "DerivedData"),
+      ...(action === "build-for-testing"
+        ? []
+        : ["-resultBundlePath", resultBundle]),
+      ...only,
+      ...skipTests.map((test) => `-skip-testing:${test}`),
+      ...(parallelJourneys
+        ? [
+            "-parallel-testing-enabled",
+            "YES",
+            "-parallel-testing-worker-count",
+            String(workerCount),
+          ]
+        : []),
+      action,
+    ],
+    {
+      cwd: native,
+      env: { ...process.env, ...env },
+      maxBuffer: 32 * 1024 * 1024,
+      stdio: ["ignore", "pipe", "inherit"],
+    }
+  );
 
-    // The design system is a package the app links, so its own rules are verified in the same
-    // run as the app's tests rather than by a separate command someone has to remember.
-    const design = run(["swift", "test"], {
-      cwd: path.join(native, "OrbisDesign"),
-    });
-    const designSummary = /Test run with [^\n]*passed[^\n]*/u.exec(design);
-    console.log(`design package: ${designSummary?.[0] ?? "tests passed"}`);
-  }
+const secondsSinceStart = () =>
+  Number(((performance.now() - startedAt) / 1000).toFixed(3));
 
+const testLane = async () => {
   let token = externalToken;
   let settingsToken = externalToken;
   if (!externalAddress) {
@@ -263,56 +308,21 @@ try {
     await waitForService(seedAddress);
   }
 
-  run(["xcodegen", "generate"], { cwd: native });
+  // A test-without-building run uses the project and products its build step left.
+  if (!testWithoutBuilding) {
+    run(["xcodegen", "generate"], { cwd: native });
+  }
 
-  const derived = path.join(native, "DerivedData");
   rmSync(resultBundle, { force: true, recursive: true });
-  const testOutput = run(
-    [
-      "xcodebuild",
-      "-project",
-      "Orbis.xcodeproj",
-      "-scheme",
-      tvos ? "OrbisTV" : "Orbis",
-      "-destination",
-      macos
-        ? "platform=macOS"
-        : `platform=${tvos ? "tvOS" : "iOS"} Simulator,${simulatorUdid ? `id=${simulatorUdid}` : `name=${simulator}`}`,
-      // Ad-hoc signing gives the simulator build the entitlement its keychain needs, while
-      // leaving the committed project device-ready. The macOS host cannot ad-hoc sign that
-      // entitlement, so the macOS run uses automatic signing with the local development
-      // identity from project.yml instead, or no signing at all with --unsigned.
-      ...(macos ? [] : ["CODE_SIGN_IDENTITY=-"]),
-      ...(unsigned ? ["CODE_SIGNING_ALLOWED=NO"] : []),
-      "-derivedDataPath",
-      derived,
-      "-resultBundlePath",
-      resultBundle,
-      ...only,
-      ...skipTests.map((test) => `-skip-testing:${test}`),
-      ...(parallelJourneys
-        ? [
-            "-parallel-testing-enabled",
-            "YES",
-            "-parallel-testing-worker-count",
-            String(workerCount),
-          ]
-        : []),
-      "test",
-    ],
+  // The scheme's test action reads these when the tests run, which is how a journey test
+  // receives the address and token it types into the connection screen.
+  const testOutput = xcodebuild(
+    testWithoutBuilding ? "test-without-building" : "test",
     {
-      cwd: native,
-      // xcodegen substitutes these into the scheme's test action, which is how a journey
-      // test receives the address and token it types into the connection screen.
-      env: {
-        ...process.env,
-        ORBIS_UI_TEST_ADDRESS: address,
-        ORBIS_UI_TEST_SEED_ADDRESS: seedAddress,
-        ORBIS_UI_TEST_SETTINGS_TOKEN: settingsToken,
-        ORBIS_UI_TEST_TOKEN: token,
-      },
-      maxBuffer: 32 * 1024 * 1024,
-      stdio: ["ignore", "pipe", "inherit"],
+      ORBIS_UI_TEST_ADDRESS: address,
+      ORBIS_UI_TEST_SEED_ADDRESS: seedAddress,
+      ORBIS_UI_TEST_SETTINGS_TOKEN: settingsToken,
+      ORBIS_UI_TEST_TOKEN: token,
     }
   );
   process.stdout.write(testOutput);
@@ -385,9 +395,7 @@ try {
     path.join(shots, "manifest.json"),
     `${JSON.stringify(manifest, null, 2)}\n`
   );
-  const elapsedSeconds = Number(
-    ((performance.now() - startedAt) / 1000).toFixed(3)
-  );
+  const elapsedSeconds = secondsSinceStart();
   writeFileSync(
     path.join(shots, "lane.json"),
     `${JSON.stringify(
@@ -408,6 +416,31 @@ try {
   );
   console.log(`screenshots: ${shots}`);
   console.log(`lane completed in ${elapsedSeconds}s`);
+};
+
+try {
+  // A journeys-only run is for UI journeys, so the style gate and the design package are left
+  // to the unit run and CI.
+  if (!journeysOnly && !onlyTest && !testWithoutBuilding) {
+    // swift-format ships with the Xcode toolchain, so the native style gate needs no install.
+    run(["bun", "run", "native:format"], { cwd: root });
+
+    // The design system is a package the app links, so its own rules are verified in the same
+    // run as the app's tests rather than by a separate command someone has to remember.
+    const design = run(["swift", "test"], {
+      cwd: path.join(native, "OrbisDesign"),
+    });
+    const designSummary = /Test run with [^\n]*passed[^\n]*/u.exec(design);
+    console.log(`design package: ${designSummary?.[0] ?? "tests passed"}`);
+  }
+
+  if (buildForTesting) {
+    run(["xcodegen", "generate"], { cwd: native });
+    process.stdout.write(xcodebuild("build-for-testing"));
+    console.log(`lane built in ${secondsSinceStart()}s`);
+  } else {
+    await testLane();
+  }
 } catch (error) {
   console.error(error instanceof Error ? error.message : error);
   process.exitCode = 1;
