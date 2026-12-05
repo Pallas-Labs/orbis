@@ -14,6 +14,8 @@ export interface Environment {
   readonly VERSOS_URL?: string;
   readonly VERSOS_API_KEY?: string;
   readonly IMPORT_NODE_KEY_DIGEST?: string;
+  /** The commit `GET /api/health` reports; `unknown` when the deploy names none. */
+  readonly ORBIS_COMMIT?: string;
   readonly GROUP: DurableObjectNamespace;
 }
 

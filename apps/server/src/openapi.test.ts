@@ -154,6 +154,10 @@ const sampleKeyFor = (operationId: string): keyof typeof samples => {
 };
 
 const sampleFor = (operationId: string) => {
+  // OrbisKit reads only `status`; the server also names its build for deploy canaries.
+  if (operationId === "system.health") {
+    return { ...samples.health, commit: "unknown", version: "0.0.0" };
+  }
   if (operationId === "diagnostics.playback") {
     return { accepted: 2, rejected: 0 };
   }

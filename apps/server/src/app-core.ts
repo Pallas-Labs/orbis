@@ -89,6 +89,8 @@ import { makeApprovalRequests } from "./approval-requests.js";
 import { makeAttemptLimiter } from "./attempt-limiter.js";
 import { Audio } from "./audio-service.js";
 import type { AudioFile } from "./audio-service.js";
+import { buildInfo } from "./build-info.js";
+import type { BuildInfo } from "./build-info.js";
 import { readCapped } from "./capped-read.js";
 import { ClientAddress } from "./client-address.js";
 import { insertBatches } from "./db/batches.js";
@@ -508,8 +510,11 @@ export const createPortableApp = (options: {
   versos?: Layer.Layer<Versos>;
   /** Hears each Download move; a test records them as a trace of `SetDownload.tla`. */
   observeDownloadMoves?: (move: ObservedMove) => void;
+  /** The build `GET /health` reports; the package version and an `unknown` commit by default. */
+  build?: BuildInfo;
 }) => {
   configureLogging(options.logging);
+  const build = options.build ?? buildInfo();
   const { trustPath } = options;
   const { streamSecret } = options;
   const attempts = makeAttemptLimiter();
@@ -2840,7 +2845,7 @@ export const createPortableApp = (options: {
       );
       const systemGroup = HttpApiBuilder.group(OrbisApi, "system", (handlers) =>
         handlers.handle("health", () =>
-          Effect.succeed({ status: "ok" as const })
+          Effect.succeed({ status: "ok" as const, ...build })
         )
       );
       yield* Layer.buildWithScope(

@@ -169,7 +169,11 @@ export const LibraryResponseSchema = Schema.Struct({
   sets: Schema.Array(SavedSetSchema).pipe(Schema.mutable),
 });
 export const HealthResponseSchema = Schema.Struct({
+  /** The git commit the server was built from, or `unknown`. */
+  commit: Schema.NonEmptyString,
   status: Schema.Literal("ok"),
+  /** The server package's version. */
+  version: Schema.NonEmptyString,
 });
 export const LibraryFiltersSchema = Schema.Struct({
   creatorId: Schema.optionalKey(Schema.String),
