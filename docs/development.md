@@ -219,6 +219,17 @@ Run each Xcode or simulator step on a Mac host (Cortex or the MacBook) through `
   sh -c 'bun install --frozen-lockfile && bun run --cwd packages/contracts build && node scripts/native-lanes.mjs --journeys --only OrbisUITests/PeopleUITests --udid "$LEASE_SIMULATOR_UDID"'
 ```
 
+To hold a simulator only while tests run, build under an Xcode hold, then test on that Mac (PAL-2257). The test step reuses the build in the same folder. Give both steps the same lane options:
+
+```sh
+f=~/.local/share/factory/bin/factory
+$f lease run --hold --wait-up-to 3h --needs xcode   # in the background; prints { lease }
+$f lease run --lease <lease> -- sh -c 'bun install --frozen-lockfile && bun run --cwd packages/contracts build && node scripts/native-lanes.mjs --build-for-testing --journeys --only OrbisUITests/PeopleUITests --name "iPhone 17 Pro"'
+$f lease run --lease <lease> --needs simulator --device "iPhone 17 Pro" -- \
+  sh -c 'node scripts/native-lanes.mjs --test-without-building --journeys --only OrbisUITests/PeopleUITests --udid "$LEASE_SIMULATOR_UDID"'
+$f lease release <lease>
+```
+
 - The lease copies the checkout to the issue's `~/.cache/agent-scratch/sat-orbis-<issue>/` folder on the Mac host, which stays until the PR merges. The first copy has no `node_modules` or `dist`, so the command runs `bun install` and builds `@orbis/contracts`.
 - `factory journeys` reads `simulator-scope.json`. Run the full `--journeys` suite only when it names the whole `OrbisUITests` target; it tests on two clones in parallel. A `tvos` line runs `node scripts/native-lanes.mjs --tvos --journeys` on `Apple TV 4K (3rd generation)`.
 - Add a rule to `simulator-scope.json` when you add a journey class or an app file. `node scripts/check-simulator-scope.mjs`, which `bun run fence` runs, fails when a glob matches no file, or when a file's rules leave out the tests of another rule whose files use a type it declares; give the declaring file a rule with those tests. The tvOS app builds every file in `Orbis/` except those `project.yml` lists in `EXCLUDED_SOURCE_FILE_NAMES[sdk=appletv*]`, so shared code that the TV screens reach names `OrbisTVUITests`. A named rule hides the iOS fallback, so a file that had only the fallback also needs an `ios` rule with `OrbisUITests`.
