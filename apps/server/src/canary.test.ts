@@ -37,7 +37,11 @@ const LastRun = Schema.Struct({
 });
 const decodeLastRun = Schema.decodeUnknownSync(LastRun);
 
+const CobaltRequest = Schema.Struct({ url: Schema.String });
+const decodeCobaltRequest = Schema.decodeUnknownSync(CobaltRequest);
+
 let directory = "";
+let cobaltRefusesYoutube = false;
 const bodies: (typeof OtlpBody.Type)[] = [];
 let collector: ReturnType<typeof Bun.serve> | undefined;
 let cobalt: ReturnType<typeof Bun.serve> | undefined;
@@ -94,13 +98,28 @@ shutil.copyfile(os.path.join(here, name), sys.argv[sys.argv.index('-o') + 1])
       },
     },
   });
-  // Our Cobalt cannot fetch SoundCloud's HLS AAC; here it refuses every source.
+  // Like ours, this Cobalt cannot fetch SoundCloud's HLS AAC (imputnet/cobalt#1605).
   cobalt = Bun.serve({
-    fetch: () =>
-      Response.json(
-        { error: { code: "error.api.fetch.empty" }, status: "error" },
-        { status: 400 }
-      ),
+    fetch: async (request) => {
+      const { pathname } = new URL(request.url);
+      if (pathname.startsWith("/tunnel/")) {
+        return new Response(
+          Bun.file(path.join(directory, pathname.slice("/tunnel/".length)))
+        );
+      }
+      const { url } = decodeCobaltRequest(await request.json());
+      if (url.includes("soundcloud") || cobaltRefusesYoutube) {
+        return Response.json(
+          { error: { code: "error.api.fetch.empty" }, status: "error" },
+          { status: 400 }
+        );
+      }
+      const name = url.includes("YE7VzlLtp-4") ? "short.mp3" : "long.mp3";
+      return Response.json({
+        status: "tunnel",
+        url: `http://127.0.0.1:${cobalt?.port}/tunnel/${name}`,
+      });
+    },
     hostname: "127.0.0.1",
     port: 0,
   });
@@ -154,22 +173,33 @@ const runCanary = async () => {
   return { canaryEvents, exitCode, last };
 };
 
-test("a canary with one failing backend per source warns, and one with a dead source errors", async () => {
-  const degraded = await runCanary();
-  expect(degraded.exitCode).toBe(1);
-  expect(degraded.last).toMatchObject({ ok: false, sourcesWithoutBackend: [] });
-  expect(degraded.canaryEvents).toHaveLength(1);
-  const [warned] = degraded.canaryEvents;
-  expect(warned?.record.severityText).toBe("WARN");
-  expect(warned?.resource.attributes).toContainEqual({
+const severity = (run: Awaited<ReturnType<typeof runCanary>>) => {
+  expect(run.canaryEvents).toHaveLength(1);
+  return run.canaryEvents[0]?.record.severityText;
+};
+
+test("a known-unsupported backend passes, a lost safety net warns, and a dead source errors", async () => {
+  const healthy = await runCanary();
+  expect(healthy.exitCode).toBe(0);
+  expect(healthy.last).toMatchObject({ ok: true, sourcesWithoutBackend: [] });
+  expect(severity(healthy)).toBe("INFO");
+  expect(healthy.canaryEvents[0]?.resource.attributes).toContainEqual({
     key: "orbis.component",
     value: { stringValue: "canary" },
   });
-  expect(warned?.record.attributes).toContainEqual({
+
+  cobaltRefusesYoutube = true;
+  const degraded = await runCanary();
+  expect(degraded.exitCode).toBe(1);
+  expect(degraded.last).toMatchObject({ ok: false, sourcesWithoutBackend: [] });
+  expect(severity(degraded)).toBe("WARN");
+  expect(degraded.canaryEvents[0]?.record.attributes).toContainEqual({
     key: "ok",
     value: { boolValue: false },
   });
 
+  cobaltRefusesYoutube = false;
+  // yt-dlp fails too, so SoundCloud has no backend, known-unsupported or not.
   await writeFile(path.join(directory, "fail-soundcloud"), "");
   const broken = await runCanary();
   expect(broken.exitCode).toBe(1);
@@ -177,8 +207,8 @@ test("a canary with one failing backend per source warns, and one with a dead so
     ok: false,
     sourcesWithoutBackend: ["soundcloud"],
   });
-  expect(broken.canaryEvents).toHaveLength(1);
-  const [failed] = broken.canaryEvents;
-  expect(failed?.record.severityText).toBe("ERROR");
-  expect(JSON.stringify(failed?.record.attributes)).toContain("soundcloud");
+  expect(severity(broken)).toBe("ERROR");
+  expect(JSON.stringify(broken.canaryEvents[0]?.record.attributes)).toContain(
+    "soundcloud"
+  );
 });
