@@ -29,6 +29,7 @@ const readStore = (
       autoDownload: number;
       filters: string;
     }>(
+      // bounded-read: the trust snapshot holds every Person; the Group is the Host and friends.
       "SELECT id, username, removed, social, auto_download AS autoDownload, filters FROM people ORDER BY rowid"
     )
     .toArray()
@@ -41,16 +42,18 @@ const readStore = (
     }));
   const keys = storage.sql
     .exec(
+      // bounded-read: the trust snapshot holds every API key, a few for each Person.
       "SELECT id, digest AS tokenHash, label, scope, person_id AS personId, added_at AS addedAt, last_used_at AS lastUsedAt FROM api_keys ORDER BY rowid"
     )
     .toArray();
   const [settings] = storage.sql
     .exec<{ passcode: string | null }>(
-      "SELECT passcode FROM group_settings WHERE id = 1"
+      "SELECT passcode FROM group_settings WHERE id = 1 LIMIT 1"
     )
     .toArray();
   const signInCodes = storage.sql
     .exec(
+      // bounded-read: the trust snapshot holds every sign-in code; each lasts minutes, one at a time for each Person.
       "SELECT code, person_id AS personId, expires_at AS expiresAt FROM sign_in_codes ORDER BY rowid"
     )
     .toArray();

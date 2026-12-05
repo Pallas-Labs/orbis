@@ -233,7 +233,8 @@ const importStore = (db: DatabaseClient) => {
       execute(
         db.transaction((tx) =>
           Effect.gen(function* reopenImport() {
-            const rows = yield* tx
+            // A running import comes first: playlist_imports_running_unique allows one.
+            const [latest] = yield* tx
               .select()
               .from(playlistImports)
               .where(
@@ -242,12 +243,14 @@ const importStore = (db: DatabaseClient) => {
                   eq(playlistImports.sourcePlaylistId, sourcePlaylistId)
                 )
               )
-              .orderBy(sql`${playlistImports.updatedAt} DESC`);
-            const running = rows.find((row) => row.state === "running");
-            if (running) {
-              return yield* withPlaylist(tx, jobOf(running));
+              .orderBy(
+                sql`${playlistImports.state} = 'running' DESC`,
+                sql`${playlistImports.updatedAt} DESC`
+              )
+              .limit(1);
+            if (latest?.state === "running") {
+              return yield* withPlaylist(tx, jobOf(latest));
             }
-            const [latest] = rows;
             if (latest?.state !== "failed") {
               return null;
             }
@@ -300,6 +303,7 @@ const importStore = (db: DatabaseClient) => {
                 return shown;
               }
             }
+            // bounded-read: a free name must miss every name the Person already uses.
             const taken = yield* tx
               .select({ name: playlists.name })
               .from(playlists)
@@ -428,7 +432,8 @@ const importStore = (db: DatabaseClient) => {
                 setId: playlistSets.setId,
               })
               .from(playlistSets)
-              .where(eq(playlistSets.playlistId, job.playlistId));
+              .where(eq(playlistSets.playlistId, job.playlistId))
+              .limit(MAX_SETS_PER_PLAYLIST);
             const present = new Set(members.map((member) => member.setId));
             let position = Math.max(
               -1,

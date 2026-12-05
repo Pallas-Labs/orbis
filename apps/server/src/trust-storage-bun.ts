@@ -84,13 +84,15 @@ const SIGN_IN_CODES = `CREATE TABLE IF NOT EXISTS sign_in_codes (
 
 const hasTable = (db: Database, name: string) =>
   db
-    .query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?")
+    .query(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1"
+    )
     .get(name) !== null;
 
 const upgradeTrustTables = (db: Database): void => {
   const definition = db
     .query<{ sql: string }, []>(
-      "SELECT sql FROM sqlite_master WHERE name = 'api_keys'"
+      "SELECT sql FROM sqlite_master WHERE name = 'api_keys' LIMIT 1"
     )
     .get();
   if (definition && !definition.sql.includes("'node'")) {
@@ -134,7 +136,8 @@ export const initializeTrustDatabase = (input: {
   withDatabase(input.target, (db) => {
     if (
       hasTable(db, "trust_migrations") &&
-      db.query("SELECT id FROM trust_migrations WHERE id = 1").get() !== null
+      db.query("SELECT id FROM trust_migrations WHERE id = 1 LIMIT 1").get() !==
+        null
     ) {
       upgradeTrustTables(db);
       return;
@@ -156,7 +159,9 @@ export const initializeTrustDatabase = (input: {
     );
     db.transaction(() => {
       if (
-        db.query("SELECT id FROM trust_migrations WHERE id = 1").get() !== null
+        db
+          .query("SELECT id FROM trust_migrations WHERE id = 1 LIMIT 1")
+          .get() !== null
       ) {
         return;
       }
@@ -199,6 +204,7 @@ const readStore = (db: Database, decode: typeof decodeTrust): TrustStore => {
       },
       []
     >(
+      // bounded-read: the trust snapshot holds every Person; the Group is the Host and friends.
       "SELECT id, username, removed, social, auto_download AS autoDownload, filters FROM people ORDER BY rowid"
     )
     .all()
@@ -211,16 +217,18 @@ const readStore = (db: Database, decode: typeof decodeTrust): TrustStore => {
     }));
   const keys = db
     .query(
+      // bounded-read: the trust snapshot holds every API key, a few for each Person.
       "SELECT id, digest AS tokenHash, label, scope, person_id AS personId, added_at AS addedAt, last_used_at AS lastUsedAt FROM api_keys ORDER BY rowid"
     )
     .all();
   const settings = db
     .query<{ passcode: string | null }, []>(
-      "SELECT passcode FROM group_settings WHERE id = 1"
+      "SELECT passcode FROM group_settings WHERE id = 1 LIMIT 1"
     )
     .get();
   const signInCodes = db
     .query(
+      // bounded-read: the trust snapshot holds every sign-in code; each lasts minutes, one at a time for each Person.
       "SELECT code, person_id AS personId, expires_at AS expiresAt FROM sign_in_codes ORDER BY rowid"
     )
     .all();

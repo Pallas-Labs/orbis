@@ -90,7 +90,7 @@ export const transferRequest = async (input: {
       }
       importDatabase(db, dump);
       const importedKey = db.query(
-        "SELECT api_keys.id FROM api_keys JOIN people ON people.id = api_keys.person_id WHERE api_keys.digest = ? AND api_keys.scope = 'node' AND people.removed = 0",
+        "SELECT api_keys.id FROM api_keys JOIN people ON people.id = api_keys.person_id WHERE api_keys.digest = ? AND api_keys.scope = 'node' AND people.removed = 0 LIMIT 2",
         [digest]
       );
       if (importedKey.length !== 1) {

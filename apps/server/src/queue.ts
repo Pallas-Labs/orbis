@@ -15,6 +15,7 @@ import { Database } from "./db/service.js";
 import type { DatabaseClient } from "./db/service.js";
 import { asLibraryError, LibraryError } from "./errors.js";
 import type { ListeningRange } from "./heavy-rotation.js";
+import { MAX_SETS_PER_PLAYLIST } from "./library-limits.js";
 import { LibraryPerson } from "./library-person.js";
 import { Library } from "./library.js";
 import { Presence } from "./presence.js";
@@ -34,6 +35,7 @@ interface QueueRow {
 }
 
 /** A Person's queue in order, read through the service's client or the transaction that writes it. */
+// bounded-read: the queue screen shows the whole queue, and each Set is in it once (primary key).
 const queueRows = (db: DatabaseClient, personId: string) =>
   db
     .select({
@@ -372,6 +374,7 @@ export class Queue extends Context.Service<
               .from(playlistSets)
               .where(eq(playlistSets.playlistId, playlistId))
               .orderBy(asc(playlistSets.position))
+              .limit(MAX_SETS_PER_PLAYLIST)
           );
           const members = yield* library.byIds(
             memberIds.map((member) => member.setId)

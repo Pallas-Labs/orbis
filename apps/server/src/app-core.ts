@@ -1323,6 +1323,7 @@ export const createPortableApp = (options: {
       const collaborationFor = Effect.fn("App.collaborationFor")(
         function* readCollaboration(id: string, personId: string) {
           const playlist = yield* ownedPlaylist(id, personId);
+          // bounded-read: one row for each editor, and editors are People of the one Group.
           const editors = yield* db
             .select({ editorId: playlistEditors.editorId })
             .from(playlistEditors)
@@ -1390,6 +1391,7 @@ export const createPortableApp = (options: {
               withFailureResponse(
                 Effect.gen(function* listSharedPlaylists() {
                   const caller = yield* SetCaller;
+                  // bounded-read: the shared list shows every Playlist the caller may edit, one row each.
                   const rows = yield* db
                     .select({
                       createdAt: playlists.createdAt,
@@ -2331,6 +2333,7 @@ export const createPortableApp = (options: {
                   removePerson(storePath, params.id)
                 );
                 const released = yield* db
+                  // bounded-read: removing a Person releases every Set it kept.
                   .all<{ readonly id: string }>(sql`
                   SELECT set_id AS id FROM library_entries WHERE person_id = ${params.id}
                   UNION SELECT set_id AS id FROM queue_entries WHERE person_id = ${params.id}

@@ -15,6 +15,7 @@ export interface BackfillTracklistsOptions {
 export const backfillTracklists = Effect.fn("backfillTracklists")(
   function* backfillTracklistsEffect(options: BackfillTracklistsOptions) {
     const db = yield* Database;
+    // bounded-read: a one-off backfill visits each Set it matches, and fills it so a rerun skips it.
     const rows = yield* db
       .select({ id: sets.id })
       .from(sets)

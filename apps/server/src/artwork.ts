@@ -15,6 +15,7 @@ export const backfillArtwork = Effect.gen(function* backfillArtworkEffect() {
   const db = yield* Database;
   const metadata = yield* Metadata;
 
+  // bounded-read: a one-off backfill visits each Set it matches, and fills it so a rerun skips it.
   const rows = yield* db
     .select({ id: sets.id, source: sets.source, url: sets.url })
     .from(sets)

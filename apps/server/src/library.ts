@@ -325,6 +325,7 @@ export class Library extends Context.Service<
       .as("listen_stats");
 
     // Each Set with this Person's entry, position, listen totals and playlists, in one read.
+    // bounded-read: each caller bounds it: one ID, a batch of IDs, a Playlist's members, or the Library list.
     const builtSets = () =>
       db
         .select({
@@ -702,6 +703,7 @@ export class Library extends Context.Service<
             if (urls.length === 0) {
               return new Set<string>();
             }
+            // bounded-read: sets.url is unique and a Person has one entry for each Set, so one row at most for each URL.
             const rows = yield* db
               .select({ url: sets.url })
               .from(libraryEntries)
@@ -994,7 +996,8 @@ export class Library extends Context.Service<
               const [current] = yield* tx
                 .select()
                 .from(sets)
-                .where(eq(sets.id, id));
+                .where(eq(sets.id, id))
+                .limit(1);
               if (!current) {
                 return yield* Effect.fail(setNotFound());
               }
@@ -1157,7 +1160,8 @@ export class Library extends Context.Service<
                 })
                 .from(downloadJobs)
                 .innerJoin(sets, eq(sets.id, downloadJobs.setId))
-                .where(eq(downloadJobs.setId, id));
+                .where(eq(downloadJobs.setId, id))
+                .limit(1);
               if (
                 job &&
                 job.state !== "ready" &&
@@ -1205,11 +1209,11 @@ export class Library extends Context.Service<
               SELECT id, 'host' FROM sets
               WHERE download_state = 'queued' AND id NOT IN (SELECT set_id FROM download_jobs)
               ORDER BY created_at, id`);
-        const queued = yield* db
-          .select({ id: sets.id })
+        const [queued] = yield* db
+          .select({ total: count() })
           .from(sets)
           .where(eq(sets.downloadState, "queued"));
-        return queued.length;
+        return queued?.total ?? 0;
       })
     ).pipe(Effect.withSpan("Library.resetStuckDownloads"));
     const releaseUnkeptReady = execute(
@@ -1231,6 +1235,7 @@ export class Library extends Context.Service<
     const tags = Effect.suspend(() =>
       execute(
         db
+          // bounded-read: the tag filter lists every tag the Person uses; each entry holds 20 at most.
           .all<{ readonly tag: string }>(sql`
           SELECT DISTINCT value AS tag
           FROM ${libraryEntries}, json_each(${libraryEntries.tags})
@@ -1488,6 +1493,7 @@ export class Library extends Context.Service<
     );
 
     const playlistsList = Effect.suspend(() =>
+      // bounded-read: the Playlists screen lists every Playlist the Person made.
       execute(
         db
           .select({
@@ -1712,7 +1718,8 @@ export class Library extends Context.Service<
                 const currentRows = yield* tx
                   .select({ setId: playlistSets.setId })
                   .from(playlistSets)
-                  .where(eq(playlistSets.playlistId, id));
+                  .where(eq(playlistSets.playlistId, id))
+                  .limit(MAX_SETS_PER_PLAYLIST);
                 const currentSetIds = new Set(
                   currentRows.map((row) => row.setId)
                 );
@@ -1829,7 +1836,8 @@ export class Library extends Context.Service<
                       eq(playlistSets.setId, setId),
                       eq(playlists.creatorId, personId)
                     )
-                  );
+                  )
+                  .limit(MAX_PLAYLISTS_PER_SET);
                 const currentPlaylistIds = new Set(
                   currentRows.map((row) => row.playlistId)
                 );

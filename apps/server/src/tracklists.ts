@@ -62,12 +62,14 @@ export const readTracklist = Effect.fn("Tracklists.read")((id: string) =>
     const [set] = yield* db
       .select({ state: sets.tracklistState })
       .from(sets)
-      .where(eq(sets.id, id));
+      .where(eq(sets.id, id))
+      .limit(1);
     if (!set) {
       return yield* Effect.fail(
         new LibraryError({ message: "Set not found.", statusCode: 404 })
       );
     }
+    // bounded-read: one row for each cue of one Set (primary key Set and position).
     const cues = yield* db
       .select({
         appleMusicId: setCues.appleMusicId,
