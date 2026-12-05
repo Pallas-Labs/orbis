@@ -117,6 +117,7 @@ export const visibleSetIds = Effect.fn("Visibility.visibleSetIds")(
         input.rows.map((row) => row.id),
         { fixed: 0, perValue: 1 }
       ),
+      // bounded-read: one entry at most for each Person and Set (primary key), for a batch of Sets.
       (ids) =>
         db
           .select({
@@ -157,6 +158,7 @@ export const visibleSetIds = Effect.fn("Visibility.visibleSetIds")(
     SELECT playlist_sets.set_id AS setId FROM playlist_sets
       INNER JOIN playlists ON playlists.id = playlist_sets.playlist_id
       WHERE playlists.creator_id = ${input.personId} AND playlist_sets.set_id IN (${pendingIds})
+    LIMIT ${sql.raw(String(batch.length))}
   `);
       }
     );
@@ -183,7 +185,11 @@ export const resolveVisibleSet = Effect.fn("Visibility.resolveSet")(
     readonly people: readonly PersonRecord[];
   }) {
     const db = yield* Database;
-    const [row] = yield* db.select().from(sets).where(eq(sets.id, input.id));
+    const [row] = yield* db
+      .select()
+      .from(sets)
+      .where(eq(sets.id, input.id))
+      .limit(1);
     if (!row) {
       return yield* Effect.fail(notFound());
     }

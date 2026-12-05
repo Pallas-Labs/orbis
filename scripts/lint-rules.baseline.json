@@ -24,7 +24,6 @@
     "apps/server/src/artwork.ts",
     "apps/server/src/canary.ts",
     "apps/server/src/library.ts",
-    "apps/server/src/presence.ts",
     "apps/server/src/queue.ts",
     "apps/server/src/visibility.ts"
   ],

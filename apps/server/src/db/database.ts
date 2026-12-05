@@ -60,7 +60,7 @@ const runLegacyMigration = Effect.fn("Database.runLegacyMigration")(
 
 const hasTable = (db: DatabaseClient, name: string) =>
   db.get<{ readonly name: string }>(
-    sql`SELECT name FROM sqlite_master WHERE type = 'table' AND name = ${name}`
+    sql`SELECT name FROM sqlite_master WHERE type = 'table' AND name = ${name} LIMIT 1`
   );
 
 const ensureLegacySchema = Effect.fn("Database.ensureLegacySchema")(

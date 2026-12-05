@@ -97,6 +97,7 @@ const decodeValue = (value: typeof Value.Type) =>
 export const inspectDatabase = (db: SqlDatabase): DatabaseDump => {
   const tables = rows(
     db,
+    // bounded-read: an export holds every table; the schema defines them.
     "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT GLOB '_cf_*' AND name NOT GLOB '__cf_*' AND (name NOT LIKE 'sqlite_%' OR name = 'sqlite_sequence') ORDER BY name"
   ).map((table) => {
     const name = decodeString(table.name);
@@ -108,6 +109,7 @@ export const inspectDatabase = (db: SqlDatabase): DatabaseDump => {
     const fields = withoutRowid ? columns : ["rowid", ...columns];
     const data = rows(
       db,
+      // bounded-read: an export must hold every row of the table.
       `SELECT ${fields.map((field) => (field === "rowid" ? 'rowid AS "__orbis_rowid"' : identifier(field))).join(", ")} FROM ${identifier(name)} ORDER BY ${withoutRowid ? columns.map(identifier).join(", ") : "rowid"}`
     );
     return {
@@ -123,6 +125,7 @@ export const inspectDatabase = (db: SqlDatabase): DatabaseDump => {
   });
   const indexes = rows(
     db,
+    // bounded-read: an export holds every index; the schema defines them.
     "SELECT sql FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL ORDER BY name"
   ).map((index) => decodeString(index.sql));
   const [version] = rows(db, "PRAGMA user_version");

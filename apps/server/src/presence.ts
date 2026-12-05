@@ -275,9 +275,8 @@ const expiryCause = (
   }
   return lapsed.leases.has(personId) ? "expiry" : "legacy-expiry";
 };
-const liveKeys = (tx: DatabaseClient) =>
-  tx.select({ id: apiKeys.id }).from(apiKeys);
 /** Presence rows whose key lost its api_keys row before this module could clear them. */
+// bounded-read: settling must clear every orphan, and `clearKeyRows` deletes each one it finds.
 const orphanSessions = (tx: DatabaseClient, personId?: string) =>
   tx
     .select({
@@ -287,7 +286,10 @@ const orphanSessions = (tx: DatabaseClient, personId?: string) =>
     .from(presenceSessions)
     .where(
       and(
-        notInArray(presenceSessions.keyId, liveKeys(tx)),
+        notInArray(
+          presenceSessions.keyId,
+          tx.select({ id: apiKeys.id }).from(apiKeys)
+        ),
         personId === undefined
           ? undefined
           : eq(presenceSessions.personId, personId)
@@ -496,22 +498,14 @@ export class Presence extends Context.Service<
               : eq(presenceLegacyReports.personId, personId)
           );
           const lapsedSessions = yield* tx
-            .select({ personId: presenceSessions.personId })
-            .from(presenceSessions)
-            .where(lapsedLease);
-          if (lapsedSessions.length > 0) {
-            yield* tx
-              .update(presenceSessions)
-              .set({ leaseExpiresAt: null, state: "paused", updatedAt: now })
-              .where(lapsedLease);
-          }
+            .update(presenceSessions)
+            .set({ leaseExpiresAt: null, state: "paused", updatedAt: now })
+            .where(lapsedLease)
+            .returning({ personId: presenceSessions.personId });
           const lapsedReports = yield* tx
-            .select({ personId: presenceLegacyReports.personId })
-            .from(presenceLegacyReports)
-            .where(lapsedReport);
-          if (lapsedReports.length > 0) {
-            yield* tx.delete(presenceLegacyReports).where(lapsedReport);
-          }
+            .delete(presenceLegacyReports)
+            .where(lapsedReport)
+            .returning({ personId: presenceLegacyReports.personId });
           return {
             leases: new Set(lapsedSessions.map((row) => row.personId)),
             orphans: new Set(orphans.map((row) => row.personId)),
@@ -869,22 +863,25 @@ export class Presence extends Context.Service<
           (tx: DatabaseClient, personId: string) =>
             execute(
               Effect.gen(function* removePersonRows() {
-                const held = yield* Effect.all([
-                  tx
-                    .select({ keyId: presenceSessions.keyId })
-                    .from(presenceSessions)
-                    .where(eq(presenceSessions.personId, personId)),
-                  tx
-                    .select({ keyId: presenceKeys.keyId })
-                    .from(presenceKeys)
-                    .where(eq(presenceKeys.personId, personId)),
-                  tx
-                    .select({ keyId: presenceLegacyReports.keyId })
-                    .from(presenceLegacyReports)
-                    .where(eq(presenceLegacyReports.personId, personId)),
-                ]);
+                // bounded-read: removing a Person clears every Presence row it holds.
+                const sessions = yield* tx
+                  .select({ keyId: presenceSessions.keyId })
+                  .from(presenceSessions)
+                  .where(eq(presenceSessions.personId, personId));
+                // bounded-read: one row for each of the Person's API keys.
+                const optIns = yield* tx
+                  .select({ keyId: presenceKeys.keyId })
+                  .from(presenceKeys)
+                  .where(eq(presenceKeys.personId, personId));
+                // bounded-read: one row for each of the Person's API keys.
+                const reports = yield* tx
+                  .select({ keyId: presenceLegacyReports.keyId })
+                  .from(presenceLegacyReports)
+                  .where(eq(presenceLegacyReports.personId, personId));
                 const keyIds = [
-                  ...new Set(held.flat().map((row) => row.keyId)),
+                  ...new Set(
+                    [...sessions, ...optIns, ...reports].map((row) => row.keyId)
+                  ),
                 ];
                 yield* clearKeys(tx, keyIds, personId, "removal");
               })
@@ -897,29 +894,33 @@ export class Presence extends Context.Service<
               db.transaction((tx) =>
                 Effect.gen(function* expireDeadlines() {
                   armedAt = null;
-                  const due = yield* Effect.all([
-                    orphanSessions(tx),
-                    tx
-                      .select({ personId: presenceSessions.personId })
-                      .from(presenceSessions)
-                      .where(
-                        and(
-                          eq(presenceSessions.state, "playing"),
-                          lte(presenceSessions.leaseExpiresAt, now)
-                        )
-                      ),
-                    tx
-                      .select({ personId: presenceLegacyReports.personId })
-                      .from(presenceLegacyReports)
-                      .where(
-                        lte(
-                          presenceLegacyReports.reportedAt,
-                          now - legacyWindowMs
-                        )
-                      ),
-                  ]);
+                  const orphans = yield* orphanSessions(tx);
+                  // bounded-read: one playing session at most for each Person (presence_sessions_owner_unique).
+                  const lapsedLeases = yield* tx
+                    .select({ personId: presenceSessions.personId })
+                    .from(presenceSessions)
+                    .where(
+                      and(
+                        eq(presenceSessions.state, "playing"),
+                        lte(presenceSessions.leaseExpiresAt, now)
+                      )
+                    );
+                  // bounded-read: one row for each API key, and settling deletes each lapsed one.
+                  const lapsedReports = yield* tx
+                    .select({ personId: presenceLegacyReports.personId })
+                    .from(presenceLegacyReports)
+                    .where(
+                      lte(
+                        presenceLegacyReports.reportedAt,
+                        now - legacyWindowMs
+                      )
+                    );
                   const people = [
-                    ...new Set(due.flat().map((row) => row.personId)),
+                    ...new Set(
+                      [...orphans, ...lapsedLeases, ...lapsedReports].map(
+                        (row) => row.personId
+                      )
+                    ),
                   ];
                   const before = new Map<string, string | null>();
                   for (const personId of people) {

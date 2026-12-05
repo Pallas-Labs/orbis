@@ -362,7 +362,7 @@ export class GroupAudioNode {
         const { promise, reject, resolve } = Promise.withResolvers<Details>();
         const socket = this.socket();
         const [set] = this.ctx.storage.sql
-          .exec<{ id: SetId }>("SELECT id FROM sets WHERE url = ?", url)
+          .exec<{ id: SetId }>("SELECT id FROM sets WHERE url = ? LIMIT 1", url)
           .toArray();
         if (!socket || !GroupAudioNode.attachment(socket).ready || !set) {
           reject(new Error("Audio node is unavailable."));
@@ -581,7 +581,7 @@ export class GroupAudioNode {
       }
       const [current] = this.ctx.storage.sql
         .exec<{ state: string }>(
-          "SELECT download_state AS state FROM sets WHERE id = ?",
+          "SELECT download_state AS state FROM sets WHERE id = ? LIMIT 1",
           message.setId
         )
         .toArray();
@@ -654,7 +654,7 @@ export class GroupAudioNode {
       }
       const [state] = this.ctx.storage.sql
         .exec<{ state: string; referenced: number }>(
-          `SELECT download_state AS state, EXISTS(SELECT 1 FROM library_entries WHERE set_id = sets.id UNION ALL SELECT 1 FROM playlist_sets WHERE set_id = sets.id UNION ALL SELECT 1 FROM queue_entries WHERE set_id = sets.id) AS referenced FROM sets WHERE id = ?`,
+          `SELECT download_state AS state, EXISTS(SELECT 1 FROM library_entries WHERE set_id = sets.id UNION ALL SELECT 1 FROM playlist_sets WHERE set_id = sets.id UNION ALL SELECT 1 FROM queue_entries WHERE set_id = sets.id) AS referenced FROM sets WHERE id = ? LIMIT 1`,
           file.setId
         )
         .toArray();
