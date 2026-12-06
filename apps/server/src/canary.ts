@@ -34,7 +34,8 @@ class CanaryFailed extends taggedFailure<CanaryFailed>()("CanaryFailed", {
  * `canary/last.json` and appends `canary/history.jsonl` under ORBIS_DATA_DIR, and
  * exits 1 when a check fails so the unit shows as failed. The event is an error
  * only when a source has no working backend, which users would notice; a source
- * that lost its safety net but still downloads is a warning.
+ * that lost its safety net but still downloads is a warning. A failure listed in
+ * KNOWN_UNSUPPORTED logs a warning but fails nothing, so a new fault stands out.
  */
 
 interface Fixture {
@@ -66,6 +67,27 @@ const FIXTURES: readonly Fixture[] = [
   },
 ];
 
+// Backends that cannot fetch a source upstream. Their checks still run, so the
+// history shows when one recovers; a failure logs a warning but fails no run.
+const KNOWN_UNSUPPORTED: readonly {
+  readonly backend: BackendName;
+  readonly reason: string;
+  readonly source: SavedSet["source"];
+}[] = [
+  {
+    backend: "cobalt",
+    // Refused with error.api.fetch.empty on every SoundCloud URL since 2026-10-14.
+    reason:
+      "Cobalt cannot fetch SoundCloud's AAC-only streams (imputnet/cobalt#1605).",
+    source: "soundcloud",
+  },
+];
+
+const knownUnsupported = (backend: BackendName, fixture: Fixture) =>
+  KNOWN_UNSUPPORTED.find(
+    (entry) => entry.backend === backend && entry.source === fixture.source
+  )?.reason ?? null;
+
 // Long Ogg files measured up to 9% short of the source; see docs/research/cobalt-audio-format.md.
 const DURATION_TOLERANCE = 0.1;
 
@@ -75,6 +97,7 @@ interface CheckResult {
   readonly durationSeconds: number | null;
   readonly elapsedMs: number;
   readonly fixture: string;
+  readonly knownUnsupported: string | null;
   readonly ok: boolean;
   readonly reason: string | null;
 }
@@ -93,6 +116,7 @@ const check = Effect.fn("Canary.check")(function* check(
   const tmpPath = media.partialPath(id);
   const { signal } = new AbortController();
   const started = Date.now();
+  const known = knownUnsupported(backend, fixture);
   const result: CheckResult = yield* backends
     .fetch(backend, fixture.url, tmpPath, ignoreProgress, signal)
     .pipe(
@@ -104,6 +128,7 @@ const check = Effect.fn("Canary.check")(function* check(
           durationSeconds: null,
           elapsedMs: Date.now() - started,
           fixture: fixture.name,
+          knownUnsupported: known,
           ok: false,
           reason: error.message,
         }),
@@ -118,6 +143,7 @@ const check = Effect.fn("Canary.check")(function* check(
             durationSeconds: seconds,
             elapsedMs: Date.now() - started,
             fixture: fixture.name,
+            knownUnsupported: known,
             ok,
             reason: ok
               ? null
@@ -158,7 +184,9 @@ const program = Effect.gen(function* runCanary() {
     ),
     ({ backend, fixture }) => check(backend, fixture)
   );
-  const failed = results.filter((result) => !result.ok).length;
+  const failed = results.filter(
+    (result) => !result.ok && result.knownUnsupported === null
+  ).length;
   // A source is down when some fixture of it passed through no backend at all.
   const sourcesWithoutBackend = [
     ...new Set(

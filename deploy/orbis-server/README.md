@@ -112,7 +112,7 @@ systemctl --user start orbis-canary.service   # first run now; takes a few minut
 
 It downloads about 400 MB a night and keeps none of it.
 
-`last.json` records `ok`, which is true only when every check passed, and `sourcesWithoutBackend`, the sources for which no backend downloaded a fixture. The canary's event is an `error` only when `sourcesWithoutBackend` is not empty, because users then cannot download from that source. When a source still downloads through one backend but another backend fails, the event is a `warn`: the source has lost its fallback. The unit fails whenever `ok` is false.
+`last.json` records `ok`, which is true only when every check passed, and `sourcesWithoutBackend`, the sources for which no backend downloaded a fixture. The canary's event is an `error` only when `sourcesWithoutBackend` is not empty, because users then cannot download from that source. When a source still downloads through one backend but another backend fails, the event is a `warn`: the source has lost its fallback. The unit fails whenever `ok` is false. A backend that `KNOWN_UNSUPPORTED` in `apps/server/src/canary.ts` lists for a source, such as Cobalt for SoundCloud, still runs its checks, and its failures log a warning with a `knownUnsupported` reason, but they leave `ok` true.
 
 ## Send events to SigNoz
 
@@ -161,7 +161,7 @@ In SigNoz, filter the logs on `service.name = orbis` and `severity_text = ERROR`
 | `event: group-download-started` | group | `info` | `set`, `source`, `requestId` |
 | `event: group-download-settled` | group | `info`; `warn` when the node reports a failure | `set`, `requestId`, `outcome` |
 | `event: group-downloads-waiting` | group | `warn` | `queued`, `oldestQueuedMs`, `node` (`missing` or `connecting`) |
-| `job: download-canary` | canary | `info`; `warn` when a backend failed; `error` when a source has no working backend | `ok`, `failed`, `sourcesWithoutBackend`, `logs` |
+| `job: download-canary` | canary | `info`; `warn` when a backend failed, other than a known-unsupported pair; `error` when a source has no working backend | `ok`, `failed`, `sourcesWithoutBackend`, `logs` |
 
 `group-node-disconnected` counts each lost link once. The node often sees a drop and reconnects before the Group hears of it, so the Group logs the loss when it accepts the new link. The old link's own close can arrive minutes later; it is `group-node-replaced-closed` and is not a lost link.
 
