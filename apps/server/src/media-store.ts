@@ -51,6 +51,13 @@ const contentTypeFor = (format: string): string | undefined => {
   return undefined;
 };
 
+/** The audio folder could not be read or written. */
+const storageFailed = () =>
+  new LibraryError({
+    message: "Could not complete the library request.",
+    statusCode: 500,
+  });
+
 const downloadFailed = (reason: string) =>
   new LibraryError({ message: reason, statusCode: 500 });
 
@@ -73,11 +80,14 @@ export class MediaStore extends Context.Service<
   {
     readonly inventory: (
       onlySetId?: string
-    ) => Effect.Effect<readonly (StoredAudio & { readonly setId: string })[]>;
+    ) => Effect.Effect<
+      readonly (StoredAudio & { readonly setId: string })[],
+      LibraryError
+    >;
     readonly fileFor: (id: string, format: string) => string;
     readonly partialPath: (id: string) => string;
-    readonly ensureDirectory: Effect.Effect<void>;
-    readonly removeFiles: (id: string) => Effect.Effect<void>;
+    readonly ensureDirectory: Effect.Effect<void, LibraryError>;
+    readonly removeFiles: (id: string) => Effect.Effect<void, LibraryError>;
     readonly streamResponse: (
       response: Response,
       destination: string,
@@ -256,12 +266,17 @@ export class MediaStore extends Context.Service<
           onProgress(next, Number.isFinite(total) ? total : null);
           return yield* drain(reader, next);
         });
+        const endWriter = Effect.tryPromise({
+          catch: () => downloadFailed("Could not write the audio."),
+          try: async () => {
+            await writer.end();
+          },
+        });
         yield* drain(response.body.getReader(), 0).pipe(
-          Effect.ensuring(
-            Effect.promise(async () => {
-              await writer.end();
-            })
-          )
+          // A failed download still closes the file; its own failure is the one reported.
+          Effect.onError(() => Effect.ignore(endWriter)),
+          // A flush that fails fails the download.
+          Effect.andThen(endWriter)
         );
       }
     );
@@ -340,13 +355,12 @@ export class MediaStore extends Context.Service<
       }
       const filePath = fileFor(setId, format);
       const file = Bun.file(filePath);
-      if (!(yield* Effect.promise(async () => await file.exists()))) {
-        return yield* Effect.fail(
-          new LibraryError({
-            message: "Could not complete the library request.",
-            statusCode: 500,
-          })
-        );
+      const exists = yield* Effect.tryPromise({
+        catch: storageFailed,
+        try: async () => await file.exists(),
+      });
+      if (!exists) {
+        return yield* Effect.fail(storageFailed());
       }
       return {
         bytes: file.size,
@@ -355,8 +369,9 @@ export class MediaStore extends Context.Service<
       } satisfies MediaFile;
     });
     const removeFiles = Effect.fn("MediaStore.removeFiles")((id: string) =>
-      Effect.promise(
-        async () =>
+      Effect.tryPromise({
+        catch: storageFailed,
+        try: async () =>
           // A stored Set has at most a partial pair, the three audio
           // formats and its analysis, so the list at the call names every file it removes.
           await Promise.all([
@@ -366,8 +381,8 @@ export class MediaStore extends Context.Service<
             removeAudioFile(audioDir, id, "mp3"),
             removeAudioFile(audioDir, id, "m4a"),
             removeAudioFile(audioDir, id, "analysis.json"),
-          ])
-      )
+          ]),
+      }).pipe(Effect.asVoid)
     );
     /**
      * Each reconnect sends the full inventory before the Group takes work, and
@@ -385,7 +400,10 @@ export class MediaStore extends Context.Service<
     const inventory = Effect.fn("MediaStore.inventory")(function* inventory(
       onlySetId?: string
     ) {
-      const names = yield* Effect.promise(async () => await readdir(audioDir));
+      const names = yield* Effect.tryPromise({
+        catch: storageFailed,
+        try: async () => await readdir(audioDir),
+      });
       const present = new Set(names);
       for (const name of probed.keys()) {
         if (!present.has(name)) {
@@ -411,9 +429,10 @@ export class MediaStore extends Context.Service<
           continue;
         }
         const filePath = fileFor(setId, format);
-        const stats = yield* Effect.tryPromise(
-          async () => await stat(filePath)
-        ).pipe(Effect.option);
+        const stats = yield* Effect.tryPromise({
+          catch: storageFailed,
+          try: async () => await stat(filePath),
+        }).pipe(Effect.option);
         if (stats._tag === "None") {
           continue;
         }
@@ -437,9 +456,12 @@ export class MediaStore extends Context.Service<
       }
       return files;
     });
-    const ensureDirectory = Effect.promise(
-      async () => await mkdir(audioDir, { recursive: true })
-    ).pipe(Effect.withSpan("MediaStore.ensureDirectory"));
+    const ensureDirectory = Effect.tryPromise({
+      catch: storageFailed,
+      try: async () => {
+        await mkdir(audioDir, { recursive: true });
+      },
+    }).pipe(Effect.withSpan("MediaStore.ensureDirectory"));
     return Layer.succeed(
       MediaStore,
       MediaStore.of({

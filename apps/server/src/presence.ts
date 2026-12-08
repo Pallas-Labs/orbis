@@ -17,6 +17,7 @@ import {
   sql,
 } from "drizzle-orm";
 import {
+  Clock,
   Context,
   Duration,
   Effect,
@@ -47,6 +48,7 @@ import { conflict, PresenceConflict } from "./presence-conflict.js";
 import type { ConflictReason } from "./presence-conflict.js";
 import { PresenceJournal } from "./presence-journal.js";
 import type { PresenceTransition } from "./presence-journal.js";
+import { isoOf } from "./wall-clock.js";
 
 export const LEASE_MS = 30_000;
 export const RESULT_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
@@ -214,7 +216,7 @@ const toContract = (session: Session): PresenceActionResult["session"] => {
   return session.state === "playing"
     ? {
         ...base,
-        leaseExpiresAt: new Date(session.leaseExpiresAt).toISOString(),
+        leaseExpiresAt: isoOf(session.leaseExpiresAt),
         state: "playing",
       }
     : { ...base, state: session.state };
@@ -412,7 +414,9 @@ export class Presence extends Context.Service<
         const journal = yield* PresenceJournal;
         const scope = yield* Scope.Scope;
         const leaseMs = options.leaseMs ?? LEASE_MS;
-        const clock = options.now ?? Date.now;
+        const effectClock = yield* Clock.Clock;
+        const clock =
+          options.now ?? (() => effectClock.currentTimeMillisUnsafe());
         const retentionMs = options.resultRetentionMs ?? RESULT_RETENTION_MS;
         const legacyWindowMs = options.legacyReportWindowMs ?? LEGACY_WINDOW_MS;
 
@@ -577,13 +581,20 @@ export class Presence extends Context.Service<
             return bunAlarm(at);
           }
           return Effect.matchEffect(
-            Effect.tryPromise(async () => {
-              await (at === null ? alarm.cancel() : alarm.set(at));
+            Effect.tryPromise({
+              catch: (cause) =>
+                new LibraryError({
+                  message: String(cause),
+                  statusCode: 500,
+                }),
+              try: async () => {
+                await (at === null ? alarm.cancel() : alarm.set(at));
+              },
             }),
             {
               onFailure: (error) =>
                 Effect.logWarning("presence alarm not armed").pipe(
-                  Effect.annotateLogs({ at, cause: String(error) })
+                  Effect.annotateLogs({ at, cause: error.message })
                 ),
               onSuccess: () =>
                 Effect.sync(() => {

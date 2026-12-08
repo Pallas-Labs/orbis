@@ -144,10 +144,14 @@ export class Cobalt extends Context.Service<
                 });
               },
             }).pipe(Effect.catch(failRequest));
-            const cobaltResponse: unknown = yield* Effect.promise(async () => {
-              const json: unknown = await response.json().catch(() => null);
-              return json;
-            });
+            // A body that is not JSON reads as null, like an empty answer.
+            const cobaltResponse: unknown = yield* Effect.tryPromise({
+              catch: () => downloadFailed("Cobalt sent no JSON."),
+              try: async () => {
+                const json: unknown = await response.json();
+                return json;
+              },
+            }).pipe(Effect.orElseSucceed(() => null));
             const code = isCobaltProviderCode(cobaltResponse)
               ? safeProviderCode(cobaltResponse.error.code)
               : "cobalt_error_unknown";

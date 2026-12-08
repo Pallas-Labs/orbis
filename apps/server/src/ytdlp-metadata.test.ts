@@ -84,9 +84,10 @@ test("passes the URL after `--` so it cannot be read as a flag", async () => {
 test("fails as provider-unavailable when yt-dlp exits non-zero", async () => {
   const result = await read(() => Promise.resolve(null));
   expect(result._tag).toBe("Failure");
-  if (result._tag === "Failure") {
-    expect(result.failure.reason).toBe("provider-unavailable");
+  if (result._tag !== "Failure") {
+    return;
   }
+  expect(result.failure.reason).toBe("provider-unavailable");
 });
 
 test.each([["not json"], [JSON.stringify({ uploader: "Ada" })]])(
@@ -94,9 +95,10 @@ test.each([["not json"], [JSON.stringify({ uploader: "Ada" })]])(
   async (output) => {
     const result = await read(() => Promise.resolve(output));
     expect(result._tag).toBe("Failure");
-    if (result._tag === "Failure") {
-      expect(result.failure.reason).toBe("unexpected-response");
+    if (result._tag !== "Failure") {
+      return;
     }
+    expect(result.failure.reason).toBe("unexpected-response");
   }
 );
 
@@ -111,11 +113,12 @@ test("decodes HTML entities in the description and turns nbsp into a space", asy
     )
   );
   expect(result._tag).toBe("Success");
-  if (result._tag === "Success") {
-    expect(result.success.description).toBe(
-      `Ada & Bob's "set" A &lt; &bogus; &#0; live`
-    );
+  if (result._tag !== "Success") {
+    return;
   }
+  expect(result.success.description).toBe(
+    `Ada & Bob's "set" A &lt; &bogus; &#0; live`
+  );
 });
 
 test("never runs more yt-dlp processes than maxConcurrent", async () => {

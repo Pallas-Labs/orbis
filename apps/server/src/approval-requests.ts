@@ -6,6 +6,7 @@ import { Deferred, Effect } from "effect";
 import { AdminError, validLabel } from "./admin.js";
 import { clientBucket } from "./attempt-limiter.js";
 import { hashToken, matchesTokenHash } from "./identity.js";
+import { isoOf, wallClockMillis } from "./wall-clock.js";
 
 type ApprovalPlatform = (typeof StartApprovalRequestPayload.Type)["platform"];
 
@@ -30,7 +31,7 @@ const view = (request: ApprovalRequest) => ({
   code: request.code,
   label: request.label,
   platform: request.platform,
-  requestedAt: new Date(request.requestedAt).toISOString(),
+  requestedAt: isoOf(request.requestedAt),
 });
 
 const newCode = () => String(randomInt(1_000_000)).padStart(6, "0");
@@ -41,7 +42,7 @@ const newCode = () => String(randomInt(1_000_000)).padStart(6, "0");
  * device collects the key, and counts toward the live limits until then.
  */
 export const makeApprovalRequests = (
-  now: () => number = Date.now,
+  now: () => number = wallClockMillis,
   lifetimeMs = 2 * 60 * 1000
 ) => {
   const requests = new Map<string, ApprovalRequest>();
@@ -133,7 +134,11 @@ export const makeApprovalRequests = (
         requestedAt,
         secretDigest: hashToken(secret),
       });
-      return { code, expiresAt: new Date(expiresAt).toISOString(), secret };
+      return {
+        code,
+        expiresAt: isoOf(expiresAt),
+        secret,
+      };
     },
     /** What a wait holds open on; null for an unknown or expired secret. */
     watch: (secret: string) => {

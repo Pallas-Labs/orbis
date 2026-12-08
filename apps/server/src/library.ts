@@ -9,7 +9,7 @@ import type {
 } from "@orbis/contracts";
 import { SetIdSchema } from "@orbis/contracts";
 import { and, asc, count, desc, eq, gte, inArray, ne, sql } from "drizzle-orm";
-import { Context, Effect, Layer, Schema } from "effect";
+import { Clock, Context, DateTime, Effect, Layer, Schema } from "effect";
 
 import { albumCues, appleMusicDownloadRefused } from "./apple-music.js";
 import { releaseAudio } from "./audio-release.js";
@@ -408,9 +408,10 @@ export class Library extends Context.Service<
       };
     });
 
-    const buildAll = Effect.forEach((built: BuiltSet & { set: SetRow }) =>
-      buildSavedSet(built.set, built)
-    );
+    const buildAll = (rows: readonly (BuiltSet & { set: SetRow })[]) =>
+      Effect.forEach(rows, (built) => buildSavedSet(built.set, built), {
+        concurrency: 1,
+      });
 
     const hydrateSet = Effect.fn("Library.hydrateSet")(function* hydrate(
       row: SetRow
@@ -492,7 +493,7 @@ export class Library extends Context.Service<
                 const [inserted] = yield* tx
                   .insert(sets)
                   .values({
-                    createdAt: new Date().toISOString(),
+                    createdAt: DateTime.formatIso(yield* DateTime.now),
                     hostRemoved: personId !== "host",
                     id: crypto.randomUUID(),
                     source,
@@ -524,7 +525,7 @@ export class Library extends Context.Service<
                 .insert(libraryEntries)
                 .values({
                   personId,
-                  savedAt: new Date().toISOString(),
+                  savedAt: DateTime.formatIso(yield* DateTime.now),
                   setId: row.id,
                   tags: JSON.stringify(tags),
                   titleOverride: title === "" ? null : title,
@@ -729,7 +730,8 @@ export class Library extends Context.Service<
           // `builtSets` binds the Person 4 times, then one value for each ID.
           const batches = yield* Effect.forEach(
             boundBatches([...new Set(ids)], { fixed: 4, perValue: 1 }),
-            (batch) => builtSets().where(inArray(sets.id, batch))
+            (batch) => builtSets().where(inArray(sets.id, batch)),
+            { concurrency: 1 }
           );
           const rows = batches.flat();
           const visible = yield* visibleSetIds({
@@ -742,15 +744,18 @@ export class Library extends Context.Service<
               .filter((row) => visible.has(row.set.id))
               .map((row) => [row.set.id, row])
           );
-          return yield* Effect.forEach((id: string) =>
-            Effect.gen(function* byIdEffect() {
-              const built = found.get(id);
-              if (!built) {
-                return yield* setNotFound();
-              }
-              return yield* buildSavedSet(built.set, built);
-            })
-          )(ids);
+          return yield* Effect.forEach(
+            ids,
+            (id: string) =>
+              Effect.gen(function* byIdEffect() {
+                const built = found.get(id);
+                if (!built) {
+                  return yield* setNotFound();
+                }
+                return yield* buildSavedSet(built.set, built);
+              }),
+            { concurrency: 1 }
+          );
         })
       )
     );
@@ -772,7 +777,7 @@ export class Library extends Context.Service<
             // One transaction, so two saves at once cannot both credit the same step.
             yield* db.transaction((tx) =>
               Effect.gen(function* savePositionTransaction() {
-                const now = Date.now();
+                const now = yield* Clock.currentTimeMillis;
                 const [previous] = yield* tx
                   .select({
                     savedAt: playbackPositions.savedAt,
@@ -828,7 +833,7 @@ export class Library extends Context.Service<
                   yield* tx
                     .insert(listeningTime)
                     .values({
-                      day: dayIn(new Date(now), stored?.timeZone ?? null),
+                      day: dayIn(now, stored?.timeZone ?? null),
                       personId,
                       seconds: heard,
                       setId: id,
@@ -1035,7 +1040,7 @@ export class Library extends Context.Service<
               yield* tx.delete(downloadJobs).where(eq(downloadJobs.setId, id));
               yield* tx.insert(downloadJobs).values({
                 personId,
-                queuedAt: new Date().toISOString(),
+                queuedAt: DateTime.formatIso(yield* DateTime.now),
                 setId: id,
               });
               const [queued] = yield* moveDownload(
@@ -1226,9 +1231,11 @@ export class Library extends Context.Service<
             AND id NOT IN (SELECT set_id FROM playlist_sets)
             AND id NOT IN (SELECT set_id FROM queue_entries)
         `);
-        yield* Effect.forEach((set: { readonly id: string }) =>
-          release(set.id)
-        )(unkept);
+        yield* Effect.forEach(
+          unkept,
+          (set: { readonly id: string }) => release(set.id),
+          { concurrency: 1 }
+        );
         return unkept.length;
       })
     ).pipe(Effect.withSpan("Library.releaseUnkeptReady"));
@@ -1263,7 +1270,10 @@ export class Library extends Context.Service<
             .from(personTimeZones)
             .where(eq(personTimeZones.personId, personId))
             .limit(1);
-          const today = dayIn(new Date(), stored?.timeZone ?? null);
+          const today = dayIn(
+            yield* Clock.currentTimeMillis,
+            stored?.timeZone ?? null
+          );
           const entryTags = sql`coalesce(${libraryEntries.tags}, ${sets.tags})`;
           const conditions = [
             eq(listeningTime.personId, personId),
@@ -1406,7 +1416,7 @@ export class Library extends Context.Service<
                 statusCode: 409,
               });
             }
-            const now = new Date().toISOString();
+            const now = DateTime.formatIso(yield* DateTime.now);
             const [row] = yield* db
               .insert(collections)
               .values({
@@ -1448,7 +1458,10 @@ export class Library extends Context.Service<
             }
             const [row] = yield* db
               .update(collections)
-              .set({ ...values, updatedAt: new Date().toISOString() })
+              .set({
+                ...values,
+                updatedAt: DateTime.formatIso(yield* DateTime.now),
+              })
               .where(
                 and(eq(collections.id, id), eq(collections.personId, personId))
               )
@@ -1525,7 +1538,7 @@ export class Library extends Context.Service<
             );
           }
           const playlist = {
-            createdAt: new Date().toISOString(),
+            createdAt: DateTime.formatIso(yield* DateTime.now),
             id: crypto.randomUUID(),
             name: trimmedName,
             setCount: 0,
@@ -1658,9 +1671,11 @@ export class Library extends Context.Service<
               return deleted;
             })
           );
-          yield* Effect.forEach((set: { readonly setId: string }) =>
-            release(set.setId)
-          )(removed);
+          yield* Effect.forEach(
+            removed,
+            (set: { readonly setId: string }) => release(set.setId),
+            { concurrency: 1 }
+          );
           return row;
         })
       )
@@ -1680,7 +1695,7 @@ export class Library extends Context.Service<
             if (!owned) {
               return yield* Effect.fail(playlistNotFound());
             }
-            yield* Effect.forEach(resolve)(setIds);
+            yield* Effect.forEach(setIds, resolve, { concurrency: 1 });
             const removed = yield* db.transaction((tx) =>
               Effect.gen(function* setPlaylistMembersTransaction() {
                 const playlist = yield* tx
@@ -1759,9 +1774,11 @@ export class Library extends Context.Service<
                 return currentRows.filter((row) => !setIds.includes(row.setId));
               })
             );
-            yield* Effect.forEach((set: { readonly setId: string }) =>
-              release(set.setId)
-            )(removed);
+            yield* Effect.forEach(
+              removed,
+              (set: { readonly setId: string }) => release(set.setId),
+              { concurrency: 1 }
+            );
             return yield* list({ playlistId: id });
           })
         )

@@ -519,9 +519,9 @@ test.each([
       const response = await s.send();
       expect(response.status).toBe(relayStatus);
       expect(await response.text()).not.toContain("private");
-      if (relayStatus === 503) {
-        expect(response.headers.get("retry-after")).toBe("301");
-      }
+      expect(response.headers.get("retry-after")).toBe(
+        relayStatus === 503 ? "301" : null
+      );
       expect(s.requests).toHaveLength(1);
     } finally {
       await s.close();

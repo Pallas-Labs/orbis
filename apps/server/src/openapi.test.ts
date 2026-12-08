@@ -315,6 +315,7 @@ test("the served OpenAPI document accepts the Swift response samples", async () 
     expect(document.openapi).toBe("3.1.0");
     const ajv = new Ajv({ strict: false, validateFormats: false });
     let checked = 0;
+    const special: [string, unknown][] = [];
     for (const operations of Object.values(document.paths)) {
       for (const [method, operation] of Object.entries(operations)) {
         if (!["get", "post", "put", "patch", "delete"].includes(method)) {
@@ -328,14 +329,19 @@ test("the served OpenAPI document accepts the Swift response samples", async () 
           continue;
         }
         if (operation.operationId === "sets.audio") {
-          expect(operation.responses["200"]).toBeDefined();
-          expect(operation.responses["206"]).toBeDefined();
+          special.push(
+            ["sets.audio 200", operation.responses["200"]],
+            ["sets.audio 206", operation.responses["206"]]
+          );
           checked += 1;
           continue;
         }
         const streamed = STREAMED_CONTENT.get(operation.operationId);
         if (streamed !== undefined) {
-          expect(operation.responses["200"]?.content?.[streamed]).toBeDefined();
+          special.push([
+            operation.operationId,
+            operation.responses["200"]?.content?.[streamed],
+          ]);
           checked += 1;
           continue;
         }
@@ -358,6 +364,9 @@ test("the served OpenAPI document accepts the Swift response samples", async () 
       }
     }
     expect(checked).toBe(64);
+    expect(
+      special.filter(([, declared]) => declared === undefined).map(([id]) => id)
+    ).toEqual([]);
   } finally {
     await app.dispose();
   }

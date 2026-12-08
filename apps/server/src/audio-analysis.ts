@@ -7,6 +7,7 @@ import { Schema } from "effect";
 
 import { startJobLog } from "./logging.js";
 import type { LoggingOptions } from "./logging.js";
+import { wallClockMillis } from "./wall-clock.js";
 
 const decodeAnalysis = Schema.decodeUnknownSync(
   Schema.fromJsonString(SetAnalysisSchema)
@@ -119,14 +120,16 @@ export const makeAudioAnalysis = (options: AudioAnalysisOptions) => {
       { job: "audio-analysis", set: job.setId },
       options.logging
     );
-    const startedAt = Date.now();
+    const startedAt = wallClockMillis();
     let outcome: SetAnalysis | Error | "cancelled";
     try {
       outcome = await analyse(job);
     } catch (error) {
       outcome = error instanceof Error ? error : new Error(String(error));
     }
-    log.annotate({ seconds: Math.round((Date.now() - startedAt) / 1000) });
+    log.annotate({
+      seconds: Math.round((wallClockMillis() - startedAt) / 1000),
+    });
     if (outcome === "cancelled" || job.cancelled) {
       log.finish("cancelled");
       return;

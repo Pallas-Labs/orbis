@@ -15,6 +15,7 @@ import {
   readTrustStrict,
 } from "./identity.js";
 import type { KeyRecord, PersonRecord, TrustStore } from "./identity.js";
+import { epochMillisOf, isoOf, wallClockMillis } from "./wall-clock.js";
 
 export class AdminError extends Error {
   readonly statusCode: number;
@@ -107,7 +108,7 @@ const newPerson = (store: TrustStore, username: string): PersonRecord => {
 const newDailyKey = (personId: string, label: string) => {
   const token = Buffer.from(randomBytes(32)).toString("base64url");
   const record: KeyRecord = {
-    addedAt: new Date().toISOString(),
+    addedAt: isoOf(wallClockMillis()),
     id: Buffer.from(randomBytes(6)).toString("hex"),
     label,
     lastUsedAt: null,
@@ -213,7 +214,9 @@ const randomCode = (length: number) =>
   ).join("");
 
 const liveSignInCodes = (store: TrustStore, now: number) =>
-  (store.signInCodes ?? []).filter((code) => Date.parse(code.expiresAt) > now);
+  (store.signInCodes ?? []).filter(
+    (code) => epochMillisOf(code.expiresAt) > now
+  );
 
 /** Issues a Person's Sign-in Code (ADR 0020), replacing their earlier one. */
 export const issueSignInCode = (path: string, personId: string, now: number) =>
@@ -231,7 +234,7 @@ export const issueSignInCode = (path: string, personId: string, now: number) =>
       }
       const issued = {
         code,
-        expiresAt: new Date(now + SIGN_IN_CODE_TTL_MS).toISOString(),
+        expiresAt: isoOf(now + SIGN_IN_CODE_TTL_MS),
       };
       return {
         store: { ...store, signInCodes: [...others, { ...issued, personId }] },

@@ -31,7 +31,7 @@ const unconfigured = () =>
 
 const audioLayer = (
   options: AudioOptions = {}
-): Layer.Layer<AudioService, never, Library> => {
+): Layer.Layer<AudioService, LibraryError, Library> => {
   const cobaltLayer = Cobalt.layer(options);
   const ytdlpLayer = Ytdlp.layer(options);
   const mediaLayer = MediaStore.layer(options);

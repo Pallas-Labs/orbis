@@ -14,9 +14,12 @@ import path from "node:path";
 
 import { createTestApp } from "./test-app.js";
 import { request } from "./test-http.js";
+import { isoOf } from "./wall-clock.js";
 
 const sizes = process.argv.slice(2).map(Number);
 const runs = 15;
+/** 2026-01-01T00:00:00Z: the first bench Set's moment. */
+const BENCH_START_MS = 1_767_225_600_000;
 const sizesToMeasure = sizes.length > 0 ? sizes : [50, 2000];
 
 /**
@@ -78,7 +81,7 @@ const measureSize = async (size: number): Promise<void> => {
   sqlite.transaction(() => {
     for (let index = 0; index < size; index += 1) {
       const id = `set-${index}`;
-      const at = new Date(Date.UTC(2026, 0, 1) + index * 60_000).toISOString();
+      const at = isoOf(BENCH_START_MS + index * 60_000);
       insertSet.run(id, `https://www.youtube.com/watch?v=bench${index}`, at);
       if (index % 2 === 0) {
         insertEntry.run(id, at);

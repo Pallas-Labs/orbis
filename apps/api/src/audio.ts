@@ -5,6 +5,12 @@ import { LibraryError } from "../../server/src/errors.js";
 import { Library } from "../../server/src/library.js";
 import type { GroupAudioNode } from "./node.js";
 
+const nodeUnreachable = () =>
+  new LibraryError({
+    message: "Could not reach the audio node.",
+    statusCode: 500,
+  });
+
 export const makeAudioLayer = (node?: GroupAudioNode) =>
   Layer.succeed(Audio, {
     audioFile: Effect.fn("Audio.audioFile")(function* audioFile(id: string) {
@@ -43,8 +49,11 @@ export const makeAudioLayer = (node?: GroupAudioNode) =>
       const library = yield* Library;
       const set = yield* library.cancelDownload(id);
       if (node) {
-        yield* Effect.promise(async () => {
-          await node.cancel(id);
+        yield* Effect.tryPromise({
+          catch: () => nodeUnreachable(),
+          try: async () => {
+            await node.cancel(id);
+          },
         });
       }
       return set;
@@ -61,8 +70,11 @@ export const makeAudioLayer = (node?: GroupAudioNode) =>
       }
       const set = yield* library.queueDownload(id);
       if (node) {
-        yield* Effect.promise(async () => {
-          await node.wake();
+        yield* Effect.tryPromise({
+          catch: () => nodeUnreachable(),
+          try: async () => {
+            await node.wake();
+          },
         });
       }
       return { accepted: true, set };

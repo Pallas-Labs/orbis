@@ -34,12 +34,14 @@ test("visibility resolves only People allowed by both switches and directional f
                 appearToA &&
                 !aRemoved &&
                 !bRemoved;
-              const resolve = () => resolveVisiblePerson(people, "a", "b");
-              if (expected) {
-                expect(resolve().id).toBe("b");
-              } else {
-                expect(resolve).toThrow();
-              }
+              const resolved = (() => {
+                try {
+                  return resolveVisiblePerson(people, "a", "b").id;
+                } catch {
+                  return "refused";
+                }
+              })();
+              expect(resolved).toBe(expected ? "b" : "refused");
             }
           }
         }

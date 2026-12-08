@@ -23,9 +23,16 @@ export interface DownloadProgress {
 }
 
 const removePartial = (tmpPath: string) =>
-  Effect.tryPromise(async () => {
-    await rm(tmpPath, { force: true });
-  }).pipe(Effect.ignore);
+  Effect.tryPromise({
+    catch: () =>
+      new LibraryError({
+        message: "Could not remove a partial download.",
+        statusCode: 500,
+      }),
+    try: async () => {
+      await rm(tmpPath, { force: true });
+    },
+  }).pipe(Effect.ignore({ log: "Warn" }));
 
 // A backend failure is retryable on the next backend. A cancel is terminal.
 const fetchWithFallback = (
@@ -81,7 +88,7 @@ export class DownloadWorker extends Context.Service<
     options: DownloadWorkerOptions = {}
   ): Layer.Layer<
     DownloadWorker,
-    never,
+    LibraryError,
     DownloadBackends | Library | MediaStore
   > {
     return Layer.effect(
@@ -94,14 +101,10 @@ export class DownloadWorker extends Context.Service<
         const progress = new Map<string, DownloadProgress>();
         const aborts = new Map<string, AbortController>();
         const recover = options.recoverInterruptedDownloads !== false;
-        const requeued = recover
-          ? yield* library.resetStuckDownloads.pipe(Effect.orDie)
-          : 0;
+        const requeued = recover ? yield* library.resetStuckDownloads : 0;
         // The standalone server has no inventory pass to catch a crash between
         // finishDownload and the release after it.
-        const released = recover
-          ? yield* library.releaseUnkeptReady.pipe(Effect.orDie)
-          : 0;
+        const released = recover ? yield* library.releaseUnkeptReady : 0;
         yield* Effect.logInfo("download worker started").pipe(
           Effect.annotateLogs({
             released,

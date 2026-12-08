@@ -181,6 +181,7 @@ import {
   resolveVisiblePerson,
   resolveVisibleSet,
 } from "./visibility.js";
+import { wallClockMillis } from "./wall-clock.js";
 
 interface RawFilters {
   creatorId?: string | null;
@@ -473,7 +474,7 @@ const withOrigin = (response: Response): Response => {
   return response;
 };
 export const createPortableApp = (options: {
-  audio: Layer.Layer<Audio, never, Library>;
+  audio: Layer.Layer<Audio, LibraryError, Library>;
   audioResponse: (
     file: AudioFile,
     range: string | undefined,
@@ -521,7 +522,7 @@ export const createPortableApp = (options: {
   const relayPlayback = makePlaybackDiagnosticsRelay(
     options.playbackDiagnostics
   );
-  const signInCodeNow = options.signInCodeNow ?? Date.now;
+  const signInCodeNow = options.signInCodeNow ?? wallClockMillis;
   const approvals = makeApprovalRequests(
     signInCodeNow,
     options.approvalLifetimeMs
@@ -536,7 +537,7 @@ export const createPortableApp = (options: {
     Layer.provide(database)
   );
   const queueSignalsLayer = QueueSignals.layer;
-  const presenceNow = options.presence?.now ?? Date.now;
+  const presenceNow = options.presence?.now ?? wallClockMillis;
   const presenceLayer = Presence.layer({
     ...options.presence,
     legacyReportWindowMs: options.presenceWindowMs ?? PRESENCE_WINDOW_MS,
@@ -987,15 +988,15 @@ export const createPortableApp = (options: {
           PlaylistImporter.layer({
             ...options.playlistImports,
             publish: (personId, playlistImport) =>
-              Effect.all([
-                PubSub.publish(changes, {
-                  kind: "playlistImport",
-                  personId,
-                  playlistImport,
-                }),
-                announce("library", ownDevices(personId)),
-                announce("playlist", seesPerson(personId)),
-              ]).pipe(Effect.asVoid),
+              PubSub.publish(changes, {
+                kind: "playlistImport",
+                personId,
+                playlistImport,
+              }).pipe(
+                Effect.andThen(announce("library", ownDevices(personId))),
+                Effect.andThen(announce("playlist", seesPerson(personId))),
+                Effect.asVoid
+              ),
             saveTrack: importTrack,
           }),
           scope
@@ -2110,15 +2111,17 @@ export const createPortableApp = (options: {
                   function* listFriendPlaylists() {
                     const personal = yield* Library;
                     const owned = yield* personal.playlists;
-                    // eslint-disable-next-line unicorn/no-array-method-this-argument -- Effect.forEach is not Array.forEach.
-                    return yield* Effect.forEach(owned, (playlist) =>
-                      Effect.map(
-                        personal.list({ playlistId: playlist.id }),
-                        (sets) => ({
-                          ...playlist,
-                          sets,
-                        })
-                      )
+                    return yield* Effect.forEach(
+                      owned,
+                      (playlist) =>
+                        Effect.map(
+                          personal.list({ playlistId: playlist.id }),
+                          (sets) => ({
+                            ...playlist,
+                            sets,
+                          })
+                        ),
+                      { concurrency: 1 }
                     );
                   }
                 ).pipe(withLibraryOf(target.id));
@@ -2397,9 +2400,11 @@ export const createPortableApp = (options: {
                   );
                 yield* presence.afterCommit;
                 yield* recheckAccess();
-                yield* Effect.forEach((set: { readonly id: string }) =>
-                  library.release(set.id)
-                )(released);
+                yield* Effect.forEach(
+                  released,
+                  (set: { readonly id: string }) => library.release(set.id),
+                  { concurrency: 1 }
+                );
                 return person;
               })
             )
@@ -2687,12 +2692,22 @@ export const createPortableApp = (options: {
                   try: async (signal) =>
                     await readBoundedBody(web.body, 65_536, signal),
                 });
-                const batch = yield* Effect.try(() =>
-                  decodePlaybackDiagnosticsBatch(JSON.parse(body))
-                );
-                const { failure, response } = yield* Effect.tryPromise(
-                  async (signal) => await relayPlayback(batch, signal)
-                );
+                const batch = yield* Effect.try({
+                  catch: () =>
+                    new LibraryError({
+                      message: "Check your request fields and send valid JSON.",
+                      statusCode: 400,
+                    }),
+                  try: () => decodePlaybackDiagnosticsBatch(JSON.parse(body)),
+                });
+                const { failure, response } = yield* Effect.tryPromise({
+                  catch: () =>
+                    new LibraryError({
+                      message: "Playback diagnostics are unavailable.",
+                      statusCode: 503,
+                    }),
+                  try: async (signal) => await relayPlayback(batch, signal),
+                });
                 if (failure !== undefined) {
                   yield* annotateWideEvent({ playback: failure });
                 }
@@ -2785,7 +2800,14 @@ export const createPortableApp = (options: {
             withFailureResponse(
               Effect.gen(function* sharePage() {
                 const { set, version } = yield* readShared(params.id);
-                const policy = yield* Effect.promise(sharePagePolicy);
+                const policy = yield* Effect.tryPromise({
+                  catch: () =>
+                    new LibraryError({
+                      message: "Could not build the share page.",
+                      statusCode: 500,
+                    }),
+                  try: sharePagePolicy,
+                });
                 return HttpServerResponse.text(
                   renderSharePage(set, shareLinks(request, set.id, version)),
                   {

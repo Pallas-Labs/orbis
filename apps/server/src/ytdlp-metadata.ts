@@ -1,6 +1,7 @@
 import { Effect, Option, Schema, Semaphore } from "effect";
 
 import { MetadataError } from "./metadata-error.js";
+import { isoOf } from "./wall-clock.js";
 
 /** Everything yt-dlp reports about one Source Link that Orbis can group, tag, or search by. */
 export interface SourceDetails {
@@ -134,7 +135,7 @@ const words = (values: readonly string[] | null | undefined) => [
 const releasedAt = (dumped: Dumped): string | null => {
   const seconds = Option.fromNullishOr(dumped.timestamp);
   if (Option.isSome(seconds)) {
-    return new Date(seconds.value * 1000).toISOString();
+    return isoOf(seconds.value * 1000);
   }
   const day = UPLOAD_DATE.exec(dumped.upload_date ?? "")?.groups;
   return day ? `${day.year}-${day.month}-${day.day}T00:00:00.000Z` : null;

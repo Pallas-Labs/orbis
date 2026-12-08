@@ -576,11 +576,12 @@ test("yt-dlp alone enriches a source whose provider is not configured", async ()
     )
   );
   expect(result._tag).toBe("Success");
-  if (result._tag === "Success") {
-    expect(result.success.title).toBe("yt-dlp title");
-    expect(result.success.durationSeconds).toBe(999);
-    expect(result.success.extras?.genre).toBe("House");
+  if (result._tag !== "Success") {
+    return;
   }
+  expect(result.success.title).toBe("yt-dlp title");
+  expect(result.success.durationSeconds).toBe(999);
+  expect(result.success.extras?.genre).toBe("House");
 });
 
 test("a working provider answers alone, so yt-dlp is not waited on", async () => {
@@ -603,18 +604,20 @@ test("a working provider answers alone, so yt-dlp is not waited on", async () =>
     )
   );
   expect(result._tag).toBe("Success");
-  if (result._tag === "Success") {
-    expect(result.success.title).toBe("Provider title");
-    expect(result.success.extras).toBeUndefined();
+  if (result._tag !== "Success") {
+    return;
   }
+  expect(result.success.title).toBe("Provider title");
+  expect(result.success.extras).toBeUndefined();
 });
 
 test("when the provider and yt-dlp both fail, the provider's reason is reported", async () => {
   const both = await enrichWithYtDlp(ytDlpDown);
   expect(both._tag).toBe("Failure");
-  if (both._tag === "Failure") {
-    expect(both.failure.reason).toBe("provider-rejected");
+  if (both._tag !== "Failure") {
+    return;
   }
+  expect(both.failure.reason).toBe("provider-rejected");
 });
 
 test("stores yt-dlp extras on the Set row but keeps them out of the API response", async () => {

@@ -7,7 +7,7 @@ import type {
 import { isPlayableSet, SetIdSchema } from "@orbis/contracts";
 import { and, asc, desc, eq, isNull } from "drizzle-orm";
 import type { Stream } from "effect";
-import { Context, Effect, Random } from "effect";
+import { Context, DateTime, Effect, Random } from "effect";
 
 import { insertBatches } from "./db/batches.js";
 import { listens, playlistSets, playlists, queueEntries } from "./db/schema.js";
@@ -252,7 +252,7 @@ export class Queue extends Context.Service<
             if (next === null) {
               return null;
             }
-            const at = new Date().toISOString();
+            const at = DateTime.formatIso(yield* DateTime.now);
             yield* presence.queueActivated(tx, personId, next.activeSetId);
             yield* tx
               .delete(queueEntries)
@@ -289,7 +289,9 @@ export class Queue extends Context.Service<
       yield* presence.afterCommit;
       // A Set that left the queue may have been kept only by it. Its audio goes after the
       // commit: a release that fails leaves the queue and its Listens whole.
-      yield* Effect.forEach((setId: string) => library.release(setId))(left);
+      yield* Effect.forEach(left, (setId) => library.release(setId), {
+        concurrency: 1,
+      });
     });
 
     // The one check that keeps an unplayable Set out of the queue. A Playlist is filtered

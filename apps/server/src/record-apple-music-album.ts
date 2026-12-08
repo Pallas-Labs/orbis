@@ -13,6 +13,7 @@ import {
   appleMusicSearchReads,
   mergedAlbumIds,
 } from "./metadata.js";
+import { isoOf, wallClockMillis } from "./wall-clock.js";
 
 /**
  * The albums the Apple Music HTTP tests replay: Seth Troxler's DJ-Kicks (DJ Mix), and DJ UTO's
@@ -84,7 +85,7 @@ const main = async () => {
     const text = await response.text();
     const recording = {
       body: JSON.parse(text),
-      recordedAt: new Date().toISOString(),
+      recordedAt: isoOf(wallClockMillis()),
       status: response.status,
       url,
     };
