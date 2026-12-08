@@ -145,6 +145,7 @@ import {
   fromAdminError,
   missingPlaylist,
 } from "./routes/support.js";
+import { systemGroup } from "./routes/system.js";
 import { readSetAnalysis } from "./set-analysis.js";
 import type { SetAnalysisOutcome } from "./set-analysis.js";
 import { loadArtwork } from "./share-image/artwork.js";
@@ -2262,11 +2263,6 @@ export const createPortableApp = (options: PortableAppOptions) => {
             )
           )
       );
-      const systemGroup = HttpApiBuilder.group(OrbisApi, "system", (handlers) =>
-        handlers.handle("health", () =>
-          Effect.succeed({ status: "ok" as const, ...build })
-        )
-      );
       yield* Layer.buildWithScope(
         HttpApiBuilder.layer(OrbisApi, { openapiPath: "/openapi.json" }).pipe(
           Layer.provide(setGroup),
@@ -2274,7 +2270,7 @@ export const createPortableApp = (options: PortableAppOptions) => {
           Layer.provide(playlistGroup),
           Layer.provide(queueGroup),
           Layer.provide(libraryGroup),
-          Layer.provide(systemGroup),
+          Layer.provide(systemGroup(deps)),
           Layer.provide(shareGroup),
           Layer.provide(diagnosticsGroup),
           Layer.provide(signInGroup),
