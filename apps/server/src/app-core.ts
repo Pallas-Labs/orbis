@@ -72,11 +72,7 @@ import {
   revokeDevice,
   revokeKey,
 } from "./admin.js";
-import {
-  appleMusicDownloadRefused,
-  appleMusicSearchAnswer,
-  appleMusicSearchRefusal,
-} from "./apple-music.js";
+import { appleMusicDownloadRefused } from "./apple-music.js";
 import { makeApprovalRequests } from "./approval-requests.js";
 import { makeAttemptLimiter } from "./attempt-limiter.js";
 import { buildInfo } from "./build-info.js";
@@ -136,14 +132,18 @@ import { PresenceJournal } from "./presence-journal.js";
 import { Presence } from "./presence.js";
 import { QueueSignals } from "./queue-signals.js";
 import { Queue } from "./queue.js";
+import { appleMusicGroup } from "./routes/apple-music.js";
 import { makeRouteDeps } from "./routes/deps.js";
 import type { PortableAppOptions } from "./routes/deps.js";
 import {
   ownDevices,
   TOO_MANY_ATTEMPTS,
   tooManyAttemptsFailure,
+  logLibraryFailure,
+  failureResponse,
   fromAdminError,
   missingPlaylist,
+  withFailureResponse,
 } from "./routes/support.js";
 import { systemGroup } from "./routes/system.js";
 import { readSetAnalysis } from "./set-analysis.js";
@@ -364,35 +364,6 @@ const Filters = Schema.Struct({
 });
 const decodeFiltersEffect = Schema.decodeUnknownEffect(Filters);
 
-/**
- * A failed library call is the one server-side failure the response status does not
- * explain on its own, so it is logged with the status the client receives. A rejected
- * request body is not logged: its 400 already appears on the request event.
- */
-const logLibraryFailure = <E>(error: E) => {
-  if (!(error instanceof LibraryError)) {
-    return Effect.void;
-  }
-  const logFailure =
-    error.statusCode >= 500 ? Effect.logError : Effect.logWarning;
-  return logFailure("library request failed").pipe(
-    Effect.annotateLogs({ errorTag: error._tag, status: error.statusCode })
-  );
-};
-
-const failureResponse = <E>(error: E) => {
-  if (error instanceof LibraryError) {
-    return HttpServerResponse.jsonUnsafe(
-      { message: error.message },
-      { status: error.statusCode }
-    );
-  }
-  return HttpServerResponse.jsonUnsafe(
-    { message: "Check your request fields and send valid JSON." },
-    { status: 400 }
-  );
-};
-
 /** Approval Codes and secrets are credentials: no proxy or browser may keep them. */
 const uncached = <A>(body: A, status = 200) =>
   HttpServerResponse.jsonUnsafe(body, {
@@ -411,12 +382,6 @@ type ChangeFrame =
   | { readonly kind: "changed"; readonly topic: ChangeTopic }
   | { readonly kind: "playlistImport"; readonly playlistImport: PlaylistImport }
   | null;
-
-const withFailureResponse = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  Effect.match(effect.pipe(Effect.tapError(logLibraryFailure)), {
-    onFailure: failureResponse,
-    onSuccess: (body) => body,
-  });
 
 /** Keeps a proxy from buffering the frames of an event stream. */
 const withOrigin = (response: Response): Response => {
@@ -506,7 +471,6 @@ export const createPortableApp = (options: PortableAppOptions) => {
         issueCodeFor,
         library,
         libraryOf,
-        metadata,
         mutuallyVisibleFriend,
         personSummary,
         presence,
@@ -1261,49 +1225,6 @@ export const createPortableApp = (options: PortableAppOptions) => {
                   announceForCaller("listen-history", seesPerson)
                 )
               )
-            )
-          )
-      );
-      const appleMusicGroup = HttpApiBuilder.group(
-        OrbisApi,
-        "appleMusic",
-        (handlers) =>
-          handlers.handle("search", ({ query }) =>
-            withFailureResponse(
-              Effect.gen(function* searchAppleMusic() {
-                const words = query.q.trim().replaceAll(/\s+/gu, " ");
-                if (words === "") {
-                  return yield* Effect.fail(
-                    new LibraryError({
-                      message: "Type what to find on Apple Music.",
-                      statusCode: 400,
-                    })
-                  );
-                }
-                const found = yield* metadata
-                  .searchAppleMusic(words)
-                  .pipe(
-                    Effect.catchTag("MetadataError", (error) =>
-                      Effect.fail(appleMusicSearchRefusal(error))
-                    )
-                  );
-                const answer = appleMusicSearchAnswer(words, found, {
-                  creator: query.creator,
-                  label: query.label,
-                  series: query.series,
-                });
-                const personal = yield* Library;
-                const saved = yield* personal.savedUrls(
-                  answer.albums.map((album) => album.url)
-                );
-                return {
-                  ...answer,
-                  albums: answer.albums.map((album) => ({
-                    ...album,
-                    inLibrary: saved.has(album.url),
-                  })),
-                };
-              })
             )
           )
       );
@@ -2266,7 +2187,7 @@ export const createPortableApp = (options: PortableAppOptions) => {
       yield* Layer.buildWithScope(
         HttpApiBuilder.layer(OrbisApi, { openapiPath: "/openapi.json" }).pipe(
           Layer.provide(setGroup),
-          Layer.provide(appleMusicGroup),
+          Layer.provide(appleMusicGroup(deps)),
           Layer.provide(playlistGroup),
           Layer.provide(queueGroup),
           Layer.provide(libraryGroup),
