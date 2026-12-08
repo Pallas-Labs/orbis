@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Checks that `rune`, `rune-kit` and every `[patch.crates-io]` entry share one git URL and rev,
+# that the patch list is exactly Rune's at that rev, and that Cargo.lock agrees. A partial Rune
+# bump fails here. Rune's root Cargo.toml comes from cargo's own checkout of the pinned rev.
+# check_rune_pins.py is Rune's script (scripts/check_rune_pins.py), copied as Rune asks; copy it
+# again on each bump. Usage: scripts/check-pins
+set -euo pipefail
+cd "$(dirname "$0")/.."
+rev=$(python3 -I -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["dependencies"]["rune"]["rev"])')
+find_manifest() {
+  compgen -G "${CARGO_HOME:-$HOME/.cargo}/git/checkouts/rune-*/${rev:0:7}*/Cargo.toml" | head -1 || true
+}
+manifest=$(find_manifest)
+if [ -z "$manifest" ]; then
+  cargo fetch --quiet
+  manifest=$(find_manifest)
+fi
+if [ -z "$manifest" ]; then
+  echo "No cargo checkout of Rune at $rev; run cargo fetch" >&2
+  exit 1
+fi
+python3 -I scripts/check_rune_pins.py --rune-manifest "$manifest"

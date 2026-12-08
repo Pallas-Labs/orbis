@@ -12,42 +12,42 @@ kit-root	group	kit-root	-	-	0,0,1180,780	#00000000	-	1.00
        sidebar-header	group	sidebar-header	-	-	11,56,226,98	#00000000	-	1.00
         nav-library	listitem	nav-library	Library	-	11,56,226,28	#00000000	-	1.00
          icon	icon	icon	-	-	19,62,16,16	#00000000	#a3a0acff	1.00
-         label	text	label	-	Library	41,60,175,20	#00000000	#a3a0acff	1.00
-         detail	text	detail	-	9	222,64,7,12	#00000000	#76737eff	1.00
+         label	text	label	-	Library	41,60,175.2,20	#00000000	#a3a0acff	1.00
+         detail	text	detail	-	9	222.2,64,6.8,12	#00000000	#76737eff	1.00
         nav-queue	listitem	nav-queue	Listening Queue	-	11,87,226,28	#00000000	-	1.00
          icon	icon	icon	-	-	19,93,16,16	#00000000	#a3a0acff	1.00
-         label	text	label	-	Listening Queue	41,91,174,20	#00000000	#a3a0acff	1.00
-         detail	text	detail	-	4	221,95,8,12	#00000000	#76737eff	1.00
-        nav-playing	listitem	nav-playing	Now Playing	-	11,118,226,28	#eeeaf703	-	1.00
+         label	text	label	-	Listening Queue	41,91,174.9,20	#00000000	#a3a0acff	1.00
+         detail	text	detail	-	4	221.9,95,7.1,12	#00000000	#76737eff	1.00
+        nav-playing	listitem	nav-playing	Now Playing	-	11,118,226,28	#eeeaf71a	-	1.00
          icon	icon	icon	-	-	19,124,16,16	#00000000	#eeeaf7ff	1.00
-         label	text	label	-	Now Playing	41,122,178,20	#00000000	#eeeaf7ff	1.00
-         detail	text	detail	-		225,126,4,12	#00000000	#76737eff	1.00
+         label	text	label	-	Now Playing	41,122,178.9,20	#00000000	#eeeaf7ff	1.00
+         detail	text	detail	-		225.9,126,3.1,12	#00000000	#76737eff	1.00
        sidebar-scroll	group	sidebar-scroll	-	-	11,154,226,582	#00000000	-	1.00
         sidebar-list	list	sidebar-list	Orbis	-	11,154,226,126	#00000000	-	1.00
          playlists-section	group	playlists-section	Playlists	-	11,154,226,118	#00000000	-	1.00
           section-header	heading	section-header	Playlists	-	11,154,226,28	#00000000	-	1.00
-           section-title	group	section-title	-	-	19,161,48,18	#00000000	-	1.00
-            #0	text	-	-	Playlists	19,161,48,18	#00000000	#a3a0acff	1.00
-           spacer	group	spacer	-	-	67,170,142,0	#00000000	-	1.00
+           section-title	group	section-title	-	-	19,161,47.3,18	#00000000	-	1.00
+            #0	text	-	-	Playlists	19,161,47.3,18	#00000000	#a3a0acff	1.00
+           spacer	group	spacer	-	-	66.3,170,142.8,0	#00000000	-	1.00
            new-playlist	button	new-playlist	New Playlist	-	209,160,20,20	#00000000	-	1.00
             icon	icon	icon	-	-	211,162,16,16	#00000000	#a3a0acff	1.00
           nav-playlist-p-morning	listitem	nav-playlist-p-morning	Morning	-	11,184,226,28	#00000000	-	1.00
            icon	icon	icon	-	-	19,190,16,16	#00000000	#a3a0acff	1.00
-           label	text	label	-	Morning	41,188,175,20	#00000000	#a3a0acff	1.00
-           detail	text	detail	-	3	222,192,7,12	#00000000	#76737eff	1.00
+           label	text	label	-	Morning	41,188,175.2,20	#00000000	#a3a0acff	1.00
+           detail	text	detail	-	3	222.2,192,6.8,12	#00000000	#76737eff	1.00
           nav-playlist-p-harbour	listitem	nav-playlist-p-harbour	Harbour Nights	-	11,214,226,28	#00000000	-	1.00
            icon	icon	icon	-	-	19,220,16,16	#00000000	#a3a0acff	1.00
-           label	text	label	-	Harbour Nights	41,218,177,20	#00000000	#a3a0acff	1.00
-           detail	text	detail	-	1	224,222,5,12	#00000000	#76737eff	1.00
+           label	text	label	-	Harbour Nights	41,218,177.5,20	#00000000	#a3a0acff	1.00
+           detail	text	detail	-	1	224.5,222,4.5,12	#00000000	#76737eff	1.00
           nav-playlist-p-road	listitem	nav-playlist-p-road	Road Trip	-	11,244,226,28	#00000000	-	1.00
            icon	icon	icon	-	-	19,250,16,16	#00000000	#a3a0acff	1.00
-           label	text	label	-	Road Trip	41,248,143,20	#00000000	#a3a0acff	1.00
-           detail	text	detail	-	by mira	190,252,39,12	#00000000	#76737eff	1.00
+           label	text	label	-	Road Trip	41,248,143.6,20	#00000000	#a3a0acff	1.00
+           detail	text	detail	-	by mira	190.6,252,38.4,12	#00000000	#76737eff	1.00
        sidebar-footer	group	sidebar-footer	-	-	11,736,226,44	#00000000	-	1.00
         nav-settings	listitem	nav-settings	Settings	-	11,744,226,28	#00000000	-	1.00
          icon	icon	icon	-	-	19,750,16,16	#00000000	#a3a0acff	1.00
-         label	text	label	-	Settings	41,748,178,20	#00000000	#a3a0acff	1.00
-         detail	text	detail	-		225,752,4,12	#00000000	#76737eff	1.00
+         label	text	label	-	Settings	41,748,178.9,20	#00000000	#a3a0acff	1.00
+         detail	text	detail	-		225.9,752,3.1,12	#00000000	#76737eff	1.00
     pane-open-main	group	pane-open-main	-	-	0,0,0,0	#00000000	-	1.00
     pane-open	group	pane-open	-	-	0,0,0,0	#00000000	-	1.00
     sidebar-grip	separator	sidebar-grip	Resize sidebar	-	234,0,6,780	#00000000	-	0.02
@@ -56,9 +56,9 @@ kit-root	group	kit-root	-	-	0,0,1180,780	#00000000	-	1.00
     main-row	group	main-row	-	-	240,8,940,772	#00000000	-	1.00
      main-pane	main	main-pane	-	-	240,8,932,764	#040405ff	-	1.00
       toolbar	toolbar	toolbar	-	-	240,8,932,48	#00000000	-	1.00
-       leading	group	leading	-	-	252,22,78,20	#00000000	-	1.00
-        screen-title	text	screen-title	-	Now Playing	252,22,78,20	#00000000	#eeeaf7ff	1.00
-       spacer	group	spacer	-	-	338,32,790,0	#00000000	-	1.00
+       leading	group	leading	-	-	252,22,77.1,20	#00000000	-	1.00
+        screen-title	text	screen-title	-	Now Playing	252,22,77.1,20	#00000000	#eeeaf7ff	1.00
+       spacer	group	spacer	-	-	337.1,32,790.9,0	#00000000	-	1.00
        trailing	group	trailing	-	-	1136,20,24,24	#00000000	-	1.00
         #0	group	-	-	-	1136,20,24,24	#00000000	-	1.00
          open-queue	button	open-queue	Listening Queue	-	1136,20,24,24	#00000000	-	1.00
@@ -70,7 +70,7 @@ kit-root	group	kit-root	-	-	0,0,1180,780	#00000000	-	1.00
           player	group	player	-	-	272,80,300,557	#00000000	-	1.00
            playing-art	group	playing-art	-	-	272,80,300,300	#00000000	-	1.00
             #0	group	-	-	-	272,80,300,300	#4d3200ff	-	1.00
-             #0	text	-	-	N	381,164,82,132	#00000000	#eeeaf7b3	1.00
+             #0	text	-	-	N	381.2,164,81.7,132	#00000000	#eeeaf7b3	1.00
             #1	group	-	-	-	272,80,300,300	#00000000	-	1.00
            about	group	about	-	-	272,400,300,117	#00000000	-	1.00
             set-title	text	set-title	-	Night Ferry	272,400,300,28	#00000000	#eeeaf7ff	1.00
@@ -83,8 +83,8 @@ kit-root	group	kit-root	-	-	0,0,1180,780	#00000000	-	1.00
               #0	group	-	-	-	300.1,539,12,12	#eeeaf7ff	-	0.00
            #3	group	-	-	-	272,573,300,64	#00000000	-	1.00
             #0	group	-	-	-	272,559,300,12	#00000000	-	1.00
-             elapsed	text	elapsed	-	5:12	272,559,25,12	#00000000	#a3a0acff	1.00
-             remaining	text	remaining	-	−40:33	533,559,39,12	#00000000	#a3a0acff	1.00
+             elapsed	text	elapsed	-	5:12	272,559,24.4,12	#00000000	#a3a0acff	1.00
+             remaining	text	remaining	-	−40:33	533.4,559,38.6,12	#00000000	#a3a0acff	1.00
             controls	group	controls	-	-	272,585,300,52	#00000000	-	1.00
              back	button	back	Back 15 seconds	-	330,599,24,24	#00000000	-	1.00
               icon	icon	icon	-	-	334,603,16,16	#00000000	#eeeaf7ff	1.00
@@ -96,7 +96,7 @@ kit-root	group	kit-root	-	-	0,0,1180,780	#00000000	-	1.00
               icon	icon	icon	-	-	494,603,16,16	#00000000	#eeeaf7ff	1.00
           tracklist	group	tracklist	-	-	612,80,528,46	#00000000	-	1.00
            #0	group	-	-	-	612,80,528,26	#00000000	-	1.00
-            #0	text	-	-	Tracklist	624,80,53,20	#00000000	#eeeaf7ff	1.00
+            #0	text	-	-	Tracklist	624,80,52.9,20	#00000000	#eeeaf7ff	1.00
            tracklist-note	text	tracklist-note	-	The Tracklist didn't load: Orbis answered 500	612,106,528,20	#00000000	#a3a0acff	1.00
   sidebar-toggle	button	sidebar-toggle	Hide sidebar	-	209,18,28,28	#00000000	-	1.00
    icon	icon	icon	-	-	215,24,16,16	#00000000	#a3a0acff	1.00

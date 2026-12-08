@@ -2,13 +2,13 @@
 
 A desktop client for Orbis, built with [Rune](https://github.com/anomalyco/rune), a GPU-drawn Rust UI framework. It shows the person's Library, Playlists and Listening Queue with their Artwork, plays a Set's Retained Audio, keeps the Playback Position, moves through the queue as each Set ends, tells the Group what it plays, and follows Orbis's live events so changes from other devices show at once. It talks to the same API as the other clients (`packages/contracts/src/http-api.ts`).
 
-It started from the `rune-app` skill's template and pins Rune `268ac7c`, the rev the template pins. Its look takes OpenCode Desktop's sizes (rune-kit's reference) and Orbis's own colours (`docs/design/tokens.json`).
+It started from the `rune-app` skill's template. It pins Rune `13c057c`, with Rune's `[patch.crates-io]` list at the same rev (`scripts/check-pins` checks both). Its look takes OpenCode Desktop's sizes (rune-kit's reference) and Orbis's own colours (`docs/design/tokens.json`).
 
 ![The Library](shots/library.png)
 
 ## Run it
 
-Requires Rust (the toolchain in `apps/rune/rust-toolchain.toml` installs itself through rustup) and, on Linux, the `libxkbcommon` and `wayland` development files. Sound needs `mpv` on `PATH`.
+Requires Rust (the toolchain in `apps/rune/rust-toolchain.toml` installs itself through rustup) and, on Linux, the `libxkbcommon0` and `libwayland-client0` runtime libraries (Rune loads them at run time, so no development files). Sound needs `mpv` on `PATH`.
 
 ```sh
 cd apps/rune
@@ -86,7 +86,8 @@ Importing a YouTube playlist, managing a Collaborative Playlist's editors, reord
 ## Check it
 
 ```sh
-scripts/check                                       # format, code shape, clippy, tests and goldens
+scripts/check                                       # format, Rune pins, code shape, clippy, tests and goldens
+scripts/shots                                       # render every still in shots/
 ORBIS_RUNE_UPDATE_GOLDENS=1 cargo test goldens       # rewrite goldens after a change you meant
 ```
 

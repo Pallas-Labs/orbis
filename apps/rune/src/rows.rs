@@ -50,7 +50,7 @@ pub fn set_row(s: &App, x: &Set, place: &Place, l: &Look) -> El {
         .label(format!("Play {}", x.title))
         .focusable(true)
         .cursor(Cursor::Pointer)
-        .hover_group_focus()
+        .hover_group()
         .w_full()
         .gap(12.0)
         .px(size::ROW_X)

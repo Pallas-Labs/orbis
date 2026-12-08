@@ -10,33 +10,33 @@ kit-root	group	kit-root	-	-	0,0,1180,780	#00000000	-	1.00
      pane-body	group	pane-body	-	-	11,56,226,724	#00000000	-	1.00
       sidebar	group	sidebar	-	-	11,56,226,724	#00000000	-	1.00
        sidebar-header	group	sidebar-header	-	-	11,56,226,98	#00000000	-	1.00
-        nav-library	listitem	nav-library	Library	-	11,56,226,28	#eeeaf703	-	1.00
+        nav-library	listitem	nav-library	Library	-	11,56,226,28	#eeeaf71a	-	1.00
          icon	icon	icon	-	-	19,62,16,16	#00000000	#eeeaf7ff	1.00
-         label	text	label	-	Library	41,60,178,20	#00000000	#eeeaf7ff	1.00
-         detail	text	detail	-		225,64,4,12	#00000000	#76737eff	1.00
+         label	text	label	-	Library	41,60,178.9,20	#00000000	#eeeaf7ff	1.00
+         detail	text	detail	-		225.9,64,3.1,12	#00000000	#76737eff	1.00
         nav-queue	listitem	nav-queue	Listening Queue	-	11,87,226,28	#00000000	-	1.00
          icon	icon	icon	-	-	19,93,16,16	#00000000	#a3a0acff	1.00
-         label	text	label	-	Listening Queue	41,91,178,20	#00000000	#a3a0acff	1.00
-         detail	text	detail	-		225,95,4,12	#00000000	#76737eff	1.00
+         label	text	label	-	Listening Queue	41,91,178.9,20	#00000000	#a3a0acff	1.00
+         detail	text	detail	-		225.9,95,3.1,12	#00000000	#76737eff	1.00
         nav-playing	listitem	nav-playing	Now Playing	-	11,118,226,28	#00000000	-	1.00
          icon	icon	icon	-	-	19,124,16,16	#00000000	#a3a0acff	1.00
-         label	text	label	-	Now Playing	41,122,178,20	#00000000	#a3a0acff	1.00
-         detail	text	detail	-		225,126,4,12	#00000000	#76737eff	1.00
+         label	text	label	-	Now Playing	41,122,178.9,20	#00000000	#a3a0acff	1.00
+         detail	text	detail	-		225.9,126,3.1,12	#00000000	#76737eff	1.00
        sidebar-scroll	group	sidebar-scroll	-	-	11,154,226,582	#00000000	-	1.00
         sidebar-list	list	sidebar-list	Orbis	-	11,154,226,62	#00000000	-	1.00
          playlists-section	group	playlists-section	Playlists	-	11,154,226,54	#00000000	-	1.00
           section-header	heading	section-header	Playlists	-	11,154,226,28	#00000000	-	1.00
-           section-title	group	section-title	-	-	19,161,48,18	#00000000	-	1.00
-            #0	text	-	-	Playlists	19,161,48,18	#00000000	#a3a0acff	1.00
-           spacer	group	spacer	-	-	67,170,142,0	#00000000	-	1.00
+           section-title	group	section-title	-	-	19,161,47.3,18	#00000000	-	1.00
+            #0	text	-	-	Playlists	19,161,47.3,18	#00000000	#a3a0acff	1.00
+           spacer	group	spacer	-	-	66.3,170,142.8,0	#00000000	-	1.00
            new-playlist	button	new-playlist	New Playlist	-	209,160,20,20	#00000000	-	1.00
             icon	icon	icon	-	-	211,162,16,16	#00000000	#a3a0acff	1.00
           playlists-none	text	playlists-none	-	No Playlists yet	11,184,226,24	#00000000	#76737eff	1.00
        sidebar-footer	group	sidebar-footer	-	-	11,736,226,44	#00000000	-	1.00
         nav-settings	listitem	nav-settings	Settings	-	11,744,226,28	#00000000	-	1.00
          icon	icon	icon	-	-	19,750,16,16	#00000000	#a3a0acff	1.00
-         label	text	label	-	Settings	41,748,178,20	#00000000	#a3a0acff	1.00
-         detail	text	detail	-		225,752,4,12	#00000000	#76737eff	1.00
+         label	text	label	-	Settings	41,748,178.9,20	#00000000	#a3a0acff	1.00
+         detail	text	detail	-		225.9,752,3.1,12	#00000000	#76737eff	1.00
     pane-open-main	group	pane-open-main	-	-	0,0,0,0	#00000000	-	1.00
     pane-open	group	pane-open	-	-	0,0,0,0	#00000000	-	1.00
     sidebar-grip	separator	sidebar-grip	Resize sidebar	-	234,0,6,780	#00000000	-	0.02
@@ -45,9 +45,9 @@ kit-root	group	kit-root	-	-	0,0,1180,780	#00000000	-	1.00
     main-row	group	main-row	-	-	240,8,940,772	#00000000	-	1.00
      main-pane	main	main-pane	-	-	240,8,932,764	#040405ff	-	1.00
       toolbar	toolbar	toolbar	-	-	240,8,932,48	#00000000	-	1.00
-       leading	group	leading	-	-	252,22,44,20	#00000000	-	1.00
-        screen-title	text	screen-title	-	Library	252,22,44,20	#00000000	#eeeaf7ff	1.00
-       spacer	group	spacer	-	-	304,32,796,0	#00000000	-	1.00
+       leading	group	leading	-	-	252,22,43.7,20	#00000000	-	1.00
+        screen-title	text	screen-title	-	Library	252,22,43.7,20	#00000000	#eeeaf7ff	1.00
+       spacer	group	spacer	-	-	303.7,32,796.3,0	#00000000	-	1.00
        trailing	group	trailing	-	-	1108,20,52,24	#00000000	-	1.00
         #0	group	-	-	-	1108,20,52,24	#00000000	-	1.00
          save-link	button	save-link	Save a Link (Ctrl+N)	-	1108,20,24,24	#00000000	-	1.00
@@ -60,18 +60,18 @@ kit-root	group	kit-root	-	-	0,0,1180,780	#00000000	-	1.00
          #0	group	-	-	-	240,56,932,56	#00000000	-	1.00
           search-box	group	search-box	-	-	264,68,884,36	#1b182199	-	1.00
            #0	icon	-	-	-	276,78,16,16	#00000000	#a3a0acff	1.00
-           #1	group	-	-	-	300,72,799,28	#00000000	-	1.00
+           #1	group	-	-	-	300,72,799.1,28	#00000000	-	1.00
             search	textbox	search	-	-	300,72,280,28	#00000000	-	1.00
              value	group	value	-	-	300,72,272,28	#00000000	-	1.00
               #0	group	-	-	-	300,86,2,0	#00000000	-	1.00
               input	textbox	input	Search the Library		308,78,264,16	#00000000	#eeeaf7ff	1.00
-           library-count	text	library-count	-	0 Sets	1107,80,33,12	#00000000	#76737eff	1.00
+           library-count	text	library-count	-	0 Sets	1107.1,80,32.9,12	#00000000	#76737eff	1.00
          library-empty	group	library-empty	-	-	240,112,932,156	#00000000	-	1.00
-          #0	group	-	-	-	512.5,164,387,64	#00000000	-	1.00
-           #0	text	-	-	No Sets yet	670,164,72,20	#00000000	#eeeaf7ff	1.00
-           #1	text	-	-	Save a YouTube, SoundCloud or Apple Music link, and it shows here.	512.5,188,387,40	#00000000	#a3a0acff	1.00
-          library-save	button	library-save	Save a Link	-	647.5,244,117,24	#14111aff	-	1.00
-           icon	icon	icon	-	-	659.5,248,16,16	#00000000	#eeeaf7ff	1.00
-           label	text	label	-	Save a Link	681.5,246,71,20	#00000000	#eeeaf7ff	1.00
+          #0	group	-	-	-	512.7,164,386.5,64	#00000000	-	1.00
+           #0	text	-	-	No Sets yet	670.4,164,71.3,20	#00000000	#eeeaf7ff	1.00
+           #1	text	-	-	Save a YouTube, SoundCloud or Apple Music link, and it shows here.	512.7,188,386.5,40	#00000000	#a3a0acff	1.00
+          library-save	button	library-save	Save a Link	-	647.8,244,116.5,24	#14111aff	-	1.00
+           icon	icon	icon	-	-	659.8,248,16,16	#00000000	#eeeaf7ff	1.00
+           label	text	label	-	Save a Link	681.8,246,70.5,20	#00000000	#eeeaf7ff	1.00
   sidebar-toggle	button	sidebar-toggle	Hide sidebar	-	209,18,28,28	#00000000	-	1.00
    icon	icon	icon	-	-	215,24,16,16	#00000000	#a3a0acff	1.00
