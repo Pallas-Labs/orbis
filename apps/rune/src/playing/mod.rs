@@ -26,9 +26,20 @@ use crate::api::{self, Service};
 use crate::audio::{Event, Mpv};
 use crate::load::Load;
 use crate::model::{Set, Tracklist};
+use crate::screens::{self, Def, Screen};
 
 pub use presence::new_id;
 pub use view::{bar, screen};
+
+/// Now Playing as a screen. It shows no player bar: it is the player.
+pub static SCREEN: Def = Def {
+    title: |_, _| "Now Playing".to_owned(),
+    view: |s, _, f| screen(s, f.look, f.width),
+    actions: |_, l| rune::row().child(screens::action(l, &crate::theme::QUEUE, "open-queue", "Listening Queue", |s| s.go(Screen::Queue))),
+    enter: |s, _| s.screen = Screen::Playing,
+    bar: false,
+    shortcut: Some('3'),
+};
 
 /// A write about a Set's place, in the order the player made it.
 #[derive(Debug)]

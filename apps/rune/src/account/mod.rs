@@ -15,10 +15,15 @@ use crate::dialogs::Dialog;
 use crate::load::Load;
 use crate::model::{Approval, ApprovalWait, Device, Me, SignInCode, SignedIn};
 use crate::playlists::focused;
+use crate::screens::{self, Def};
 use crate::{App, Screen};
 
 pub use settings::view as settings;
 pub use signin::view as sign_in;
+
+/// Settings as a screen.
+pub static SCREEN: Def =
+    Def { title: |_, _| "Settings".to_owned(), view: |s, _, f| settings(s, f.look), actions: screens::no_actions, enter: |s, _| s.open_settings(), bar: true, shortcut: Some('4') };
 
 /// How a signed-out device signs in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

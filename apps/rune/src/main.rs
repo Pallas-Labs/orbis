@@ -24,6 +24,7 @@ mod playing;
 mod playlists;
 mod queue;
 mod rows;
+mod screens;
 mod shell;
 #[cfg(test)]
 mod tests;
@@ -35,17 +36,7 @@ use std::time::Duration;
 use rune::{AppSpec, Chrome, KeyEvent, TextEdit, Tx, Waker};
 use rune_kit::shell::PaneState;
 
-/// The screens. The sidebar lists them, and the Playlists under them.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub enum Screen {
-    #[default]
-    Library,
-    /// One Playlist's page, by id.
-    Playlist(String),
-    Queue,
-    Playing,
-    Settings,
-}
+pub use screens::Screen;
 
 /// Everything the app knows. The view draws it; handlers, landings and `poll` change it.
 #[derive(Default)]
@@ -83,19 +74,6 @@ pub struct App {
 impl App {
     fn new() -> App {
         App { sidebar: PaneState::new(240.0).range(160.0, 400.0), ..App::default() }
-    }
-
-    /// Opens `screen`, and reloads what it shows.
-    pub fn go(&mut self, screen: Screen) {
-        self.menu = None;
-        match screen.clone() {
-            Screen::Library => self.reload_library(),
-            Screen::Playlist(id) => return self.open_playlist(&id),
-            Screen::Queue => self.reload_queue(),
-            Screen::Playing => {}
-            Screen::Settings => return self.open_settings(),
-        }
-        self.screen = screen;
     }
 
     /// Shows `line` for four seconds.
@@ -193,13 +171,13 @@ fn on_key(s: &mut App, ev: &KeyEvent, _: &mut Tx) -> bool {
         s.go(Screen::Settings);
         return true;
     }
-    for (digit, screen) in ['1', '2', '3', '4'].into_iter().zip([Screen::Library, Screen::Queue, Screen::Playing, Screen::Settings]) {
-        if ev.is_command(digit) {
+    match Screen::FIXED.into_iter().find(|screen| screen.def().shortcut.is_some_and(|c| ev.is_command(c))) {
+        Some(screen) => {
             s.go(screen);
-            return true;
+            true
         }
+        None => false,
     }
-    false
 }
 
 /// Once, with the window's waker: the Artwork cache starts, and the demo draws its made-up
