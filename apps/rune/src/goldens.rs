@@ -24,17 +24,27 @@ fn checkout() -> PathBuf {
 
 /// A runtime on the real view, poll and keys.
 pub fn runtime(s: App) -> Runtime<App> {
-    let mut rt = Runtime::new(s, crate::shell::view, SIZE, Env::new(true, 1.0));
+    runtime_in(s, SIZE, true)
+}
+
+fn runtime_in(s: App, size: (f32, f32), dark: bool) -> Runtime<App> {
+    let mut rt = Runtime::new(s, crate::shell::view, size, Env::new(dark, 1.0));
     rt.poll = Some(crate::poll);
     rt.on_key = Some(crate::on_key);
     rt
 }
 
-/// The scene's elements, settled, one line each.
-fn tree(apply: fn(&mut App)) -> String {
+/// The scene `name`'s elements, settled, one line each. A test runtime doesn't run
+/// `rune::scene_hover`, so `library-hover` moves the pointer itself.
+fn tree(name: &str, apply: fn(&mut App), dark: bool) -> String {
     let mut s = crate::demo_app();
     apply(&mut s);
-    let mut rt = runtime(s);
+    let mut rt = runtime_in(s, crate::demo::size(name), dark);
+    if name == "library-hover" {
+        rt.frame(0.0);
+        let (x, y) = rt.find(crate::demo::HOVER).expect("the hovered row shows");
+        rt.pointer_move(x, y);
+    }
     for _ in 0..3 {
         rt.frame(0.5);
     }
@@ -52,6 +62,16 @@ fn tree(apply: fn(&mut App)) -> String {
     out
 }
 
+/// A golden: its scene's name, the scene, and whether it draws dark.
+type Variant = (&'static str, fn(&mut App), bool);
+
+/// Every scene dark, and the [`crate::demo::LIGHT`] ones light too.
+fn variants() -> Vec<Variant> {
+    let dark = crate::demo::SCENES.iter().map(|(n, f)| (*n, *f, true));
+    let light = crate::demo::SCENES.iter().filter(|(n, _)| crate::demo::LIGHT.contains(n)).map(|(n, f)| (*n, *f, false));
+    dark.chain(light).collect()
+}
+
 #[test]
 fn every_scene_draws_as_its_golden() {
     crate::clock::freeze_here();
@@ -60,17 +80,19 @@ fn every_scene_draws_as_its_golden() {
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::create_dir_all(&actual).unwrap();
     let mut differ = Vec::new();
-    for (name, apply) in crate::demo::SCENES {
-        let got = tree(*apply);
+    let mut names = Vec::new();
+    for (scene, apply, dark) in variants() {
+        let name = if dark { scene.to_owned() } else { format!("{scene}-light") };
+        let got = tree(scene, apply, dark);
         let path = folder.join(format!("{name}.txt"));
         if update {
             std::fs::write(&path, &got).unwrap();
         } else if std::fs::read_to_string(&path).unwrap_or_default() != got {
             std::fs::write(actual.join(format!("{name}.txt")), &got).unwrap();
-            differ.push(*name);
+            differ.push(name.clone());
         }
+        names.push(format!("{name}.txt"));
     }
-    let names: Vec<String> = crate::demo::SCENES.iter().map(|(n, _)| format!("{n}.txt")).collect();
     let stale: Vec<String> = std::fs::read_dir(&folder).unwrap().filter_map(|e| e.ok()?.file_name().into_string().ok()).filter(|f| !names.contains(f)).collect();
     assert!(stale.is_empty(), "goldens/ holds files for no scene: {stale:?}");
     assert!(

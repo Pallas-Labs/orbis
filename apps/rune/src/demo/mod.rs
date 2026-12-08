@@ -20,6 +20,20 @@ use data::{LONG_CREATOR, LONG_TITLE};
 /// A scene: its name for `--scene`, and what it does to the demo app.
 pub type Scene = (&'static str, fn(&mut App));
 
+/// The row `library-hover` puts the pointer on.
+pub const HOVER: &str = "set-s-ferry";
+
+/// The scenes whose look also has a light golden and still (`<scene>-light`). `scripts/shots`
+/// keeps the same list; `scripts/check-scenes` checks that shots/ and goldens/ agree.
+#[cfg(test)]
+pub const LIGHT: &[&str] = &["library", "playing", "playlist", "settings", "sign-in"];
+
+/// The window a scene draws in: 720 pt wide for a `-narrow` scene, else the app's own size.
+#[cfg(test)]
+pub fn size(name: &str) -> (f32, f32) {
+    if name.ends_with("-narrow") { (720.0, 780.0) } else { (1180.0, 780.0) }
+}
+
 pub const SCENES: &[Scene] = &[
     ("library", |_| {}),
     ("library-search", |s| s.library.query = TextEdit::new("harbour")),
@@ -39,11 +53,14 @@ pub const SCENES: &[Scene] = &[
         s.library.sets.data.get_or_insert_default().insert(0, long.clone());
         s.playing.demo(long, 9_000.0, Status::Playing, Some(data::tracklist(true)));
     }),
+    ("library-no-match", |s| s.library.query = TextEdit::new("no set says this")),
+    ("library-hover", |_| rune::scene_hover(HOVER)),
     ("library-menu", |s| s.menu = Some(SetMenu { id: "s-ferry".to_owned(), place: Place::Library, at: None, sub: true })),
     ("library-save", |s| s.dialog = Some(Dialog::SaveLink { edit: focused("https://www.youtube.com/watch?v=lane0001"), busy: false, error: None })),
     ("library-save-failed", |s| {
         s.dialog = Some(Dialog::SaveLink { edit: TextEdit::new("https://example.com/not-a-set"), busy: false, error: Some("Orbis saves YouTube, SoundCloud and Apple Music links".to_owned()) });
     }),
+    ("library-save-busy", |s| s.dialog = Some(Dialog::SaveLink { edit: TextEdit::new("https://www.youtube.com/watch?v=lane0001"), busy: true, error: None })),
     ("library-tags", |s| {
         s.dialog = Some(Dialog::Tags {
             set: "s-sunrise".to_owned(),
@@ -75,6 +92,15 @@ pub const SCENES: &[Scene] = &[
     ("playlist-menu", |s| {
         open_morning(s);
         s.playlists.menu = true;
+    }),
+    ("playlist-rename", |s| {
+        open_morning(s);
+        s.dialog = Some(Dialog::Rename { id: "p-morning".to_owned(), edit: focused("Morning"), busy: false, error: None });
+    }),
+    ("playlist-collaborative", |s| {
+        s.screen = Screen::Playlist("p-road".to_owned());
+        let detail = data::road_trip(s.library.sets.data.as_deref().unwrap_or_default());
+        s.playlists.open.land(Ok(detail));
     }),
     ("playlist-new", |s| s.dialog = Some(Dialog::NewPlaylist { edit: focused("Late Drive"), add: None, busy: false, error: None })),
     ("playlist-delete", |s| {
@@ -121,6 +147,11 @@ pub const SCENES: &[Scene] = &[
         let x = s.library.sets.data.as_ref().unwrap()[3].clone();
         s.playing.demo(x, 60.0, Status::Paused, Some(Tracklist { cues: Vec::new(), state: TracklistState::Pending }));
     }),
+    ("playing-narrow", |s| {
+        s.screen = Screen::Playing;
+        s.playing.status = Status::Playing;
+    }),
+    ("sidebar-hidden", |s| s.sidebar.toggle()),
     ("playing-long", |s| {
         s.screen = Screen::Playing;
         let mut long = data::set("long", LONG_TITLE, LONG_CREATOR, Some(14_520.0), Download::Ready);
