@@ -219,6 +219,32 @@ try {
       "Retry audio obtains a fresh grant and resumes the caller's saved position"
     );
 
+    // The fixture is 30 s long. Played on through the steps below, the First set can reach its
+    // end on a busy host before the test seeks it there (PAL-3473), so it waits paused, and its
+    // pause's save is answered before the API stops.
+    const firstPosition = `/sets/${sets["First set"]}/position`;
+    const firstSaves = [];
+    page.on("response", (response) => {
+      if (response.url().endsWith(firstPosition)) {
+        firstSaves.push({
+          ok: response.ok(),
+          seconds: response.request().postDataJSON().seconds,
+        });
+      }
+    });
+    const pausedAt = await page.evaluate(() => {
+      const element = document.querySelector("audio");
+      element.pause();
+      return element.currentTime;
+    });
+    await waitUntil(
+      () =>
+        firstSaves.some(
+          (saved) => saved.ok && Math.abs(saved.seconds - pausedAt) < 0.01
+        ),
+      `the pause at ${pausedAt} s was not saved: ${JSON.stringify(firstSaves)}`
+    );
+
     await page.getByRole("button", { name: "Actions for Second set" }).click();
     await page.getByRole("menuitem", { name: "Add to queue" }).click();
     await page.getByRole("link", { name: "Queue" }).click();
@@ -283,15 +309,19 @@ try {
     );
     await page.getByRole("link", { name: "Queue" }).click();
     await reload;
-    await page.waitForTimeout(500);
+    await queue.getByText("Now: Second set").waitFor();
+    await page.getByText("Reconnecting…").waitFor();
     await page.screenshot({
       path: path.join(artifacts, "queue-reload-while-api-down.png"),
     });
     assert.equal(await page.getByText("Orbis could not be reached").count(), 0);
-    await queue.getByText("Now: Second set").waitFor();
-    await page.getByText("Reconnecting…").waitFor();
+    const reconnected = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === "/events" && response.ok()
+    );
     server = startApi(apiOptions);
     await waitFor(`${apiUrl}/health`, server);
+    await reconnected;
     // Playing the First set drops the Second set it replaces (PAL-2128), so
     // the Second set is queued again for the completion below to start.
     await api("PUT", "/queue/active", { setId: sets["First set"] });
@@ -301,20 +331,38 @@ try {
     });
     await queue.getByText("Now: First set").waitFor({ timeout: 15_000 });
     await page.getByText("Reconnecting…").waitFor({ state: "hidden" });
+    // The error page would have replaced the shell and its live stream, so the queue's change
+    // above also shows that the reload while the API was down kept the page.
+    assert.equal(await page.getByText("Orbis could not be reached").count(), 0);
     await page.screenshot({
       path: path.join(artifacts, "queue-after-reconnect.png"),
     });
     step("the queue reconnects after the API restarts");
 
+    // The First set plays on from its pause. Its resume reads the queue with the element paused,
+    // so it plays once its time moves.
+    await page.evaluate(() => document.querySelector("audio").play());
+    await waitUntil(async () => {
+      const state = await audioState();
+      return !state.paused && state.currentTime > pausedAt + 0.3;
+    }, "the First set did not play on from its pause");
+
     // A slow save: each Playback Position the player reports for the First set, other than the
-    // start, leaves the browser 1.5 s late. The seek below reports the place near the end, and
-    // the Set ends 0.3 s after it.
+    // start, is held until the Set ends. The seek below reports the place near the end, and the
+    // Set ends 0.3 s after it.
+    // The handle keeps the First set's element after the next Set replaces it.
+    const firstAudio = await page.evaluateHandle(() =>
+      document.querySelector("audio")
+    );
+    const ended = page.waitForFunction((element) => element.ended, firstAudio);
     const lateSaves = [];
-    await page.route(`**/sets/${sets["First set"]}/position`, async (route) => {
+    const lateAnswers = [];
+    await page.route(`**${firstPosition}`, async (route) => {
       const { seconds } = route.request().postDataJSON();
       if (seconds > 0) {
         lateSaves.push(seconds);
-        await delay(1500);
+        lateAnswers.push(route.request().response());
+        await ended;
       }
       await route.continue();
     });
@@ -352,8 +400,12 @@ try {
       lateSaves.length > 0,
       "the player reported no place near the end"
     );
-    // Long enough for a save that was still out when the Set ended to land.
-    await delay(2000);
+    // Every save that was still out when the Set ended has its answer, so each one has landed.
+    const answers = await Promise.all(lateAnswers);
+    assert.ok(
+      answers.every((answer) => answer?.ok()),
+      "a held save was refused"
+    );
     const { sets: finishedLibrary } = await api("GET", "/sets");
     assert.equal(
       finishedLibrary.find((set) => set.id === sets["First set"])
@@ -361,7 +413,7 @@ try {
       0,
       `a save that left late (${lateSaves.join(", ")} s) landed after the completion`
     );
-    await page.unroute(`**/sets/${sets["First set"]}/position`);
+    await page.unroute(`**${firstPosition}`);
     step(
       "a finished Set starts from the beginning, even when a save was slow",
       {
