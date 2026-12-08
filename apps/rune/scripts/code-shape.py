@@ -1,5 +1,5 @@
 """Checks the shape of the code under src/, as Rune and Hex check theirs:
-  - a source file holds at most 800 lines, not counting a `#[cfg(test)] mod tests` block at
+  - a source file holds at most 700 lines, not counting a `#[cfg(test)] mod tests` block at
     its end; a test file (tests.rs, *_tests.rs) at most 1,000;
   - `x.rs` beside two or more `x_*.rs`, or three or more `x_*.rs` alone, belong in `x/`;
   - a folder holds at most 60 source files.
@@ -10,7 +10,7 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
-SOURCE, TESTS, FOLDER = 800, 1000, 60
+SOURCE, TESTS, FOLDER = 700, 1000, 60
 root = Path(__file__).resolve().parent.parent / "src"
 bad = []
 
