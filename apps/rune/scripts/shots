@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
-# Renders every still in shots/: one per scene (a `-narrow` one 720 pt wide), and the light
-# stills, which match src/demo/mod.rs LIGHT. scripts/check-scenes checks that shots/ and goldens/
-# hold the same names. Made-up data on a frozen clock. Read every image it writes before you
-# commit them. Usage: scripts/shots
+# Renders every still in shots/: one per scene, in the window its scene names, and a light one
+# for each scene marked light. Each scene's fields come from `orbis-rune --scene-table`
+# (src/demo/mod.rs). scripts/check-scenes checks that shots/ and goldens/ hold the same names.
+# Made-up data on a frozen clock. Read every image it writes before you commit them.
+# Usage: scripts/shots
 set -euo pipefail
 cd "$(dirname "$0")/.."
 cargo build --quiet
 bin=${CARGO_TARGET_DIR:-target}/debug/orbis-rune
 snap() {
-  local name=$1 size=1180x780
-  shift
-  [[ $name == *-narrow ]] && size=720x780
-  "$bin" --snap "shots/$name.png" --size "$size" --scale 1 --at 1.5 "$@" >/dev/null 2>&1
+  local out=$1 size=$2
+  shift 2
+  "$bin" --snap "shots/$out.png" --size "$size" --scale 1 --at 1.5 "$@" >/dev/null 2>&1
 }
-for scene in $("$bin" --list-scenes | awk '{print $1}'); do
-  snap "$scene" --scene "$scene"
-done
-for scene in library playing playlist settings sign-in; do
-  snap "$scene-light" --scene "$scene" --theme light
-done
+while IFS=$'\t' read -r scene look size; do
+  snap "$scene" "$size" --scene "$scene"
+  if [[ $look == light ]]; then
+    snap "$scene-light" "$size" --scene "$scene" --theme light
+  fi
+done < <("$bin" --scene-table)
 ls shots/*.png | wc -l

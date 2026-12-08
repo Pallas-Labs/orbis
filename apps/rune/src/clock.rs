@@ -32,6 +32,8 @@ pub fn freeze_here() {
 }
 
 /// Seconds since 1970, UTC.
+// The one wall clock: clippy.toml keeps SystemTime::now to this function.
+#[allow(clippy::disallowed_methods)]
 pub fn now() -> f64 {
     let frozen = FROZEN_HERE.get().or_else(|| FROZEN.get().copied());
     frozen.unwrap_or_else(|| SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64()))

@@ -190,6 +190,12 @@ fn on_key(s: &mut App, ev: &KeyEvent, _: &mut Tx) -> bool {
 /// Once, with the window's waker: the Artwork cache starts, and the demo draws its made-up
 /// Artwork.
 fn setup(s: &mut App, waker: Waker) {
+    // The scene `--scene` names, when it rests the pointer on an element.
+    let args: Vec<String> = std::env::args().collect();
+    let scene = args.iter().position(|a| a == "--scene").and_then(|at| demo::find(args.get(at + 1)?));
+    if let Some(key) = scene.and_then(|x| x.hover) {
+        rune::scene_hover(key);
+    }
     s.artwork.start(waker);
     if !s.online() {
         demo::artwork(s);
@@ -204,8 +210,13 @@ fn demo_app() -> App {
 }
 
 fn main() {
-    rune::prewarm_gpu();
     let args: Vec<String> = std::env::args().collect();
+    // Each scene's fields, for scripts/shots.
+    if args.iter().any(|a| a == "--scene-table") {
+        print!("{}", demo::table());
+        return;
+    }
+    rune::prewarm_gpu();
     // Online only for a plain launch or a native window. Every other flag and every scene
     // renders made-up data on a frozen clock, so a render is the same on every run.
     let headless = args.iter().skip(1).any(|a| a.starts_with("--") && a != "--native");
@@ -213,7 +224,7 @@ fn main() {
         clock::freeze();
     }
     rune::set_app_id("orbis-rune");
-    let spec = AppSpec { scenes: demo::SCENES, poll: Some(poll), on_key: Some(on_key), setup: Some(setup), ..AppSpec::new("Orbis", (1180.0, 780.0), App::new, shell::view) };
+    let spec = AppSpec { scenes: &demo::RUNE_SCENES, poll: Some(poll), on_key: Some(on_key), setup: Some(setup), ..AppSpec::new("Orbis", (1180.0, 780.0), App::new, shell::view) };
     let app = rune::App::new(spec).chrome(Chrome { full_size_content: true, traffic_lights: Some((16.0, 25.0)), drag_regions: true }).on_close(|s, _| s.close());
     let handle = app.handle();
     app.init(move || {

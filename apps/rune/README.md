@@ -95,7 +95,7 @@ ORBIS_RUNE_UPDATE_GOLDENS=1 cargo test goldens       # rewrite goldens after a c
 
 ## Scenes
 
-`scripts/shots` renders each still: `--snap shots/<scene>.png --scene <scene> --size 1180x780 --scale 1 --at 1.5` on made-up data, 720 pt wide for a `-narrow` scene, and `--theme light` for a `-light` still. `scripts/check-scenes` fails when shots/ and goldens/ name different states.
+`scripts/shots` renders each still: `--snap shots/<scene>.png --scene <scene> --size <scene size> --scale 1 --at 1.5` on made-up data, and `--theme light` for a `-light` still. Each scene's size and whether it has a light still are fields of its `demo::Scene`, which `--scene-table` prints. `scripts/check-scenes` fails when shots/ and goldens/ name different states.
 
 |  |  |
 | --- | --- |

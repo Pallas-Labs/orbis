@@ -1,7 +1,6 @@
-"""Checks the app's rules that rustc and clippy don't, by reading src/ (tests and goldens.rs
-excepted):
-  - one door: only src/api/ touches files, processes, sockets or the network;
-  - one wall clock: only src/clock.rs reads the system time, so every headless run is frozen;
+"""Checks the app's rules that rustc and clippy can't, by reading src/ (tests and goldens.rs
+excepted). Clippy checks the one door and the one wall clock (clippy.toml); this checks:
+  - that only the files allowed to may turn those lints off (DOOR_FILES);
   - no globals: a `static` holds a constant (an icon, a screen's `Def`), and the few
     `thread_local!`s and `OnceLock`s that remain are the ones listed in ALLOWED, with why;
   - a view (any `view.rs`, `shell.rs`, `rows.rs`, `dialogs.rs`, `theme.rs`, account's
@@ -14,8 +13,9 @@ from pathlib import Path
 
 src = Path(__file__).resolve().parent.parent / "src"
 
-DOOR = re.compile(r"std::fs\b|std::process\b|std::net\b|std::os::unix::net|UnixStream|\bureq::|Command::new")
-CLOCK = re.compile(r"SystemTime::now|UNIX_EPOCH")
+DOOR_LINTS = re.compile(r"allow\([^)]*clippy::disallowed_(types|methods)")
+# The files that may allow clippy's door and clock lints: the door, the clock, and the tests.
+DOOR_FILES = {"api/mod.rs", "clock.rs", "tests/mod.rs", "goldens.rs"}
 GLOBAL = re.compile(r"^\s*(pub(\([a-z]+\))? )?static (mut )?[A-Z_]+\s*:\s*(?P<ty>[^=]+)=|thread_local!|OnceLock|LazyLock|lazy_static")
 CONSTANT_TYPES = re.compile(r"^(Def|Icon|&\[.*\]|&'static \[.*\])\s*$")
 VIEW_FILES = {"view.rs", "shell.rs", "rows.rs", "dialogs.rs", "theme.rs", "signin.rs", "settings.rs"}
@@ -34,9 +34,10 @@ ALLOWED = {
     ("api/mod.rs", "WAITING"): "the thread_local! above",
     ("api/config.rs", "thread_local!"): "a test's own config path",
     ("api/config.rs", "CONFIG_HERE"): "the thread_local! above",
-    ("api/fixture.rs", "thread_local!"): "the test fixture's answers and sent calls",
+    ("api/fixture.rs", "thread_local!"): "the test fixture's answers, sent calls and kept key",
     ("api/fixture.rs", "ANSWERS"): "the thread_local! above",
     ("api/fixture.rs", "SENT"): "the thread_local! above",
+    ("api/fixture.rs", "KEY"): "the thread_local! above",
 }
 
 
@@ -47,18 +48,18 @@ def allowed(rel, line):
 bad = []
 for path in sorted(src.rglob("*.rs")):
     rel = path.relative_to(src).as_posix()
+    lines = path.read_text().splitlines()
+    for n, line in enumerate(lines, 1):
+        if DOOR_LINTS.search(line) and rel not in DOOR_FILES:
+            bad.append(f"src/{rel}:{n}: only src/api/, clock.rs and the tests may allow clippy's door and clock lints")
     if rel.startswith("tests/") or rel == "goldens.rs":
         continue
     in_tests = False
-    for n, line in enumerate(path.read_text().splitlines(), 1):
+    for n, line in enumerate(lines, 1):
         if line.startswith("#[cfg(test)]") or line.startswith("mod tests {"):
             in_tests = in_tests or line.startswith("mod tests {")
         if in_tests or line.lstrip().startswith("//"):
             continue
-        if DOOR.search(line) and not rel.startswith("api/"):
-            bad.append(f"src/{rel}:{n}: outside I/O goes through src/api/ (the one door)")
-        if CLOCK.search(line) and rel != "clock.rs":
-            bad.append(f"src/{rel}:{n}: read the time through clock::now, which headless runs freeze")
         m = GLOBAL.search(line)
         if m and not allowed(rel, line):
             ty = (m.group("ty") or "").strip()

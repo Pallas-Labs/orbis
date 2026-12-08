@@ -6,12 +6,16 @@
 //!
 //! The press tests, which drive the same view, are in `tests.rs`.
 
+// The goldens read and write goldens/.
+#![allow(clippy::disallowed_types, clippy::disallowed_methods)]
+
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use rune::{Env, Runtime};
 
 use crate::App;
+use crate::demo::{SCENES, Scene};
 
 /// The window size scenes and tests draw at.
 pub const SIZE: (f32, f32) = (1180.0, 780.0);
@@ -34,15 +38,15 @@ fn runtime_in(s: App, size: (f32, f32), dark: bool) -> Runtime<App> {
     rt
 }
 
-/// The scene `name`'s elements, settled, one line each. A test runtime doesn't run
-/// `rune::scene_hover`, so `library-hover` moves the pointer itself.
-fn tree(name: &str, apply: fn(&mut App), dark: bool) -> String {
+/// The scene's elements, settled, one line each. A test runtime doesn't run
+/// `rune::scene_hover`, so a scene with a hover moves the pointer itself.
+fn tree(scene: &Scene, dark: bool) -> String {
     let mut s = crate::demo_app();
-    apply(&mut s);
-    let mut rt = runtime_in(s, crate::demo::size(name), dark);
-    if name == "library-hover" {
+    (scene.apply)(&mut s);
+    let mut rt = runtime_in(s, scene.size, dark);
+    if let Some(key) = scene.hover {
         rt.frame(0.0);
-        let (x, y) = rt.find(crate::demo::HOVER).expect("the hovered row shows");
+        let (x, y) = rt.find(key).expect("the hovered element shows");
         rt.pointer_move(x, y);
     }
     for _ in 0..3 {
@@ -62,13 +66,10 @@ fn tree(name: &str, apply: fn(&mut App), dark: bool) -> String {
     out
 }
 
-/// A golden: its scene's name, the scene, and whether it draws dark.
-type Variant = (&'static str, fn(&mut App), bool);
-
-/// Every scene dark, and the [`crate::demo::LIGHT`] ones light too.
-fn variants() -> Vec<Variant> {
-    let dark = crate::demo::SCENES.iter().map(|(n, f)| (*n, *f, true));
-    let light = crate::demo::SCENES.iter().filter(|(n, _)| crate::demo::LIGHT.contains(n)).map(|(n, f)| (*n, *f, false));
+/// Every scene dark, and the [`Scene::light`] ones light too, with whether each draws dark.
+fn variants() -> Vec<(&'static Scene, bool)> {
+    let dark = SCENES.iter().map(|x| (x, true));
+    let light = SCENES.iter().filter(|x| x.light).map(|x| (x, false));
     dark.chain(light).collect()
 }
 
@@ -81,9 +82,9 @@ fn every_scene_draws_as_its_golden() {
     std::fs::create_dir_all(&actual).unwrap();
     let mut differ = Vec::new();
     let mut names = Vec::new();
-    for (scene, apply, dark) in variants() {
-        let name = if dark { scene.to_owned() } else { format!("{scene}-light") };
-        let got = tree(scene, apply, dark);
+    for (scene, dark) in variants() {
+        let name = if dark { scene.name.to_owned() } else { format!("{}-light", scene.name) };
+        let got = tree(scene, dark);
         let path = folder.join(format!("{name}.txt"));
         if update {
             std::fs::write(&path, &got).unwrap();

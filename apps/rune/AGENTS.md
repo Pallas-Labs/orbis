@@ -19,12 +19,12 @@ The Orbis desktop client in Rune, for Parth's Linux desktop. It talks to the Orb
 - Features, each with its state and logic in `mod.rs` and its views beside it: `library/`, `playlists/`, `queue.rs`, `playing/` (`finish.rs` is a Set's end, `report.rs` the playback report), `presence.rs`, `account/` (sign-in and Settings).
 - Shared: `sets.rs` keeps the Set copies in step; `rows.rs` is the Set row and its menu; `dialogs.rs` hosts the one open dialog; `shell.rs` draws the window.
 - `src/api/` is the one door. Every call goes through `App::spawn(work, land)`, which binds `App.server` to the work and answers from `api::fixture` in tests. `api/audio.rs` starts mpv, `api/config.rs` keeps the key file, and `api/host.rs` reads the kernel release and time zone.
-- `src/demo/` holds the made-up data and every scene; `src/goldens.rs` turns each scene (and each `demo::LIGHT` one in light) into `goldens/<name>.txt`; `src/tests/` holds the press tests.
+- `src/demo/` holds the made-up data and every scene; each scene is one `demo::Scene` (name, what it does, light, window size, hover), which `src/goldens.rs` turns into `goldens/<name>.txt` (and `<name>-light.txt` for a light one) and `scripts/shots` reads through `--scene-table`; `src/tests/` holds the press tests.
 
 ## Changing the app
 
 1. Add or change a scene in `src/demo/mod.rs` for each state you show. Every screen, dialog and menu state has one.
-2. Make the change. Keep state in its feature, I/O behind `src/api/`, and time behind `clock::now`; `scripts/check-rules.py` checks all three.
+2. Make the change. Keep I/O behind `src/api/` and time behind `clock::now`: clippy checks both (`disallowed-types` and `disallowed-methods` in `clippy.toml`), and `scripts/check-rules.py` checks that only `src/api/`, `clock::now` and the tests allow those lints. `src/api/` allows both, so clippy doesn't check the clock rule there. Keep state in its feature, and work out of views: `scripts/check-rules.py` checks for globals and for a view that spawns work or arms a timer.
 3. Render each scene you changed (`cargo run -- --snap out.png --scene <name> --at 1.5`) and read every image.
 4. For a change you meant, run `ORBIS_RUNE_UPDATE_GOLDENS=1 cargo test goldens` and read `git diff goldens/`. A refactor rewrites no golden. Then run `scripts/shots` and commit the stills with the change.
 5. Done when `scripts/check` passes and the golden diff holds only the change you meant.
