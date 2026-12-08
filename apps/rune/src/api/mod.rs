@@ -87,7 +87,10 @@ impl App {
                 let handle = handle.clone();
                 std::thread::spawn(move || {
                     let out = work();
-                    handle.update(move |s: &mut App, _| land(s, out));
+                    handle.update(move |s: &mut App, tx| {
+                        s.landing(tx);
+                        land(s, out);
+                    });
                 });
             }
             Service::Demo => {}

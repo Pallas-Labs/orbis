@@ -659,3 +659,14 @@ fn a_set_that_plays_out_saves_its_last_place_then_zero_then_the_completion() {
         "{writes:?}"
     );
 }
+
+#[test]
+fn now_playing_in_a_narrow_window_starts_as_a_column() {
+    let mut s = crate::demo_app();
+    s.screen = Screen::Playing;
+    let mut rt = crate::goldens::runtime_in(s, (720.0, 780.0), true);
+    rt.frame(0.0);
+    let rect = |key: &str| rt.elements().iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.rect).unwrap_or_else(|| panic!("{key} shows"));
+    let (player, list) = (rect("player"), rect("tracklist"));
+    assert!(list[1] >= player[1] + player[3], "the first frame puts the Tracklist under the player, not beside it: player {player:?}, Tracklist {list:?}");
+}

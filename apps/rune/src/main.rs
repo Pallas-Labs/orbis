@@ -98,7 +98,12 @@ impl App {
         {
             let api::Service::Live(handle) = &self.service else { return };
             let handle = handle.clone();
-            self.live = Some(api::events::start(self.server.clone(), move |event| handle.update_if(move |s: &mut App, _| s.heard_live(event))));
+            self.live = Some(api::events::start(self.server.clone(), move |event| {
+                handle.update_if(move |s: &mut App, tx| {
+                    s.landing(tx);
+                    s.heard_live(event)
+                })
+            }));
         }
     }
 

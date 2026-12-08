@@ -300,3 +300,28 @@ fn library_frame_time_with_5000_sets() {
     }
     println!("library frame: {:.2} ms", start.elapsed().as_secs_f64() * 10.0);
 }
+
+/// The Library's rows once its Sets land from the stand-in at `clock`, on the next frame: each
+/// row's opacity.
+fn rows_after_landing_at(clock: f64) -> Vec<f32> {
+    let mut s = crate::demo_app();
+    let sets = s.library.sets.data.take();
+    s.library.sets.busy = true;
+    let mut rt = crate::goldens::runtime(s);
+    rt.frame(0.0);
+    rt.frame(clock);
+    rt.update(move |s, tx| {
+        s.landing(tx);
+        s.library.sets.land(Ok(sets.unwrap_or_default()));
+    });
+    rt.frame(1.0 / 60.0);
+    rt.elements().iter().filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("row-"))).map(|e| e.opacity).collect()
+}
+
+#[test]
+fn what_lands_in_the_first_second_shows_at_once() {
+    let rows = rows_after_landing_at(0.1);
+    assert!(!rows.is_empty() && rows.iter().all(|&o| o == 1.0), "launch data doesn't fade in: {rows:?}");
+    let later = rows_after_landing_at(5.0);
+    assert!(later.iter().any(|&o| o < 1.0), "a later landing keeps its motion: {later:?}");
+}

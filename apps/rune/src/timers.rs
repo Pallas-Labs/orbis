@@ -9,6 +9,9 @@ use crate::App;
 
 type Later = Box<dyn FnOnce(&mut App)>;
 
+/// The window's first seconds, on Rune's clock, in which what lands shows at once.
+const LAUNCH: f64 = 1.0;
+
 /// One thing to do later: when, whether the view reads what it changes, and what.
 struct Due {
     at: f64,
@@ -31,6 +34,14 @@ impl Timers {
 }
 
 impl App {
+    /// Sets the motion for a landing: what lands in the window's first second shows at once,
+    /// so the launch doesn't fade in piece by piece. Later landings keep their motion.
+    pub fn landing(&self, tx: &mut rune::Tx) {
+        if self.timers.now < LAUNCH {
+            tx.instant();
+        }
+    }
+
     /// Runs `then` once `wait` has passed.
     pub fn after(&mut self, wait: Duration, then: impl FnOnce(&mut App) + 'static) {
         self.later(wait, true, Box::new(then));
