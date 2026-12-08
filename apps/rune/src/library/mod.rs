@@ -18,6 +18,8 @@ use crate::model::{Download, Set};
 use crate::screens::{self, Def, Screen};
 use crate::theme;
 
+#[cfg(test)]
+pub use view::ROW_H;
 pub use view::view;
 
 /// The Library as a screen.
@@ -47,25 +49,29 @@ pub struct State {
 }
 
 impl State {
-    /// The Sets the search and Tag let through, in the Library's order.
-    pub fn shown(&self) -> Vec<&Set> {
+    /// Where in the Library each Set the search and Tag let through sits, in the Library's order.
+    pub fn shown(&self) -> Vec<usize> {
         let words: Vec<String> = self.query.text.split_whitespace().map(str::to_lowercase).collect();
         let fits = |x: &Set| {
+            if self.tag.as_ref().is_some_and(|t| !x.tags.contains(t)) {
+                return false;
+            }
+            if words.is_empty() {
+                return true;
+            }
             let hay = format!("{} {} {}", x.title, x.creator.as_deref().unwrap_or(""), x.tags.join(" ")).to_lowercase();
-            words.iter().all(|w| hay.contains(w.as_str())) && self.tag.as_ref().is_none_or(|t| x.tags.contains(t))
+            words.iter().all(|w| hay.contains(w.as_str()))
         };
-        self.sets.data.iter().flatten().filter(|x| fits(x)).collect()
+        self.sets.data.iter().flatten().enumerate().filter(|(_, x)| fits(x)).map(|(at, _)| at).collect()
     }
 
     /// Every Tag in the Library, most used first, then by name.
     pub fn tags(&self) -> Vec<(String, usize)> {
-        let mut counts: Vec<(String, usize)> = Vec::new();
+        let mut counts: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
         for tag in self.sets.data.iter().flatten().flat_map(|x| x.tags.iter()) {
-            match counts.iter_mut().find(|(t, _)| t == tag) {
-                Some((_, n)) => *n += 1,
-                None => counts.push((tag.clone(), 1)),
-            }
+            *counts.entry(tag).or_default() += 1;
         }
+        let mut counts: Vec<(String, usize)> = counts.into_iter().map(|(t, n)| (t.to_owned(), n)).collect();
         counts.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
         counts
     }

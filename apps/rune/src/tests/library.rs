@@ -270,3 +270,33 @@ fn a_playlists_menu_closes_when_another_page_opens() {
     still(&mut rt);
     assert!(!shows(&rt, "playlist-menu-menu"), "the next Playlist opens with its menu shut");
 }
+
+#[test]
+fn the_librarys_row_estimate_is_a_rows_height() {
+    let rt = live(Screen::Library);
+    let tops: Vec<f32> = rt.elements().iter().filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("row-"))).map(|e| e.rect[1]).collect();
+    assert!(tops.len() > 3, "rows show: {tops:?}");
+    for pair in tops.windows(2) {
+        assert_eq!(pair[1] - pair[0], crate::library::ROW_H, "the virtual list places rows by this estimate: {tops:?}");
+    }
+}
+
+/// Prints how long a frame of a 5,000-Set Library takes to build, typing a search and clearing
+/// it. `cargo test --release library_frame_time -- --ignored --nocapture`.
+#[test]
+#[ignore = "a measure, not a check"]
+fn library_frame_time_with_5000_sets() {
+    let mut rt = live(Screen::Library);
+    let one = rt.state.library.sets.data.as_ref().unwrap()[0].clone();
+    let sets: Vec<_> = (0..5000).map(|n| crate::model::Set { id: format!("s-{n}"), title: format!("Set {n}"), tags: vec![format!("tag-{}", n % 40)], ..one.clone() }).collect();
+    rt.state.library.sets.data = Some(sets);
+    rt.invalidate();
+    rt.frame(0.0);
+    let start = std::time::Instant::now();
+    for n in 0..100 {
+        rt.state.library.query = rune::TextEdit::new(if n % 2 == 0 { "set 4" } else { "" }.to_owned());
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+    }
+    println!("library frame: {:.2} ms", start.elapsed().as_secs_f64() * 10.0);
+}
