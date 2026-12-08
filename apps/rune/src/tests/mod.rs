@@ -6,6 +6,7 @@
 #![allow(clippy::disallowed_types, clippy::disallowed_methods)]
 
 mod account;
+mod artwork;
 mod library;
 mod playback;
 

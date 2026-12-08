@@ -14,6 +14,10 @@ thread_local! {
     /// Each route's answers, newest last.
     static ANSWERS: RefCell<Vec<Answer>> = const { RefCell::new(Vec::new()) };
     static SENT: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    /// Artwork bytes by URL.
+    static PICTURES: RefCell<Vec<(String, Vec<u8>)>> = const { RefCell::new(Vec::new()) };
+    /// Every Artwork URL fetched, in order.
+    static FETCHED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     /// The device key a test's app keeps, in place of the config file.
     static KEY: RefCell<Option<super::Server>> = const { RefCell::new(None) };
 }
@@ -26,6 +30,21 @@ pub fn key() -> Option<super::Server> {
 /// Keeps `server` as the device key, as the config file would; `None` forgets it.
 pub fn keep_key(server: Option<super::Server>) {
     KEY.set(server);
+}
+
+/// Answers an Artwork fetch of `url` with `bytes`. A URL with no picture fails, as a 404 would.
+pub fn picture(url: &str, bytes: Vec<u8>) {
+    PICTURES.with_borrow_mut(|p| p.push((url.to_owned(), bytes)));
+}
+
+/// Every Artwork URL fetched so far, in order.
+pub fn fetched() -> Vec<String> {
+    FETCHED.with_borrow(Clone::clone)
+}
+
+pub(super) fn art(url: &str) -> Result<Vec<u8>, String> {
+    FETCHED.with_borrow_mut(|f| f.push(url.to_owned()));
+    PICTURES.with_borrow(|p| p.iter().rfind(|(u, _)| u == url).map(|(_, b)| b.clone()).ok_or_else(|| format!("no picture at {url}")))
 }
 
 /// Answers `route` ("PUT /queue/active") with `reply` from now on.

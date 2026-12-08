@@ -1,7 +1,8 @@
 //! Each Set's Artwork: its provider's image, fetched off the UI thread when a row that shows it
-//! comes into view, decoded by Rune's image cache, and kept for the 160 most recently wanted.
-//! Until a picture lands, and when a Set has none, its square shows a colour and its first
-//! letter (`theme::Look::tile`).
+//! comes into view, decoded by Rune's image cache no larger than the window draws it, and kept
+//! for the most recently wanted, up to [`KEPT`] pictures and [`BYTES`] of pixels. A fetch that
+//! fails waits [`RETRY`] seconds before it is tried again. Until a picture lands, and when a Set
+//! has none, its square shows a colour and its first letter (`theme::Look::tile`).
 //!
 //! Headless renders and the demo draw made-up Artwork: a gradient and an orb, from the Set's id.
 
@@ -11,8 +12,14 @@ use rune::{Image, ImageCache, Waker};
 
 use crate::App;
 
-/// Pictures kept decoded at once; a list's thumbnails are about 0.7 MB each.
+/// Pictures kept decoded at once.
 const KEPT: usize = 160;
+/// The decoded pixels kept at once, in bytes.
+pub const BYTES: usize = 64 << 20;
+/// The largest side a picture decodes to: Now Playing's 300 pt Artwork at a 2x scale.
+pub const LARGEST_PX: u32 = 600;
+/// Seconds a failed fetch waits before its URL is tried again.
+pub const RETRY: f64 = 300.0;
 /// Fetches running at once.
 const AT_ONCE: usize = 4;
 
@@ -24,7 +31,10 @@ pub struct Artwork {
     order: VecDeque<String>,
     /// URLs waiting for a fetch.
     waiting: VecDeque<String>,
-    running: usize,
+    /// URLs being fetched.
+    out: Vec<String>,
+    /// URLs whose fetch failed, and when each may be tried again.
+    failed: HashMap<String, f64>,
     /// Pictures decoding, which the view draws once they are ready.
     decoding: Vec<String>,
 }
@@ -43,28 +53,45 @@ impl Artwork {
     /// Another account signs in: fetches still out land in the old session and are dropped,
     /// so they give back their slots now. The pictures stay.
     pub fn new_session(&mut self) {
-        self.running = 0;
+        self.out.clear();
         self.waiting.clear();
     }
 
-    /// Whether `url` was asked for.
+    /// Whether `url` was asked for, whether or not its fetch failed.
     #[cfg(test)]
     pub fn asked(&self, url: &str) -> bool {
-        self.order.iter().any(|o| o == url)
+        self.order.iter().any(|o| o == url) || self.failed.contains_key(url)
     }
 
     /// Fetches out now.
     #[cfg(test)]
     pub fn fetching(&self) -> usize {
-        self.running
+        self.out.len()
     }
 
-    /// Whether a picture finished decoding since the last call, so the view shows it.
+    /// The decoded size of the picture at `url`, once it has decoded.
+    #[cfg(test)]
+    pub fn decoded(&self, url: &str) -> Option<[u32; 2]> {
+        self.images.get(url)?.wait().ok()
+    }
+
+    /// The bytes the decoded pictures hold.
+    #[cfg(test)]
+    pub fn held_bytes(&self) -> usize {
+        self.images.values().filter_map(Image::size).map(|[w, h]| w as usize * h as usize * 4).sum()
+    }
+
+    /// Whether a picture finished decoding since the last call, so the view shows it. A picture
+    /// counts against [`BYTES`] once its size is known, so this trims too.
     pub fn poll(&mut self) -> bool {
         let before = self.decoding.len();
         let images = &self.images;
         self.decoding.retain(|url| images.get(url).is_some_and(|i| !i.is_ready()));
-        self.decoding.len() != before
+        let decoded = self.decoding.len() != before;
+        if decoded {
+            self.trim();
+        }
+        decoded
     }
 
     fn keep(&mut self, url: &str, image: Image) {
@@ -72,10 +99,29 @@ impl Artwork {
             self.decoding.push(url.to_owned());
         }
         self.images.insert(url.to_owned(), image);
-        while self.images.len() > KEPT {
-            let Some(old) = self.order.pop_front() else { break };
-            self.images.remove(&old);
+        self.trim();
+    }
+
+    /// Drops the least recently wanted pictures until the rest fit [`KEPT`] and [`BYTES`].
+    fn trim(&mut self) {
+        let size = |i: &Image| i.size().map_or(0, |[w, h]| w as usize * h as usize * 4);
+        let mut bytes: usize = self.images.values().map(size).sum();
+        while self.images.len() > KEPT || bytes > BYTES {
+            let Some(at) = self.order.iter().position(|u| self.images.contains_key(u)) else { break };
+            let old = self.order.remove(at).expect("a position in order");
+            bytes -= self.images.remove(&old).as_ref().map_or(0, size);
         }
+    }
+
+    /// Whether `url` should be fetched now: not here, not on its way, and not failed lately.
+    fn wants(&mut self, url: &str) -> bool {
+        if let Some(&until) = self.failed.get(url) {
+            if crate::clock::now() < until {
+                return false;
+            }
+            self.failed.remove(url);
+        }
+        !(url.is_empty() || self.images.contains_key(url) || self.waiting.iter().chain(&self.out).any(|w| w == url))
     }
 
     /// Made-up Artwork for `url`, drawn from `seed`, ready before the first frame.
@@ -96,7 +142,7 @@ impl App {
             return;
         }
         for url in urls {
-            if url.is_empty() || art.images.contains_key(url) || art.waiting.iter().any(|w| w == url) {
+            if !art.wants(url) {
                 continue;
             }
             art.order.retain(|o| o != url);
@@ -107,17 +153,27 @@ impl App {
     }
 
     fn fetch_artwork(&mut self) {
-        while self.artwork.running < AT_ONCE {
+        while self.artwork.out.len() < AT_ONCE {
             let Some(url) = self.artwork.waiting.pop_front() else { return };
-            self.artwork.running += 1;
+            self.artwork.out.push(url.clone());
             let asked = url.clone();
             self.spawn(
                 move || crate::api::artwork(&asked),
                 move |s, got| {
-                    s.artwork.running -= 1;
-                    if let (Ok(bytes), Some(cache)) = (got, &s.artwork.cache) {
-                        let image = cache.load(bytes);
-                        s.artwork.keep(&url, image);
+                    let art = &mut s.artwork;
+                    art.out.retain(|o| *o != url);
+                    match (got, &art.cache) {
+                        (Ok(bytes), Some(cache)) => {
+                            let image = cache.load_scaled(bytes, LARGEST_PX as f32, 1.0);
+                            art.keep(&url, image);
+                        }
+                        (Ok(_), None) => {}
+                        (Err(_), _) => {
+                            art.order.retain(|o| *o != url);
+                            let now = crate::clock::now();
+                            art.failed.retain(|_, until| *until > now);
+                            art.failed.insert(url, now + RETRY);
+                        }
                     }
                     s.fetch_artwork();
                 },

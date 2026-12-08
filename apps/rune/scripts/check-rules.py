@@ -38,6 +38,8 @@ ALLOWED = {
     ("api/fixture.rs", "ANSWERS"): "the thread_local! above",
     ("api/fixture.rs", "SENT"): "the thread_local! above",
     ("api/fixture.rs", "KEY"): "the thread_local! above",
+    ("api/fixture.rs", "PICTURES"): "the thread_local! above",
+    ("api/fixture.rs", "FETCHED"): "the thread_local! above",
 }
 
 

@@ -2222,6 +2222,7 @@ name = "orbis-rune"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "png",
  "rune",
  "rune-kit",
  "serde",

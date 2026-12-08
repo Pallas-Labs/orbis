@@ -31,6 +31,12 @@ pub fn freeze_here() {
     FROZEN_HERE.set(Some(FROZEN_AT));
 }
 
+/// Moves this thread's frozen clock on by `seconds`.
+#[cfg(test)]
+pub fn pass_here(seconds: f64) {
+    FROZEN_HERE.set(Some(FROZEN_HERE.get().unwrap_or(FROZEN_AT) + seconds));
+}
+
 /// Seconds since 1970, UTC.
 // The one wall clock: clippy.toml keeps SystemTime::now to this function.
 #[allow(clippy::disallowed_methods)]
