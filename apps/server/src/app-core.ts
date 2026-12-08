@@ -1,7 +1,6 @@
 import { youTubePlaylistId } from "@orbis/contracts";
 import type { SavedSet, SetAnalysis } from "@orbis/contracts";
 import {
-  decodePlaybackDiagnosticsBatch,
   AdminKeyPayload,
   AdminPersonPayload,
   CollaborationPayload,
@@ -92,11 +91,7 @@ import {
   startRequestLog,
 } from "./logging.js";
 import { Metadata } from "./metadata.js";
-import {
-  readBoundedBody,
-  PlaybackBodyLimitError,
-  makePlaybackDiagnosticsRelay,
-} from "./playback-diagnostics.js";
+import { makePlaybackDiagnosticsRelay } from "./playback-diagnostics.js";
 import type { PlaylistImporter } from "./playlist-importer.js";
 import { playlistImportRefusal } from "./playlist-importer.js";
 import { PresenceJournal } from "./presence-journal.js";
@@ -107,6 +102,7 @@ import { appleMusicGroup } from "./routes/apple-music.js";
 import { makeRouteDeps } from "./routes/deps.js";
 import type { PortableAppOptions } from "./routes/deps.js";
 import { devicesGroup } from "./routes/devices.js";
+import { diagnosticsGroup } from "./routes/diagnostics.js";
 import { eventsGroup } from "./routes/events.js";
 import { presenceGroup } from "./routes/presence.js";
 import { queueGroup } from "./routes/queue.js";
@@ -1523,58 +1519,6 @@ export const createPortableApp = (options: PortableAppOptions) => {
             withFailureResponse(adminCall(closeJoining))
           )
       );
-      const diagnosticsGroup = HttpApiBuilder.group(
-        OrbisApi,
-        "diagnostics",
-        (handlers) =>
-          handlers.handleRaw("playback", ({ request }) =>
-            withFailureResponse(
-              Effect.gen(function* playbackDiagnostics() {
-                const caller = yield* SetCaller;
-                if (caller.keyId === null) {
-                  return HttpServerResponse.jsonUnsafe(
-                    { message: "A device key is required." },
-                    { status: 403 }
-                  );
-                }
-                const web = yield* HttpServerRequest.toWeb(request);
-                const body = yield* Effect.tryPromise({
-                  catch: (error) =>
-                    new LibraryError({
-                      message:
-                        error instanceof PlaybackBodyLimitError
-                          ? "Playback batch exceeds 64 KiB."
-                          : "Invalid playback batch.",
-                      statusCode:
-                        error instanceof PlaybackBodyLimitError ? 413 : 400,
-                    }),
-                  try: async (signal) =>
-                    await readBoundedBody(web.body, 65_536, signal),
-                });
-                const batch = yield* Effect.try({
-                  catch: () =>
-                    new LibraryError({
-                      message: "Check your request fields and send valid JSON.",
-                      statusCode: 400,
-                    }),
-                  try: () => decodePlaybackDiagnosticsBatch(JSON.parse(body)),
-                });
-                const { failure, response } = yield* Effect.tryPromise({
-                  catch: () =>
-                    new LibraryError({
-                      message: "Playback diagnostics are unavailable.",
-                      statusCode: 503,
-                    }),
-                  try: async (signal) => await relayPlayback(batch, signal),
-                });
-                if (failure !== undefined) {
-                  yield* annotateWideEvent({ playback: failure });
-                }
-                return HttpServerResponse.fromWeb(response);
-              })
-            )
-          )
-      );
       yield* Layer.buildWithScope(
         HttpApiBuilder.layer(OrbisApi, { openapiPath: "/openapi.json" }).pipe(
           Layer.provide(setGroup),
@@ -1584,7 +1528,7 @@ export const createPortableApp = (options: PortableAppOptions) => {
           Layer.provide(libraryGroup),
           Layer.provide(systemGroup(deps)),
           Layer.provide(shareGroup(deps)),
-          Layer.provide(diagnosticsGroup),
+          Layer.provide(diagnosticsGroup(deps)),
           Layer.provide(signInGroup(deps)),
           Layer.provide(eventsGroup(deps)),
           Layer.provide(presenceGroup(deps)),
