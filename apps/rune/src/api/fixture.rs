@@ -14,6 +14,18 @@ thread_local! {
     /// Each route's answers, newest last.
     static ANSWERS: RefCell<Vec<Answer>> = const { RefCell::new(Vec::new()) };
     static SENT: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    /// The device key a test's app keeps, in place of the config file.
+    static KEY: RefCell<Option<super::Server>> = const { RefCell::new(None) };
+}
+
+/// The device key the app keeps now.
+pub fn key() -> Option<super::Server> {
+    KEY.with_borrow(Clone::clone)
+}
+
+/// Keeps `server` as the device key, as the config file would; `None` forgets it.
+pub fn keep_key(server: Option<super::Server>) {
+    KEY.set(server);
 }
 
 /// Answers `route` ("PUT /queue/active") with `reply` from now on.

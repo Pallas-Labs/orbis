@@ -29,16 +29,16 @@ pub struct Frame<'a> {
     pub layer: &'a mut Vec<El>,
 }
 
-/// One screen, as the shell reads it.
+/// One screen, as the shell reads it. Each function gets the screen's [`Screen::id`].
 pub struct Def {
     /// The toolbar's title.
-    pub title: fn(&App, &Screen) -> String,
+    pub title: fn(&App, &str) -> String,
     /// The screen itself.
-    pub view: fn(&App, &Screen, &mut Frame) -> El,
+    pub view: fn(&App, &str, &mut Frame) -> El,
     /// The toolbar's trailing buttons.
     pub actions: fn(&App, &Look) -> El,
     /// Opens the screen and loads what it shows.
-    pub enter: fn(&mut App, &Screen),
+    pub enter: fn(&mut App, &str),
     /// The player bar shows under it.
     pub bar: bool,
     /// Ctrl plus this opens it.
@@ -58,13 +58,21 @@ impl Screen {
             Screen::Settings => &crate::account::SCREEN,
         }
     }
+
+    /// The id a screen shows: a Playlist's, and empty for the others.
+    pub fn id(&self) -> &str {
+        match self {
+            Screen::Playlist(id) => id,
+            Screen::Library | Screen::Queue | Screen::Playing | Screen::Settings => "",
+        }
+    }
 }
 
 impl App {
     /// Opens `screen`, and reloads what it shows.
     pub fn go(&mut self, screen: Screen) {
         self.menu = None;
-        (screen.def().enter)(self, &screen);
+        (screen.def().enter)(self, screen.id());
     }
 }
 

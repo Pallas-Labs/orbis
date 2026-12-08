@@ -193,7 +193,7 @@ impl App {
     /// A key came back: save it, and open the Library.
     fn signed_in(&mut self, url: String, signed: SignedIn) {
         let server = Server { url, key: signed.key };
-        if let Err(why) = server.save() {
+        if let Err(why) = self.service.keys().save(&server) {
             self.say(why);
         }
         self.server = Some(server);
@@ -354,7 +354,8 @@ impl App {
     pub(crate) fn forget_account(&mut self) {
         // Dropping the stream ends it.
         self.live = None;
-        Server::forget();
+        // The demo keeps no key, so made-up data never deletes the person's.
+        self.service.keys().forget();
         self.close();
         let service = std::mem::take(&mut self.service);
         let (artwork, mut diagnostics) = (std::mem::take(&mut self.artwork), std::mem::take(&mut self.diagnostics));

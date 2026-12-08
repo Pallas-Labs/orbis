@@ -1,6 +1,7 @@
 //! The config file: which Orbis this device signs in to and its device key, at
 //! `$XDG_CONFIG_HOME/orbis-rune/config.json`, readable by this user alone. `ORBIS_URL` and
-//! `ORBIS_KEY` stand in for it.
+//! `ORBIS_KEY` stand in for it. The app keeps and forgets the key through [`Keys`], which each
+//! [`super::Service`] names, so only a live window touches the file.
 
 #[cfg(test)]
 use std::cell::RefCell;
@@ -13,10 +14,48 @@ thread_local! {
     static CONFIG_HERE: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
 }
 
-/// Points this test thread's config file at `path`, so tests never touch a real one.
+/// Points this test thread's config file at `path`. A test that reads the file's path without
+/// it panics, so no test reaches the person's own key.
 #[cfg(test)]
 pub fn config_here(path: PathBuf) {
     CONFIG_HERE.set(Some(path));
+}
+
+/// Where the device key is kept.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Keys {
+    /// The config file: a live window.
+    File,
+    /// Nowhere: the demo, whose made-up data never reads, writes or deletes a key.
+    Nowhere,
+    /// The fixture's memory: a test.
+    #[cfg(test)]
+    Memory,
+}
+
+impl Keys {
+    /// Keeps `server` and its key.
+    pub fn save(self, server: &Server) -> Result<(), String> {
+        match self {
+            Keys::File => server.save(),
+            Keys::Nowhere => Ok(()),
+            #[cfg(test)]
+            Keys::Memory => {
+                super::fixture::keep_key(Some(server.clone()));
+                Ok(())
+            }
+        }
+    }
+
+    /// Forgets the kept key.
+    pub fn forget(self) {
+        match self {
+            Keys::File => Server::forget(),
+            Keys::Nowhere => {}
+            #[cfg(test)]
+            Keys::Memory => super::fixture::keep_key(None),
+        }
+    }
 }
 
 impl Server {
@@ -31,19 +70,21 @@ impl Server {
         (!file.key.is_empty()).then(|| Server { url: trim_url(&file.url), ..file })
     }
 
-    /// `$XDG_CONFIG_HOME/orbis-rune/config.json`, else under `~/.config`. A test's own file when
-    /// it set one ([`config_here`]).
+    /// `$XDG_CONFIG_HOME/orbis-rune/config.json`, else under `~/.config`. In a test, the file it
+    /// set ([`config_here`]); a test that set none panics here.
     pub fn config_path() -> PathBuf {
         #[cfg(test)]
-        if let Some(path) = CONFIG_HERE.with_borrow(Clone::clone) {
-            return path;
-        }
-        let base = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")));
-        base.unwrap_or_default().join("orbis-rune").join("config.json")
+        let path = CONFIG_HERE.with_borrow(Clone::clone).expect("a test reached the real key file: keep keys in the fixture, or call config_here first");
+        #[cfg(not(test))]
+        let path = {
+            let base = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")));
+            base.unwrap_or_default().join("orbis-rune").join("config.json")
+        };
+        path
     }
 
     /// Writes this server and key to the config file, readable by this user alone.
-    pub fn save(&self) -> Result<(), String> {
+    fn save(&self) -> Result<(), String> {
         let path = Self::config_path();
         let fail = |e: std::io::Error| format!("Couldn't save the key to {}: {e}", path.display());
         if let Some(dir) = path.parent() {
@@ -54,7 +95,7 @@ impl Server {
     }
 
     /// Forgets the saved key.
-    pub fn forget() {
+    fn forget() {
         let _ = std::fs::remove_file(Self::config_path());
     }
 }

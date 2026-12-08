@@ -14,20 +14,10 @@ use crate::{App, Screen};
 
 /// An open Playlist as a screen.
 pub static SCREEN: Def = Def {
-    title: |s, screen| match screen {
-        Screen::Playlist(id) => s.playlists.name(id).unwrap_or("Playlist").to_owned(),
-        _ => "Playlist".to_owned(),
-    },
-    view: |s, screen, f| match screen {
-        Screen::Playlist(id) => view::screen(s, id, f.look, f.layer),
-        _ => rune::el(),
-    },
+    title: |s, id| s.playlists.name(id).unwrap_or("Playlist").to_owned(),
+    view: |s, id, f| view::screen(s, id, f.look, f.layer),
     actions: |_, l| rune::row().child(screens::reload(l)),
-    enter: |s, screen| {
-        if let Screen::Playlist(id) = screen {
-            s.open_playlist(id);
-        }
-    },
+    enter: |s, id| s.open_playlist(id),
     bar: true,
     shortcut: None,
 };

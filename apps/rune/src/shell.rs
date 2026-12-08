@@ -25,7 +25,7 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     }
     let width = cx.layout_size("main").map(|[w, _]| w);
     let def = s.screen.def();
-    let screen = (def.view)(s, &s.screen, &mut Frame { look: &l, width, layer: &mut layer });
+    let screen = (def.view)(s, s.screen.id(), &mut Frame { look: &l, width, layer: &mut layer });
     let bar = if def.bar { playing::bar(s, &l) } else { None };
     let has_bar = bar.is_some();
     let main = col().key("main").w_full().h_full().min_h(0.0).child(col().w_full().grow(1.0).min_h(0.0).child(screen)).children(bar.map(|b| b.border_sides([1.0, 0.0, 0.0, 0.0], l.rule)));
@@ -57,7 +57,7 @@ fn toast(s: &App, l: &Look, bar: bool, layer: &mut Vec<El>) {
 /// ghost buttons with 16 pt icons, as OpenCode's session header.
 fn toolbar(s: &App, l: &Look) -> Toolbar {
     let def = s.screen.def();
-    let (title, trailing) = ((def.title)(s, &s.screen), (def.actions)(s, l));
+    let (title, trailing) = ((def.title)(s, s.screen.id()), (def.actions)(s, l));
     Toolbar::new().leading(text(title).key("screen-title").font(l.title).color(l.fg).truncate()).trailing(trailing)
 }
 

@@ -28,11 +28,12 @@ mod host;
 mod http;
 
 pub use calls::*;
+pub use config::Keys;
 #[cfg(test)]
 pub use config::config_here;
 pub use host::{os_release, system_zone};
 
-/// Where the app's work goes.
+/// Where the app's work goes, and where it keeps the device key ([`Service::keys`]).
 #[derive(Default)]
 pub enum Service {
     /// The live service: work runs on a thread and lands through the handle.
@@ -43,6 +44,18 @@ pub enum Service {
     /// A test's stand-in: work runs at once on the test's thread, and lands at [`settle`].
     #[cfg(test)]
     Fixture,
+}
+
+impl Service {
+    /// Where this service keeps the device key: the config file only for a live window.
+    pub fn keys(&self) -> Keys {
+        match self {
+            Service::Live(_) => Keys::File,
+            Service::Demo => Keys::Nowhere,
+            #[cfg(test)]
+            Service::Fixture => Keys::Memory,
+        }
+    }
 }
 
 #[cfg(test)]
