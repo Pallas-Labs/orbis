@@ -91,11 +91,11 @@ scripts/shots                                       # render every still in shot
 ORBIS_RUNE_UPDATE_GOLDENS=1 cargo test goldens       # rewrite goldens after a change you meant
 ```
 
-`apps/rune/src/goldens.rs` renders every scene into `apps/rune/goldens/<scene>.txt` and fails on any difference. The press tests in `apps/rune/src/tests.rs` drive the real view, answer the API from `api::fixture`, and check what the app sent and what it then shows. `bun run check` at the repo root runs `apps/rune/scripts/check` as this package's `test` task.
+`apps/rune/src/goldens.rs` renders every scene into `apps/rune/goldens/<scene>.txt`, and the light ones into `<scene>-light.txt`, and fails on any difference. The press tests in `apps/rune/src/tests/` drive the real view, answer the API from `api::fixture`, and check what the app sent and what it then shows. `bun run check` at the repo root runs `apps/rune/scripts/check` as this package's `test` task.
 
 ## Scenes
 
-Each still is `cargo run -- --snap shots/<scene>.png --scene <scene> --size 1180x780 --scale 1 --at 1.5`, on made-up data; `-light` stills add `--theme light`, and `library-hover` moves the pointer onto Night Ferry with a `--script`.
+`scripts/shots` renders each still: `--snap shots/<scene>.png --scene <scene> --size 1180x780 --scale 1 --at 1.5` on made-up data, 720 pt wide for a `-narrow` scene, and `--theme light` for a `-light` still. `scripts/check-scenes` fails when shots/ and goldens/ name different states.
 
 |  |  |
 | --- | --- |
@@ -122,3 +122,6 @@ Each still is `cargo run -- --snap shots/<scene>.png --scene <scene> --size 1180
 | ![sign-in-failed](shots/sign-in-failed.png) `sign-in-failed` | ![library-light](shots/library-light.png) `library-light` |
 | ![playing-light](shots/playing-light.png) `playing-light` | ![playlist-light](shots/playlist-light.png) `playlist-light` |
 | ![settings-light](shots/settings-light.png) `settings-light` | ![sign-in-light](shots/sign-in-light.png) `sign-in-light` |
+| ![library-no-match](shots/library-no-match.png) `library-no-match` | ![library-save-busy](shots/library-save-busy.png) `library-save-busy` |
+| ![playlist-rename](shots/playlist-rename.png) `playlist-rename` | ![playlist-collaborative](shots/playlist-collaborative.png) `playlist-collaborative` |
+| ![sidebar-hidden](shots/sidebar-hidden.png) `sidebar-hidden` | ![playing-narrow](shots/playing-narrow.png) `playing-narrow` |
