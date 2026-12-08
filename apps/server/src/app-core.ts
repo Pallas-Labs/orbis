@@ -1,14 +1,11 @@
-import { normalizeSourceUrl, youTubePlaylistId } from "@orbis/contracts";
+import { youTubePlaylistId } from "@orbis/contracts";
 import type {
   PlaylistImport,
   SavedSet,
   SetAnalysis,
   SharedSet,
 } from "@orbis/contracts";
-import type {
-  ChangeTopic,
-  SaveSetResultSchema,
-} from "@orbis/contracts/http-api";
+import type { ChangeTopic } from "@orbis/contracts/http-api";
 import {
   decodePlaybackDiagnosticsBatch,
   AdminKeyPayload,
@@ -47,10 +44,7 @@ import {
   Effect,
   Layer,
   Option,
-  PubSub,
-  Result,
   Schema,
-  Scope,
   Stream,
 } from "effect";
 import {
@@ -65,9 +59,7 @@ import { HttpApiBuilder } from "effect/http-api";
 import {
   addKey,
   addPerson,
-  AdminError,
   collectApprovalKey,
-  issueSignInCode,
   joinGroup,
   listDevices,
   listKeys,
@@ -87,14 +79,10 @@ import {
 } from "./apple-music.js";
 import { makeApprovalRequests } from "./approval-requests.js";
 import { makeAttemptLimiter } from "./attempt-limiter.js";
-import { Audio } from "./audio-service.js";
-import type { AudioFile } from "./audio-service.js";
 import { buildInfo } from "./build-info.js";
-import type { BuildInfo } from "./build-info.js";
 import { readCapped } from "./capped-read.js";
 import { ClientAddress } from "./client-address.js";
 import { insertBatches } from "./db/batches.js";
-import type { DatabaseStartupError } from "./db/database.js";
 import {
   listens,
   playlistEditors,
@@ -108,7 +96,6 @@ import {
   DownloadMoves,
   moveDownload,
 } from "./download-state.js";
-import type { ObservedMove } from "./download-state.js";
 import { asLibraryError, LibraryError } from "./errors.js";
 import type {
   AccessDecision,
@@ -126,7 +113,7 @@ import {
 } from "./identity.js";
 import { Library } from "./library.js";
 import { decodeListensCursor, encodeListensCursor } from "./listens-cursor.js";
-import type { LoggedRecord, LoggingOptions } from "./logging.js";
+import type { LoggedRecord } from "./logging.js";
 import {
   annotateForwardedRequest,
   annotateWideEvent,
@@ -136,28 +123,29 @@ import {
   makeRequestLogMiddleware,
   safeRequestPath,
   startRequestLog,
-  withWideEvent,
 } from "./logging.js";
-import type { MetadataError } from "./metadata-error.js";
 import { Metadata } from "./metadata.js";
-import type { EnrichedMetadata, PlaylistTrack } from "./metadata.js";
 import {
-  makePlaybackDiagnosticsRelay,
   readBoundedBody,
   PlaybackBodyLimitError,
+  makePlaybackDiagnosticsRelay,
 } from "./playback-diagnostics.js";
-import type { PlaybackDiagnosticsOptions } from "./playback-diagnostics.js";
-import {
-  PlaylistImporter,
-  playlistImportRefusal,
-} from "./playlist-importer.js";
-import type { PlaylistImporterOptions } from "./playlist-importer.js";
+import type { PlaylistImporter } from "./playlist-importer.js";
+import { playlistImportRefusal } from "./playlist-importer.js";
 import { PresenceJournal } from "./presence-journal.js";
 import { Presence } from "./presence.js";
-import type { PresenceOptions } from "./presence.js";
 import { QueueSignals } from "./queue-signals.js";
 import { Queue } from "./queue.js";
-import { readSetAnalysis, storeSetAnalysis } from "./set-analysis.js";
+import { makeRouteDeps } from "./routes/deps.js";
+import type { PortableAppOptions } from "./routes/deps.js";
+import {
+  ownDevices,
+  TOO_MANY_ATTEMPTS,
+  tooManyAttemptsFailure,
+  fromAdminError,
+  missingPlaylist,
+} from "./routes/support.js";
+import { readSetAnalysis } from "./set-analysis.js";
 import type { SetAnalysisOutcome } from "./set-analysis.js";
 import { loadArtwork } from "./share-image/artwork.js";
 import { renderShareImage } from "./share-image/render.js";
@@ -166,21 +154,11 @@ import { sharedSet } from "./share.js";
 import { expandShortLink } from "./short-link.js";
 import { checkStreamGrant, issueStreamGrant } from "./stream-grant-core.js";
 import type { StreamGrantVerdict } from "./stream-grant-core.js";
-import type { TitleReviserError } from "./title-reviser-error.js";
 import { TitleReviser } from "./title-reviser.js";
-import {
-  claimTracklist,
-  readTracklist,
-  runClaimedTracklist,
-} from "./tracklists.js";
-import type { TracklistClaim } from "./tracklists.js";
+import { readTracklist } from "./tracklists.js";
 import { trustOperation } from "./trust-storage.js";
 import { Versos } from "./versos.js";
-import {
-  listFilterablePeople,
-  resolveVisiblePerson,
-  resolveVisibleSet,
-} from "./visibility.js";
+import { listFilterablePeople, resolveVisiblePerson } from "./visibility.js";
 import { wallClockMillis } from "./wall-clock.js";
 
 interface RawFilters {
@@ -275,9 +253,6 @@ const forwardedResponse = (
   return response;
 };
 
-const ownDevices = (personId: string) => (viewerId: string) =>
-  Effect.succeed(viewerId === personId);
-
 const meBody = (person: PersonRecord) => ({
   autoDownload: person.autoDownload ?? true,
   host: person.id === HOST_PERSON_ID,
@@ -287,7 +262,6 @@ const meBody = (person: PersonRecord) => ({
 });
 
 const PRESENCE_WINDOW_MS = 30_000;
-const TOO_MANY_ATTEMPTS = "Too many invalid keys.";
 const tooManyAttempts = () =>
   Response.json({ message: TOO_MANY_ATTEMPTS }, { status: 429 });
 /** Sign-in payloads are a few short strings, so 16 KiB leaves ample room. */
@@ -316,8 +290,6 @@ const boundedBody = async (request: Request): Promise<Request | null> => {
     method: request.method,
   });
 };
-const tooManyAttemptsFailure = () =>
-  new LibraryError({ message: TOO_MANY_ATTEMPTS, statusCode: 429 });
 /**
  * Routes a new device calls before it has a key (ADR 0020). They run whatever
  * the Authorization header says, so a key cannot skip the failed-key limit.
@@ -391,11 +363,6 @@ const Filters = Schema.Struct({
 });
 const decodeFiltersEffect = Schema.decodeUnknownEffect(Filters);
 
-const logDetailsFailure = (set: SavedSet, reason: string) =>
-  Effect.logWarning("set details fill failed").pipe(
-    Effect.annotateLogs({ reason, set: set.id })
-  );
-
 /**
  * A failed library call is the one server-side failure the response status does not
  * explain on its own, so it is logged with the status the client receives. A rejected
@@ -425,15 +392,6 @@ const failureResponse = <E>(error: E) => {
   );
 };
 
-const fromAdminError = (cause: unknown) =>
-  new LibraryError({
-    message:
-      cause instanceof AdminError
-        ? cause.message
-        : "The trust store is unavailable.",
-    statusCode: cause instanceof AdminError ? cause.statusCode : 500,
-  });
-
 /** Approval Codes and secrets are credentials: no proxy or browser may keep them. */
 const uncached = <A>(body: A, status = 200) =>
   HttpServerResponse.jsonUnsafe(body, {
@@ -453,9 +411,6 @@ type ChangeFrame =
   | { readonly kind: "playlistImport"; readonly playlistImport: PlaylistImport }
   | null;
 
-const missingPlaylist = () =>
-  new LibraryError({ message: "Playlist not found.", statusCode: 404 });
-
 const withFailureResponse = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.match(effect.pipe(Effect.tapError(logLibraryFailure)), {
     onFailure: failureResponse,
@@ -473,47 +428,7 @@ const withOrigin = (response: Response): Response => {
   }
   return response;
 };
-export const createPortableApp = (options: {
-  audio: Layer.Layer<Audio, LibraryError, Library>;
-  audioResponse: (
-    file: AudioFile,
-    range: string | undefined,
-    setId: string,
-    personId: string,
-    grant: string | null
-  ) => HttpServerResponse.HttpServerResponse;
-  releaseAudio: (id: string) => Effect.Effect<void, LibraryError, Database>;
-  streamSecret: Buffer;
-  database: Layer.Layer<Database, DatabaseStartupError>;
-  trustPath?: string | undefined;
-  logging?: LoggingOptions;
-  playbackDiagnostics?: PlaybackDiagnosticsOptions;
-  recordKeyUse?: boolean;
-  metadata?: Layer.Layer<Metadata>;
-  /** How long after a Playback Position report a Person still counts as listening. */
-  presenceWindowMs?: number;
-  presence?: PresenceOptions & { journal?: Layer.Layer<PresenceJournal> };
-  playlistImports?: Pick<PlaylistImporterOptions, "heartbeat" | "retry">;
-  /**
-   * The path the public API answers under, such as `/api` behind the Worker, which strips
-   * it before the Group sees a request. A share page puts it in its absolute image address.
-   */
-  publicApiPath?: string;
-  /** The clock Sign-in Codes and Approval Requests expire by. Tests move it to prove expiry. */
-  signInCodeNow?: () => number;
-  /** How long a wait on an Approval Request stays open; 25 seconds by default. */
-  approvalWaitMs?: number;
-  /** How long an Approval Request lives; 2 minutes by default. A lane shortens it to show a new code. */
-  approvalLifetimeMs?: number | undefined;
-  /** Follows short links such as `on.soundcloud.com`. Tests pass a stub to stay offline. */
-  shortLinkFetch?: (url: string, signal: AbortSignal) => Promise<Response>;
-  titleReviser?: Layer.Layer<TitleReviser>;
-  versos?: Layer.Layer<Versos>;
-  /** Hears each Download move; a test records them as a trace of `SetDownload.tla`. */
-  observeDownloadMoves?: (move: ObservedMove) => void;
-  /** The build `GET /health` reports; the package version and an `unknown` commit by default. */
-  build?: BuildInfo;
-}) => {
+export const createPortableApp = (options: PortableAppOptions) => {
   configureLogging(options.logging);
   const build = options.build ?? buildInfo();
   const { trustPath } = options;
@@ -553,457 +468,60 @@ export const createPortableApp = (options: {
         analysis: SetAnalysis
       ) => Effect.Effect<SetAnalysisOutcome>)
     | null = null;
-  const seesPerson = (personId: string) => (viewerId: string) =>
-    Effect.sync(() => {
-      if (viewerId === personId) {
-        return true;
-      }
-      try {
-        resolveVisiblePerson(
-          readTrustRegistry(trustPath).store.people,
-          viewerId,
-          personId
-        );
-        return true;
-      } catch {
-        return false;
-      }
-    });
-  const personSummary = (id: string) => {
-    const { people } = readTrustRegistry(trustPath).store;
-    const person = people.find((candidate) => candidate.id === id);
-    return { id, username: person?.username ?? id };
-  };
-  const trustCall = <A>(action: (storePath: string) => A) =>
-    trustOperation(() => {
-      if (trustPath === undefined || trustPath === "") {
-        throw new AdminError(500, "The trust store is unavailable.");
-      }
-      return action(trustPath);
-    }).pipe(Effect.mapError(({ cause }) => fromAdminError(cause)));
-  const issueCodeFor = (personId: string) =>
-    Effect.map(
-      trustCall((storePath) =>
-        issueSignInCode(storePath, personId, signInCodeNow())
-      ),
-      (issued) => HttpServerResponse.jsonUnsafe(issued, { status: 201 })
-    );
-  // An unknown code or secret counts as a failed sign-in attempt, and the
-  // attempt that takes a client over the limit already answers 429.
-  const failedApproval = (client: string, message: string) =>
-    attempts.signInAttempt(client)
-      ? tooManyAttemptsFailure()
-      : new LibraryError({ message, statusCode: 404 });
   const routes = Layer.effectDiscard(
     Effect.gen(function* registerRoutes() {
-      const library = yield* Library;
-      const db = yield* Database;
-      const presence = yield* Presence;
-      presenceService = presence;
-      const audio = yield* Audio;
-      const metadata = yield* Metadata;
-      const titleReviser = yield* TitleReviser;
-      const versos = yield* Versos;
-      const scope = yield* Scope.Scope;
-      const signals = yield* QueueSignals;
-      // Every open `/events` stream reads this hub. A `changed` entry decides its own
-      // recipients when delivered; `access` makes each stream recheck its key.
-      const changes = yield* PubSub.unbounded<
-        | {
-            readonly kind: "changed";
-            readonly topic: ChangeTopic;
-            readonly reaches: (viewerId: string) => Effect.Effect<boolean>;
-          }
-        | {
-            readonly kind: "playlistImport";
-            readonly personId: string;
-            readonly playlistImport: PlaylistImport;
-          }
-        | { readonly kind: "access" }
-      >();
-      const announce = (
-        topic: ChangeTopic,
-        reaches: (viewerId: string) => Effect.Effect<boolean>
-      ) => PubSub.publish(changes, { kind: "changed", reaches, topic });
-      const recheckAccess = () => PubSub.publish(changes, { kind: "access" });
-      const readsSet = (setId: string) => (viewerId: string) =>
-        resolveVisibleSet({
-          id: setId,
-          people: readTrustRegistry(trustPath).store.people,
-          personId: viewerId,
-        }).pipe(
-          Effect.provideService(Database, db),
-          Effect.as(true),
-          Effect.orElseSucceed(() => false)
-        );
-      recordAnalysis = (setId, analysis) =>
-        storeSetAnalysis(setId, analysis).pipe(
-          Effect.provideService(Database, db),
-          Effect.tap((outcome) =>
-            outcome === "stored"
-              ? announce("set", readsSet(setId))
-              : Effect.void
-          ),
-          Effect.orDie
-        );
-      const announceForCaller = Effect.fn("App.announceForCaller")(
-        function* announceCallerChange(
-          topic: ChangeTopic,
-          reaches: (
-            personId: string
-          ) => (viewerId: string) => Effect.Effect<boolean>
-        ) {
-          const caller = yield* SetCaller;
-          yield* announce(topic, reaches(caller.person.id));
-        }
-      );
-      // A refresh reads the source again, since its description may have gained a tracklist
-      // after the save. A failed read keeps the stored description for Versos to scan again.
-      const rereadDescription = (claim: TracklistClaim) => {
-        const keepDescription = (reason: string) =>
-          Effect.logWarning("set details refresh failed").pipe(
-            Effect.annotateLogs({ reason, set: claim.id }),
-            Effect.as(claim.description)
-          );
-        return metadata.details({ source: claim.source, url: claim.url }).pipe(
-          Effect.tap((details) => library.recordDetails(claim.id, details)),
-          Effect.map((details) => details.description),
-          Effect.catchTags({
-            LibraryError: (error) => keepDescription(error.message),
-            MetadataError: (error) => keepDescription(error.reason),
-          })
-        );
-      };
-      const runningTracklists = new Set<string>();
-      const startTracklist = Effect.fn("SaveSet.startTracklist")(
-        (id: string, start: "first" | "retry" | "refresh" = "first") =>
-          Effect.gen(function* startSavedSetTracklist() {
-            if (runningTracklists.has(id)) {
-              return;
-            }
-            runningTracklists.add(id);
-            let handedOff = false;
-            yield* Effect.gen(function* launchTracklist() {
-              const claim = yield* claimTracklist(id, start !== "first").pipe(
-                Effect.provideService(Database, db)
-              );
-              if (!claim) {
-                return;
-              }
-              yield* runClaimedTracklist(
-                claim,
-                start === "refresh" ? rereadDescription(claim) : undefined
-              ).pipe(
-                Effect.interruptible,
-                Effect.provideService(Database, db),
-                Effect.provideService(Versos, versos),
-                withWideEvent({ job: "tracklist", set: id }, options.logging),
-                Effect.ensuring(
-                  Effect.sync(() => {
-                    runningTracklists.delete(id);
-                  })
-                ),
-                Effect.forkIn(scope, { startImmediately: true })
-              );
-              handedOff = true;
-            }).pipe(
-              Effect.uninterruptible,
-              Effect.ensuring(
-                Effect.sync(() => {
-                  if (!handedOff) {
-                    runningTracklists.delete(id);
-                  }
-                })
-              )
-            );
-          })
-      );
-      /** The Set's details state. A Tracklist run needs the details: Versos scans the description. */
-      const detailsState = Effect.fn("SaveSet.detailsState")(
-        function* readDetailsState(id: string) {
-          const [set] = yield* db
-            .select({ detailsState: setRows.detailsState })
-            .from(setRows)
-            .where(eq(setRows.id, id))
-            .limit(1);
-          return set?.detailsState;
-        }
-      );
-      const reviseTitle = Effect.fn("SaveSet.reviseTitle")((
-        set: SavedSet,
-        enriched: EnrichedMetadata
-      ) => {
-        const keepProviderTitle = (error: TitleReviserError) =>
-          Effect.logWarning("set title revision failed").pipe(
-            Effect.annotateLogs({ reason: error.reason, set: set.id }),
-            Effect.as(enriched)
-          );
-        return titleReviser
-          .revise({
-            creator: enriched.creator,
-            source: set.source,
-            title: enriched.title,
-          })
-          .pipe(
-            Effect.map((title) => ({ ...enriched, title })),
-            // A revision failure keeps the provider title: a bad rename must
-            // never fail enrichment, which already has a retry path.
-            Effect.catchTag("TitleReviserError", keepProviderTitle)
-          );
+      const deps = yield* makeRouteDeps({
+        approvalWaitMs,
+        approvals,
+        attempts,
+        build,
+        libraryOptions,
+        options,
+        presenceNow,
+        relayPlayback,
+        signInCodeNow,
+        streamSecret,
+        trustPath,
       });
-      const readDetails = (set: SavedSet) =>
-        metadata.details({ source: set.source, url: set.url }).pipe(
-          Effect.flatMap((details) => library.recordDetails(set.id, details)),
-          Effect.tap(() => startTracklist(set.id)),
-          Effect.catchTags({
-            LibraryError: (error) => logDetailsFailure(set, error.message),
-            MetadataError: (error) =>
-              error.reason === "not-configured"
-                ? Effect.void
-                : logDetailsFailure(set, error.reason).pipe(
-                    Effect.andThen(
-                      library.recordDetailsFailure(set.id).pipe(
-                        Effect.ignore({
-                          log: "Warn",
-                          message: "set details failure not recorded",
-                        })
-                      )
-                    )
-                  ),
-          }),
-          withWideEvent({ job: "set-details", set: set.id }, options.logging)
-        );
-      const runningDetails = new Set<string>();
-      // The slow yt-dlp read runs after the response, tied to the app so `dispose` stops it. A
-      // failure is logged and marks the Set's details failed; the save itself is unaffected.
-      // One read per Set at a time: a read while one runs starts nothing.
-      const fillDetails = Effect.fn("SaveSet.fillDetails")((set: SavedSet) =>
-        Effect.suspend(() => {
-          if (runningDetails.has(set.id)) {
-            return Effect.void;
-          }
-          runningDetails.add(set.id);
-          return readDetails(set).pipe(
-            Effect.interruptible,
-            Effect.ensuring(
-              Effect.sync(() => {
-                runningDetails.delete(set.id);
-              })
-            ),
-            Effect.forkIn(scope),
-            Effect.asVoid
-          );
-        }).pipe(Effect.uninterruptible)
-      );
-      // A pending Tracklist with no run finding it is stalled: a restart stopped its run or its
-      // details read, or the worker that claimed it died. Every client shows a pending Tracklist
-      // as being found and offers no retry, so a read starts the stalled step again: the run when
-      // the details are read, else the details read, which starts the run or fails the Tracklist.
-      // The claim and the in-memory guards keep each to one, and failed details or a failed run
-      // leave the Tracklist failed, which a read does not restart.
-      const resumeTracklist = Effect.fn("SaveSet.resumeTracklist")(
-        function* resumeStalledTracklist(set: SavedSet) {
-          if (
-            set.tracklistState !== "pending" ||
-            // An Apple Music Tracklist is the album's songs, never a Versos answer.
-            set.source === "apple-music" ||
-            !versos.configured ||
-            runningTracklists.has(set.id)
-          ) {
-            return;
-          }
-          const details = yield* detailsState(set.id);
-          if (details === "filled") {
-            yield* startTracklist(set.id);
-          } else if (details === "pending") {
-            yield* fillDetails(set);
-          }
-        }
-      );
-      // Stores provider metadata, then reads details unless the yt-dlp fallback already did.
-      const recordMetadata = (
-        set: SavedSet,
-        personal: typeof Library.Service,
-        enriched: EnrichedMetadata
-      ) =>
-        library.recordEnrichment(set.id, enriched).pipe(
-          Effect.tap(() => {
-            if (enriched.songs) {
-              return Effect.void;
-            }
-            return enriched.extras ? startTracklist(set.id) : fillDetails(set);
-          }),
-          Effect.flatMap(() => personal.find(set.id))
-        );
-      // Enrichment failure is swallowed so the save still succeeds, so it is the
-      // one outcome a client cannot see. The log records which set and which reason.
-      const enrichSavedSet = Effect.fn("SaveSet.enrich")((
-        set: SavedSet,
-        personal: typeof Library.Service,
-        read: Effect.Effect<EnrichedMetadata, MetadataError> = metadata.enrich({
-          source: set.source,
-          url: set.url,
-        })
-      ) => {
-        const onMetadataFailure = (error: MetadataError) =>
-          Effect.logWarning("set metadata enrichment failed").pipe(
-            Effect.annotateLogs({ reason: error.reason, set: set.id }),
-            Effect.andThen(library.recordEnrichmentFailure(set.id)),
-            // yt-dlp and Versos cannot read Apple Music; a retry reads the album again.
-            Effect.tap(() =>
-              set.source === "apple-music" ? Effect.void : fillDetails(set)
-            ),
-            Effect.flatMap(() => personal.find(set.id))
-          );
-        return read.pipe(
-          // Apple names its albums cleanly; there is no upload title to tidy.
-          Effect.flatMap((enriched) =>
-            set.source === "apple-music"
-              ? Effect.succeed(enriched)
-              : reviseTitle(set, enriched)
-          ),
-          Effect.flatMap((enriched) => recordMetadata(set, personal, enriched)),
-          Effect.catchTag("MetadataError", onMetadataFailure)
-        );
-      });
-      // The one read that can refuse a save (ADR 0021): an album missing from the US catalog
-      // makes no Set, so a link no Set holds yet is read before the Set exists.
-      const readAlbumBeforeSave = Effect.fn("SaveSet.readAlbum")(
-        function* readAlbumBeforeSave(input: string) {
-          const link = Option.getOrUndefined(
-            Option.liftThrowable(normalizeSourceUrl)(input)
-          );
-          if (link?.source !== "apple-music") {
-            return null;
-          }
-          const [existing] = yield* db
-            .select({ id: setRows.id })
-            .from(setRows)
-            .where(eq(setRows.url, link.url))
-            .limit(1);
-          if (existing) {
-            return null;
-          }
-          const read = yield* Effect.result(metadata.enrich(link));
-          if (Result.isFailure(read) && read.failure.reason === "not-found") {
-            return yield* Effect.fail(
-              new LibraryError({
-                message: read.failure.message,
-                statusCode: 400,
-              })
-            );
-          }
-          // The read's own failure waits until the Set exists, so the caller
-          // turns this Result into an Effect that enrichSavedSet replays.
-          return read;
-        }
-      );
-      const autoDownloadSaved = Effect.fn("AutoDownload.onSave")(
-        function* autoDownloadSaved(saved: SavedSet, person: PersonRecord) {
-          const result = (
-            autoDownloadResult: (typeof SaveSetResultSchema.Type)["autoDownloadResult"],
-            set?: SavedSet
-          ) => ({ ...(set ?? saved), autoDownloadResult });
-          if (saved.source === "apple-music") {
-            return result("unavailable");
-          }
-          if (person.autoDownload === false) {
-            return result("disabled");
-          }
-          if (saved.downloadState === "ready") {
-            return result("ready");
-          }
-          if (
-            saved.downloadState === "queued" ||
-            saved.downloadState === "downloading"
-          ) {
-            return result("inProgress");
-          }
-          if (!audio.isConfigured) {
-            return result("unavailable");
-          }
-          return yield* audio.requestDownload(saved.id).pipe(
-            Effect.map(({ set, accepted }) =>
-              result(accepted ? "queued" : "inProgress", set)
-            ),
-            Effect.catchTag("LibraryError", (error) =>
-              error.statusCode === 429
-                ? Effect.succeed(result("queueFull"))
-                : Effect.fail(error)
-            )
-          );
-        }
-      );
-      // A request that reads a Person's Library builds that Person's service for itself.
-      const libraryOf = (personId: string, settings?: typeof libraryOptions) =>
-        Library.forPerson(personId, settings).pipe(
-          Effect.provideService(Database, db)
-        );
-      const withLibraryOf =
-        (personId: string, settings?: typeof libraryOptions) =>
-        <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-          Effect.flatMap(libraryOf(personId, settings), (personal) =>
-            Effect.provideService(effect, Library, personal)
-          );
-      // Titles skip revision here: it is one model call per track.
-      const importTrack = Effect.fn("PlaylistImport.saveTrack")(
-        function* importTrack(personId: string, track: PlaylistTrack) {
-          const person = readTrustRegistry(trustPath).store.people.find(
-            (candidate) => candidate.id === personId && !candidate.removed
-          );
-          if (!person) {
-            return yield* Effect.fail(
-              new LibraryError({
-                message: "The Person who started this import was removed.",
-                statusCode: 404,
-              })
-            );
-          }
-          const personal = yield* Library;
-          const saved = yield* personal
-            .save({ tags: [], title: "", url: track.url })
-            .pipe(
-              Effect.catchIf(
-                (error) => error.statusCode === 409,
-                () => personal.findByUrl(track.url)
-              )
-            );
-          const known =
-            saved.titleEditedByUser || saved.metadataState === "enriched";
-          return yield* autoDownloadSaved(
-            known
-              ? saved
-              : yield* recordMetadata(saved, personal, track.metadata),
-            person
-          );
-        },
-        (effect, personId) =>
-          effect.pipe(
-            withLibraryOf(personId, libraryOptions),
-            asLibraryError("Could not save a track of the playlist.")
-          )
-      );
-      const importer = Context.get(
-        yield* Layer.buildWithScope(
-          PlaylistImporter.layer({
-            ...options.playlistImports,
-            publish: (personId, playlistImport) =>
-              PubSub.publish(changes, {
-                kind: "playlistImport",
-                personId,
-                playlistImport,
-              }).pipe(
-                Effect.andThen(announce("library", ownDevices(personId))),
-                Effect.andThen(announce("playlist", seesPerson(personId))),
-                Effect.asVoid
-              ),
-            saveTrack: importTrack,
-          }),
-          scope
-        ),
-        PlaylistImporter
-      );
-      importerService = importer;
+      ({
+        importer: importerService,
+        presence: presenceService,
+        recordAnalysis,
+      } = deps);
+      const {
+        announce,
+        announceForCaller,
+        audio,
+        autoDownloadSaved,
+        changes,
+        clearRevokedPresence,
+        db,
+        detailsState,
+        editablePlaylistOwner,
+        enrichSavedSet,
+        failedApproval,
+        fillDetails,
+        importer,
+        issueCodeFor,
+        library,
+        libraryOf,
+        metadata,
+        mutuallyVisibleFriend,
+        personSummary,
+        presence,
+        presenceFor,
+        readAlbumBeforeSave,
+        readsSet,
+        recheckAccess,
+        resumeTracklist,
+        scope,
+        seesPerson,
+        signals,
+        startTracklist,
+        trustCall,
+        visibleFriend,
+        withLibraryOf,
+      } = deps;
       const setGroup = HttpApiBuilder.group(OrbisApi, "sets", (handlers) =>
         handlers
           .handleRaw("requestDownload", ({ params }) =>
@@ -1280,36 +798,6 @@ export const createPortableApp = (options: {
             )
           )
       );
-      const visibleFriend = Effect.fn("App.visibleFriend")(
-        function* resolveFriend(id: string) {
-          const caller = yield* SetCaller;
-          const { people } = readTrustRegistry(trustPath).store;
-          return yield* Effect.try({
-            catch: (error) =>
-              error instanceof LibraryError
-                ? error
-                : new LibraryError({
-                    message: "Could not read People.",
-                    statusCode: 500,
-                  }),
-            try: () => resolveVisiblePerson(people, caller.person.id, id),
-          });
-        }
-      );
-      const mutuallyVisibleFriend = Effect.fn("App.mutuallyVisibleFriend")(
-        function* resolveMutualVisibility(id: string) {
-          const caller = yield* SetCaller;
-          const target = yield* visibleFriend(id);
-          const { people } = readTrustRegistry(trustPath).store;
-          yield* Effect.try({
-            catch: (error) =>
-              error instanceof LibraryError ? error : missingPlaylist(),
-            try: () =>
-              resolveVisiblePerson(people, target.id, caller.person.id),
-          });
-          return target;
-        }
-      );
       const ownedPlaylist = Effect.fn("App.ownedPlaylist")(
         function* findOwnedPlaylist(id: string, personId: string) {
           const [row] = yield* db
@@ -1338,46 +826,6 @@ export const createPortableApp = (options: {
             collaborative: playlist.collaborative,
             editorIds: editors.map((row) => row.editorId),
           };
-        }
-      );
-      const editablePlaylistOwner = Effect.fn("App.editablePlaylistOwner")(
-        function* resolveEditablePlaylist(id: string, personId: string) {
-          const [owned] = yield* db
-            .select({ id: playlists.id })
-            .from(playlists)
-            .where(and(eq(playlists.id, id), eq(playlists.creatorId, personId)))
-            .limit(1);
-          if (owned) {
-            return personId;
-          }
-          const [editor] = yield* db
-            .select({ creatorId: playlistEditors.creatorId })
-            .from(playlistEditors)
-            .where(
-              and(
-                eq(playlistEditors.playlistId, id),
-                eq(playlistEditors.editorId, personId)
-              )
-            )
-            .limit(1);
-          if (!editor) {
-            return yield* Effect.fail(missingPlaylist());
-          }
-          yield* mutuallyVisibleFriend(editor.creatorId);
-          const [playlist] = yield* db
-            .select({ collaborative: playlists.collaborative })
-            .from(playlists)
-            .where(
-              and(
-                eq(playlists.id, id),
-                eq(playlists.creatorId, editor.creatorId)
-              )
-            )
-            .limit(1);
-          if (playlist?.collaborative !== true) {
-            return yield* Effect.fail(missingPlaylist());
-          }
-          return editor.creatorId;
         }
       );
       const playlistGroup = HttpApiBuilder.group(
@@ -1956,46 +1404,6 @@ export const createPortableApp = (options: {
               )
             )
       );
-      const presenceFor = Effect.fn("App.presenceFor")(function* readPresence(
-        viewerId: string
-      ) {
-        const { people } = readTrustRegistry(trustPath).store;
-        const now = presenceNow();
-        const found = [];
-        for (const person of people) {
-          const target = Option.getOrUndefined(
-            Option.liftThrowable(resolveVisiblePerson)(
-              people,
-              viewerId,
-              person.id
-            )
-          );
-          if (target === undefined) {
-            continue;
-          }
-          const setId = yield* presence
-            .currentSetFor(target.id, now)
-            .pipe(Effect.orElseSucceed(() => null));
-          if (setId === null) {
-            continue;
-          }
-          const [set] = yield* Effect.gen(function* hydratePresence() {
-            const personal = yield* Library;
-            return yield* personal.byIds([setId]);
-          }).pipe(
-            withLibraryOf(target.id),
-            Effect.orElseSucceed(() => [])
-          );
-          if (set) {
-            found.push({
-              personId: target.id,
-              set,
-              username: target.username,
-            });
-          }
-        }
-        return found;
-      });
       const peopleGroup = HttpApiBuilder.group(OrbisApi, "people", (handlers) =>
         handlers
           .handle("me", () =>
@@ -2208,17 +1616,6 @@ export const createPortableApp = (options: {
             )
           )
       );
-      const requireHost = Effect.gen(function* verifyHost() {
-        const caller = yield* SetCaller;
-        if (caller.keyId === null || caller.person.id !== HOST_PERSON_ID) {
-          return yield* new LibraryError({
-            message: "Only the Host can do this.",
-            statusCode: 403,
-          });
-        }
-      });
-      const adminCall = <A>(action: (storePath: string) => A) =>
-        Effect.andThen(requireHost, trustCall(action));
       // Devices act for the Person behind a key. A stream grant has no key, so
       // it is refused.
       const deviceCall = Effect.fn("App.deviceCall")(
@@ -2271,17 +1668,6 @@ export const createPortableApp = (options: {
           return HttpServerResponse.jsonUnsafe(found);
         }
       );
-      // The key is already gone, so a failed clear is logged: the next settle sweeps the
-      // rows and the lease bounds how long the stale Presence can show.
-      const clearRevokedPresence = (keyId: string) =>
-        presence.revokeKey(keyId).pipe(
-          Effect.catchTag("LibraryError", (failure) =>
-            Effect.logWarning("revoked key presence not cleared").pipe(
-              Effect.annotateLogs({ cause: failure.message })
-            )
-          ),
-          Effect.andThen(recheckAccess())
-        );
       const devicesGroup = HttpApiBuilder.group(
         OrbisApi,
         "devices",
@@ -2314,6 +1700,17 @@ export const createPortableApp = (options: {
               withFailureResponse(approverCall(approvals.approve))
             )
       );
+      const requireHost = Effect.gen(function* verifyHost() {
+        const caller = yield* SetCaller;
+        if (caller.keyId === null || caller.person.id !== HOST_PERSON_ID) {
+          return yield* new LibraryError({
+            message: "Only the Host can do this.",
+            statusCode: 403,
+          });
+        }
+      });
+      const adminCall = <A>(action: (storePath: string) => A) =>
+        Effect.andThen(requireHost, trustCall(action));
       const adminGroup = HttpApiBuilder.group(OrbisApi, "admin", (handlers) =>
         handlers
           .handleRaw("people", () =>
