@@ -6,9 +6,9 @@
       "issue": "PAL-2295",
       "owner": "Parth",
       "purpose": "The web Set page and player bar in the iPhone Set page v2 design, with an About This Set dialog.",
-      "state": "off",
-      "onAt": null,
-      "removeBy": null
+      "state": "on",
+      "onAt": "2026-11-29",
+      "removeBy": "2026-12-06"
     }
   ],
   "retired": [
