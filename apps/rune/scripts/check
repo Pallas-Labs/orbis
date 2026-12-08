@@ -15,6 +15,7 @@ step() {
   fi
 }
 step format cargo fmt --check
+step pins scripts/check-pins
 step shape python3 -I scripts/code-shape.py
 step clippy cargo clippy --all-targets --quiet -- -D warnings
 step test cargo test --quiet
