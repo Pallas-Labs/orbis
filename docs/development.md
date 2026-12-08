@@ -7,7 +7,7 @@ Source ownership, local setup, and verification.
 | Task | Start here |
 | --- | --- |
 | Routes, request shapes, and derived clients | [`packages/contracts/src/http-api.ts`](../packages/contracts/src/http-api.ts) |
-| Shared HTTP handlers | [`apps/server/src/app-core.ts`](../apps/server/src/app-core.ts) |
+| Shared HTTP handlers | [`apps/server/src/routes/`](../apps/server/src/routes/), one module per API group, joined in [`app-core.ts`](../apps/server/src/app-core.ts) |
 | Disposable SQLite API dependencies | [`apps/server/src/app.ts`](../apps/server/src/app.ts) and [`scripts/fixture.ts`](../scripts/fixture.ts) |
 | Production Cloudflare Group | [`apps/api/src/group.ts`](../apps/api/src/group.ts) and [API README](../apps/api/README.md) |
 | Vanta audio-node startup and protocol | [`apps/server/src/node.ts`](../apps/server/src/node.ts), [`audio-node.ts`](../apps/server/src/audio-node.ts), the `node:http` listener in [`node-listener.ts`](../apps/server/src/node-listener.ts), and [operation guide](../deploy/orbis-server/README.md) |

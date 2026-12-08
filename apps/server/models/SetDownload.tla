@@ -83,7 +83,7 @@ Cancel ==
   /\ state' = "none"
   /\ UNCHANGED <<stored, worker, kept, releaseDue, removing, booting, linked, restarts>>
 
-\* DownloadMoves.drop: the Host removes the Person who asked (app-core.ts).
+\* DownloadMoves.drop: the Host removes the Person who asked (routes/admin.ts).
 Drop ==
   /\ Free
   /\ state \in {"queued", "downloading"}

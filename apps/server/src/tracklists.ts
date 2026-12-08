@@ -32,7 +32,7 @@ const pollSchedule = Schedule.exponential("250 millis").pipe(
  * - Lost: a run id older than this lease. Its worker died before it wrote a result.
  *
  * `claimTracklist` takes a waiting or lost Tracklist and refuses a running one. Reading a pending
- * Tracklist claims it (`resumeTracklist` in `app-core.ts`), so waiting and lost end by themselves.
+ * Tracklist claims it (`resumeTracklist` in `routes/save-set.ts`), so waiting and lost end by themselves.
  */
 const RUN_LEASE_MS = 5 * 60_000;
 
