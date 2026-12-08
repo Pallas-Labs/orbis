@@ -6,9 +6,7 @@ import {
   AdminPersonPayload,
   CollaborationPayload,
   ImportPlaylistPayload,
-  JoinPayload,
   MAX_FRIEND_LISTENS,
-  RedeemSignInCodePayload,
   SaveSetPayload,
   OrbisApi,
   PlaylistMembersPayload,
@@ -19,14 +17,12 @@ import {
   SetCaller,
   SetPlaylistsPayload,
   SocialFiltersPayload,
-  StartApprovalRequestPayload,
   TagsPayload,
   UpdateTitlePayload,
   UpdateMePayload,
-  WaitApprovalRequestPayload,
 } from "@orbis/contracts/http-api";
 import { and, asc, desc, eq, lt, or, sql } from "drizzle-orm";
-import { Context, Deferred, Effect, Layer, Option, Schema } from "effect";
+import { Context, Effect, Layer, Option, Schema } from "effect";
 import {
   Headers,
   HttpRouter,
@@ -39,14 +35,11 @@ import { HttpApiBuilder } from "effect/http-api";
 import {
   addKey,
   addPerson,
-  collectApprovalKey,
-  joinGroup,
   listKeys,
   listPeople,
   closeJoining,
   newPasscode,
   readPasscode,
-  redeemSignInCode,
   removePerson,
   revokeKey,
 } from "./admin.js";
@@ -117,12 +110,12 @@ import { devicesGroup } from "./routes/devices.js";
 import { eventsGroup } from "./routes/events.js";
 import { presenceGroup } from "./routes/presence.js";
 import { queueGroup } from "./routes/queue.js";
+import { signInGroup } from "./routes/sign-in.js";
 import {
   ownDevices,
   TOO_MANY_ATTEMPTS,
   logLibraryFailure,
   failureResponse,
-  fromAdminError,
   missingPlaylist,
   withFailureResponse,
 } from "./routes/support.js";
@@ -320,19 +313,11 @@ const refusalFor = (
   APPROVER_ROUTES.has(routePath(request.url))
     ? { message: "Sign in to approve a device.", statusCode: 401 }
     : decision;
-const EXPIRED_APPROVAL = "That sign-in request expired. Start again.";
-const expiredApproval = () =>
-  new LibraryError({ message: EXPIRED_APPROVAL, statusCode: 404 });
 /** An Orbis Link's routes, which anyone may read without a key (ADR 0023). */
 const SHARE_ROUTE = /^\/share\/sets\/[^/]+(?:\/page|\/image\.png)?$/u;
 const isShareRoute = (request: Request): boolean =>
   (request.method === "GET" || request.method === "HEAD") &&
   SHARE_ROUTE.test(routePath(request.url));
-const invalidSignInCode = () =>
-  new LibraryError({
-    message: "That code is not valid. Get a new one.",
-    statusCode: 404,
-  });
 const Tags = TagsPayload.fields.tags;
 const Filters = Schema.Struct({
   creatorId: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(100))),
@@ -344,13 +329,6 @@ const Filters = Schema.Struct({
   tags: Tags,
 });
 const decodeFiltersEffect = Schema.decodeUnknownEffect(Filters);
-
-/** Approval Codes and secrets are credentials: no proxy or browser may keep them. */
-const uncached = <A>(body: A, status = 200) =>
-  HttpServerResponse.jsonUnsafe(body, {
-    headers: { "cache-control": "no-store" },
-    status,
-  });
 
 const trustUnavailable = () =>
   new LibraryError({
@@ -439,7 +417,6 @@ export const createPortableApp = (options: PortableAppOptions) => {
         detailsState,
         editablePlaylistOwner,
         enrichSavedSet,
-        failedApproval,
         fillDetails,
         importer,
         issueCodeFor,
@@ -1549,85 +1526,6 @@ export const createPortableApp = (options: PortableAppOptions) => {
             withFailureResponse(adminCall(closeJoining))
           )
       );
-      const signInGroup = HttpApiBuilder.group(OrbisApi, "signIn", (handlers) =>
-        handlers
-          .handleRaw("redeem", () =>
-            withFailureResponse(
-              Effect.gen(function* redeemCode() {
-                const input = yield* HttpServerRequest.schemaBodyJson(
-                  RedeemSignInCodePayload
-                );
-                const signedIn = yield* trustCall((storePath) =>
-                  redeemSignInCode(storePath, input, signInCodeNow())
-                );
-                if (signedIn === null) {
-                  return yield* invalidSignInCode();
-                }
-                return HttpServerResponse.jsonUnsafe(signedIn);
-              })
-            )
-          )
-          .handleRaw("join", () =>
-            withFailureResponse(
-              Effect.gen(function* joinWithPasscode() {
-                const input =
-                  yield* HttpServerRequest.schemaBodyJson(JoinPayload);
-                const joined = yield* trustCall((storePath) =>
-                  joinGroup(storePath, input)
-                );
-                return HttpServerResponse.jsonUnsafe(joined, { status: 201 });
-              })
-            )
-          )
-          .handleRaw("startRequest", () =>
-            withFailureResponse(
-              Effect.gen(function* startApprovalRequest() {
-                const input = yield* HttpServerRequest.schemaBodyJson(
-                  StartApprovalRequestPayload
-                );
-                const client = yield* ClientAddress;
-                const started = yield* Effect.try({
-                  catch: fromAdminError,
-                  try: () => approvals.start(input, client),
-                });
-                return uncached(started, 201);
-              })
-            )
-          )
-          .handleRaw("waitRequest", () =>
-            withFailureResponse(
-              Effect.gen(function* waitForApproval() {
-                const { secret } = yield* HttpServerRequest.schemaBodyJson(
-                  WaitApprovalRequestPayload
-                );
-                const watched = approvals.watch(secret);
-                if (watched === null) {
-                  return yield* failedApproval(
-                    yield* ClientAddress,
-                    EXPIRED_APPROVAL
-                  );
-                }
-                yield* Deferred.await(watched.approved).pipe(
-                  Effect.timeoutOption(Math.min(approvalWaitMs, watched.msLeft))
-                );
-                const outcome = approvals.collect(secret);
-                if (outcome === null) {
-                  return yield* expiredApproval();
-                }
-                if (outcome.status === "pending") {
-                  return uncached({ status: "pending" });
-                }
-                const signedIn = yield* trustCall((storePath) =>
-                  collectApprovalKey(storePath, outcome.personId, outcome.label)
-                );
-                if (signedIn === null) {
-                  return yield* expiredApproval();
-                }
-                return uncached({ status: "approved", ...signedIn });
-              })
-            )
-          )
-      );
       const diagnosticsGroup = HttpApiBuilder.group(
         OrbisApi,
         "diagnostics",
@@ -1839,7 +1737,7 @@ export const createPortableApp = (options: PortableAppOptions) => {
           Layer.provide(systemGroup(deps)),
           Layer.provide(shareGroup),
           Layer.provide(diagnosticsGroup),
-          Layer.provide(signInGroup),
+          Layer.provide(signInGroup(deps)),
           Layer.provide(eventsGroup(deps)),
           Layer.provide(presenceGroup(deps)),
           Layer.provide(peopleGroup),
