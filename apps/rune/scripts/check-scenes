@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Checks that shots/ and goldens/ name the same states: every golden has its still and every
+# still its golden. The golden test already fails a scene with no golden. Re-render stills with
+# scripts/shots. Usage: scripts/check-scenes
+set -euo pipefail
+cd "$(dirname "$0")/.."
+diff <(cd goldens && ls *.txt | sed 's/\.txt$//' | sort) <(cd shots && ls *.png | sed 's/\.png$//' | sort) \
+  || { echo "shots/ (right) and goldens/ (left) differ; run scripts/shots" >&2; exit 1; }

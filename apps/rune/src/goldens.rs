@@ -6,12 +6,16 @@
 //!
 //! The press tests, which drive the same view, are in `tests.rs`.
 
+// The goldens read and write goldens/.
+#![allow(clippy::disallowed_types, clippy::disallowed_methods)]
+
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use rune::{Env, Runtime};
 
 use crate::App;
+use crate::demo::{SCENES, Scene};
 
 /// The window size scenes and tests draw at.
 pub const SIZE: (f32, f32) = (1180.0, 780.0);
@@ -24,17 +28,27 @@ fn checkout() -> PathBuf {
 
 /// A runtime on the real view, poll and keys.
 pub fn runtime(s: App) -> Runtime<App> {
-    let mut rt = Runtime::new(s, crate::shell::view, SIZE, Env::new(true, 1.0));
+    runtime_in(s, SIZE, true)
+}
+
+fn runtime_in(s: App, size: (f32, f32), dark: bool) -> Runtime<App> {
+    let mut rt = Runtime::new(s, crate::shell::view, size, Env::new(dark, 1.0));
     rt.poll = Some(crate::poll);
     rt.on_key = Some(crate::on_key);
     rt
 }
 
-/// The scene's elements, settled, one line each.
-fn tree(apply: fn(&mut App)) -> String {
+/// The scene's elements, settled, one line each. A test runtime doesn't run
+/// `rune::scene_hover`, so a scene with a hover moves the pointer itself.
+fn tree(scene: &Scene, dark: bool) -> String {
     let mut s = crate::demo_app();
-    apply(&mut s);
-    let mut rt = runtime(s);
+    (scene.apply)(&mut s);
+    let mut rt = runtime_in(s, scene.size, dark);
+    if let Some(key) = scene.hover {
+        rt.frame(0.0);
+        let (x, y) = rt.find(key).expect("the hovered element shows");
+        rt.pointer_move(x, y);
+    }
     for _ in 0..3 {
         rt.frame(0.5);
     }
@@ -52,6 +66,13 @@ fn tree(apply: fn(&mut App)) -> String {
     out
 }
 
+/// Every scene dark, and the [`Scene::light`] ones light too, with whether each draws dark.
+fn variants() -> Vec<(&'static Scene, bool)> {
+    let dark = SCENES.iter().map(|x| (x, true));
+    let light = SCENES.iter().filter(|x| x.light).map(|x| (x, false));
+    dark.chain(light).collect()
+}
+
 #[test]
 fn every_scene_draws_as_its_golden() {
     crate::clock::freeze_here();
@@ -60,17 +81,19 @@ fn every_scene_draws_as_its_golden() {
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::create_dir_all(&actual).unwrap();
     let mut differ = Vec::new();
-    for (name, apply) in crate::demo::SCENES {
-        let got = tree(*apply);
+    let mut names = Vec::new();
+    for (scene, dark) in variants() {
+        let name = if dark { scene.name.to_owned() } else { format!("{}-light", scene.name) };
+        let got = tree(scene, dark);
         let path = folder.join(format!("{name}.txt"));
         if update {
             std::fs::write(&path, &got).unwrap();
         } else if std::fs::read_to_string(&path).unwrap_or_default() != got {
             std::fs::write(actual.join(format!("{name}.txt")), &got).unwrap();
-            differ.push(*name);
+            differ.push(name.clone());
         }
+        names.push(format!("{name}.txt"));
     }
-    let names: Vec<String> = crate::demo::SCENES.iter().map(|(n, _)| format!("{n}.txt")).collect();
     let stale: Vec<String> = std::fs::read_dir(&folder).unwrap().filter_map(|e| e.ok()?.file_name().into_string().ok()).filter(|f| !names.contains(f)).collect();
     assert!(stale.is_empty(), "goldens/ holds files for no scene: {stale:?}");
     assert!(

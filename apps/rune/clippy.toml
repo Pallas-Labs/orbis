@@ -1,2 +1,42 @@
 # Views take what they draw, and a few take eight or nine things; past nine, pass a struct.
 too-many-arguments-threshold = 9
+
+# The one door: only src/api/ touches files, processes, sockets and the network, and only
+# clock::now reads the wall clock, so every headless run is frozen. src/api/mod.rs,
+# src/tests/mod.rs and src/goldens.rs allow these lints at their top, and clock.rs on `now`
+# alone; scripts/check-rules.py checks that no other file allows them. src/api/ allows the whole
+# methods lint, so the clock rule doesn't reach into it.
+disallowed-types = [
+  { path = "std::fs::File", reason = "files go through src/api/ (the one door)" },
+  { path = "std::fs::OpenOptions", reason = "files go through src/api/ (the one door)" },
+  { path = "std::process::Command", reason = "processes go through src/api/ (the one door)" },
+  { path = "std::os::unix::net::UnixStream", reason = "sockets go through src/api/ (the one door)" },
+  { path = "std::net::TcpStream", reason = "the network goes through src/api/ (the one door)" },
+  { path = "ureq::Agent", reason = "the network goes through src/api/ (the one door)" },
+  { path = "ureq::AgentBuilder", reason = "the network goes through src/api/ (the one door)" },
+]
+disallowed-methods = [
+  { path = "std::fs::read", reason = "files go through src/api/ (the one door)" },
+  { path = "std::fs::read_to_string", reason = "files go through src/api/ (the one door)" },
+  { path = "std::fs::read_dir", reason = "files go through src/api/ (the one door)" },
+  { path = "std::fs::read_link", reason = "files go through src/api/ (the one door)" },
+  { path = "std::fs::metadata", reason = "files go through src/api/ (the one door)" },
+  { path = "std::fs::write", reason = "files go through src/api/ (the one door)" },
+  { path = "std::fs::create_dir_all", reason = "files go through src/api/ (the one door)" },
+  { path = "std::fs::rename", reason = "files go through src/api/ (the one door)" },
+  { path = "std::fs::hard_link", reason = "files go through src/api/ (the one door)" },
+  { path = "std::fs::copy", reason = "files go through src/api/ (the one door)" },
+  { path = "std::fs::remove_file", reason = "files go through src/api/ (the one door)" },
+  { path = "std::fs::remove_dir_all", reason = "files go through src/api/ (the one door)" },
+  { path = "ureq::builder", reason = "the network goes through src/api/ (the one door)" },
+  { path = "ureq::agent", reason = "the network goes through src/api/ (the one door)" },
+  { path = "ureq::request", reason = "the network goes through src/api/ (the one door)" },
+  { path = "ureq::request_url", reason = "the network goes through src/api/ (the one door)" },
+  { path = "ureq::get", reason = "the network goes through src/api/ (the one door)" },
+  { path = "ureq::head", reason = "the network goes through src/api/ (the one door)" },
+  { path = "ureq::patch", reason = "the network goes through src/api/ (the one door)" },
+  { path = "ureq::post", reason = "the network goes through src/api/ (the one door)" },
+  { path = "ureq::put", reason = "the network goes through src/api/ (the one door)" },
+  { path = "ureq::delete", reason = "the network goes through src/api/ (the one door)" },
+  { path = "std::time::SystemTime::now", reason = "read the time through clock::now, which headless runs freeze" },
+]

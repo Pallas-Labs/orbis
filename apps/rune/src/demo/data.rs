@@ -89,6 +89,12 @@ pub fn morning(library: &[Set]) -> PlaylistDetail {
     PlaylistDetail { id: "p-morning".to_owned(), name: "Morning".to_owned(), creator: person("u-me", "avery"), role: Role::Creator, sets }
 }
 
+/// Road Trip, a Collaborative Playlist mira made and the Person edits.
+pub fn road_trip(library: &[Set]) -> PlaylistDetail {
+    let sets = ["s-low-tide", "s-dunes"].iter().filter_map(|id| library.iter().find(|x| x.id == *id).cloned()).collect();
+    PlaylistDetail { id: "p-road".to_owned(), name: "Road Trip".to_owned(), creator: person("u-mira", "mira"), role: Role::Editor, sets }
+}
+
 pub fn me() -> Me {
     Me { id: "u-me".to_owned(), username: "avery".to_owned(), auto_download: true, social: true, host: false }
 }

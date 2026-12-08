@@ -8,6 +8,9 @@
 //! the app sent, so a test covers a press, the call it makes and what the person then sees. The
 //! live event stream is [`events`], one thread for a signed-in window.
 
+// The one door: clippy.toml keeps files, processes, sockets and the network to this module.
+#![allow(clippy::disallowed_types, clippy::disallowed_methods)]
+
 use std::cell::RefCell;
 
 use rune::AppHandle;

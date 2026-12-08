@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# The gate: what passes before a push to main. One line per step; on a failure, the end of its
-# output, and exit 1. Usage: scripts/check
+# The gate: format, Rune pins, code shape, the app's rules, shots/goldens agreement, clippy (which
+# builds every target), and every test and golden. One line per step; on a failure, the end of its
+# output, and exit 1. CI runs it through `bun run check` (this package's `test` task). Usage: scripts/check
 set -uo pipefail
 cd "$(dirname "$0")/.."
 step() {
@@ -17,5 +18,7 @@ step() {
 step format cargo fmt --check
 step pins scripts/check-pins
 step shape python3 -I scripts/code-shape.py
+step rules python3 -I scripts/check-rules.py
+step scenes scripts/check-scenes
 step clippy cargo clippy --all-targets --quiet -- -D warnings
 step test cargo test --quiet

@@ -1,22 +1,34 @@
 # AGENTS.md
 
-The Orbis desktop client in Rune, for Parth on his Linux desktop. It talks to the Orbis API (`packages/contracts/src/http-api.ts`) with a device key, follows its live events, and plays Retained Audio through mpv. `README.md` describes every feature, its scenes and its commands; read the section for the part you change. Rune patterns live in the `rune-app` skill.
+The Orbis desktop client in Rune, for Parth's Linux desktop. It talks to the Orbis API (`packages/contracts/src/http-api.ts`) with a device key, follows its live events, and plays Retained Audio through mpv. `README.md` describes each feature and its scenes; read the section for the part you change. Rune patterns are in the `rune-app` skill; domain words (Set, Cue, Presence) are in `/GLOSSARY.md`.
 
 ## Boundaries
 
-- Parth's Library, queue and key are off limits: his key lives in `~/.config/orbis-rune/config.json`. Never press Play, change a Playlist or sign out in a window on his account; that changes his real queue and what the Group sees. The app goes online only on a plain launch or `--native`; every `--scene` and `--snap` renders made-up data on a frozen clock, and nothing from his account goes in `apps/rune/shots/`.
-- For a live window, run `apps/rune/scripts/stand-in` and point the app at it with a scratch `XDG_CONFIG_HOME`. Its audio is silence, so nothing sounds in the room. Open one window at a time and close it when done.
-- The server's rules (queue order, Finishes, Playback Position) belong to the server. The app's optimistic changes in `Queue::activate` and `Queue::advance` copy ADR 0001 and give way to what Orbis sends back.
+- Parth's Library, queue and key are his: the key lives in `~/.config/orbis-rune/config.json`. Work on made-up data. The app goes online only on a plain launch or `--native`; every `--scene` and `--snap` renders made-up data on a frozen clock, and only that goes in `shots/`, goldens and commits.
+- For a live window, run `scripts/stand-in` and point the app at it with a scratch `XDG_CONFIG_HOME`. Its audio is silence. Open one window at a time and close it when done.
+- The server owns the rules (queue order, Finishes, Playback Position). `Queue::activate` and `Queue::advance` copy ADR 0001 and give way to what Orbis sends back.
 
-## Shape of the code
+## The gate
 
-- `apps/rune/src/api.rs` is the one door: every call goes through `request`, which answers from `api::fixture` in tests. `apps/rune/src/audio.rs` is the only code that starts a process.
-- One module per feature in `apps/rune/src`: `library/`, `playlists/`, `queue.rs`, `playing/` (with `presence.rs`) and `account/` (sign-in and Settings), each with its state and logic in `mod.rs` and its views beside it. `rows.rs` is the Set row and its menu, shared by every list; `dialogs.rs` holds every dialog; `shell.rs` draws the window; `main.rs` holds `App`, `Screen`, the keys and the live events.
-- `artwork.rs` fetches Artwork as rows come into view and keeps at most 160 pictures; `diagnostics.rs` keeps the playback report and delivers it.
-- `playing::State::generation` counts each Set started. Every landing and player event checks it, so a late answer for an old Set changes nothing.
+`scripts/check` is the one command: format, Rune pins, code shape (700 lines a file), the rules in `scripts/check-rules.py`, shots/goldens agreement, clippy with no warnings, and every test and golden. It exits 1 on any failure. The commit hook and CI run it through `bun run check`. While you work, run `cargo test <filter>`.
 
-## Working here
+## Where things live
 
-1. Work in your own worktree; cargo keeps its target folder in `apps/rune/target`.
-2. While you work, run `cargo test <filter>`. Before you commit, run `apps/rune/scripts/check`; the commit hook runs it again through `bun run check`.
-3. Render every scene your change shows (`--snap out.png --scene <name> --at 1.5`) and read each image. Rewrite goldens only for a change you meant, and commit them with it. Re-render `apps/rune/shots/` when a scene's look changes.
+- `src/main.rs`: `App` (one field per feature), the live events, `poll`, the keys and `main`.
+- `src/screens.rs`: `Screen` and its `Def`. Each feature holds its screen's `Def` as `SCREEN` (title, view, toolbar actions, `enter`, player bar, shortcut). To add a screen: a variant, one line in `Screen::def`, and the feature's `SCREEN`.
+- Features, each with its state and logic in `mod.rs` and its views beside it: `library/`, `playlists/`, `queue.rs`, `playing/` (`finish.rs` is a Set's end, `report.rs` the playback report), `presence.rs`, `account/` (sign-in and Settings).
+- Shared: `sets.rs` keeps the Set copies in step; `rows.rs` is the Set row and its menu; `dialogs.rs` hosts the one open dialog; `shell.rs` draws the window.
+- `src/api/` is the one door. Every call goes through `App::spawn(work, land)`, which binds `App.server` to the work and answers from `api::fixture` in tests. `api/audio.rs` starts mpv, `api/config.rs` keeps the key file, and `api/host.rs` reads the kernel release and time zone.
+- `src/demo/` holds the made-up data and every scene; each scene is one `demo::Scene` (name, what it does, light, window size, hover), which `src/goldens.rs` turns into `goldens/<name>.txt` (and `<name>-light.txt` for a light one) and `scripts/shots` reads through `--scene-table`; `src/tests/` holds the press tests.
+
+## Changing the app
+
+1. Add or change a scene in `src/demo/mod.rs` for each state you show. Every screen, dialog and menu state has one.
+2. Make the change. Keep I/O behind `src/api/` and time behind `clock::now`: clippy checks both (`disallowed-types` and `disallowed-methods` in `clippy.toml`), and `scripts/check-rules.py` checks that only `src/api/`, `clock::now` and the tests allow those lints. `src/api/` allows both, so clippy doesn't check the clock rule there. Keep state in its feature, and work out of views: `scripts/check-rules.py` checks for globals and for a view that spawns work or arms a timer.
+3. Render each scene you changed (`cargo run -- --snap out.png --scene <name> --at 1.5`) and read every image.
+4. For a change you meant, run `ORBIS_RUNE_UPDATE_GOLDENS=1 cargo test goldens` and read `git diff goldens/`. A refactor rewrites no golden. Then run `scripts/shots` and commit the stills with the change.
+5. Done when `scripts/check` passes and the golden diff holds only the change you meant.
+
+## Bumping Rune
+
+Set the new rev on `rune`, `rune-kit` and all nine `[patch.crates-io]` entries in `Cargo.toml`, copying the patch list from Rune's root `Cargo.toml` at that rev. Copy Rune's `scripts/check_rune_pins.py` over this app's copy. Then `cargo check` (no `Patch ... was not used`), `scripts/check-pins`, fix compile breaks from Rune's `CHANGELOG.md`, rewrite goldens and tie each changed hunk to a changelog entry, and run `scripts/shots`.

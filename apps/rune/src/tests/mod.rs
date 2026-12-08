@@ -2,6 +2,9 @@
 //! fixture, and checks what the app sent and what it then shows. One file per area; the helpers
 //! they share are here.
 
+// Tests make scratch files and run this test binary as a child.
+#![allow(clippy::disallowed_types, clippy::disallowed_methods)]
+
 mod account;
 mod library;
 mod playback;
