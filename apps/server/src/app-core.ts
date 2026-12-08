@@ -10,7 +10,6 @@ import {
   decodePlaybackDiagnosticsBatch,
   AdminKeyPayload,
   AdminPersonPayload,
-  ApprovalCodePayload,
   CollaborationPayload,
   ImportPlaylistPayload,
   JoinPayload,
@@ -61,7 +60,6 @@ import {
   addPerson,
   collectApprovalKey,
   joinGroup,
-  listDevices,
   listKeys,
   listPeople,
   closeJoining,
@@ -69,7 +67,6 @@ import {
   readPasscode,
   redeemSignInCode,
   removePerson,
-  revokeDevice,
   revokeKey,
 } from "./admin.js";
 import { appleMusicDownloadRefused } from "./apple-music.js";
@@ -135,10 +132,10 @@ import { Queue } from "./queue.js";
 import { appleMusicGroup } from "./routes/apple-music.js";
 import { makeRouteDeps } from "./routes/deps.js";
 import type { PortableAppOptions } from "./routes/deps.js";
+import { devicesGroup } from "./routes/devices.js";
 import {
   ownDevices,
   TOO_MANY_ATTEMPTS,
-  tooManyAttemptsFailure,
   logLibraryFailure,
   failureResponse,
   fromAdminError,
@@ -1538,90 +1535,6 @@ export const createPortableApp = (options: PortableAppOptions) => {
             )
           )
       );
-      // Devices act for the Person behind a key. A stream grant has no key, so
-      // it is refused.
-      const deviceCall = Effect.fn("App.deviceCall")(
-        function* authorizedDeviceAction<A>(
-          action: (storePath: string, personId: string, keyId: string) => A
-        ) {
-          const caller = yield* SetCaller;
-          const { keyId } = caller;
-          if (keyId === null) {
-            return yield* new LibraryError({
-              message: "Sign in with a device key.",
-              statusCode: 403,
-            });
-          }
-          return yield* trustCall((storePath) =>
-            action(storePath, caller.person.id, keyId)
-          );
-        }
-      );
-      // Only a signed-in device approves, and a client or Group over the
-      // failed-attempt limit is refused before the lookup, so it cannot learn
-      // that a guess was right.
-      const approverCall = Effect.fn("App.approverCall")(
-        function* approverAction(
-          action: (
-            code: string,
-            personId: string
-          ) => ReturnType<typeof approvals.find>
-        ) {
-          const caller = yield* SetCaller;
-          if (caller.keyId === null) {
-            return yield* new LibraryError({
-              message: "Sign in with a device key.",
-              statusCode: 403,
-            });
-          }
-          const client = yield* ClientAddress;
-          if (attempts.refusing(client)) {
-            return yield* tooManyAttemptsFailure();
-          }
-          const input =
-            yield* HttpServerRequest.schemaBodyJson(ApprovalCodePayload);
-          const found = action(input.code, caller.person.id);
-          if (found === null) {
-            return yield* failedApproval(
-              client,
-              "No device is waiting with that code."
-            );
-          }
-          return HttpServerResponse.jsonUnsafe(found);
-        }
-      );
-      const devicesGroup = HttpApiBuilder.group(
-        OrbisApi,
-        "devices",
-        (handlers) =>
-          handlers
-            .handleRaw("list", () =>
-              withFailureResponse(
-                Effect.map(deviceCall(listDevices), (devices) => ({ devices }))
-              )
-            )
-            .handleRaw("revoke", ({ params }) =>
-              withFailureResponse(
-                deviceCall((storePath, personId, keyId) =>
-                  revokeDevice(storePath, personId, keyId, params.id)
-                ).pipe(Effect.tap(() => clearRevokedPresence(params.id)))
-              )
-            )
-            .handleRaw("signInCode", () =>
-              withFailureResponse(
-                Effect.gen(function* issueOwnSignInCode() {
-                  const { person } = yield* SetCaller;
-                  return yield* issueCodeFor(person.id);
-                })
-              )
-            )
-            .handleRaw("findSignInRequest", () =>
-              withFailureResponse(approverCall(approvals.find))
-            )
-            .handleRaw("approveSignInRequest", () =>
-              withFailureResponse(approverCall(approvals.approve))
-            )
-      );
       const requireHost = Effect.gen(function* verifyHost() {
         const caller = yield* SetCaller;
         if (caller.keyId === null || caller.person.id !== HOST_PERSON_ID) {
@@ -2199,7 +2112,7 @@ export const createPortableApp = (options: PortableAppOptions) => {
           Layer.provide(presenceGroup),
           Layer.provide(peopleGroup),
           Layer.provide(adminGroup),
-          Layer.provide(devicesGroup),
+          Layer.provide(devicesGroup(deps)),
           Layer.provide(
             Layer.succeed(SetAccess, {
               bearer: (effect) =>
