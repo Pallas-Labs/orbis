@@ -5,10 +5,8 @@
 
 mod view;
 
-use rune::TextEdit;
-
 use crate::api;
-use crate::dialogs::Dialog;
+use crate::dialogs::{Dialog, focused};
 use crate::load::Load;
 use crate::model::{Download, Playlist, PlaylistDetail, Role};
 use crate::screens::{self, Def};
@@ -252,12 +250,4 @@ impl App {
             },
         );
     }
-}
-
-/// A field holding `text`, focused, with all of it chosen.
-pub fn focused(text: &str) -> TextEdit {
-    let mut edit = TextEdit::new(text);
-    edit.anchor = 0;
-    edit.focused = true;
-    edit
 }

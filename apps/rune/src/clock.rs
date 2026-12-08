@@ -32,7 +32,6 @@ pub fn freeze_here() {
 }
 
 /// Seconds since 1970, UTC.
-#[allow(dead_code)] // Remove once the app shows a time.
 pub fn now() -> f64 {
     let frozen = FROZEN_HERE.get().or_else(|| FROZEN.get().copied());
     frozen.unwrap_or_else(|| SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64()))

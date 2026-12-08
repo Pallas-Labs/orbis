@@ -12,9 +12,9 @@ use rune::TextEdit;
 
 use crate::api::{self, Failure, MeChange, Server};
 use crate::dialogs::Dialog;
+use crate::dialogs::focused;
 use crate::load::Load;
 use crate::model::{Approval, ApprovalWait, Device, Me, SignInCode, SignedIn};
-use crate::playlists::focused;
 use crate::screens::{self, Def};
 use crate::{App, Screen};
 

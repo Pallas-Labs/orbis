@@ -12,9 +12,9 @@ use rune::{TextEdit, row};
 use crate::App;
 use crate::api::{self, Placement};
 use crate::dialogs::Dialog;
+use crate::dialogs::focused;
 use crate::load::Load;
 use crate::model::{Download, Set};
-use crate::playlists::focused;
 use crate::screens::{self, Def, Screen};
 use crate::theme;
 

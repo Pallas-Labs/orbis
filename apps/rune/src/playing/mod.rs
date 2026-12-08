@@ -8,10 +8,11 @@
 //! A live app streams through mpv ([`crate::audio`]). Headless renders, the demo and tests make
 //! no sound; their place moves on Rune's clock in [`poll`].
 //!
-//! Every change of state tells Presence ([`presence`]) and goes in the playback report
+//! Every change of state tells Presence ([`crate::presence`]) and goes in the playback report
 //! ([`crate::diagnostics`]).
 
-pub mod presence;
+mod finish;
+mod report;
 mod select;
 mod view;
 mod writes;
@@ -19,7 +20,7 @@ mod writes;
 use std::time::Duration;
 
 use rune::Tx;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::App;
 use crate::api::{self, Service};
@@ -28,7 +29,7 @@ use crate::load::Load;
 use crate::model::{Set, Tracklist};
 use crate::screens::{self, Def, Screen};
 
-pub use presence::new_id;
+pub use crate::presence::new_id;
 pub use view::{bar, screen};
 
 /// Now Playing as a screen. It shows no player bar: it is the player.
@@ -181,45 +182,6 @@ impl State {
         }
     }
 
-    /// The player's state now, for the playback report: numbers, fixed words and the Set's id.
-    pub fn snapshot(&self) -> Value {
-        let state = match self.status {
-            Status::Idle => "idle",
-            Status::Loading => "loading",
-            Status::Playing => "playing",
-            Status::Paused => "paused",
-            Status::Failed(_) => "failed",
-        };
-        let item = match (&self.status, &self.player) {
-            (Status::Failed(_), _) => "failed",
-            (Status::Idle, _) => "none",
-            (Status::Loading, _) => "unknown",
-            _ => "ready",
-        };
-        let mut snapshot = json!({
-            "actualTime": self.position, "displayedTime": self.position, "duration": self.duration,
-            "bufferEmpty": false, "bufferFull": false, "bufferRanges": [],
-            "itemState": item, "likelyToKeepUp": self.status == Status::Playing, "pendingSeek": null,
-            "playbackGeneration": self.generation, "rate": if self.status == Status::Playing { 1.0 } else { 0.0 },
-            "seekID": self.seeks, "seekInFlight": false, "sessionReady": true, "state": state,
-            "waitingReason": if self.status == Status::Loading { "other" } else { "none" },
-        });
-        if let Some(set) = &self.set {
-            snapshot["setId"] = json!(set.id);
-        }
-        snapshot
-    }
-
-    fn snapshot_state(&self, status: &Status) -> &'static str {
-        match status {
-            Status::Idle => "idle",
-            Status::Loading => "loading",
-            Status::Playing => "playing",
-            Status::Paused => "paused",
-            Status::Failed(_) => "failed",
-        }
-    }
-
     /// Stops the sound and forgets the Set.
     fn stop(&mut self) {
         self.player = Player::None;
@@ -228,27 +190,6 @@ impl State {
 }
 
 impl App {
-    /// Finds a Set the app has shown: in the Library, the queue, the open Playlist, or what
-    /// someone in the Group is listening to.
-    pub fn find_set(&self, id: &str) -> Option<Set> {
-        let library = self.library.sets.data.iter().flatten();
-        let queue = self.queue.items.data.iter().flat_map(|q| q.entries.iter());
-        let playlist = self.playlists.open.data.iter().flat_map(|p| p.sets.iter());
-        let group = self.presence.listening.iter().map(|p| &p.set);
-        library.chain(queue).chain(playlist).chain(group).find(|x| x.id == id).cloned()
-    }
-
-    /// Puts what Orbis sent back for a Set wherever the app shows that Set.
-    pub fn replace_set(&mut self, set: &Set) {
-        let library = self.library.sets.data.iter_mut().flatten();
-        let queue = self.queue.items.data.iter_mut().flat_map(|q| q.entries.iter_mut());
-        let playlist = self.playlists.open.data.iter_mut().flat_map(|p| p.sets.iter_mut());
-        for x in library.chain(queue).chain(playlist).filter(|x| x.id == set.id) {
-            *x = set.clone();
-        }
-        self.playing.resume_at(&set.id, set.playback_position_seconds);
-    }
-
     /// Shows `set` in the player without playing it: the queue's active Set when the app opens.
     /// Its Tracklist loads, so Now Playing has it before Play.
     pub fn show_set(&mut self, set: Set) {
@@ -265,24 +206,6 @@ impl App {
         p.set = Some(set);
         let generation = p.generation;
         self.load_tracklist(id, generation);
-    }
-
-    /// Puts the Library's fresh Sets into the queue's and the open Playlist's copies, and the
-    /// loaded Set's resume point.
-    pub fn refresh_copies(&mut self) {
-        let Some(sets) = &self.library.sets.data else { return };
-        let fresh: std::collections::HashMap<&str, &Set> = sets.iter().map(|x| (x.id.as_str(), x)).collect();
-        let queue = self.queue.items.data.iter_mut().flat_map(|q| q.entries.iter_mut());
-        let playlist = self.playlists.open.data.iter_mut().flat_map(|p| p.sets.iter_mut());
-        for x in queue.chain(playlist) {
-            if let Some(new) = fresh.get(x.id.as_str()) {
-                *x = (*new).clone();
-            }
-        }
-        let loaded = self.playing.set.as_ref().and_then(|x| fresh.get(x.id.as_str())).map(|new| (new.id.clone(), new.playback_position_seconds));
-        if let Some((id, seconds)) = loaded {
-            self.playing.resume_at(&id, seconds);
-        }
     }
 
     /// Loads the Tracklist of the Set of `generation`. While Orbis is still identifying it, asks
@@ -315,18 +238,6 @@ impl App {
         self.playing.activated = true;
     }
 
-    /// Records `event` in the playback report with the player's state now.
-    fn report(&mut self, event: Value) {
-        let snapshot = self.playing.snapshot();
-        self.record_playback(event, snapshot);
-    }
-
-    /// Records a command.
-    pub fn command(&mut self, kind: &str, origin: Origin, target: Option<f64>) {
-        let origin = if origin == Origin::App { "app" } else { "internalOperation" };
-        self.report(json!({ "command": { "_0": { "kind": kind, "origin": origin, "target": target } } }));
-    }
-
     /// Moves the player to `to`, and tells Presence and the report.
     fn set_status(&mut self, to: Status) {
         let from = std::mem::replace(&mut self.playing.status, to.clone());
@@ -339,16 +250,15 @@ impl App {
                 if let Some(id) = self.playing.set.as_ref().map(|x| x.id.clone()) {
                     self.presence_ensure(&id);
                 }
-                self.presence_act(presence::Kind::Play);
+                self.presence_act(crate::presence::Kind::Play);
                 // Orbis counts the next step from this save's time, not from the pause or the start.
                 self.mark_place();
             }
-            Status::Paused => self.presence_act(presence::Kind::Pause),
-            Status::Idle | Status::Failed(_) => self.presence_act(presence::Kind::Stop),
+            Status::Paused => self.presence_act(crate::presence::Kind::Pause),
+            Status::Idle | Status::Failed(_) => self.presence_act(crate::presence::Kind::Stop),
             Status::Loading => {}
         }
-        let word = |s: &Status| self.playing.snapshot_state(s);
-        let event = json!({ "state": { "_0": { "from": word(&from), "to": word(&to) } } });
+        let event = json!({ "state": { "_0": { "from": report::word(&from), "to": report::word(&to) } } });
         self.report(event);
         if let Status::Failed(_) = to {
             self.report(json!({ "error": { "_0": { "domain": "other", "code": 0 } } }));
@@ -631,98 +541,6 @@ impl App {
         p.saved = p.position;
         let seconds = p.position;
         self.write(Write::Save(id, seconds));
-    }
-
-    /// The Set played out: it leaves the queue and the next one plays at once (ADR 0001). Orbis
-    /// resets the Set's place and names the next too; when it names another, that one plays.
-    fn finish(&mut self) {
-        let Some(id) = self.playing.set.as_ref().map(|x| x.id.clone()) else { return };
-        // The last place goes before the reset to 0, so the last step counts.
-        self.save_place();
-        self.playing.position = 0.0;
-        self.playing.saved = 0.0;
-        let next = self.queue.items.data.as_mut().and_then(|q| q.advance(&id));
-        // A Set the person starts before Orbis answers wins: an answer for an older generation
-        // changes nothing, queue included. The event stream brings the queue back in step.
-        let generation = self.start(next);
-        // A Set whose activation is still out isn't active on Orbis yet, and Orbis ignores the
-        // completion of a Set that isn't: hold it until the activation answers.
-        if self.playing.activating.as_deref() == Some(id.as_str()) {
-            self.playing.held = Some((id, generation));
-            return;
-        }
-        self.complete(id, generation);
-    }
-
-    /// Whether `asked`'s activation answered with a completion held for it: that completion goes
-    /// out now, and the activation's answer is out of date.
-    fn release_completion(&mut self, asked: &str) -> bool {
-        if self.playing.activating.as_deref() == Some(asked) {
-            self.playing.activating = None;
-        }
-        let Some((id, generation)) = self.playing.held.take_if(|(id, _)| id == asked) else { return false };
-        self.complete(id, generation);
-        true
-    }
-
-    /// Tells Orbis `id` played out, and follows what it names next.
-    fn complete(&mut self, id: String, generation: u64) {
-        self.write(Write::Complete(id, generation));
-    }
-
-    /// Sends the completion, with the place reset first. A completion that got no answer, a 429
-    /// or a 5xx goes again after each of [`COMPLETION_WAITS`], as the web player's does: Orbis
-    /// counts it once, by whether the Set is still active, so a repeat is safe. The write lane
-    /// stays held through the waits, so no later write overtakes it.
-    fn send_completion(&mut self, id: String, generation: u64) {
-        let reset = id.clone();
-        self.spawn(
-            move || (api::save_position(&reset, 0.0), api::complete(&reset)),
-            move |s, (reset, got)| {
-                // The Set starts over next time, wherever the app shows it.
-                if let Ok(set) = reset {
-                    s.replace_set(&set);
-                }
-                s.complete_tried(id, generation, got, 0);
-            },
-        );
-    }
-
-    /// What try `tried` (from 0) of a completion met: done, or wait and send it again.
-    fn complete_tried(&mut self, id: String, generation: u64, got: Result<crate::model::Queue, api::Failure>, tried: usize) {
-        let outlast = matches!(&got, Err(f) if writes::may_outlast(f));
-        if let Some(wait) = COMPLETION_WAITS.get(tried).filter(|_| outlast && self.playing.generation == generation) {
-            let session = self.session;
-            self.after(*wait, move |s| {
-                if s.session != session {
-                    return;
-                }
-                s.spawn(move || (api::complete(&id), id), move |s, (got, id)| s.complete_tried(id, generation, got, tried + 1));
-            });
-            return;
-        }
-        self.playing.writing = false;
-        self.completed(got.map_err(String::from), generation);
-        self.next_write();
-    }
-
-    /// What Orbis answered a completion: the queue, and the Set it names next.
-    fn completed(&mut self, got: Result<crate::model::Queue, String>, generation: u64) {
-        let s = self;
-        match got {
-            Ok(_) if s.playing.generation != generation => {}
-            Ok(queue) => {
-                let active = queue.active().cloned();
-                s.queue.items.land(Ok(queue));
-                if active.as_ref().map(|a| &a.id) != s.playing.set.as_ref().map(|p| &p.id) {
-                    s.start(active);
-                } else {
-                    s.presence_retry();
-                }
-                s.playing.activated = s.playing.set.is_some();
-            }
-            Err(why) => s.say(format!("Orbis didn't hear that the Set ended: {why}")),
-        }
     }
 
     /// The window closes: the sound stops with it. The place saved last stands, at most

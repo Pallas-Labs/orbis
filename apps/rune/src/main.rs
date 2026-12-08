@@ -22,9 +22,11 @@ mod load;
 mod model;
 mod playing;
 mod playlists;
+mod presence;
 mod queue;
 mod rows;
 mod screens;
+mod sets;
 mod shell;
 #[cfg(test)]
 mod tests;
@@ -53,7 +55,7 @@ pub struct App {
     pub playlists: playlists::State,
     pub queue: queue::State,
     pub playing: playing::State,
-    pub presence: playing::presence::State,
+    pub presence: presence::State,
     pub diagnostics: diagnostics::State,
     pub artwork: artwork::Artwork,
     /// The open dialog, and the Set or Playlist menu.

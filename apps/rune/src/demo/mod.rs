@@ -9,9 +9,9 @@ use rune::TextEdit;
 
 use crate::account::Method;
 use crate::dialogs::Dialog;
+use crate::dialogs::focused;
 use crate::model::{Approval, Download, Queue, SignInCode, Tracklist, TracklistState};
 use crate::playing::Status;
-use crate::playlists::focused;
 use crate::rows::{Place, SetMenu};
 use crate::{App, Screen};
 
