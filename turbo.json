@@ -40,10 +40,10 @@
     },
     "//#lint": {
       "dependsOn": ["@orbis/contracts#build", "@orbis/mcp#build"],
-      "outputs": []
+      "outputs": [".cache/lint/**"]
     },
     "//#lint:baseline": {
-      "dependsOn": ["@orbis/contracts#build", "@orbis/mcp#build"],
+      "dependsOn": ["//#lint"],
       "outputs": []
     },
     "//#lint:integrity": {

@@ -62,7 +62,7 @@ Authorization headers, cookies, request bodies, source links, stream grants, and
 
 Run `bun run check` for cached lint, the lint rule baseline, the lint integrity check, knip, formatting, the bounded-read ratchet, the prose budget, the fence's own tests, TypeScript, tests, Effect diagnostics, and React Doctor. Its `test` task also runs the Rune client's gate, `apps/rune/scripts/check` (rustfmt, clippy, tests and scene goldens), which needs rustup and, on Linux, the `libxkbcommon` and `wayland` development files. Turbo runs independent tasks in parallel, bounded by the available CPU count, and builds shared contracts before consumers. When those tasks pass, a second `turbo run e2e` runs the web journeys (`apps/web` `e2e`) alone: beside the other tasks, their servers and pages miss their time limits (PAL-2472). A failure in the first run skips the journeys. `bun run check:force` bypasses task-cache reads. `bun run fix` applies Ultracite fixes; it is never cached.
 
-React Doctor is the `doctor` task of `apps/web`: `bunx react-doctor@0.9.18 . --scope changed --base origin/main --blocking error`, the command, version and blocking level the `Code quality` workflow's React Doctor action ran for `apps/web`. It reports only the errors the checkout adds against `origin/main`, so `origin/main` must be fetched. The task is never cached, because its result depends on that ref.
+React Doctor is the `doctor` task of `apps/web`: `bunx react-doctor@0.9.18 . --scope changed --base origin/main --blocking error`. It reports only the errors the checkout adds against `origin/main`, so `origin/main` must be fetched. The task is never cached, because its result depends on that ref.
 
 Typechecks use separate incremental files so they do not race with builds.
 
@@ -78,17 +78,17 @@ The fence (PAL-1543) puts rat-stack's first five principles into the checks, so 
 - Type-aware lint. Oxlint runs with type information from tsrs and the `@effect/tsgo` `correctness` and `antipattern` presets, at error with `--deny-warnings`. `oxlint.config.ts` lists two ledgers that only shrink: Ultracite's type-aware rules that report today (PAL-1681), and Effect preset findings in older server files (PAL-1679).
 - Effect diagnostics. Each `typecheck` script runs tsrs, which `@effect/tsgo` patches. `tsconfig.base.json` sets `ignoreEffectWarningsInTscExitCode: false`, so an Effect warning fails the typecheck, and lists the unstable Effect modules Orbis uses in `allowedUnstableApis`.
 - Cherry-picked rules (PAL-2466, PAL-3243). `oxlint.config.ts` turns on, by name, the rules the factory runs from the plugins in [`lint-plugins/cherry-picked.mjs`](../lint-plugins/cherry-picked.mjs) (`eslint-plugin-ai-guard`, `@enfect/oxlint`, `oxlint-plugin-effect`, `@interfere/landmines` and the vendored [`lint-plugins/anti-slop-effect`](../lint-plugins/anti-slop-effect)), and five `effecttsgo` rules. Never a plugin's preset. [`scripts/cherry-picked-rules.test.mjs`](../scripts/cherry-picked-rules.test.mjs) lints one fixture per rule, in `lint-plugins/orbis/fixtures/cherry-picked` and `cherry-picked-typed`, and fails when a rule stops reporting a marked line. A new rule gets a fixture there.
-- Lint rule baseline. [`scripts/lint-rules.baseline.json`](../scripts/lint-rules.baseline.json) lists, for each rule that came in with hits, the files that held them; `oxlint.config.ts` turns the rule off in those files only. `bun run lint:baseline` ([`scripts/check-lint-baseline.mjs`](../scripts/check-lint-baseline.mjs)) fails a listed file with no hit left until `--update-baseline` drops it, so the list only shrinks. `--seed <rule>` lists a new rule's files, in the PR that turns it on.
+- Lint rule baseline. [`scripts/lint-rules.baseline.json`](../scripts/lint-rules.baseline.json) lists, for each rule that came in with hits, the files that held them; `oxlint.config.ts` turns the rule off in those files only. One Oxlint pass serves `lint` and the baseline (PAL-3413): `bun run lint` ([`scripts/check-lint-baseline.mjs`](../scripts/check-lint-baseline.mjs) `--lint`) lints with the list off, writes the report to `.cache/lint/report.json`, and fails each hit the list does not hold and each lint directive in a listed file that names its listed rule. `bun run lint:baseline`, which turbo runs after `lint`, reads that report and fails a listed file with no hit left until `--update-baseline` drops it, so the list only shrinks. `--seed <rule>` lists a new rule's files, in the PR that turns it on.
 - Lint integrity. `bun run lint:integrity` ([`scripts/check-lint-integrity.mjs`](../scripts/check-lint-integrity.mjs)) compares the branch with its merge base on `origin/main`. It fails a lint rule turned off, lowered or dropped, an added `ignorePatterns` entry, a removed JS plugin, a file added to the rule baseline for a rule that already ran, a task dropped from `check`, a check script removed from any `package.json`, a dropped `--deny-warnings`, an added `|| true` or `--passWithNoTests`, an added suppression with no ` -- <reason>`, and an added skipped test with no `// quarantine: PAL-N <why>` above it. A `Lint-weakened: <why>` trailer on a commit of the branch accepts its findings.
 - Prose budget. [`scripts/check-prose-budget.mjs`](../scripts/check-prose-budget.mjs) (`bun run prose-budget`, PAL-3343) fails when `AGENTS.md` or a tracked `.agents/skills/*/SKILL.md` grows past its byte count in [`scripts/prose-budget.baseline.json`](../scripts/prose-budget.baseline.json), has no budget, or falls more than 2,000 bytes under it. `--update-baseline` writes the current sizes and refuses while a file is over, so the budget only shrinks.
 - Knip. `bun run knip` fails an unused file, dependency, binary or unresolved import, as [`knip.jsonc`](../knip.jsonc) sets. Unused exports and types touch 28 files, so the check leaves them out until a later issue takes them.
 - Flags. `bun run flags:check` fails when `flags.json` is malformed or not canonical, a generated file is stale, or no code reads a declared flag. `orbis/no-flag-read-by-string` refuses a `getBooleanValue` call outside `flags.gen.ts`. See [Feature flags](#feature-flags).
 - [`scripts/fence.test.mjs`](../scripts/fence.test.mjs) (`bun run fence`) runs real Oxlint on `lint-plugins/orbis/fixtures`, plants unbounded reads, host details and hook bypasses, and type-checks a planted floating Effect, Effect warning and type error with tsrs.
-- Root script tests. `bun run test:scripts` (PAL-2438) runs the root `node --test` files: `scripts/smoke-cobalt.test.mjs`, `scripts/design-tokens.test.mjs`, `scripts/local-ci.test.mjs`, `scripts/cherry-picked-rules.test.mjs`, `scripts/check-lint-integrity.test.mjs` and `scripts/check-prose-budget.test.mjs`. The local CI test replaces `factory` with a stub through `FACTORY_CLI`, so it never waits on a real Mac lease.
+- Root script tests. `bun run test:scripts` (PAL-2438) runs the root `node --test` files: `scripts/smoke-cobalt.test.mjs`, `scripts/design-tokens.test.mjs`, `scripts/local-ci.test.mjs`, `scripts/cherry-picked-rules.test.mjs`, `scripts/check-lint-integrity.test.mjs`, `scripts/check-lint-baseline.test.mjs` and `scripts/check-prose-budget.test.mjs`. The local CI test replaces `factory` with a stub through `FACTORY_CLI`, so it never waits on a real Mac lease.
 
 ### Local CI
 
-Orbis runs no GitHub Actions of its own. The `Code quality` and `Release` workflows stay in `.github/workflows` but are disabled. GitHub's own Dependabot and CodeQL default setup run on GitHub-hosted runners; CodeQL scans each pull request and each push to `main`. CI is one local command on a clean checkout of the commit to check:
+Orbis runs no GitHub Actions of its own. GitHub's own Dependabot and CodeQL default setup run on GitHub-hosted runners; CodeQL scans each pull request and each push to `main`. CI is one local command on a clean checkout of the commit to check:
 
 ```sh
 bun run ci                  # Linux checks here, macOS checks on a leased Mac
@@ -96,7 +96,7 @@ bun run ci --mac-host mac   # pin the lease to a Mac host: cortex or mac
 bun run ci --no-status      # run the checks, post no status
 ```
 
-[`scripts/local-ci.mjs`](../scripts/local-ci.mjs) runs what the `Code quality` workflow ran:
+[`scripts/local-ci.mjs`](../scripts/local-ci.mjs) runs:
 
 - `bun install --frozen-lockfile`, Playwright's Chromium, and `bun run check`. The HTTP download tests need `ffprobe` on `PATH`.
 - React Doctor on `apps/web`, failing on an error that the commit adds against `origin/main` (`--base` changes the ref).
@@ -299,7 +299,7 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
-The `Release` workflow is disabled, so create the GitHub Release yourself. Check that the tag is on `main`, then build the notes from the merged pull requests:
+Orbis has no release workflow, so create the GitHub Release yourself. Check that the tag is on `main`, then build the notes from the merged pull requests:
 
 ```sh
 git merge-base --is-ancestor v0.1.0 origin/main && gh release create v0.1.0 --verify-tag --generate-notes --title v0.1.0
