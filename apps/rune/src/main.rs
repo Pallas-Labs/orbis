@@ -63,10 +63,9 @@ pub struct App {
     pub presence: presence::State,
     pub diagnostics: diagnostics::State,
     pub artwork: artwork::Artwork,
-    /// The open dialog, and the Set or Playlist menu.
+    /// The open dialog, and the Set menu.
     pub dialog: Option<dialogs::Dialog>,
     pub menu: Option<rows::SetMenu>,
-    pub playlist_menu: bool,
     /// Where a field's late edits land once its dialog closed.
     pub spare_edit: TextEdit,
     /// Counts sign-ins and sign-outs. A call's answer lands only in the session that made it,

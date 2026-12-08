@@ -74,7 +74,7 @@ pub const SCENES: &[Scene] = &[
     }),
     ("playlist-menu", |s| {
         open_morning(s);
-        s.playlist_menu = true;
+        s.playlists.menu = true;
     }),
     ("playlist-new", |s| s.dialog = Some(Dialog::NewPlaylist { edit: focused("Late Drive"), add: None, busy: false, error: None })),
     ("playlist-delete", |s| {

@@ -38,6 +38,8 @@ pub struct State {
     pub lists: Load<(Vec<Playlist>, Vec<Playlist>)>,
     /// The Playlist open now.
     pub open: Load<PlaylistDetail>,
+    /// The open Playlist's menu (Rename, Delete) shows.
+    pub menu: bool,
     /// Membership changes waiting their turn, as (Set, Playlist): each reads the members and
     /// writes them back whole, so they run one at a time.
     changes: std::collections::VecDeque<(String, String)>,
