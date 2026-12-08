@@ -1289,6 +1289,12 @@ final class AudioPlayer {
 
   /// A rate drop can be buffering. Only an audio-session notification marks an interruption.
   ///
+  /// A rate rise while the Set is quiet is a late report of a start the person has since paused,
+  /// and changes nothing: AVPlayer hops each rate to the main actor, so the rise of a play can
+  /// land after the pause that followed it. The system's music player is the exception, because
+  /// its own controls start it without asking Orbis; that rise is the person's Play, as
+  /// `.pausedBySystem` is their pause, and it resumes the Set through the session like any Play.
+  ///
   /// Internal rather than private so a test can apply a change the system made, which it cannot
   /// make an unloaded player report.
   func rateChanged(rate: Float) {
@@ -1298,8 +1304,10 @@ final class AudioPlayer {
       state = .loading
       publishNowPlaying(isPlaying: false)
     case .paused where rate > 0, .interrupted where rate > 0:
-      state = .playing
-      publishNowPlaying(isPlaying: true)
+      guard engine?.isSystemMusicPlayer == true else { return }
+      record(.command(.init(kind: .play, origin: .systemRemote)))
+      logger.debug("Played by the system's controls")
+      resumePlayback(checkingPosition: false)
     default:
       break
     }

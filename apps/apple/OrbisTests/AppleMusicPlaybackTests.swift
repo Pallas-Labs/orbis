@@ -189,6 +189,26 @@ final class AppleMusicPlaybackTests: XCTestCase {
     player.stop()
   }
 
+  /// The system's controls start the music player without asking Orbis, so its rise from a pause
+  /// is the person's Play and reads as playing again.
+  func testAPlayFromTheLockScreenAfterAPauseReadsAsPlaying() async throws {
+    let player = makePlayer()
+    player.play(set: set(id: "am", source: .appleMusic), baseURL: try address, token: "t")
+    let engine = try XCTUnwrap(engines.last)
+    engine.ready(duration: 699.875)
+    await settle()
+    engine.playing = false
+    engine.send(.pausedBySystem)
+    XCTAssertEqual(player.state, .paused)
+
+    engine.playing = true
+    engine.send(.rateChanged)
+    engine.send(.timeControlChanged)
+    await settle()
+    XCTAssertEqual(player.state, .playing)
+    player.stop()
+  }
+
   #if !os(macOS)
     /// Failure 10, as Parth's iPhone logged it: every Play was followed within 30 ms by an
     /// interruption of Orbis's own audio session, and the Set never left Loading.
