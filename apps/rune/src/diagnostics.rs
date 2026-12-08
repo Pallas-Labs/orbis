@@ -143,7 +143,7 @@ impl App {
         if !d.due && !d.sending {
             d.due = true;
             let wait = d.wait;
-            self.after(wait, |s| s.send_playback());
+            self.after_quiet(wait, |s| s.send_playback());
         }
     }
 
@@ -209,7 +209,7 @@ impl App {
                 if !d.waiting.is_empty() || !d.lost.is_empty() {
                     d.due = true;
                     let wait = d.wait;
-                    s.after(wait, |s| s.send_playback());
+                    s.after_quiet(wait, |s| s.send_playback());
                 }
             },
         );

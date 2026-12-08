@@ -168,9 +168,9 @@ fn playback_reports_go_out_in_order_and_a_refused_batch_is_named_lost() {
 fn another_devices_queue_change_and_the_groups_listening_show_at_once() {
     let mut rt = live(Screen::Queue);
     let queue: crate::model::Queue = serde_json::from_value(json!({ "activeSetId": "s-ferry", "entries": [set_json("s-ferry", "Night Ferry")] })).unwrap();
-    rt.update(|s, _| s.heard_live(api::events::Event::Queue { queue }));
+    rt.update_if(|s, _| s.heard_live(api::events::Event::Queue { queue }));
     let presence: Vec<crate::model::Presence> = serde_json::from_value(json!([{ "personId": "u-mira", "username": "mira", "set": set_json("s-low-tide", "Low Tide Dub") }])).unwrap();
-    rt.update(|s, _| s.heard_live(api::events::Event::Presence { presence }));
+    rt.update_if(|s, _| s.heard_live(api::events::Event::Presence { presence }));
     rt.frame(1.0 / 60.0);
     assert_eq!(rt.state.queue.items.data.as_ref().unwrap().entries.len(), 1);
     assert!(shows(&rt, "set-s-ferry") && !shows(&rt, "set-s-static"), "the queue shows the new order");
@@ -400,4 +400,23 @@ fn pausing_and_resuming_keeps_one_renewal_going() {
     rt.frame(1.0 / 60.0);
     land(&mut rt);
     assert_eq!(renewals(&rt) - before, 1, "one renewal each 15 s, not one per resume");
+}
+
+#[test]
+fn a_refused_key_signs_out_and_says_why() {
+    let mut rt = live(Screen::Library);
+    rt.state.server = Some(api::Server { url: "https://orbis.example".into(), key: "key-revoked".into() });
+    rt.update_if(|s, _| s.heard_live(api::events::Event::Refused));
+    still(&mut rt);
+    assert!(rt.state.signed_out, "the window leaves the Library it can no longer load");
+    assert!(rt.state.server.is_none(), "and forgets the key");
+    assert!(shows(&rt, "sign-in-problem"), "the sign-in page says why");
+}
+
+#[test]
+fn a_heartbeat_leaves_the_window_as_it_was() {
+    let mut rt = live(Screen::Library);
+    rt.frame(1.0 / 60.0);
+    assert!(!rt.update_if(|s, _| s.heard_live(api::events::Event::Heartbeat)), "a heartbeat redraws nothing");
+    assert!(!rt.update_if(|s, _| s.heard_live(api::events::Event::Connected(true))), "nor does the stream opening");
 }

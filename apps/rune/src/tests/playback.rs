@@ -189,7 +189,7 @@ fn another_device_making_a_set_active_moves_an_idle_player_to_it() {
         s.queue_landed();
     });
     let queue: crate::model::Queue = serde_json::from_value(json!({ "activeSetId": "s-ferry", "entries": [set_json("s-ferry", "Night Ferry")] })).unwrap();
-    rt.update(|s, _| s.heard_live(api::events::Event::Queue { queue }));
+    rt.update_if(|s, _| s.heard_live(api::events::Event::Queue { queue }));
     land(&mut rt);
     assert_eq!(rt.state.playing.set.as_ref().map(|x| x.id.as_str()), Some("s-ferry"), "the idle player follows Orbis's active Set");
 }
@@ -208,7 +208,7 @@ fn a_paused_set_another_device_replaced_asks_orbis_again_on_play() {
     land(&mut rt);
     assert_eq!(rt.state.playing.status, Status::Paused);
     let queue: crate::model::Queue = serde_json::from_value(json!({ "activeSetId": "s-ferry", "entries": [set_json("s-ferry", "Night Ferry")] })).unwrap();
-    rt.update(|s, _| s.heard_live(api::events::Event::Queue { queue }));
+    rt.update_if(|s, _| s.heard_live(api::events::Event::Queue { queue }));
     rt.update(|s, _| s.toggle());
     land(&mut rt);
     assert!(calls().iter().any(|c| c.starts_with("PUT /queue/active {\"setId\":\"s-sunrise\"}")), "{:?}", calls());
@@ -247,7 +247,7 @@ fn a_tracklist_answer_for_the_set_shown_before_never_lands_under_the_next() {
         s.queue_landed();
     });
     let queue: crate::model::Queue = serde_json::from_value(json!({ "activeSetId": "s-ferry", "entries": [set_json("s-ferry", "Night Ferry")] })).unwrap();
-    rt.update(|s, _| s.heard_live(api::events::Event::Queue { queue }));
+    rt.update_if(|s, _| s.heard_live(api::events::Event::Queue { queue }));
     // Sunrise's answer lands while Night Ferry's is still out.
     api::settle_one(&mut rt.state);
     let titles = |rt: &Runtime<App>| rt.state.playing.tracklist.data.as_ref().map(|t| t.cues.iter().map(|c| c.title.clone()).collect::<Vec<_>>());

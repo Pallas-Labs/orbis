@@ -96,7 +96,7 @@ fn sidebar(s: &App, l: &Look) -> El {
                 .height(size::CONTROL)
                 .detail(shared.unwrap_or_else(|| count(Some(p.set_count))))
                 .selected(s.screen == Screen::Playlist(p.id.clone()))
-                .on_select(move |s: &mut App, _| s.open_playlist(&id));
+                .on_select(move |s: &mut App, _| s.go(Screen::Playlist(id.clone())));
             row.build(&l.k).key(format!("nav-playlist-{}", p.id))
         })
         .collect();

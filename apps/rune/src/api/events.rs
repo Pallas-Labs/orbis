@@ -42,6 +42,9 @@ pub enum Event {
     /// Not from Orbis: the stream opened (true), or dropped and is trying again (false).
     #[serde(skip)]
     Connected(bool),
+    /// Not from Orbis: Orbis refused this device's key (401 or 403), so the stream ended.
+    #[serde(skip)]
+    Refused,
 }
 
 /// A running stream. Dropping it ends the stream: its thread stops at the next line or retry.
@@ -97,7 +100,7 @@ fn read(stop: &AtomicBool, deliver: &impl Fn(Event)) {
                 deliver(Event::Connected(false));
             }
             Err(failure) if matches!(failure.status, Some(401 | 403)) => {
-                deliver(Event::Connected(false));
+                deliver(Event::Refused);
                 return;
             }
             Err(_) => {}

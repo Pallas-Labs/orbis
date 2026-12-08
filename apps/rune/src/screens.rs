@@ -69,9 +69,11 @@ impl Screen {
 }
 
 impl App {
-    /// Opens `screen`, and reloads what it shows.
+    /// Opens `screen`, and reloads what it shows. Every way to a screen comes through here, so
+    /// no menu stays open on the next page.
     pub fn go(&mut self, screen: Screen) {
         self.menu = None;
+        self.playlists.menu = false;
         (screen.def().enter)(self, screen.id());
     }
 }

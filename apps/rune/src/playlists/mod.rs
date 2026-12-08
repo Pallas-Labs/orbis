@@ -142,7 +142,7 @@ impl App {
                     s.say(format!("Made {}", made.name));
                     s.reload_playlists();
                     s.reload_library();
-                    s.open_playlist(&made.id);
+                    s.go(Screen::Playlist(made.id.clone()));
                 }
                 Err(why) => s.dialog_failed(why),
             },

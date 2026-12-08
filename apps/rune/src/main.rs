@@ -98,46 +98,64 @@ impl App {
         {
             let api::Service::Live(handle) = &self.service else { return };
             let handle = handle.clone();
-            self.live = Some(api::events::start(self.server.clone(), move |event| handle.update(move |s: &mut App, _| s.heard_live(event))));
+            self.live = Some(api::events::start(self.server.clone(), move |event| handle.update_if(move |s: &mut App, _| s.heard_live(event))));
         }
     }
 
-    /// One live event from Orbis.
-    pub fn heard_live(&mut self, event: api::events::Event) {
+    /// One live event from Orbis. Returns whether it changed what the view reads.
+    pub fn heard_live(&mut self, event: api::events::Event) -> bool {
         use api::events::{Event, Topic};
         match event {
             Event::Queue { queue } => {
-                if self.queue.items.data.as_ref() != Some(&queue) {
+                let changed = self.queue.items.data.as_ref() != Some(&queue);
+                if changed {
                     self.queue.items.land(Ok(queue));
                     self.queue_landed();
                 }
                 self.presence_retry();
+                changed
             }
             Event::Presence { presence } => {
                 let me = self.account.me_id().to_owned();
                 self.presence.listening = presence.into_iter().filter(|p| p.person_id != me).collect();
                 let urls: Vec<String> = self.presence.listening.iter().filter_map(|p| p.set.artwork_url.clone()).collect();
                 self.want_artwork(urls.iter().map(String::as_str));
+                true
             }
             Event::Changed { topic: Topic::Library | Topic::Set } => {
                 // A Set seen only in the open Playlist changes there, not in the Library.
                 self.reload_library();
                 self.reload_playlist();
+                true
             }
             Event::Changed { topic: Topic::Playlist } => {
                 self.reload_playlists();
                 self.reload_playlist();
+                true
             }
-            Event::PlaylistImport { import } if import["state"]["kind"] != "running" => self.reload_playlists(),
+            Event::PlaylistImport { import } if import["state"]["kind"] != "running" => {
+                self.reload_playlists();
+                true
+            }
             Event::Connected(true) if self.live_lost => {
                 self.live_lost = false;
                 self.reload_library();
                 self.reload_queue();
                 self.reload_playlists();
                 self.reload_playlist();
+                true
             }
-            Event::Connected(false) => self.live_lost = true,
-            Event::Changed { topic: Topic::ListenHistory } | Event::PlaylistImport { .. } | Event::Heartbeat | Event::Connected(true) => {}
+            Event::Refused => {
+                self.forget_account();
+                self.account.signin.error = Some("Orbis no longer accepts this device's key; it may have been signed out from another device. Sign in again.".to_owned());
+                true
+            }
+            // `live_lost` only tells the next connection to reload; nothing shows it.
+            Event::Connected(false) => {
+                self.live_lost = true;
+                false
+            }
+            Event::Changed { topic: Topic::ListenHistory } | Event::PlaylistImport { .. } | Event::Heartbeat | Event::Connected(true) => false,
         }
     }
 }

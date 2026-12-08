@@ -209,7 +209,7 @@ fn reconnecting_reloads_the_open_playlist() {
 #[test]
 fn a_set_change_reloads_the_open_playlist_too() {
     let mut rt = live(Screen::Playlist("p-morning".to_owned()));
-    rt.update(|s, _| s.heard_live(api::events::Event::Changed { topic: api::events::Topic::Set }));
+    rt.update_if(|s, _| s.heard_live(api::events::Event::Changed { topic: api::events::Topic::Set }));
     assert!(calls().iter().any(|c| c == "GET /playlists/p-morning"), "{:?}", calls());
 }
 
@@ -251,4 +251,22 @@ fn another_sign_in_code_can_be_made_after_the_first() {
     land(&mut rt);
     rt.update(|s, _| s.open_settings());
     assert!(rt.state.account.code.data.is_none(), "reopening Settings starts without the old code");
+}
+
+#[test]
+fn a_playlists_menu_closes_when_another_page_opens() {
+    let mut rt = live(Screen::Library);
+    let detail = |id: &str| json!({ "id": id, "name": id, "setCount": 0, "creator": { "id": "u-me", "username": "avery" }, "role": "creator", "sets": [] });
+    fixture::reply("GET /playlists/p-one", detail("p-one"));
+    fixture::reply("GET /playlists/p-two", detail("p-two"));
+    rt.update(|s, _| s.go(Screen::Playlist("p-one".to_owned())));
+    land(&mut rt);
+    still(&mut rt);
+    press(&mut rt, "playlist-more");
+    still(&mut rt);
+    assert!(shows(&rt, "playlist-menu-menu"));
+    rt.update(|s, _| s.go(Screen::Playlist("p-two".to_owned())));
+    land(&mut rt);
+    still(&mut rt);
+    assert!(!shows(&rt, "playlist-menu-menu"), "the next Playlist opens with its menu shut");
 }
