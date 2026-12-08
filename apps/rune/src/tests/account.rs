@@ -420,3 +420,37 @@ fn a_heartbeat_leaves_the_window_as_it_was() {
     assert!(!rt.update_if(|s, _| s.heard_live(api::events::Event::Heartbeat)), "a heartbeat redraws nothing");
     assert!(!rt.update_if(|s, _| s.heard_live(api::events::Event::Connected(true))), "nor does the stream opening");
 }
+
+#[test]
+fn saving_the_key_replaces_the_file_whole() {
+    let (dir, path) = scratch_config();
+    api::Keys::File.save(&api::Server { url: "https://orbis.example".into(), key: "key-old".into() }).unwrap();
+    // A second name for the file as it was: a write in place changes what it reads too.
+    std::fs::hard_link(&path, dir.join("before.json")).unwrap();
+    api::Keys::File.save(&api::Server { url: "https://orbis.example".into(), key: "key-new".into() }).unwrap();
+    assert!(std::fs::read_to_string(&path).unwrap().contains("key-new"));
+    let before = std::fs::read_to_string(dir.join("before.json")).unwrap();
+    assert!(before.contains("key-old"), "the new file took the old one's place whole, so a crash mid-write leaves one or the other: {before}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_key_left_on_disk_after_signing_out_says_so() {
+    let (dir, path) = scratch_config();
+    // A folder where the file should be: deleting it fails.
+    std::fs::create_dir_all(path.join("held")).unwrap();
+    let why = api::Keys::File.forget().unwrap_err();
+    assert!(why.contains("still holds the key"), "the person learns the key is still on this computer: {why}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn signing_out_of_the_demo_leaves_the_saved_key_alone() {
+    let (dir, path) = scratch_config();
+    std::fs::write(&path, "{\"url\":\"https://orbis.example\",\"key\":\"key-kept\"}").unwrap();
+    let mut s = crate::demo_app();
+    s.sign_out();
+    assert!(s.signed_out, "the demo shows sign-in");
+    assert!(path.exists(), "made-up data never deletes the real key");
+    let _ = std::fs::remove_dir_all(dir);
+}

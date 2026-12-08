@@ -34,7 +34,7 @@ pub enum Keys {
 }
 
 impl Keys {
-    /// Keeps `server` and its key.
+    /// Keeps `server` and its key. Off the UI thread: call it through `App::spawn`.
     pub fn save(self, server: &Server) -> Result<(), String> {
         match self {
             Keys::File => server.save(),
@@ -47,13 +47,16 @@ impl Keys {
         }
     }
 
-    /// Forgets the kept key.
-    pub fn forget(self) {
+    /// Forgets the kept key. Off the UI thread: call it through `App::spawn`.
+    pub fn forget(self) -> Result<(), String> {
         match self {
             Keys::File => Server::forget(),
-            Keys::Nowhere => {}
+            Keys::Nowhere => Ok(()),
             #[cfg(test)]
-            Keys::Memory => super::fixture::keep_key(None),
+            Keys::Memory => {
+                super::fixture::keep_key(None);
+                Ok(())
+            }
         }
     }
 }
@@ -83,7 +86,9 @@ impl Server {
         path
     }
 
-    /// Writes this server and key to the config file, readable by this user alone.
+    /// Writes this server and key to the config file, readable by this user alone. It writes a
+    /// new file beside the old and renames it over, so a crash leaves the old key or the new,
+    /// never an empty file.
     fn save(&self) -> Result<(), String> {
         let path = Self::config_path();
         let fail = |e: std::io::Error| format!("Couldn't save the key to {}: {e}", path.display());
@@ -91,12 +96,17 @@ impl Server {
             std::fs::create_dir_all(dir).map_err(fail)?;
         }
         let body = serde_json::to_string_pretty(self).unwrap_or_default();
-        write_private(&path, body.as_bytes()).map_err(fail)
+        let next = path.with_extension("json.new");
+        write_private(&next, body.as_bytes()).and_then(|()| std::fs::rename(&next, &path)).map_err(fail)
     }
 
-    /// Forgets the saved key.
-    fn forget() {
-        let _ = std::fs::remove_file(Self::config_path());
+    /// Deletes the config file.
+    fn forget() -> Result<(), String> {
+        let path = Self::config_path();
+        match std::fs::remove_file(&path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("Signed out, but this computer still holds the key in {}: {e}. Delete that file.", path.display())),
+            _ => Ok(()),
+        }
     }
 }
 
@@ -109,7 +119,8 @@ fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
     let mut file = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(path)?;
-    file.write_all(bytes)
+    file.write_all(bytes)?;
+    file.sync_all()
 }
 
 #[cfg(not(unix))]

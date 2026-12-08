@@ -193,14 +193,21 @@ impl App {
     /// A key came back: save it, and open the Library.
     fn signed_in(&mut self, url: String, signed: SignedIn) {
         let server = Server { url, key: signed.key };
-        if let Err(why) = self.service.keys().save(&server) {
-            self.say(why);
-        }
+        let saving = server.clone();
         self.server = Some(server);
         self.session += 1;
         self.signed_out = false;
         self.account.signin = SignIn::default();
         self.say(format!("Signed in as {}", signed.person.username));
+        let keys = self.service.keys();
+        self.spawn(
+            move || keys.save(&saving),
+            |s, got| {
+                if let Err(why) = got {
+                    s.say(why);
+                }
+            },
+        );
         self.go_live();
     }
 
@@ -354,8 +361,6 @@ impl App {
     pub(crate) fn forget_account(&mut self) {
         // Dropping the stream ends it.
         self.live = None;
-        // The demo keeps no key, so made-up data never deletes the person's.
-        self.service.keys().forget();
         self.close();
         let service = std::mem::take(&mut self.service);
         let (artwork, mut diagnostics) = (std::mem::take(&mut self.artwork), std::mem::take(&mut self.diagnostics));
@@ -364,6 +369,13 @@ impl App {
         artwork.new_session();
         let session = self.session + 1;
         *self = App { service, artwork, diagnostics, session, signed_out: true, ..App::new() };
+        // The demo keeps no key, so made-up data never deletes the person's.
+        let keys = self.service.keys();
+        self.spawn(move || keys.forget(), |s, got| {
+            if let Err(why) = got {
+                s.say(why);
+            }
+        });
     }
 }
 
