@@ -1,11 +1,5 @@
 import { youTubePlaylistId } from "@orbis/contracts";
-import type {
-  PlaylistImport,
-  SavedSet,
-  SetAnalysis,
-  SharedSet,
-} from "@orbis/contracts";
-import type { ChangeTopic } from "@orbis/contracts/http-api";
+import type { SavedSet, SetAnalysis, SharedSet } from "@orbis/contracts";
 import {
   decodePlaybackDiagnosticsBatch,
   AdminKeyPayload,
@@ -32,15 +26,7 @@ import {
   WaitApprovalRequestPayload,
 } from "@orbis/contracts/http-api";
 import { and, asc, desc, eq, lt, or, sql } from "drizzle-orm";
-import {
-  Context,
-  Deferred,
-  Effect,
-  Layer,
-  Option,
-  Schema,
-  Stream,
-} from "effect";
+import { Context, Deferred, Effect, Layer, Option, Schema } from "effect";
 import {
   Headers,
   HttpRouter,
@@ -128,6 +114,7 @@ import { appleMusicGroup } from "./routes/apple-music.js";
 import { makeRouteDeps } from "./routes/deps.js";
 import type { PortableAppOptions } from "./routes/deps.js";
 import { devicesGroup } from "./routes/devices.js";
+import { eventsGroup } from "./routes/events.js";
 import { presenceGroup } from "./routes/presence.js";
 import { queueGroup } from "./routes/queue.js";
 import {
@@ -371,12 +358,6 @@ const trustUnavailable = () =>
     statusCode: 500,
   });
 
-/** What a change becomes on one `/events?changes=1` stream; null when it is not for that stream. */
-type ChangeFrame =
-  | { readonly kind: "changed"; readonly topic: ChangeTopic }
-  | { readonly kind: "playlistImport"; readonly playlistImport: PlaylistImport }
-  | null;
-
 /** Keeps a proxy from buffering the frames of an event stream. */
 const withOrigin = (response: Response): Response => {
   if (
@@ -453,7 +434,6 @@ export const createPortableApp = (options: PortableAppOptions) => {
         announceForCaller,
         audio,
         autoDownloadSaved,
-        changes,
         clearRevokedPresence,
         db,
         detailsState,
@@ -468,7 +448,6 @@ export const createPortableApp = (options: PortableAppOptions) => {
         mutuallyVisibleFriend,
         personSummary,
         presence,
-        presenceFor,
         readAlbumBeforeSave,
         readsSet,
         recheckAccess,
@@ -1649,87 +1628,6 @@ export const createPortableApp = (options: PortableAppOptions) => {
             )
           )
       );
-      const eventsGroup = HttpApiBuilder.group(OrbisApi, "events", (handlers) =>
-        handlers.handle("subscribe", ({ query }) =>
-          Effect.gen(function* subscribeEvents() {
-            const queue = yield* Queue;
-            const caller = yield* SetCaller;
-            const authorized = () => {
-              if (caller.keyId === null) {
-                return true;
-              }
-              const { store } = readTrustRegistry(trustPath);
-              return (
-                store.keys.some(
-                  (key) =>
-                    key.id === caller.keyId && key.personId === caller.person.id
-                ) &&
-                store.people.some(
-                  (person) => person.id === caller.person.id && !person.removed
-                )
-              );
-            };
-            const snapshots = queue.changes.pipe(
-              Stream.mapEffect(() => queue.read),
-              Stream.map((snapshot) => ({
-                kind: "queue" as const,
-                queue: snapshot,
-              }))
-            );
-            const presenceFrames = Stream.merge(
-              Stream.tick("2 seconds"),
-              presence.changes
-            ).pipe(
-              Stream.mapEffect(() => presenceFor(caller.person.id)),
-              Stream.changesWith(
-                (left, right) => JSON.stringify(left) === JSON.stringify(right)
-              ),
-              Stream.map((found) => ({
-                kind: "presence" as const,
-                presence: found,
-              }))
-            );
-            const heartbeats = Stream.tick("30 seconds").pipe(
-              Stream.drop(1),
-              Stream.map(() => ({ kind: "heartbeat" as const }))
-            );
-            // A null entry only makes `authorized` run, so a revoked key closes at once.
-            const changeFrames = Stream.fromPubSub(changes).pipe(
-              Stream.mapEffect((change): Effect.Effect<ChangeFrame> => {
-                if (query.changes !== "1") {
-                  return Effect.succeed(null);
-                }
-                if (change.kind === "changed") {
-                  return Effect.map(
-                    change.reaches(caller.person.id),
-                    (reached) =>
-                      reached
-                        ? { kind: "changed" as const, topic: change.topic }
-                        : null
-                  );
-                }
-                return Effect.succeed(
-                  change.kind === "playlistImport" &&
-                    change.personId === caller.person.id
-                    ? {
-                        kind: "playlistImport" as const,
-                        playlistImport: change.playlistImport,
-                      }
-                    : null
-                );
-              })
-            );
-            return Stream.merge(
-              Stream.merge(snapshots, presenceFrames),
-              Stream.merge(heartbeats, changeFrames)
-            ).pipe(
-              Stream.takeWhile(authorized),
-              Stream.filter((frame) => frame !== null),
-              Stream.orDie
-            );
-          })
-        )
-      );
       const diagnosticsGroup = HttpApiBuilder.group(
         OrbisApi,
         "diagnostics",
@@ -1942,7 +1840,7 @@ export const createPortableApp = (options: PortableAppOptions) => {
           Layer.provide(shareGroup),
           Layer.provide(diagnosticsGroup),
           Layer.provide(signInGroup),
-          Layer.provide(eventsGroup),
+          Layer.provide(eventsGroup(deps)),
           Layer.provide(presenceGroup(deps)),
           Layer.provide(peopleGroup),
           Layer.provide(adminGroup),
