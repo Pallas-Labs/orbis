@@ -12,42 +12,42 @@ kit-root	group	kit-root	-	-	0,0,1180,780	#00000000	-	1.00
        sidebar-header	group	sidebar-header	-	-	11,56,226,98	#00000000	-	1.00
         nav-library	listitem	nav-library	Library	-	11,56,226,28	#00000000	-	1.00
          icon	icon	icon	-	-	19,62,16,16	#00000000	#a3a0acff	1.00
-         label	text	label	-	Library	41,60,175,20	#00000000	#a3a0acff	1.00
-         detail	text	detail	-	9	222,64,7,12	#00000000	#76737eff	1.00
+         label	text	label	-	Library	41,60,175.2,20	#00000000	#a3a0acff	1.00
+         detail	text	detail	-	9	222.2,64,6.8,12	#00000000	#76737eff	1.00
         nav-queue	listitem	nav-queue	Listening Queue	-	11,87,226,28	#00000000	-	1.00
          icon	icon	icon	-	-	19,93,16,16	#00000000	#a3a0acff	1.00
-         label	text	label	-	Listening Queue	41,91,174,20	#00000000	#a3a0acff	1.00
-         detail	text	detail	-	4	221,95,8,12	#00000000	#76737eff	1.00
+         label	text	label	-	Listening Queue	41,91,174.9,20	#00000000	#a3a0acff	1.00
+         detail	text	detail	-	4	221.9,95,7.1,12	#00000000	#76737eff	1.00
         nav-playing	listitem	nav-playing	Now Playing	-	11,118,226,28	#00000000	-	1.00
          icon	icon	icon	-	-	19,124,16,16	#00000000	#a3a0acff	1.00
-         label	text	label	-	Now Playing	41,122,178,20	#00000000	#a3a0acff	1.00
-         detail	text	detail	-		225,126,4,12	#00000000	#76737eff	1.00
+         label	text	label	-	Now Playing	41,122,178.9,20	#00000000	#a3a0acff	1.00
+         detail	text	detail	-		225.9,126,3.1,12	#00000000	#76737eff	1.00
        sidebar-scroll	group	sidebar-scroll	-	-	11,154,226,582	#00000000	-	1.00
         sidebar-list	list	sidebar-list	Orbis	-	11,154,226,126	#00000000	-	1.00
          playlists-section	group	playlists-section	Playlists	-	11,154,226,118	#00000000	-	1.00
           section-header	heading	section-header	Playlists	-	11,154,226,28	#00000000	-	1.00
-           section-title	group	section-title	-	-	19,161,48,18	#00000000	-	1.00
-            #0	text	-	-	Playlists	19,161,48,18	#00000000	#a3a0acff	1.00
-           spacer	group	spacer	-	-	67,170,142,0	#00000000	-	1.00
+           section-title	group	section-title	-	-	19,161,47.3,18	#00000000	-	1.00
+            #0	text	-	-	Playlists	19,161,47.3,18	#00000000	#a3a0acff	1.00
+           spacer	group	spacer	-	-	66.3,170,142.8,0	#00000000	-	1.00
            new-playlist	button	new-playlist	New Playlist	-	209,160,20,20	#00000000	-	1.00
             icon	icon	icon	-	-	211,162,16,16	#00000000	#a3a0acff	1.00
           nav-playlist-p-morning	listitem	nav-playlist-p-morning	Morning	-	11,184,226,28	#00000000	-	1.00
            icon	icon	icon	-	-	19,190,16,16	#00000000	#a3a0acff	1.00
-           label	text	label	-	Morning	41,188,175,20	#00000000	#a3a0acff	1.00
-           detail	text	detail	-	3	222,192,7,12	#00000000	#76737eff	1.00
+           label	text	label	-	Morning	41,188,175.2,20	#00000000	#a3a0acff	1.00
+           detail	text	detail	-	3	222.2,192,6.8,12	#00000000	#76737eff	1.00
           nav-playlist-p-harbour	listitem	nav-playlist-p-harbour	Harbour Nights	-	11,214,226,28	#00000000	-	1.00
            icon	icon	icon	-	-	19,220,16,16	#00000000	#a3a0acff	1.00
-           label	text	label	-	Harbour Nights	41,218,177,20	#00000000	#a3a0acff	1.00
-           detail	text	detail	-	1	224,222,5,12	#00000000	#76737eff	1.00
+           label	text	label	-	Harbour Nights	41,218,177.5,20	#00000000	#a3a0acff	1.00
+           detail	text	detail	-	1	224.5,222,4.5,12	#00000000	#76737eff	1.00
           nav-playlist-p-road	listitem	nav-playlist-p-road	Road Trip	-	11,244,226,28	#00000000	-	1.00
            icon	icon	icon	-	-	19,250,16,16	#00000000	#a3a0acff	1.00
-           label	text	label	-	Road Trip	41,248,143,20	#00000000	#a3a0acff	1.00
-           detail	text	detail	-	by mira	190,252,39,12	#00000000	#76737eff	1.00
+           label	text	label	-	Road Trip	41,248,143.6,20	#00000000	#a3a0acff	1.00
+           detail	text	detail	-	by mira	190.6,252,38.4,12	#00000000	#76737eff	1.00
        sidebar-footer	group	sidebar-footer	-	-	11,736,226,44	#00000000	-	1.00
-        nav-settings	listitem	nav-settings	Settings	-	11,744,226,28	#eeeaf703	-	1.00
+        nav-settings	listitem	nav-settings	Settings	-	11,744,226,28	#eeeaf71a	-	1.00
          icon	icon	icon	-	-	19,750,16,16	#00000000	#eeeaf7ff	1.00
-         label	text	label	-	Settings	41,748,178,20	#00000000	#eeeaf7ff	1.00
-         detail	text	detail	-		225,752,4,12	#00000000	#76737eff	1.00
+         label	text	label	-	Settings	41,748,178.9,20	#00000000	#eeeaf7ff	1.00
+         detail	text	detail	-		225.9,752,3.1,12	#00000000	#76737eff	1.00
     pane-open-main	group	pane-open-main	-	-	0,0,0,0	#00000000	-	1.00
     pane-open	group	pane-open	-	-	0,0,0,0	#00000000	-	1.00
     sidebar-grip	separator	sidebar-grip	Resize sidebar	-	234,0,6,780	#00000000	-	0.02
@@ -94,55 +94,55 @@ kit-root	group	kit-root	-	-	0,0,1180,780	#00000000	-	1.00
            #0	text	-	-	Devices	410,346,592,20	#00000000	#a3a0acff	1.00
            #1	group	-	-	-	410,374,592,370	#14111aff	-	1.00
             device-d-here	group	device-d-here	-	-	430,374,552,74	#00000000	-	1.00
-             #0	group	-	-	-	430,390,475,42	#00000000	-	1.00
-              #0	text	-	-	Orbis for Linux	430,390,475,20	#00000000	#eeeaf7ff	1.00
-              #1	text	-	-	Last used 15 Jan 2027	430,412,475,20	#00000000	#a3a0acff	1.00
-             #1	text	-	-	This device	921,405,61,12	#00000000	#a3a0acff	1.00
+             #0	group	-	-	-	430,390,475.6,42	#00000000	-	1.00
+              #0	text	-	-	Orbis for Linux	430,390,475.6,20	#00000000	#eeeaf7ff	1.00
+              #1	text	-	-	Last used 15 Jan 2027	430,412,475.6,20	#00000000	#a3a0acff	1.00
+             #1	text	-	-	This device	921.6,405,60.4,12	#00000000	#a3a0acff	1.00
             device-d-phone	group	device-d-phone	-	-	430,448,552,74	#00000000	-	1.00
-             #0	group	-	-	-	430,464,470,42	#00000000	-	1.00
-              #0	text	-	-	iPhone	430,464,470,20	#00000000	#eeeaf7ff	1.00
-              #1	text	-	-	Last used 14 Jan 2027	430,486,470,20	#00000000	#a3a0acff	1.00
-             revoke-d-phone	button	revoke-d-phone	Sign Out	-	916,475,66,20	#00000000	-	1.00
-              label	text	label	-	Sign Out	926,479,46,12	#00000000	#eeeaf7ff	1.00
+             #0	group	-	-	-	430,464,471,42	#00000000	-	1.00
+              #0	text	-	-	iPhone	430,464,471,20	#00000000	#eeeaf7ff	1.00
+              #1	text	-	-	Last used 14 Jan 2027	430,486,471,20	#00000000	#a3a0acff	1.00
+             revoke-d-phone	button	revoke-d-phone	Sign Out	-	917,475,65,20	#00000000	-	1.00
+              label	text	label	-	Sign Out	927,479,45,12	#00000000	#eeeaf7ff	1.00
             device-d-tv	group	device-d-tv	-	-	430,522,552,74	#00000000	-	1.00
-             #0	group	-	-	-	430,538,470,42	#00000000	-	1.00
-              #0	text	-	-	Living Room TV	430,538,470,20	#00000000	#eeeaf7ff	1.00
-              #1	text	-	-	Added 14 Sep 2026	430,560,470,20	#00000000	#a3a0acff	1.00
-             revoke-d-tv	button	revoke-d-tv	Sign Out	-	916,549,66,20	#00000000	-	1.00
-              label	text	label	-	Sign Out	926,553,46,12	#00000000	#eeeaf7ff	1.00
+             #0	group	-	-	-	430,538,471,42	#00000000	-	1.00
+              #0	text	-	-	Living Room TV	430,538,471,20	#00000000	#eeeaf7ff	1.00
+              #1	text	-	-	Added 14 Sep 2026	430,560,471,20	#00000000	#a3a0acff	1.00
+             revoke-d-tv	button	revoke-d-tv	Sign Out	-	917,549,65,20	#00000000	-	1.00
+              label	text	label	-	Sign Out	927,553,45,12	#00000000	#eeeaf7ff	1.00
             settings-new-device	group	settings-new-device	-	-	430,596,552,74	#00000000	-	1.00
-             #0	group	-	-	-	430,612,307,42	#00000000	-	1.00
-              #0	text	-	-	Sign In Another Device	430,612,307,20	#00000000	#eeeaf7ff	1.00
-              #1	text	-	-	Type this code on the new device's sign-in page.	430,634,307,20	#00000000	#a3a0acff	1.00
-             #1	group	-	-	-	753,616,229,34	#00000000	-	1.00
-              #0	group	-	-	-	753,616,142,34	#00000000	-	1.00
-               sign-in-code-shown	text	sign-in-code-shown	-	K7Q2 M9XH	789,616,106,20	#00000000	#eeeaf7ff	1.00
-               #1	text	-	-	Works once, for 10 minutes	753,638,142,12	#00000000	#76737eff	1.00
-              new-sign-in-code	button	new-sign-in-code	New Code	-	907,623,75,20	#00000000	-	1.00
-               label	text	label	-	New Code	917,627,55,12	#00000000	#eeeaf7ff	1.00
+             #0	group	-	-	-	430,612,308.1,42	#00000000	-	1.00
+              #0	text	-	-	Sign In Another Device	430,612,308.1,20	#00000000	#eeeaf7ff	1.00
+              #1	text	-	-	Type this code on the new device's sign-in page.	430,634,308.1,20	#00000000	#a3a0acff	1.00
+             #1	group	-	-	-	754.1,616,227.9,34	#00000000	-	1.00
+              #0	group	-	-	-	754.1,616,141.3,34	#00000000	-	1.00
+               sign-in-code-shown	text	sign-in-code-shown	-	K7Q2 M9XH	796.1,616,99.3,20	#00000000	#eeeaf7ff	1.00
+               #1	text	-	-	Works once, for 10 minutes	754.1,638,141.3,12	#00000000	#76737eff	1.00
+              new-sign-in-code	button	new-sign-in-code	New Code	-	907.4,623,74.6,20	#00000000	-	1.00
+               label	text	label	-	New Code	917.4,627,54.6,12	#00000000	#eeeaf7ff	1.00
             settings-approve	group	settings-approve	-	-	430,670,552,74	#00000000	-	1.00
-             #0	group	-	-	-	430,686,461,42	#00000000	-	1.00
-              #0	text	-	-	Approve a Device	430,686,461,20	#00000000	#eeeaf7ff	1.00
-              #1	text	-	-	A new device can show a code instead. Type it here to let it in.	430,708,461,20	#00000000	#a3a0acff	1.00
-             approve-device	button	approve-device	Approve…	-	907,697,75,20	#14111aff	-	1.00
-              label	text	label	-	Approve…	917,701,55,12	#00000000	#eeeaf7ff	1.00
+             #0	group	-	-	-	430,686,461.5,42	#00000000	-	1.00
+              #0	text	-	-	Approve a Device	430,686,461.5,20	#00000000	#eeeaf7ff	1.00
+              #1	text	-	-	A new device can show a code instead. Type it here to let it in.	430,708,461.5,20	#00000000	#a3a0acff	1.00
+             approve-device	button	approve-device	Approve…	-	907.5,697,74.5,20	#14111aff	-	1.00
+              label	text	label	-	Approve…	917.5,701,54.5,12	#00000000	#eeeaf7ff	1.00
           #2	group	-	-	-	410,768,592,122	#00000000	-	1.00
            #0	text	-	-	Playback	410,768,592,20	#00000000	#a3a0acff	1.00
            #1	group	-	-	-	410,796,592,94	#14111aff	-	1.00
             settings-report	group	settings-report	-	-	430,796,552,94	#00000000	-	1.00
-             #0	group	-	-	-	430,812,450,62	#00000000	-	1.00
-              #0	text	-	-	Playback Report	430,812,450,20	#00000000	#eeeaf7ff	1.00
-              #1	text	-	-	What the player did lately, as JSON, for a bug report. It names Sets by id only. 0 entries.	430,834,450,40	#00000000	#a3a0acff	1.00
-             copy-report	button	copy-report	Copy Report	-	896,833,86,20	#14111aff	-	1.00
-              label	text	label	-	Copy Report	906,837,66,12	#00000000	#eeeaf7ff	1.00
+             #0	group	-	-	-	430,812,450.4,62	#00000000	-	1.00
+              #0	text	-	-	Playback Report	430,812,450.4,20	#00000000	#eeeaf7ff	1.00
+              #1	text	-	-	What the player did lately, as JSON, for a bug report. It names Sets by id only. 0 entries.	430,834,450.4,40	#00000000	#a3a0acff	1.00
+             copy-report	button	copy-report	Copy Report	-	896.4,833,85.6,20	#14111aff	-	1.00
+              label	text	label	-	Copy Report	906.4,837,65.6,12	#00000000	#eeeaf7ff	1.00
           #3	group	-	-	-	410,914,592,24	#00000000	-	1.00
-           sign-out	button	sign-out	Sign Out…	-	912,914,90,24	#14111aff	-	1.00
-            label	text	label	-	Sign Out…	924,916,66,20	#00000000	#ff847dff	1.00
+           sign-out	button	sign-out	Sign Out…	-	912.9,914,89.1,24	#14111aff	-	1.00
+            label	text	label	-	Sign Out…	924.9,916,65.1,20	#00000000	#ff847dff	1.00
        bar	group	bar	-	-	240,700,932,72	#00000000	-	1.00
         bar-open	button	bar-open	Open Now Playing: Sunrise on the Pier	-	252,712,272.4,48	#00000000	-	1.00
          #0	group	-	-	-	256,716,40,40	#00000000	-	1.00
           #0	group	-	-	-	256,716,40,40	#5a251fff	-	1.00
-           #0	text	-	-	S	272,730,8,12	#00000000	#eeeaf7b3	1.00
+           #0	text	-	-	S	272.5,730,7.1,12	#00000000	#eeeaf7b3	1.00
           #1	group	-	-	-	256,716,40,40	#00000000	-	1.00
          #1	group	-	-	-	306,719,214.4,34	#00000000	-	1.00
           #0	text	-	-	Sunrise on the Pier	306,719,214.4,20	#00000000	#eeeaf7ff	1.00

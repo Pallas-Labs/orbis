@@ -70,7 +70,7 @@ fn scrubber(p: &State, l: &Look, key: &str, height: f32) -> El {
         .label("Place in the Set")
         .range_value(p.position, 0.0, duration)
         .focusable(true)
-        .hover_group_focus()
+        .hover_group()
         .w_full()
         .h(height)
         .justify_center()

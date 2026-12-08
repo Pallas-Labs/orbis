@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Renders every still in shots/: one per scene, the light stills, and library-hover (the pointer
+# on Night Ferry, from scripts/library-hover.json). Made-up data on a frozen clock. Read every
+# image it writes before you commit them. Usage: scripts/shots
+set -euo pipefail
+cd "$(dirname "$0")/.."
+cargo build --quiet
+bin=${CARGO_TARGET_DIR:-target}/debug/orbis-rune
+snap() {
+  local name=$1
+  shift
+  "$bin" --snap "shots/$name.png" --size 1180x780 --scale 1 --at 1.5 "$@" >/dev/null 2>&1
+}
+for scene in $("$bin" --list-scenes | awk '{print $1}'); do
+  snap "$scene" --scene "$scene"
+done
+for scene in library playing playlist settings sign-in; do
+  snap "$scene-light" --scene "$scene" --theme light
+done
+snap library-hover --scene library --script scripts/library-hover.json
+ls shots/*.png | wc -l

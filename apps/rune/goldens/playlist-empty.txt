@@ -12,42 +12,42 @@ kit-root	group	kit-root	-	-	0,0,1180,780	#00000000	-	1.00
        sidebar-header	group	sidebar-header	-	-	11,56,226,98	#00000000	-	1.00
         nav-library	listitem	nav-library	Library	-	11,56,226,28	#00000000	-	1.00
          icon	icon	icon	-	-	19,62,16,16	#00000000	#a3a0acff	1.00
-         label	text	label	-	Library	41,60,175,20	#00000000	#a3a0acff	1.00
-         detail	text	detail	-	9	222,64,7,12	#00000000	#76737eff	1.00
+         label	text	label	-	Library	41,60,175.2,20	#00000000	#a3a0acff	1.00
+         detail	text	detail	-	9	222.2,64,6.8,12	#00000000	#76737eff	1.00
         nav-queue	listitem	nav-queue	Listening Queue	-	11,87,226,28	#00000000	-	1.00
          icon	icon	icon	-	-	19,93,16,16	#00000000	#a3a0acff	1.00
-         label	text	label	-	Listening Queue	41,91,174,20	#00000000	#a3a0acff	1.00
-         detail	text	detail	-	4	221,95,8,12	#00000000	#76737eff	1.00
+         label	text	label	-	Listening Queue	41,91,174.9,20	#00000000	#a3a0acff	1.00
+         detail	text	detail	-	4	221.9,95,7.1,12	#00000000	#76737eff	1.00
         nav-playing	listitem	nav-playing	Now Playing	-	11,118,226,28	#00000000	-	1.00
          icon	icon	icon	-	-	19,124,16,16	#00000000	#a3a0acff	1.00
-         label	text	label	-	Now Playing	41,122,178,20	#00000000	#a3a0acff	1.00
-         detail	text	detail	-		225,126,4,12	#00000000	#76737eff	1.00
+         label	text	label	-	Now Playing	41,122,178.9,20	#00000000	#a3a0acff	1.00
+         detail	text	detail	-		225.9,126,3.1,12	#00000000	#76737eff	1.00
        sidebar-scroll	group	sidebar-scroll	-	-	11,154,226,582	#00000000	-	1.00
         sidebar-list	list	sidebar-list	Orbis	-	11,154,226,126	#00000000	-	1.00
          playlists-section	group	playlists-section	Playlists	-	11,154,226,118	#00000000	-	1.00
           section-header	heading	section-header	Playlists	-	11,154,226,28	#00000000	-	1.00
-           section-title	group	section-title	-	-	19,161,48,18	#00000000	-	1.00
-            #0	text	-	-	Playlists	19,161,48,18	#00000000	#a3a0acff	1.00
-           spacer	group	spacer	-	-	67,170,142,0	#00000000	-	1.00
+           section-title	group	section-title	-	-	19,161,47.3,18	#00000000	-	1.00
+            #0	text	-	-	Playlists	19,161,47.3,18	#00000000	#a3a0acff	1.00
+           spacer	group	spacer	-	-	66.3,170,142.8,0	#00000000	-	1.00
            new-playlist	button	new-playlist	New Playlist	-	209,160,20,20	#00000000	-	1.00
             icon	icon	icon	-	-	211,162,16,16	#00000000	#a3a0acff	1.00
-          nav-playlist-p-morning	listitem	nav-playlist-p-morning	Morning	-	11,184,226,28	#eeeaf703	-	1.00
+          nav-playlist-p-morning	listitem	nav-playlist-p-morning	Morning	-	11,184,226,28	#eeeaf71a	-	1.00
            icon	icon	icon	-	-	19,190,16,16	#00000000	#eeeaf7ff	1.00
-           label	text	label	-	Morning	41,188,175,20	#00000000	#eeeaf7ff	1.00
-           detail	text	detail	-	3	222,192,7,12	#00000000	#76737eff	1.00
+           label	text	label	-	Morning	41,188,175.2,20	#00000000	#eeeaf7ff	1.00
+           detail	text	detail	-	3	222.2,192,6.8,12	#00000000	#76737eff	1.00
           nav-playlist-p-harbour	listitem	nav-playlist-p-harbour	Harbour Nights	-	11,214,226,28	#00000000	-	1.00
            icon	icon	icon	-	-	19,220,16,16	#00000000	#a3a0acff	1.00
-           label	text	label	-	Harbour Nights	41,218,177,20	#00000000	#a3a0acff	1.00
-           detail	text	detail	-	1	224,222,5,12	#00000000	#76737eff	1.00
+           label	text	label	-	Harbour Nights	41,218,177.5,20	#00000000	#a3a0acff	1.00
+           detail	text	detail	-	1	224.5,222,4.5,12	#00000000	#76737eff	1.00
           nav-playlist-p-road	listitem	nav-playlist-p-road	Road Trip	-	11,244,226,28	#00000000	-	1.00
            icon	icon	icon	-	-	19,250,16,16	#00000000	#a3a0acff	1.00
-           label	text	label	-	Road Trip	41,248,143,20	#00000000	#a3a0acff	1.00
-           detail	text	detail	-	by mira	190,252,39,12	#00000000	#76737eff	1.00
+           label	text	label	-	Road Trip	41,248,143.6,20	#00000000	#a3a0acff	1.00
+           detail	text	detail	-	by mira	190.6,252,38.4,12	#00000000	#76737eff	1.00
        sidebar-footer	group	sidebar-footer	-	-	11,736,226,44	#00000000	-	1.00
         nav-settings	listitem	nav-settings	Settings	-	11,744,226,28	#00000000	-	1.00
          icon	icon	icon	-	-	19,750,16,16	#00000000	#a3a0acff	1.00
-         label	text	label	-	Settings	41,748,178,20	#00000000	#a3a0acff	1.00
-         detail	text	detail	-		225,752,4,12	#00000000	#76737eff	1.00
+         label	text	label	-	Settings	41,748,178.9,20	#00000000	#a3a0acff	1.00
+         detail	text	detail	-		225.9,752,3.1,12	#00000000	#76737eff	1.00
     pane-open-main	group	pane-open-main	-	-	0,0,0,0	#00000000	-	1.00
     pane-open	group	pane-open	-	-	0,0,0,0	#00000000	-	1.00
     sidebar-grip	separator	sidebar-grip	Resize sidebar	-	234,0,6,780	#00000000	-	0.02
@@ -56,9 +56,9 @@ kit-root	group	kit-root	-	-	0,0,1180,780	#00000000	-	1.00
     main-row	group	main-row	-	-	240,8,940,772	#00000000	-	1.00
      main-pane	main	main-pane	-	-	240,8,932,764	#040405ff	-	1.00
       toolbar	toolbar	toolbar	-	-	240,8,932,48	#00000000	-	1.00
-       leading	group	leading	-	-	252,22,52,20	#00000000	-	1.00
-        screen-title	text	screen-title	-	Morning	252,22,52,20	#00000000	#eeeaf7ff	1.00
-       spacer	group	spacer	-	-	312,32,816,0	#00000000	-	1.00
+       leading	group	leading	-	-	252,22,51.9,20	#00000000	-	1.00
+        screen-title	text	screen-title	-	Morning	252,22,51.9,20	#00000000	#eeeaf7ff	1.00
+       spacer	group	spacer	-	-	311.9,32,816.1,0	#00000000	-	1.00
        trailing	group	trailing	-	-	1136,20,24,24	#00000000	-	1.00
         #0	group	-	-	-	1136,20,24,24	#00000000	-	1.00
          reload	button	reload	Reload (Ctrl+R)	-	1136,20,24,24	#00000000	-	1.00
@@ -69,30 +69,30 @@ kit-root	group	kit-root	-	-	0,0,1180,780	#00000000	-	1.00
          #0	group	-	-	-	240,56,932,300	#00000000	-	1.00
           #0	group	-	-	-	240,56,932,168	#00000000	-	1.00
            #0	group	-	-	-	264,76,132,132	#56243cff	-	1.00
-            #0	text	-	-	M	308,113,44,58.1	#00000000	#eeeaf7b3	1.00
+            #0	text	-	-	M	308.3,113,43.4,58.1	#00000000	#eeeaf7b3	1.00
            #1	group	-	-	-	416,100,732,108	#00000000	-	1.00
             #0	text	-	-	Playlist	416,100,732,12	#00000000	#a3a0acff	1.00
             playlist-name	text	playlist-name	-	Morning	416,116,732,28	#00000000	#eeeaf7ff	1.00
             playlist-count	text	playlist-count	-	0 Sets	416,148,732,20	#00000000	#a3a0acff	1.00
             #3	group	-	-	-	416,172,732,8	#00000000	-	1.00
             #4	group	-	-	-	416,184,732,24	#00000000	-	1.00
-             playlist-play	button	playlist-play	Play	-	416,184,73,24	#eeeaf7ff	-	1.00
+             playlist-play	button	playlist-play	Play	-	416,184,72.3,24	#eeeaf7ff	-	1.00
               icon	icon	icon	-	-	428,188,16,16	#00000000	#040405ff	1.00
-              label	text	label	-	Play	450,186,27,20	#00000000	#040405ff	1.00
-             playlist-shuffle	button	playlist-shuffle	Shuffle	-	497,184,91,24	#14111aff	-	1.00
-              icon	icon	icon	-	-	509,188,16,16	#00000000	#eeeaf7ff	1.00
-              label	text	label	-	Shuffle	531,186,45,20	#00000000	#eeeaf7ff	1.00
-             playlist-more	button	playlist-more	More for this Playlist	-	596,184,24,24	#00000000	-	1.00
-              icon	icon	icon	-	-	600,188,16,16	#00000000	#a3a0acff	1.00
+              label	text	label	-	Play	450,186,26.3,20	#00000000	#040405ff	1.00
+             playlist-shuffle	button	playlist-shuffle	Shuffle	-	496.3,184,90.3,24	#14111aff	-	1.00
+              icon	icon	icon	-	-	508.3,188,16,16	#00000000	#eeeaf7ff	1.00
+              label	text	label	-	Shuffle	530.3,186,44.3,20	#00000000	#eeeaf7ff	1.00
+             playlist-more	button	playlist-more	More for this Playlist	-	594.6,184,24,24	#00000000	-	1.00
+              icon	icon	icon	-	-	598.6,188,16,16	#00000000	#a3a0acff	1.00
           playlist-empty	group	playlist-empty	-	-	240,224,932,116	#00000000	-	1.00
-           #0	group	-	-	-	521,276,370,64	#00000000	-	1.00
-            #0	text	-	-	No Sets in this Playlist	637.5,276,137,20	#00000000	#eeeaf7ff	1.00
-            #1	text	-	-	Add one from a Set's menu in the Library: More, then Add to Playlist.	521,300,370,40	#00000000	#a3a0acff	1.00
+           #0	group	-	-	-	521.1,276,369.8,64	#00000000	-	1.00
+            #0	text	-	-	No Sets in this Playlist	637.6,276,136.8,20	#00000000	#eeeaf7ff	1.00
+            #1	text	-	-	Add one from a Set's menu in the Library: More, then Add to Playlist.	521.1,300,369.8,40	#00000000	#a3a0acff	1.00
        bar	group	bar	-	-	240,700,932,72	#00000000	-	1.00
         bar-open	button	bar-open	Open Now Playing: Sunrise on the Pier	-	252,712,272.4,48	#00000000	-	1.00
          #0	group	-	-	-	256,716,40,40	#00000000	-	1.00
           #0	group	-	-	-	256,716,40,40	#5a251fff	-	1.00
-           #0	text	-	-	S	272,730,8,12	#00000000	#eeeaf7b3	1.00
+           #0	text	-	-	S	272.5,730,7.1,12	#00000000	#eeeaf7b3	1.00
           #1	group	-	-	-	256,716,40,40	#00000000	-	1.00
          #1	group	-	-	-	306,719,214.4,34	#00000000	-	1.00
           #0	text	-	-	Sunrise on the Pier	306,719,214.4,20	#00000000	#eeeaf7ff	1.00
