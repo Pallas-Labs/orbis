@@ -24,7 +24,7 @@ The Orbis desktop client in Rune, for Parth's Linux desktop. It talks to the Orb
 ## Changing the app
 
 1. Add or change a scene in `src/demo/mod.rs` for each state you show. Every screen, dialog and menu state has one.
-2. Make the change. Keep I/O behind `src/api/` and time behind `clock::now`: clippy checks both (`disallowed-types` and `disallowed-methods` in `clippy.toml`), and `scripts/check-rules.py` checks that only `src/api/`, `clock::now` and the tests allow those lints. `src/api/` allows both, so clippy doesn't check the clock rule there. Keep state in its feature, and work out of views: `scripts/check-rules.py` checks for globals and for a view that spawns work or arms a timer.
+2. Make the change. Keep I/O behind `src/api/` and time behind `clock::now`: clippy checks both (`disallowed-types` and `disallowed-methods` in `clippy.toml`), and `scripts/check-rules.py` checks that only `src/api/`, `clock::now` and the tests allow those lints. `src/api/` allows both, so clippy doesn't check the clock rule there. Keep state in its feature, and work out of views: `scripts/check-rules.py` checks for globals and for a view that spawns work or arms a timer. Redraw only for what the view reads: a feed's handler returns whether it changed anything shown (`heard_live`, `heard`), and a timer whose work the view doesn't read uses `after_quiet`.
 3. Render each scene you changed (`cargo run -- --snap out.png --scene <name> --at 1.5`) and read every image.
 4. For a change you meant, run `ORBIS_RUNE_UPDATE_GOLDENS=1 cargo test goldens` and read `git diff goldens/`. A refactor rewrites no golden. Then run `scripts/shots` and commit the stills with the change.
 5. Done when `scripts/check` passes and the golden diff holds only the change you meant.
