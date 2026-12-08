@@ -1,9 +1,8 @@
 import { youTubePlaylistId } from "@orbis/contracts";
-import type { SavedSet, SetAnalysis } from "@orbis/contracts";
+import type { SetAnalysis } from "@orbis/contracts";
 import {
   CollaborationPayload,
   ImportPlaylistPayload,
-  MAX_FRIEND_LISTENS,
   SaveSetPayload,
   OrbisApi,
   PlaylistMembersPayload,
@@ -12,12 +11,10 @@ import {
   SetAccess,
   SetCaller,
   SetPlaylistsPayload,
-  SocialFiltersPayload,
   TagsPayload,
   UpdateTitlePayload,
-  UpdateMePayload,
 } from "@orbis/contracts/http-api";
-import { and, asc, desc, eq, lt, or, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { Context, Effect, Layer, Option, Schema } from "effect";
 import {
   Headers,
@@ -35,31 +32,13 @@ import { buildInfo } from "./build-info.js";
 import { readCapped } from "./capped-read.js";
 import { ClientAddress } from "./client-address.js";
 import { insertBatches } from "./db/batches.js";
-import {
-  listens,
-  playlistEditors,
-  playlistSets,
-  playlists,
-} from "./db/schema.js";
+import { playlistEditors, playlistSets, playlists } from "./db/schema.js";
 import { Database } from "./db/service.js";
 import { DownloadMoveObserver } from "./download-state.js";
 import { LibraryError } from "./errors.js";
-import type {
-  AccessDecision,
-  AccessMode,
-  PersonRecord,
-  TrustStore,
-} from "./identity.js";
-import {
-  decideAccess,
-  HOST_PERSON_ID,
-  markKeyUsed,
-  readTrustRegistry,
-  updatePerson,
-  updatePersonFilters,
-} from "./identity.js";
+import type { AccessDecision, AccessMode, TrustStore } from "./identity.js";
+import { decideAccess, markKeyUsed, readTrustRegistry } from "./identity.js";
 import { Library } from "./library.js";
-import { decodeListensCursor, encodeListensCursor } from "./listens-cursor.js";
 import type { LoggedRecord } from "./logging.js";
 import {
   annotateForwardedRequest,
@@ -87,6 +66,7 @@ import { devicesGroup } from "./routes/devices.js";
 import { diagnosticsGroup } from "./routes/diagnostics.js";
 import { eventsGroup } from "./routes/events.js";
 import { libraryGroup } from "./routes/library.js";
+import { peopleGroup } from "./routes/people.js";
 import { presenceGroup } from "./routes/presence.js";
 import { queueGroup } from "./routes/queue.js";
 import { shareGroup } from "./routes/share.js";
@@ -109,7 +89,6 @@ import { TitleReviser } from "./title-reviser.js";
 import { readTracklist } from "./tracklists.js";
 import { trustOperation } from "./trust-storage.js";
 import { Versos } from "./versos.js";
-import { listFilterablePeople, resolveVisiblePerson } from "./visibility.js";
 import { wallClockMillis } from "./wall-clock.js";
 
 interface RawFilters {
@@ -203,14 +182,6 @@ const forwardedResponse = (
   }
   return response;
 };
-
-const meBody = (person: PersonRecord) => ({
-  autoDownload: person.autoDownload ?? true,
-  host: person.id === HOST_PERSON_ID,
-  id: person.id,
-  social: person.social ?? false,
-  username: person.username,
-});
 
 const PRESENCE_WINDOW_MS = 30_000;
 const tooManyAttempts = () =>
@@ -306,12 +277,6 @@ const Filters = Schema.Struct({
 });
 const decodeFiltersEffect = Schema.decodeUnknownEffect(Filters);
 
-const trustUnavailable = () =>
-  new LibraryError({
-    message: "The trust store is unavailable.",
-    statusCode: 500,
-  });
-
 /** Keeps a proxy from buffering the frames of an event stream. */
 const withOrigin = (response: Response): Response => {
   if (
@@ -405,7 +370,6 @@ export const createPortableApp = (options: PortableAppOptions) => {
         seesPerson,
         signals,
         startTracklist,
-        visibleFriend,
         withLibraryOf,
       } = deps;
       const setGroup = HttpApiBuilder.group(OrbisApi, "sets", (handlers) =>
@@ -1030,218 +994,6 @@ export const createPortableApp = (options: PortableAppOptions) => {
               )
             )
       );
-      const peopleGroup = HttpApiBuilder.group(OrbisApi, "people", (handlers) =>
-        handlers
-          .handle("me", () =>
-            Effect.gen(function* readMe() {
-              const { person } = yield* SetCaller;
-              return meBody(person);
-            })
-          )
-          .handleRaw("updateMe", () =>
-            withFailureResponse(
-              Effect.gen(function* updateMe() {
-                const caller = yield* SetCaller;
-                const input =
-                  yield* HttpServerRequest.schemaBodyJson(UpdateMePayload);
-                const result = yield* trustOperation(() =>
-                  updatePerson(trustPath, caller.person.id, input)
-                ).pipe(Effect.mapError(trustUnavailable));
-                if (result.kind === "updated") {
-                  return HttpServerResponse.jsonUnsafe(meBody(result.person));
-                }
-                let statusCode = 500;
-                let message = "The trust store is unavailable.";
-                if (result.kind === "invalid") {
-                  statusCode = 400;
-                  message = "Choose a username with 1 to 40 characters.";
-                } else if (result.kind === "conflict") {
-                  statusCode = 409;
-                  message = "That username is already in use.";
-                }
-                return yield* new LibraryError({ message, statusCode });
-              })
-            )
-          )
-          .handleRaw("list", () =>
-            withFailureResponse(
-              Effect.gen(function* listVisiblePeople() {
-                const caller = yield* SetCaller;
-                const { people } = readTrustRegistry(trustPath).store;
-                return {
-                  people: people.flatMap((person) => {
-                    try {
-                      const visible = resolveVisiblePerson(
-                        people,
-                        caller.person.id,
-                        person.id
-                      );
-                      return [{ id: visible.id, username: visible.username }];
-                    } catch {
-                      return [];
-                    }
-                  }),
-                };
-              })
-            )
-          )
-          .handleRaw("socialFilters", () =>
-            withFailureResponse(
-              Effect.gen(function* listSocialFilters() {
-                const caller = yield* SetCaller;
-                const { people } = readTrustRegistry(trustPath).store;
-                return {
-                  people: listFilterablePeople(people, caller.person.id),
-                };
-              })
-            )
-          )
-          .handleRaw("filters", ({ params }) =>
-            withFailureResponse(
-              Effect.gen(function* setSocialFilters() {
-                const caller = yield* SetCaller;
-                const input =
-                  yield* HttpServerRequest.schemaBodyJson(SocialFiltersPayload);
-                const result = yield* trustOperation(() =>
-                  updatePersonFilters(
-                    trustPath,
-                    caller.person.id,
-                    params.id,
-                    input
-                  )
-                ).pipe(Effect.mapError(trustUnavailable));
-                if (result.kind === "updated") {
-                  return { appear: result.appear, see: result.see };
-                }
-                return yield* new LibraryError({
-                  message:
-                    result.kind === "invalid"
-                      ? "Choose at least one filter."
-                      : "Person not found.",
-                  statusCode: { invalid: 400, missing: 404, unavailable: 500 }[
-                    result.kind
-                  ],
-                });
-              })
-            )
-          )
-          .handleRaw("sets", ({ params }) =>
-            withFailureResponse(
-              Effect.gen(function* readFriendLibrary() {
-                const target = yield* visibleFriend(params.id);
-                const sets = yield* Effect.gen(function* listFriendSets() {
-                  const personal = yield* Library;
-                  return yield* personal.list({});
-                }).pipe(withLibraryOf(target.id));
-                return { sets };
-              })
-            )
-          )
-          .handleRaw("friendPlaylists", ({ params }) =>
-            withFailureResponse(
-              Effect.gen(function* readFriendPlaylists() {
-                const target = yield* visibleFriend(params.id);
-                const friendPlaylists = yield* Effect.gen(
-                  function* listFriendPlaylists() {
-                    const personal = yield* Library;
-                    const owned = yield* personal.playlists;
-                    return yield* Effect.forEach(
-                      owned,
-                      (playlist) =>
-                        Effect.map(
-                          personal.list({ playlistId: playlist.id }),
-                          (sets) => ({
-                            ...playlist,
-                            sets,
-                          })
-                        ),
-                      { concurrency: 1 }
-                    );
-                  }
-                ).pipe(withLibraryOf(target.id));
-                return { playlists: friendPlaylists };
-              })
-            )
-          )
-          .handleRaw("friendListens", ({ params, query }) =>
-            withFailureResponse(
-              Effect.gen(function* readFriendListens() {
-                const target = yield* visibleFriend(params.id);
-                const limit = query.limit ?? MAX_FRIEND_LISTENS;
-                const before =
-                  query.before === undefined
-                    ? undefined
-                    : yield* Effect.fromOption(
-                        decodeListensCursor(query.before)
-                      ).pipe(
-                        Effect.mapError(
-                          () =>
-                            new LibraryError({
-                              message: "This page of Listens does not exist.",
-                              statusCode: 400,
-                            })
-                        )
-                      );
-                // One row past the page tells whether an older page exists.
-                const fetched = yield* db
-                  .select({
-                    finishedAt: listens.finishedAt,
-                    id: listens.id,
-                    setId: listens.setId,
-                    startedAt: listens.startedAt,
-                  })
-                  .from(listens)
-                  .where(
-                    and(
-                      eq(listens.personId, target.id),
-                      before === undefined
-                        ? undefined
-                        : or(
-                            lt(listens.startedAt, before.startedAt),
-                            and(
-                              eq(listens.startedAt, before.startedAt),
-                              lt(listens.id, before.id)
-                            )
-                          )
-                    )
-                  )
-                  .orderBy(desc(listens.startedAt), desc(listens.id))
-                  .limit(limit + 1);
-                const rows = fetched.slice(0, limit);
-                const last = rows.at(-1);
-                const nextCursor =
-                  fetched.length > limit && last !== undefined
-                    ? encodeListensCursor(last)
-                    : null;
-                const history = yield* Effect.gen(
-                  function* hydrateFriendListens() {
-                    const personal = yield* Library;
-                    // A friend replays the same Sets, so build each one once.
-                    const sets = yield* personal.byIds([
-                      ...new Set(rows.map((row) => row.setId)),
-                    ]);
-                    const byId = new Map<string, SavedSet>(
-                      sets.map((set) => [set.id, set])
-                    );
-                    return rows.flatMap((row) => {
-                      const set = byId.get(row.setId);
-                      return set
-                        ? [
-                            {
-                              finishedAt: row.finishedAt,
-                              set,
-                              startedAt: row.startedAt,
-                            },
-                          ]
-                        : [];
-                    });
-                  }
-                ).pipe(withLibraryOf(target.id));
-                return { listens: history, nextCursor };
-              })
-            )
-          )
-      );
       yield* Layer.buildWithScope(
         HttpApiBuilder.layer(OrbisApi, { openapiPath: "/openapi.json" }).pipe(
           Layer.provide(setGroup),
@@ -1255,7 +1007,7 @@ export const createPortableApp = (options: PortableAppOptions) => {
           Layer.provide(signInGroup(deps)),
           Layer.provide(eventsGroup(deps)),
           Layer.provide(presenceGroup(deps)),
-          Layer.provide(peopleGroup),
+          Layer.provide(peopleGroup(deps)),
           Layer.provide(adminGroup(deps)),
           Layer.provide(devicesGroup(deps)),
           Layer.provide(
