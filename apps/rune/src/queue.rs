@@ -9,8 +9,22 @@ use rune_kit::Button;
 use crate::load::Load;
 use crate::model::Queue;
 use crate::rows::{Place, set_row};
+use crate::screens::{self, Def};
 use crate::theme::{Look, size};
 use crate::{App, Screen, api};
+
+/// The Listening Queue as a screen.
+pub static SCREEN: Def = Def {
+    title: |_, _| "Listening Queue".to_owned(),
+    view: |s, _, f| view(s, f.look),
+    actions: |_, l| rune::row().child(screens::reload(l)),
+    enter: |s, _| {
+        s.reload_queue();
+        s.screen = Screen::Queue;
+    },
+    bar: true,
+    shortcut: Some('2'),
+};
 
 #[derive(Default)]
 pub struct State {

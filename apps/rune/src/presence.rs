@@ -81,7 +81,7 @@ impl App {
     /// refuses a play while its queue names another Set (`queue-changed`), so this runs each
     /// time the queue catches up (ADR 0019).
     pub fn presence_retry(&mut self) {
-        let playing = self.playing.status == super::Status::Playing;
+        let playing = self.playing.status == crate::playing::Status::Playing;
         let refused = self.presence.session.as_ref().is_some_and(|x| x.state == Local::Idle);
         if playing && refused {
             self.presence_act(Kind::Play);

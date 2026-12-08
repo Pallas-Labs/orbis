@@ -5,15 +5,22 @@
 
 mod view;
 
-use rune::TextEdit;
-
 use crate::api;
-use crate::dialogs::Dialog;
+use crate::dialogs::{Dialog, focused};
 use crate::load::Load;
 use crate::model::{Download, Playlist, PlaylistDetail, Role};
+use crate::screens::{self, Def};
 use crate::{App, Screen};
 
-pub use view::screen;
+/// An open Playlist as a screen.
+pub static SCREEN: Def = Def {
+    title: |s, id| s.playlists.name(id).unwrap_or("Playlist").to_owned(),
+    view: |s, id, f| view::screen(s, id, f.look, f.layer),
+    actions: |_, l| rune::row().child(screens::reload(l)),
+    enter: |s, id| s.open_playlist(id),
+    bar: true,
+    shortcut: None,
+};
 
 #[derive(Default)]
 pub struct State {
@@ -21,6 +28,8 @@ pub struct State {
     pub lists: Load<(Vec<Playlist>, Vec<Playlist>)>,
     /// The Playlist open now.
     pub open: Load<PlaylistDetail>,
+    /// The open Playlist's menu (Rename, Delete) shows.
+    pub menu: bool,
     /// Membership changes waiting their turn, as (Set, Playlist): each reads the members and
     /// writes them back whole, so they run one at a time.
     changes: std::collections::VecDeque<(String, String)>,
@@ -233,12 +242,4 @@ impl App {
             },
         );
     }
-}
-
-/// A field holding `text`, focused, with all of it chosen.
-pub fn focused(text: &str) -> TextEdit {
-    let mut edit = TextEdit::new(text);
-    edit.anchor = 0;
-    edit.focused = true;
-    edit
 }

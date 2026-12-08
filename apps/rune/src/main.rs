@@ -10,7 +10,6 @@
 mod account;
 mod api;
 mod artwork;
-mod audio;
 mod clock;
 mod demo;
 mod diagnostics;
@@ -22,8 +21,11 @@ mod load;
 mod model;
 mod playing;
 mod playlists;
+mod presence;
 mod queue;
 mod rows;
+mod screens;
+mod sets;
 mod shell;
 #[cfg(test)]
 mod tests;
@@ -32,26 +34,22 @@ mod timers;
 
 use std::time::Duration;
 
+use api::audio;
+
 use rune::{AppSpec, Chrome, KeyEvent, TextEdit, Tx, Waker};
 use rune_kit::shell::PaneState;
 
-/// The screens. The sidebar lists them, and the Playlists under them.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub enum Screen {
-    #[default]
-    Library,
-    /// One Playlist's page, by id.
-    Playlist(String),
-    Queue,
-    Playing,
-    Settings,
-}
+pub use screens::Screen;
 
 /// Everything the app knows. The view draws it; handlers, landings and `poll` change it.
 #[derive(Default)]
 pub struct App {
     /// Where work goes: the live service, made-up data, or a test's stand-in.
     pub service: api::Service,
+    /// The Orbis signed in to, which each call's work keeps ([`api::with_server`]).
+    pub server: Option<api::Server>,
+    /// The live event stream, while it runs. Dropping it ends it.
+    pub live: Option<api::events::Stream>,
     pub timers: timers::Timers,
     pub screen: Screen,
     pub sidebar: PaneState,
@@ -62,13 +60,12 @@ pub struct App {
     pub playlists: playlists::State,
     pub queue: queue::State,
     pub playing: playing::State,
-    pub presence: playing::presence::State,
+    pub presence: presence::State,
     pub diagnostics: diagnostics::State,
     pub artwork: artwork::Artwork,
-    /// The open dialog, and the Set or Playlist menu.
+    /// The open dialog, and the Set menu.
     pub dialog: Option<dialogs::Dialog>,
     pub menu: Option<rows::SetMenu>,
-    pub playlist_menu: bool,
     /// Where a field's late edits land once its dialog closed.
     pub spare_edit: TextEdit,
     /// Counts sign-ins and sign-outs. A call's answer lands only in the session that made it,
@@ -85,19 +82,6 @@ impl App {
         App { sidebar: PaneState::new(240.0).range(160.0, 400.0), ..App::default() }
     }
 
-    /// Opens `screen`, and reloads what it shows.
-    pub fn go(&mut self, screen: Screen) {
-        self.menu = None;
-        match screen.clone() {
-            Screen::Library => self.reload_library(),
-            Screen::Playlist(id) => return self.open_playlist(&id),
-            Screen::Queue => self.reload_queue(),
-            Screen::Playing => {}
-            Screen::Settings => return self.open_settings(),
-        }
-        self.screen = screen;
-    }
-
     /// Shows `line` for four seconds.
     pub fn say(&mut self, line: String) {
         self.toast = Some(line.clone());
@@ -111,9 +95,10 @@ impl App {
     /// Starts reading Orbis's live events, for a live, signed-in window.
     fn listen(&mut self) {
         #[cfg(not(test))]
-        if let api::Service::Live(handle) = &self.service {
+        {
+            let api::Service::Live(handle) = &self.service else { return };
             let handle = handle.clone();
-            api::events::start(move |event| handle.update(move |s: &mut App, _| s.heard_live(event)));
+            self.live = Some(api::events::start(self.server.clone(), move |event| handle.update(move |s: &mut App, _| s.heard_live(event))));
         }
     }
 
@@ -193,13 +178,13 @@ fn on_key(s: &mut App, ev: &KeyEvent, _: &mut Tx) -> bool {
         s.go(Screen::Settings);
         return true;
     }
-    for (digit, screen) in ['1', '2', '3', '4'].into_iter().zip([Screen::Library, Screen::Queue, Screen::Playing, Screen::Settings]) {
-        if ev.is_command(digit) {
+    match Screen::FIXED.into_iter().find(|screen| screen.def().shortcut.is_some_and(|c| ev.is_command(c))) {
+        Some(screen) => {
             s.go(screen);
-            return true;
+            true
         }
+        None => false,
     }
-    false
 }
 
 /// Once, with the window's waker: the Artwork cache starts, and the demo draws its made-up
@@ -238,7 +223,7 @@ fn main() {
         let mut s = App { service: api::Service::Live(handle), ..App::new() };
         match api::Server::from_env_or_file() {
             Some(server) => {
-                server.connect();
+                s.server = Some(server);
                 s.go_live();
             }
             None => s.signed_out = true,

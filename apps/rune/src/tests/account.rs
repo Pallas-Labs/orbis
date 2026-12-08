@@ -10,9 +10,7 @@ use crate::playing::Status;
 use crate::{App, Screen};
 
 #[test]
-fn a_sign_in_code_saves_the_key_privately_and_opens_the_library() {
-    let dir = std::env::temp_dir().join(format!("orbis-rune-test-{}", crate::playing::new_id()));
-    api::config_here(dir.join("config.json"));
+fn a_sign_in_code_saves_the_key_and_opens_the_library() {
     let mut s = App { signed_out: true, service: api::Service::Fixture, ..App::new() };
     s.account.signin.code = rune::TextEdit::new("k7q2-m9xh");
     let mut rt = runtime(s);
@@ -23,20 +21,63 @@ fn a_sign_in_code_saves_the_key_privately_and_opens_the_library() {
     assert!(calls()[0].starts_with("POST /sign-in/code {\"code\":\"K7Q2M9XH\""), "{:?}", calls());
     assert!(!rt.state.signed_out);
     assert_eq!(rt.state.screen, Screen::Library);
-    let saved = std::fs::read_to_string(dir.join("config.json")).unwrap();
-    assert!(saved.contains("made-up-key") && saved.contains(api::DEFAULT_URL), "{saved}");
+    assert_eq!(fixture::key(), Some(api::Server { url: api::DEFAULT_URL.to_owned(), key: "made-up-key".to_owned() }), "the key is kept");
+}
+
+/// A fresh scratch folder for this test's config file, and the file's path in it.
+fn scratch_config() -> (std::path::PathBuf, std::path::PathBuf) {
+    let dir = std::env::temp_dir().join(format!("orbis-rune-test-{}", crate::playing::new_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("config.json");
+    api::config_here(path.clone());
+    (dir, path)
+}
+
+#[test]
+fn the_key_file_is_this_users_alone() {
+    let (dir, path) = scratch_config();
+    api::Keys::File.save(&api::Server { url: "https://orbis.example".into(), key: "made-up-key".into() }).unwrap();
+    assert!(std::fs::read_to_string(&path).unwrap().contains("made-up-key"));
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        assert_eq!(std::fs::metadata(dir.join("config.json")).unwrap().permissions().mode() & 0o777, 0o600, "only this user reads the key");
+        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600, "only this user reads the key");
     }
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// Signs out under the fixture in a child test process whose `XDG_CONFIG_HOME` holds a key file,
+/// and checks the file is as it was: the fixture keeps keys in memory, and a test that reached
+/// the real path would panic. The child is this test binary, running this test alone.
+#[test]
+fn signing_out_in_a_test_leaves_the_real_key_file_alone() {
+    const CHILD: &str = "ORBIS_RUNE_TEST_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        fixture::keep_key(Some(api::Server { url: "https://orbis.example".into(), key: "made-up-key".into() }));
+        let mut rt = live(Screen::Settings);
+        fixture::reply("GET /me/devices", json!({ "devices": [] }));
+        rt.update(|s, _| s.sign_out());
+        land(&mut rt);
+        assert!(rt.state.signed_out);
+        return;
+    }
+    let home = std::env::temp_dir().join(format!("orbis-rune-test-{}", crate::playing::new_id()));
+    let file = home.join("orbis-rune").join("config.json");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let body = "{\"url\":\"https://orbis.example\",\"key\":\"key-kept\"}";
+    std::fs::write(&file, body).unwrap();
+    let before = std::fs::metadata(&file).unwrap().modified().unwrap();
+    let name = "tests::account::signing_out_in_a_test_leaves_the_real_key_file_alone";
+    let run = std::process::Command::new(std::env::current_exe().unwrap()).args([name, "--exact", "--quiet"]).env(CHILD, "1").env("XDG_CONFIG_HOME", &home).output().unwrap();
+    assert!(run.status.success(), "the child signed out: {}", String::from_utf8_lossy(&run.stdout));
+    assert!(String::from_utf8_lossy(&run.stdout).contains("1 passed"), "the child ran the test");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), body, "the key file is as it was");
+    assert_eq!(std::fs::metadata(&file).unwrap().modified().unwrap(), before, "and untouched");
+    let _ = std::fs::remove_dir_all(home);
+}
+
 #[test]
 fn an_approval_request_shows_its_code_and_signs_in_once_approved() {
-    let dir = std::env::temp_dir().join(format!("orbis-rune-test-{}", crate::playing::new_id()));
-    api::config_here(dir.join("config.json"));
     let mut rt = runtime(App { signed_out: true, service: api::Service::Fixture, ..App::new() });
     rt.frame(0.0);
     fixture::reply("POST /sign-in/requests", json!({ "code": "482719", "expiresAt": "2027-01-15T08:02:00Z", "secret": "s3cret" }));
@@ -56,13 +97,11 @@ fn an_approval_request_shows_its_code_and_signs_in_once_approved() {
     rt.frame(1.0 / 60.0);
     assert!(!rt.state.signed_out, "approved: signed in");
     assert!(fixture::bodies("POST /sign-in/requests/wait").iter().all(|b| b["secret"] == "s3cret"));
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]
 fn signing_out_removes_this_devices_key_and_shows_sign_in() {
-    let dir = std::env::temp_dir().join(format!("orbis-rune-test-{}", crate::playing::new_id()));
-    api::config_here(dir.join("config.json"));
+    fixture::keep_key(Some(api::Server { url: "https://orbis.example".into(), key: "made-up-key".into() }));
     let mut rt = live(Screen::Settings);
     fixture::reply("GET /me/devices", json!({ "devices": [{ "id": "d-here", "label": "Orbis for Linux", "addedAt": "2026-09-14T10:00:00Z", "lastUsedAt": null, "current": true }] }));
     fixture::reply("DELETE /me/devices/d-here", json!({ "id": "d-here", "label": "Orbis for Linux", "addedAt": "2026-09-14T10:00:00Z", "lastUsedAt": null, "current": true }));
@@ -73,7 +112,7 @@ fn signing_out_removes_this_devices_key_and_shows_sign_in() {
     assert!(calls().contains(&"DELETE /me/devices/d-here".to_owned()), "{:?}", calls());
     assert!(rt.state.signed_out);
     assert!(shows(&rt, "sign-in"));
-    let _ = std::fs::remove_dir_all(dir);
+    assert!(fixture::key().is_none(), "this device forgot its key");
 }
 
 #[test]
@@ -288,23 +327,16 @@ fn artwork_still_loads_after_signing_out_while_fetches_were_out() {
 fn work_keeps_the_key_it_started_with_through_an_account_switch() {
     let a = api::Server { url: "https://a.example".into(), key: "key-a".into() };
     let b = api::Server { url: "https://b.example".into(), key: "key-b".into() };
-    let mut s = App { service: api::Service::Fixture, ..App::new() };
+    let mut s = App { service: api::Service::Fixture, server: Some(a), ..App::new() };
     s.session = 7;
     let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let log = std::sync::Arc::clone(&seen);
-    let (first, then) = (a.clone(), b.clone());
-    api::with_server(Some(first), || {
-        s.spawn(
-            move || {
-                log.lock().unwrap().push(api::Server::for_call().map(|x| x.key));
-                // Signing out and in as another account while this work runs.
-                then.connect();
-                log.lock().unwrap().push(api::Server::for_call().map(|x| x.key));
-            },
-            |_, ()| {},
-        );
-    });
-    assert_eq!(*seen.lock().unwrap(), [Some("key-a".to_owned()), Some("key-a".to_owned())], "every request in the work speaks as A");
+    s.spawn(move || log.lock().unwrap().push(api::Server::for_call().map(|x| x.key)), |_, ()| {});
+    // Signing out and in as another account: work started after it speaks as B.
+    s.server = Some(b);
+    let log = std::sync::Arc::clone(&seen);
+    s.spawn(move || log.lock().unwrap().push(api::Server::for_call().map(|x| x.key)), |_, ()| {});
+    assert_eq!(*seen.lock().unwrap(), [Some("key-a".to_owned()), Some("key-b".to_owned())], "each piece of work speaks as the account current when it started");
 }
 
 #[test]

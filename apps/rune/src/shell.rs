@@ -6,8 +6,9 @@ use rune::{Cx, El, col, el, row, text};
 use rune_kit::shell::{PaneMotion, Sidebar, SidebarRow, SidebarSection, SidebarToggle, SplitView, Toolbar};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, Toast};
 
+use crate::screens::Frame;
 use crate::theme::{self, Look, size};
-use crate::{App, Screen, account, dialogs, library, playing, playlists, queue, rows};
+use crate::{App, Screen, account, dialogs, playing, rows};
 
 /// How far the toast sits above the window's bottom edge: OpenCode's 48, or above the player bar.
 fn toast_bottom(bar: bool) -> f32 {
@@ -23,14 +24,9 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
         return rune_kit::root(page, layer);
     }
     let width = cx.layout_size("main").map(|[w, _]| w);
-    let screen = match &s.screen {
-        Screen::Library => library::view(s, &l),
-        Screen::Playlist(id) => playlists::screen(s, id, &l, &mut layer),
-        Screen::Queue => queue::view(s, &l),
-        Screen::Playing => playing::screen(s, &l, width),
-        Screen::Settings => account::settings(s, &l),
-    };
-    let bar = if s.screen == Screen::Playing { None } else { playing::bar(s, &l) };
+    let def = s.screen.def();
+    let screen = (def.view)(s, s.screen.id(), &mut Frame { look: &l, width, layer: &mut layer });
+    let bar = if def.bar { playing::bar(s, &l) } else { None };
     let has_bar = bar.is_some();
     let main = col().key("main").w_full().h_full().min_h(0.0).child(col().w_full().grow(1.0).min_h(0.0).child(screen)).children(bar.map(|b| b.border_sides([1.0, 0.0, 0.0, 0.0], l.rule)));
     let split = SplitView::new(main)
@@ -60,23 +56,8 @@ fn toast(s: &App, l: &Look, bar: bool, layer: &mut Vec<El>) {
 /// The screen's title at the toolbar's leading end, and its actions at the trailing end: 28 pt
 /// ghost buttons with 16 pt icons, as OpenCode's session header.
 fn toolbar(s: &App, l: &Look) -> Toolbar {
-    let title = match &s.screen {
-        Screen::Library => "Library".to_owned(),
-        Screen::Playlist(id) => s.playlists.name(id).unwrap_or("Playlist").to_owned(),
-        Screen::Queue => "Listening Queue".to_owned(),
-        Screen::Playing => "Now Playing".to_owned(),
-        Screen::Settings => "Settings".to_owned(),
-    };
-    let action = |glyph: &'static rune::Icon, key: &str, label: &str, press: fn(&mut App)| {
-        IconButton::new(glyph).variant(IconButtonVariant::GhostMuted).label(label).help(label).on_press(press).build(&l.k).key(key.to_owned())
-    };
-    let reload = action(&theme::RELOAD, "reload", "Reload (Ctrl+R)", |s| s.go(s.screen.clone()));
-    let trailing = match &s.screen {
-        Screen::Library => row().gap(4.0).child(action(&theme::PLUS, "save-link", "Save a Link (Ctrl+N)", |s| s.save_link())).child(reload),
-        Screen::Playlist(_) | Screen::Queue => row().child(reload),
-        Screen::Playing => row().child(action(&theme::QUEUE, "open-queue", "Listening Queue", |s| s.go(Screen::Queue))),
-        Screen::Settings => row(),
-    };
+    let def = s.screen.def();
+    let (title, trailing) = ((def.title)(s, s.screen.id()), (def.actions)(s, l));
     Toolbar::new().leading(text(title).key("screen-title").font(l.title).color(l.fg).truncate()).trailing(trailing)
 }
 

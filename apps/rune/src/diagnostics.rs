@@ -112,14 +112,7 @@ fn metadata() -> Value {
         "windows" => "Windows",
         other => other,
     };
-    json!({ "appVersion": env!("CARGO_PKG_VERSION"), "appBuild": "rune", "osName": os, "osVersion": os_version(), "client": "rune" })
-}
-
-/// The system's version, at most 64 characters: the kernel release on Linux.
-fn os_version() -> String {
-    let release = std::fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default();
-    let release = release.trim();
-    if release.is_empty() { "unknown".to_owned() } else { release.chars().take(64).collect() }
+    json!({ "appVersion": env!("CARGO_PKG_VERSION"), "appBuild": "rune", "osName": os, "osVersion": crate::api::os_release(), "client": "rune" })
 }
 
 impl App {

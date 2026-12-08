@@ -12,13 +12,18 @@ use rune::TextEdit;
 
 use crate::api::{self, Failure, MeChange, Server};
 use crate::dialogs::Dialog;
+use crate::dialogs::focused;
 use crate::load::Load;
 use crate::model::{Approval, ApprovalWait, Device, Me, SignInCode, SignedIn};
-use crate::playlists::focused;
+use crate::screens::{self, Def};
 use crate::{App, Screen};
 
 pub use settings::view as settings;
 pub use signin::view as sign_in;
+
+/// Settings as a screen.
+pub static SCREEN: Def =
+    Def { title: |_, _| "Settings".to_owned(), view: |s, _, f| settings(s, f.look), actions: screens::no_actions, enter: |s, _| s.open_settings(), bar: true, shortcut: Some('4') };
 
 /// How a signed-out device signs in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -188,10 +193,10 @@ impl App {
     /// A key came back: save it, and open the Library.
     fn signed_in(&mut self, url: String, signed: SignedIn) {
         let server = Server { url, key: signed.key };
-        if let Err(why) = server.save() {
+        if let Err(why) = self.service.keys().save(&server) {
             self.say(why);
         }
-        server.connect();
+        self.server = Some(server);
         self.session += 1;
         self.signed_out = false;
         self.account.signin = SignIn::default();
@@ -347,8 +352,10 @@ impl App {
     }
 
     pub(crate) fn forget_account(&mut self) {
-        api::events::stop();
-        Server::forget();
+        // Dropping the stream ends it.
+        self.live = None;
+        // The demo keeps no key, so made-up data never deletes the person's.
+        self.service.keys().forget();
         self.close();
         let service = std::mem::take(&mut self.service);
         let (artwork, mut diagnostics) = (std::mem::take(&mut self.artwork), std::mem::take(&mut self.diagnostics));

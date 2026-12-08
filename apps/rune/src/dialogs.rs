@@ -50,6 +50,14 @@ fn edit_of(s: &mut App) -> &mut TextEdit {
     }
 }
 
+/// A field holding `text`, focused, with all of it chosen.
+pub fn focused(text: &str) -> TextEdit {
+    let mut edit = TextEdit::new(text);
+    edit.anchor = 0;
+    edit.focused = true;
+    edit
+}
+
 /// A dialog's width, as OpenCode's.
 const WIDTH: f32 = 440.0;
 

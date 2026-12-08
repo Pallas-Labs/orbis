@@ -1,6 +1,7 @@
 //! The one door to the outside: where work goes ([`Service`]), how it runs off the UI thread
 //! and lands back in the app ([`App::spawn`]), which Orbis the app talks to ([`Server`]), and the
-//! calls themselves ([`calls`]). Views and handlers never touch the network; they call
+//! calls themselves ([`calls`]). It is also the only code that touches anything else outside the
+//! process: the config file ([`config`]), mpv ([`audio`]) and the host's own facts ([`host`]). Views and handlers never touch the network; they call
 //! `s.spawn(work, land)`.
 //!
 //! Every call goes through [`request`]. In a test it answers from [`fixture`] and records what
@@ -8,8 +9,6 @@
 //! live event stream is [`events`], one thread for a signed-in window.
 
 use std::cell::RefCell;
-use std::path::PathBuf;
-use std::sync::RwLock;
 
 use rune::AppHandle;
 use serde::de::DeserializeOwned;
@@ -18,16 +17,23 @@ use serde_json::Value;
 
 use crate::App;
 
+pub mod audio;
 mod calls;
+mod config;
 pub mod events;
 #[cfg(test)]
 pub mod fixture;
+mod host;
 #[cfg(not(test))]
 mod http;
 
 pub use calls::*;
+pub use config::Keys;
+#[cfg(test)]
+pub use config::config_here;
+pub use host::{os_release, system_zone};
 
-/// Where the app's work goes.
+/// Where the app's work goes, and where it keeps the device key ([`Service::keys`]).
 #[derive(Default)]
 pub enum Service {
     /// The live service: work runs on a thread and lands through the handle.
@@ -38,6 +44,18 @@ pub enum Service {
     /// A test's stand-in: work runs at once on the test's thread, and lands at [`settle`].
     #[cfg(test)]
     Fixture,
+}
+
+impl Service {
+    /// Where this service keeps the device key: the config file only for a live window.
+    pub fn keys(&self) -> Keys {
+        match self {
+            Service::Live(_) => Keys::File,
+            Service::Demo => Keys::Nowhere,
+            #[cfg(test)]
+            Service::Fixture => Keys::Memory,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -54,7 +72,7 @@ impl App {
     pub fn spawn<T: Send + 'static>(&self, work: impl FnOnce() -> T + Send + 'static, land: impl FnOnce(&mut App, T) + Send + 'static) {
         let session = self.session;
         // The work keeps the key that was current when it was scheduled (see `with_server`).
-        let server = Server::for_call();
+        let server = self.server.clone();
         let work = move || with_server(server, work);
         let land = move |s: &mut App, out: T| {
             if s.session == session {
@@ -109,11 +127,16 @@ pub struct Server {
 /// Orbis's own API, which a new device signs in to unless the person names another.
 pub const DEFAULT_URL: &str = "https://orbis.p11a.xyz/api";
 
-static SERVER: RwLock<Option<Server>> = RwLock::new(None);
-
 thread_local! {
     /// The server a piece of work speaks to: the one current when it was scheduled.
     static BOUND: RefCell<Option<Server>> = const { RefCell::new(None) };
+}
+
+impl Server {
+    /// The server this call speaks to: the one its work was bound to ([`with_server`]).
+    pub fn for_call() -> Option<Server> {
+        BOUND.with_borrow(Clone::clone)
+    }
 }
 
 /// Runs `work` with `server` as every call's server on this thread, so work scheduled under
@@ -123,90 +146,6 @@ pub fn with_server<T>(server: Option<Server>, work: impl FnOnce() -> T) -> T {
     let out = work();
     BOUND.set(before);
     out
-}
-
-#[cfg(test)]
-thread_local! {
-    static CONFIG_HERE: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
-}
-
-/// Points this test thread's config file at `path`, so tests never touch a real one.
-#[cfg(test)]
-pub fn config_here(path: PathBuf) {
-    CONFIG_HERE.set(Some(path));
-}
-
-impl Server {
-    /// `ORBIS_URL` and `ORBIS_KEY`, else the file at [`Server::config_path`]. `None` when neither
-    /// names both.
-    pub fn from_env_or_file() -> Option<Server> {
-        let env = |name| std::env::var(name).ok().filter(|v: &String| !v.trim().is_empty());
-        if let (Some(url), Some(key)) = (env("ORBIS_URL"), env("ORBIS_KEY")) {
-            return Some(Server { url: trim_url(&url), key });
-        }
-        let file: Server = serde_json::from_str(&std::fs::read_to_string(Self::config_path()).ok()?).ok()?;
-        (!file.key.is_empty()).then(|| Server { url: trim_url(&file.url), ..file })
-    }
-
-    /// `$XDG_CONFIG_HOME/orbis-rune/config.json`, else under `~/.config`. A test's own file when
-    /// it set one ([`config_here`]).
-    pub fn config_path() -> PathBuf {
-        #[cfg(test)]
-        if let Some(path) = CONFIG_HERE.with_borrow(Clone::clone) {
-            return path;
-        }
-        let base = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")));
-        base.unwrap_or_default().join("orbis-rune").join("config.json")
-    }
-
-    /// Writes this server and key to the config file, readable by this user alone.
-    pub fn save(&self) -> Result<(), String> {
-        let path = Self::config_path();
-        let fail = |e: std::io::Error| format!("Couldn't save the key to {}: {e}", path.display());
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(fail)?;
-        }
-        let body = serde_json::to_string_pretty(self).unwrap_or_default();
-        write_private(&path, body.as_bytes()).map_err(fail)
-    }
-
-    /// Forgets the saved key.
-    pub fn forget() {
-        let _ = std::fs::remove_file(Self::config_path());
-        *SERVER.write().unwrap_or_else(|e| e.into_inner()) = None;
-    }
-
-    /// Makes this the server every call goes to.
-    pub fn connect(self) {
-        *SERVER.write().unwrap_or_else(|e| e.into_inner()) = Some(self);
-    }
-
-    /// The server calls go to now.
-    pub fn current() -> Option<Server> {
-        SERVER.read().unwrap_or_else(|e| e.into_inner()).clone()
-    }
-
-    /// The server this call speaks to: the one its work was bound to, else the current one.
-    pub fn for_call() -> Option<Server> {
-        BOUND.with_borrow(Clone::clone).or_else(Server::current)
-    }
-}
-
-fn trim_url(url: &str) -> String {
-    url.trim().trim_end_matches('/').to_owned()
-}
-
-#[cfg(unix)]
-fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
-    use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
-    let mut file = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(path)?;
-    file.write_all(bytes)
-}
-
-#[cfg(not(unix))]
-fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
-    std::fs::write(path, bytes)
 }
 
 /// A refused or failed call: Orbis's status when it answered, and words the person can act on.

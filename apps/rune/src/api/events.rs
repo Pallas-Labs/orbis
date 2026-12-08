@@ -3,7 +3,8 @@
 //! One thread reads the stream for a signed-in window and lands each event in the app; it
 //! reconnects on its own and says so, so every screen can reload what it missed.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::Deserialize;
 
@@ -43,32 +44,36 @@ pub enum Event {
     Connected(bool),
 }
 
-/// Bumped on sign-out, so a stream for the old key ends.
-static RUN: AtomicU64 = AtomicU64::new(0);
-
-/// Ends the running stream, if any.
-pub fn stop() {
-    RUN.fetch_add(1, Ordering::SeqCst);
+/// A running stream. Dropping it ends the stream: its thread stops at the next line or retry.
+pub struct Stream {
+    stop: Arc<AtomicBool>,
 }
 
-/// Reads the stream on a thread until [`stop`], handing each event to `deliver`.
+impl Drop for Stream {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+    }
+}
+
+/// Reads the stream as `server` on a thread, handing each event to `deliver`, until the
+/// returned [`Stream`] drops. It speaks as `server` through any later sign-in.
 #[cfg(not(test))]
-pub fn start(deliver: impl Fn(Event) + Send + 'static) {
-    let run = RUN.load(Ordering::SeqCst);
-    // The stream speaks as the account current now, through any later sign-in.
-    let server = super::Server::current();
+pub fn start(server: Option<super::Server>, deliver: impl Fn(Event) + Send + 'static) -> Stream {
+    let stop = Arc::new(AtomicBool::new(false));
+    let stopped = Arc::clone(&stop);
     std::thread::spawn(move || {
-        super::with_server(server, || read(run, &deliver));
+        super::with_server(server, || read(&stopped, &deliver));
     });
+    Stream { stop }
 }
 
 #[cfg(not(test))]
-fn read(run: u64, deliver: &impl Fn(Event)) {
+fn read(stop: &AtomicBool, deliver: &impl Fn(Event)) {
     use std::io::{BufRead, BufReader};
     use std::time::Duration;
 
     let mut wait = 1;
-    while RUN.load(Ordering::SeqCst) == run {
+    while !stop.load(Ordering::SeqCst) {
         // Orbis sends a heartbeat every 30 s, so 75 s of quiet means the link is gone.
         match super::http::stream("/events?changes=1", Duration::from_secs(75)) {
             Ok(body) => {
@@ -77,7 +82,7 @@ fn read(run: u64, deliver: &impl Fn(Event)) {
                 let mut data = String::new();
                 for line in BufReader::new(body).lines() {
                     let Ok(line) = line else { break };
-                    if RUN.load(Ordering::SeqCst) != run {
+                    if stop.load(Ordering::SeqCst) {
                         return;
                     }
                     if let Some(rest) = line.strip_prefix("data:") {

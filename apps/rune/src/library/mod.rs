@@ -7,16 +7,31 @@ mod view;
 
 use std::time::Duration;
 
-use rune::TextEdit;
+use rune::{TextEdit, row};
 
 use crate::App;
 use crate::api::{self, Placement};
 use crate::dialogs::Dialog;
+use crate::dialogs::focused;
 use crate::load::Load;
 use crate::model::{Download, Set};
-use crate::playlists::focused;
+use crate::screens::{self, Def, Screen};
+use crate::theme;
 
 pub use view::view;
+
+/// The Library as a screen.
+pub static SCREEN: Def = Def {
+    title: |_, _| "Library".to_owned(),
+    view: |s, _, f| view(s, f.look),
+    actions: |_, l| row().gap(4.0).child(screens::action(l, &theme::PLUS, "save-link", "Save a Link (Ctrl+N)", |s| s.save_link())).child(screens::reload(l)),
+    enter: |s, _| {
+        s.reload_library();
+        s.screen = Screen::Library;
+    },
+    bar: true,
+    shortcut: Some('1'),
+};
 
 /// How long a Library with a Download running waits before it reloads.
 pub const RECHECK: Duration = Duration::from_secs(10);

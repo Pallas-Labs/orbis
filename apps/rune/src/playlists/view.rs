@@ -63,22 +63,22 @@ fn page(s: &App, p: &PlaylistDetail, l: &Look, layer: &mut Vec<El>) -> El {
             .variant(IconButtonVariant::GhostMuted)
             .label("More for this Playlist")
             .help("More")
-            .expanded(s.playlist_menu)
-            .on_press(|s: &mut App| s.playlist_menu = !s.playlist_menu)
+            .expanded(s.playlists.menu)
+            .on_press(|s: &mut App| s.playlists.menu = !s.playlists.menu)
             .build(&l.k)
             .key("playlist-more");
-        let more = if s.playlist_menu {
+        let more = if s.playlists.menu {
             Menu::new("playlist-menu")
                 .open(true)
                 .trigger(more)
-                .on_close(|s: &mut App| s.playlist_menu = false)
+                .on_close(|s: &mut App| s.playlists.menu = false)
                 .item(MenuItem::new("Rename…").on_select(|s: &mut App| {
-                    s.playlist_menu = false;
+                    s.playlists.menu = false;
                     s.rename_playlist();
                 }))
                 .separator()
                 .item(MenuItem::new("Delete Playlist…").icon(&theme::TRASH).danger(true).on_select(|s: &mut App| {
-                    s.playlist_menu = false;
+                    s.playlists.menu = false;
                     s.confirm_delete_playlist();
                 }))
                 .build(&l.k, layer)

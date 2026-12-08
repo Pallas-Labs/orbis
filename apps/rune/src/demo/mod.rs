@@ -9,9 +9,9 @@ use rune::TextEdit;
 
 use crate::account::Method;
 use crate::dialogs::Dialog;
+use crate::dialogs::focused;
 use crate::model::{Approval, Download, Queue, SignInCode, Tracklist, TracklistState};
 use crate::playing::Status;
-use crate::playlists::focused;
 use crate::rows::{Place, SetMenu};
 use crate::{App, Screen};
 
@@ -74,7 +74,7 @@ pub const SCENES: &[Scene] = &[
     }),
     ("playlist-menu", |s| {
         open_morning(s);
-        s.playlist_menu = true;
+        s.playlists.menu = true;
     }),
     ("playlist-new", |s| s.dialog = Some(Dialog::NewPlaylist { edit: focused("Late Drive"), add: None, busy: false, error: None })),
     ("playlist-delete", |s| {
