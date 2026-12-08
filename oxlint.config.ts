@@ -15,7 +15,8 @@ const RUNTIME_SOURCES = ["apps/*/src/**", "packages/*/src/**"];
 // The files that held a rule's hits when it came in (PAL-2466, PAL-3243). The list only shrinks:
 // `bun run lint:baseline` fails a listed file with no hit left, and `bun run lint:integrity` fails
 // a branch that adds a file for a rule that already ran. `ORBIS_LINT_BASELINE=off` lints as if the
-// list were empty, which is how `scripts/check-lint-baseline.mjs` reads the hits.
+// list were empty, which is how `scripts/check-lint-baseline.mjs` lints once for `lint` and the
+// baseline (PAL-3413).
 const ruleBaselineOverrides =
   process.env.ORBIS_LINT_BASELINE === "off"
     ? []
