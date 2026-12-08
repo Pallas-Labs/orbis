@@ -97,58 +97,85 @@ impl App {
         #[cfg(not(test))]
         {
             let api::Service::Live(handle) = &self.service else { return };
-            let handle = handle.clone();
-            self.live = Some(api::events::start(self.server.clone(), move |event| handle.update(move |s: &mut App, _| s.heard_live(event))));
+            let (handle, session) = (handle.clone(), self.session);
+            self.live = Some(api::events::start(self.server.clone(), move |event| handle.update_if(move |s: &mut App, tx| s.hear_live(tx, session, event))));
         }
     }
 
-    /// One live event from Orbis.
-    pub fn heard_live(&mut self, event: api::events::Event) {
+    /// Lands a live event from the stream `session` started. A stream of an account signed out
+    /// since is dropped, but its last events may still be on their way: they change nothing.
+    pub fn hear_live(&mut self, tx: &mut Tx, session: u64, event: api::events::Event) -> bool {
+        self.landed(tx, |s| s.session == session && s.heard_live(event))
+    }
+
+    /// One live event from Orbis. Returns whether it changed what the view reads.
+    pub fn heard_live(&mut self, event: api::events::Event) -> bool {
         use api::events::{Event, Topic};
         match event {
             Event::Queue { queue } => {
-                if self.queue.items.data.as_ref() != Some(&queue) {
+                let changed = self.queue.items.data.as_ref() != Some(&queue);
+                if changed {
                     self.queue.items.land(Ok(queue));
                     self.queue_landed();
                 }
                 self.presence_retry();
+                changed
             }
             Event::Presence { presence } => {
                 let me = self.account.me_id().to_owned();
                 self.presence.listening = presence.into_iter().filter(|p| p.person_id != me).collect();
                 let urls: Vec<String> = self.presence.listening.iter().filter_map(|p| p.set.artwork_url.clone()).collect();
-                self.want_artwork(urls.iter().map(String::as_str));
+                self.want_artwork(urls.iter().map(String::as_str), theme::size::THUMB);
+                true
             }
             Event::Changed { topic: Topic::Library | Topic::Set } => {
                 // A Set seen only in the open Playlist changes there, not in the Library.
                 self.reload_library();
                 self.reload_playlist();
+                true
             }
             Event::Changed { topic: Topic::Playlist } => {
                 self.reload_playlists();
                 self.reload_playlist();
+                true
             }
-            Event::PlaylistImport { import } if import["state"]["kind"] != "running" => self.reload_playlists(),
+            Event::PlaylistImport { import } if import["state"]["kind"] != "running" => {
+                self.reload_playlists();
+                true
+            }
             Event::Connected(true) if self.live_lost => {
                 self.live_lost = false;
                 self.reload_library();
                 self.reload_queue();
                 self.reload_playlists();
                 self.reload_playlist();
+                true
             }
-            Event::Connected(false) => self.live_lost = true,
-            Event::Changed { topic: Topic::ListenHistory } | Event::PlaylistImport { .. } | Event::Heartbeat | Event::Connected(true) => {}
+            // Only in memory, which is the easiest to undo: the key file stays, so a refusal
+            // Orbis takes back costs a relaunch, and signing in again replaces the key.
+            Event::Refused => {
+                self.end_session();
+                self.account.signin.error = Some("Orbis no longer accepts this device's key; it may have been signed out from another device. Sign in again.".to_owned());
+                true
+            }
+            // `live_lost` only tells the next connection to reload; nothing shows it.
+            Event::Connected(false) => {
+                self.live_lost = true;
+                false
+            }
+            Event::Changed { topic: Topic::ListenHistory } | Event::PlaylistImport { .. } | Event::Heartbeat | Event::Connected(true) => false,
         }
     }
 }
 
 fn poll(s: &mut App, clock: f64, tx: &mut Tx) -> bool {
-    let (ran, next) = timers::run(s, clock);
-    if let Some(wait) = next {
-        tx.wake_after(wait);
-    }
+    let (ran, _) = timers::run(s, clock);
     let moved = playing::poll(s, clock, tx);
     let pictures = s.artwork.poll();
+    // After the player, whose Set ending may set a timer.
+    if let Some(wait) = timers::next(s) {
+        tx.wake_after(wait);
+    }
     ran || moved || pictures
 }
 

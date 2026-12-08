@@ -193,14 +193,21 @@ impl App {
     /// A key came back: save it, and open the Library.
     fn signed_in(&mut self, url: String, signed: SignedIn) {
         let server = Server { url, key: signed.key };
-        if let Err(why) = self.service.keys().save(&server) {
-            self.say(why);
-        }
+        let saving = server.clone();
         self.server = Some(server);
         self.session += 1;
         self.signed_out = false;
         self.account.signin = SignIn::default();
         self.say(format!("Signed in as {}", signed.person.username));
+        let keys = self.service.keys();
+        self.spawn(
+            move || keys.save(&saving),
+            |s, got| {
+                if let Err(why) = got {
+                    s.say(why);
+                }
+            },
+        );
         self.go_live();
     }
 
@@ -340,10 +347,11 @@ impl App {
                 Ok::<_, String>(())
             },
             |s, got| {
+                s.forget_account();
+                // Said once the account is gone, so the new, signed-out App keeps it.
                 if let Err(why) = got {
                     s.say(format!("Orbis didn't hear the sign-out ({why}); this device forgot its key anyway."));
                 }
-                s.forget_account();
             },
         );
         if !self.online() {
@@ -351,11 +359,29 @@ impl App {
         }
     }
 
+    /// Signs this device out and forgets its key, here and in the config file.
     pub(crate) fn forget_account(&mut self) {
+        let key = self.server.as_ref().map(|x| x.key.clone());
+        let keys = self.service.keys();
+        self.end_session();
+        // Only this account's key: one saved since by a newer sign-in stays.
+        if let Some(key) = key {
+            self.spawn(
+                move || keys.forget(&key),
+                |s, got| {
+                    if let Err(why) = got {
+                        s.say(why);
+                    }
+                },
+            );
+        }
+    }
+
+    /// Ends this session in memory: the window shows sign-in, and every call still out lands
+    /// nowhere. The config file keeps the key; [`App::forget_account`] deletes it.
+    pub(crate) fn end_session(&mut self) {
         // Dropping the stream ends it.
         self.live = None;
-        // The demo keeps no key, so made-up data never deletes the person's.
-        self.service.keys().forget();
         self.close();
         let service = std::mem::take(&mut self.service);
         let (artwork, mut diagnostics) = (std::mem::take(&mut self.artwork), std::mem::take(&mut self.diagnostics));
@@ -363,7 +389,9 @@ impl App {
         let mut artwork = artwork;
         artwork.new_session();
         let session = self.session + 1;
-        *self = App { service, artwork, diagnostics, session, signed_out: true, ..App::new() };
+        // The clock carries on, so a toast said next is stamped now, not at the launch.
+        let timers = self.timers.carried();
+        *self = App { service, artwork, diagnostics, session, timers, signed_out: true, ..App::new() };
     }
 }
 

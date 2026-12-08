@@ -5,7 +5,8 @@
 
 #[cfg(test)]
 use std::cell::RefCell;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use super::Server;
 
@@ -21,6 +22,10 @@ pub fn config_here(path: PathBuf) {
     CONFIG_HERE.set(Some(path));
 }
 
+/// Held while the key file is written or deleted, so a slow sign-out's delete and the next
+/// sign-in's save never interleave.
+static KEY_FILE: Mutex<()> = Mutex::new(());
+
 /// Where the device key is kept.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Keys {
@@ -34,26 +39,32 @@ pub enum Keys {
 }
 
 impl Keys {
-    /// Keeps `server` and its key.
+    /// Keeps `server` and its key. Off the UI thread: call it through `App::spawn`.
     pub fn save(self, server: &Server) -> Result<(), String> {
         match self {
             Keys::File => server.save(),
             Keys::Nowhere => Ok(()),
             #[cfg(test)]
-            Keys::Memory => {
-                super::fixture::keep_key(Some(server.clone()));
+            Keys::Memory => super::fixture::keys(|kept| {
+                *kept = Some(server.clone());
                 Ok(())
-            }
+            }),
         }
     }
 
-    /// Forgets the kept key.
-    pub fn forget(self) {
+    /// Forgets the kept key when it is still `key`: a sign-out that runs late never deletes the
+    /// key of an account signed in since. Off the UI thread: call it through `App::spawn`.
+    pub fn forget(self, key: &str) -> Result<(), String> {
         match self {
-            Keys::File => Server::forget(),
-            Keys::Nowhere => {}
+            Keys::File => Server::forget(key),
+            Keys::Nowhere => Ok(()),
             #[cfg(test)]
-            Keys::Memory => super::fixture::keep_key(None),
+            Keys::Memory => super::fixture::keys(|kept| {
+                if kept.as_ref().is_some_and(|k| k.key == key) {
+                    *kept = None;
+                }
+                Ok(())
+            }),
         }
     }
 }
@@ -83,20 +94,41 @@ impl Server {
         path
     }
 
-    /// Writes this server and key to the config file, readable by this user alone.
+    /// Writes this server and key to the config file, readable by this user alone. It writes a
+    /// new file of its own name beside the old, syncs it, renames it over and syncs the folder,
+    /// so a crash leaves the old key or the new, never an empty file.
     fn save(&self) -> Result<(), String> {
+        let _held = KEY_FILE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let path = Self::config_path();
         let fail = |e: std::io::Error| format!("Couldn't save the key to {}: {e}", path.display());
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(fail)?;
-        }
+        let dir = path.parent().unwrap_or(Path::new("."));
+        std::fs::create_dir_all(dir).map_err(fail)?;
         let body = serde_json::to_string_pretty(self).unwrap_or_default();
-        write_private(&path, body.as_bytes()).map_err(fail)
+        let next = dir.join(format!(".config.json.{}.{}", std::process::id(), crate::presence::new_id()));
+        let written = write_private(&next, body.as_bytes()).and_then(|()| std::fs::rename(&next, &path)).and_then(|()| sync_dir(dir));
+        if written.is_err() {
+            let _ = std::fs::remove_file(&next);
+        }
+        written.map_err(fail)
     }
 
-    /// Forgets the saved key.
-    fn forget() {
-        let _ = std::fs::remove_file(Self::config_path());
+    /// Deletes the config file when it holds `key`.
+    fn forget(key: &str) -> Result<(), String> {
+        let _held = KEY_FILE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let path = Self::config_path();
+        let failed = |e: std::io::Error| format!("Signed out, but this computer still holds the key in {}: {e}. Delete that file.", path.display());
+        let kept = match std::fs::read_to_string(&path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            got => got.map_err(failed)?,
+        };
+        // Another account's key, saved since: not this sign-out's to delete.
+        if serde_json::from_str::<Server>(&kept).is_ok_and(|k| k.key != key) {
+            return Ok(());
+        }
+        match std::fs::remove_file(&path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(failed(e)),
+            _ => Ok(()),
+        }
     }
 }
 
@@ -109,7 +141,19 @@ fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
     let mut file = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(path)?;
-    file.write_all(bytes)
+    file.write_all(bytes)?;
+    file.sync_all()
+}
+
+/// Syncs `dir`, so a rename in it outlives a crash.
+#[cfg(unix)]
+fn sync_dir(dir: &Path) -> std::io::Result<()> {
+    std::fs::File::open(dir)?.sync_all()
+}
+
+#[cfg(not(unix))]
+fn sync_dir(_: &Path) -> std::io::Result<()> {
+    Ok(())
 }
 
 #[cfg(not(unix))]

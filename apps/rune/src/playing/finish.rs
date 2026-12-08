@@ -66,7 +66,7 @@ impl App {
         let outlast = matches!(&got, Err(f) if writes::may_outlast(f));
         if let Some(wait) = COMPLETION_WAITS.get(tried).filter(|_| outlast && self.playing.generation == generation) {
             let session = self.session;
-            self.after(*wait, move |s| {
+            self.after_quiet(*wait, move |s| {
                 if s.session != session {
                     return;
                 }

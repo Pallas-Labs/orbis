@@ -53,8 +53,10 @@ fn the_key_file_is_this_users_alone() {
 fn signing_out_in_a_test_leaves_the_real_key_file_alone() {
     const CHILD: &str = "ORBIS_RUNE_TEST_CHILD";
     if std::env::var_os(CHILD).is_some() {
-        fixture::keep_key(Some(api::Server { url: "https://orbis.example".into(), key: "made-up-key".into() }));
+        let key = api::Server { url: "https://orbis.example".into(), key: "made-up-key".into() };
+        fixture::keep_key(Some(key.clone()));
         let mut rt = live(Screen::Settings);
+        rt.state.server = Some(key);
         fixture::reply("GET /me/devices", json!({ "devices": [] }));
         rt.update(|s, _| s.sign_out());
         land(&mut rt);
@@ -85,14 +87,14 @@ fn an_approval_request_shows_its_code_and_signs_in_once_approved() {
     rt.update(|s, _| s.sign_in_by(crate::account::Method::Approve));
     // A pending answer asks again at once, as a long poll does: land them one at a time.
     for _ in 0..3 {
-        api::settle_one(&mut rt.state);
+        api::settle_one(&mut rt);
     }
     rt.invalidate();
     rt.frame(1.0 / 60.0);
     assert!(shows(&rt, "approval-code"), "the code shows while it waits");
     fixture::reply("POST /sign-in/requests/wait", json!({ "status": "approved", "key": "made-up-key", "person": { "id": "u-me", "username": "avery" } }));
     answer_reloads();
-    while rt.state.signed_out && api::settle_one(&mut rt.state) {}
+    while rt.state.signed_out && api::settle_one(&mut rt) {}
     rt.invalidate();
     rt.frame(1.0 / 60.0);
     assert!(!rt.state.signed_out, "approved: signed in");
@@ -101,8 +103,10 @@ fn an_approval_request_shows_its_code_and_signs_in_once_approved() {
 
 #[test]
 fn signing_out_removes_this_devices_key_and_shows_sign_in() {
-    fixture::keep_key(Some(api::Server { url: "https://orbis.example".into(), key: "made-up-key".into() }));
+    let key = api::Server { url: "https://orbis.example".into(), key: "made-up-key".into() };
+    fixture::keep_key(Some(key.clone()));
     let mut rt = live(Screen::Settings);
+    rt.state.server = Some(key);
     fixture::reply("GET /me/devices", json!({ "devices": [{ "id": "d-here", "label": "Orbis for Linux", "addedAt": "2026-09-14T10:00:00Z", "lastUsedAt": null, "current": true }] }));
     fixture::reply("DELETE /me/devices/d-here", json!({ "id": "d-here", "label": "Orbis for Linux", "addedAt": "2026-09-14T10:00:00Z", "lastUsedAt": null, "current": true }));
     rt.update(|s, _| s.dialog = Some(crate::dialogs::Dialog::SignOut));
@@ -168,9 +172,9 @@ fn playback_reports_go_out_in_order_and_a_refused_batch_is_named_lost() {
 fn another_devices_queue_change_and_the_groups_listening_show_at_once() {
     let mut rt = live(Screen::Queue);
     let queue: crate::model::Queue = serde_json::from_value(json!({ "activeSetId": "s-ferry", "entries": [set_json("s-ferry", "Night Ferry")] })).unwrap();
-    rt.update(|s, _| s.heard_live(api::events::Event::Queue { queue }));
+    rt.update_if(|s, _| s.heard_live(api::events::Event::Queue { queue }));
     let presence: Vec<crate::model::Presence> = serde_json::from_value(json!([{ "personId": "u-mira", "username": "mira", "set": set_json("s-low-tide", "Low Tide Dub") }])).unwrap();
-    rt.update(|s, _| s.heard_live(api::events::Event::Presence { presence }));
+    rt.update_if(|s, _| s.heard_live(api::events::Event::Presence { presence }));
     rt.frame(1.0 / 60.0);
     assert_eq!(rt.state.queue.items.data.as_ref().unwrap().entries.len(), 1);
     assert!(shows(&rt, "set-s-ferry") && !shows(&rt, "set-s-static"), "the queue shows the new order");
@@ -213,7 +217,7 @@ fn leaving_approve_before_its_code_arrives_lets_a_sign_in_code_go() {
         s.account.signin.code = rune::TextEdit::new("ABCD EFGH");
     });
     rt.frame(1.0 / 60.0);
-    api::settle(&mut rt.state);
+    api::settle(&mut rt);
     rt.update(|s, _| s.redeem_code());
     assert!(calls().iter().any(|c| c.starts_with("POST /sign-in/code")), "{:?}", calls());
 }
@@ -314,12 +318,12 @@ fn artwork_still_loads_after_signing_out_while_fetches_were_out() {
     let mut rt = live(Screen::Library);
     rt.update(|s, _| {
         s.artwork.start(std::sync::Arc::new(|| {}));
-        s.want_artwork(["https://a/1", "https://a/2", "https://a/3", "https://a/4"]);
+        s.want_artwork(["https://a/1", "https://a/2", "https://a/3", "https://a/4"], crate::theme::size::THUMB);
     });
     assert_eq!(rt.state.artwork.fetching(), 4);
     rt.update(|s, _| s.forget_account());
     land(&mut rt);
-    rt.update(|s, _| s.want_artwork(["https://a/5"]));
+    rt.update(|s, _| s.want_artwork(["https://a/5"], crate::theme::size::THUMB));
     assert_eq!(rt.state.artwork.fetching(), 1, "the old account's fetches hold no slots");
 }
 
@@ -400,4 +404,133 @@ fn pausing_and_resuming_keeps_one_renewal_going() {
     rt.frame(1.0 / 60.0);
     land(&mut rt);
     assert_eq!(renewals(&rt) - before, 1, "one renewal each 15 s, not one per resume");
+}
+
+#[test]
+fn a_refused_key_signs_out_here_but_keeps_the_key_file() {
+    let key = api::Server { url: "https://orbis.example".into(), key: "key-revoked".into() };
+    fixture::keep_key(Some(key.clone()));
+    let mut rt = live(Screen::Library);
+    rt.state.server = Some(key.clone());
+    let session = rt.state.session;
+    rt.update_if(|s, tx| s.hear_live(tx, session, api::events::Event::Refused));
+    land(&mut rt);
+    still(&mut rt);
+    assert!(rt.state.signed_out, "the window leaves the Library it can no longer load");
+    assert!(rt.state.server.is_none(), "and forgets the key in memory");
+    assert!(shows(&rt, "sign-in-problem"), "the sign-in page says why");
+    assert_eq!(fixture::key(), Some(key), "the key file stays, the easiest to undo");
+}
+
+#[test]
+fn only_a_401_is_a_refused_key_and_a_stopped_stream_says_nothing() {
+    use std::sync::atomic::AtomicBool;
+    let (running, stopped) = (AtomicBool::new(false), AtomicBool::new(true));
+    assert!(api::events::refused(&api::Failure::new(Some(401), "Not paired"), &running));
+    assert!(!api::events::refused(&api::Failure::new(Some(403), "This key cannot access this route."), &running), "403 is a key of the wrong kind, not a revoked one");
+    assert!(!api::events::refused(&api::Failure::new(Some(401), "Not paired"), &stopped), "a stream dropped at sign-out stays quiet");
+}
+
+#[test]
+fn a_late_refusal_from_the_last_accounts_stream_leaves_the_next_signed_in() {
+    let mut rt = live(Screen::Library);
+    let old = rt.state.session;
+    rt.update(|s, _| s.forget_account());
+    land(&mut rt);
+    rt.update(|s, _| {
+        s.session += 1;
+        s.signed_out = false;
+        s.server = Some(api::Server { url: "https://orbis.example".into(), key: "key-next".into() });
+    });
+    assert!(!rt.update_if(|s, tx| s.hear_live(tx, old, api::events::Event::Refused)), "the old stream's word changes nothing");
+    assert!(!rt.state.signed_out && rt.state.server.is_some(), "the next account stays signed in");
+}
+
+#[test]
+fn a_late_sign_out_leaves_a_newer_key_alone() {
+    let (dir, path) = scratch_config();
+    api::Keys::File.save(&api::Server { url: "https://orbis.example".into(), key: "key-next".into() }).unwrap();
+    api::Keys::File.forget("key-old").unwrap();
+    assert!(std::fs::read_to_string(&path).unwrap().contains("key-next"), "the file held another key, so it stays");
+    api::Keys::File.forget("key-next").unwrap();
+    assert!(!path.exists(), "its own key goes");
+    // The same in a test's memory, through the app.
+    fixture::keep_key(Some(api::Server { url: "https://orbis.example".into(), key: "key-next".into() }));
+    let mut rt = live(Screen::Library);
+    rt.state.server = Some(api::Server { url: "https://orbis.example".into(), key: "key-old".into() });
+    rt.update(|s, _| s.forget_account());
+    land(&mut rt);
+    assert_eq!(fixture::key().map(|k| k.key).as_deref(), Some("key-next"));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_heartbeat_leaves_the_window_as_it_was() {
+    let mut rt = live(Screen::Library);
+    rt.frame(1.0 / 60.0);
+    assert!(!rt.update_if(|s, _| s.heard_live(api::events::Event::Heartbeat)), "a heartbeat redraws nothing");
+    assert!(!rt.update_if(|s, _| s.heard_live(api::events::Event::Connected(true))), "nor does the stream opening");
+}
+
+#[test]
+fn saving_the_key_replaces_the_file_whole() {
+    let (dir, path) = scratch_config();
+    api::Keys::File.save(&api::Server { url: "https://orbis.example".into(), key: "key-old".into() }).unwrap();
+    // A second name for the file as it was: a write in place changes what it reads too.
+    std::fs::hard_link(&path, dir.join("before.json")).unwrap();
+    api::Keys::File.save(&api::Server { url: "https://orbis.example".into(), key: "key-new".into() }).unwrap();
+    assert!(std::fs::read_to_string(&path).unwrap().contains("key-new"));
+    let before = std::fs::read_to_string(dir.join("before.json")).unwrap();
+    assert!(before.contains("key-old"), "the new file took the old one's place whole, so a crash mid-write leaves one or the other: {before}");
+    let left: Vec<_> = std::fs::read_dir(&dir).unwrap().filter_map(|e| e.ok()?.file_name().into_string().ok()).filter(|n| n.starts_with(".config.json")).collect();
+    assert!(left.is_empty(), "no temporary file stays: {left:?}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_key_left_on_disk_after_signing_out_says_so() {
+    let mut rt = live(Screen::Library);
+    rt.state.server = Some(api::Server { url: "https://orbis.example".into(), key: "key-held".into() });
+    fixture::refuse_keys("Signed out, but this computer still holds the key in config.json");
+    rt.update(|s, _| s.forget_account());
+    land(&mut rt);
+    let toast = rt.state.toast.clone().unwrap_or_default();
+    assert!(toast.contains("key"), "the person learns the key is still on this computer: {toast:?}");
+}
+
+#[test]
+fn a_file_that_wont_go_says_where_the_key_is() {
+    let (dir, path) = scratch_config();
+    // A folder where the file should be: reading and deleting it fail.
+    std::fs::create_dir_all(path.join("held")).unwrap();
+    let why = api::Keys::File.forget("key-held").unwrap_err();
+    assert!(why.contains("still holds the key") && why.contains("config.json"), "{why}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn signing_out_of_the_demo_leaves_the_saved_key_alone() {
+    let (dir, path) = scratch_config();
+    std::fs::write(&path, "{\"url\":\"https://orbis.example\",\"key\":\"key-kept\"}").unwrap();
+    let mut s = crate::demo_app();
+    s.sign_out();
+    assert!(s.signed_out, "the demo shows sign-in");
+    assert!(path.exists(), "made-up data never deletes the real key");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn signing_out_keeps_its_own_toast() {
+    let mut rt = live(Screen::Settings);
+    rt.frame(20.0);
+    fixture::refuse("GET /me/devices", "Orbis is down");
+    rt.update(|s, _| s.sign_out());
+    land(&mut rt);
+    assert!(rt.state.signed_out);
+    let said = rt.state.toast.clone().unwrap_or_default();
+    assert!(said.contains("didn't hear the sign-out"), "the toast outlives the account it ended: {said:?}");
+    rt.frame(3.0);
+    assert!(rt.state.toast.is_some(), "and stays its four seconds, on the clock as it is now");
+    rt.frame(1.5);
+    assert!(rt.state.toast.is_none(), "then leaves");
 }

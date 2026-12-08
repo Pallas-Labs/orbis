@@ -143,7 +143,7 @@ impl App {
         if !d.due && !d.sending {
             d.due = true;
             let wait = d.wait;
-            self.after(wait, |s| s.send_playback());
+            self.after_quiet(wait, |s| s.send_playback());
         }
     }
 
@@ -169,7 +169,7 @@ impl App {
         let through = last.into_iter().chain(d.lost.iter().map(|l| l.1)).max().unwrap_or(d.through);
         let lost: Vec<Value> = d.lost.iter().take(BATCH).map(|(a, t)| json!({ "afterSequence": a, "throughSequence": t })).collect();
         let named = lost.len();
-        let mut batch = json!({ "schemaVersion": 1, "runId": d.run, "afterSequence": d.through, "throughSequence": through, "entries": entries, "metadata": metadata() });
+        let mut batch = json!({ "schemaVersion": 1, "runId": d.run, "afterSequence": d.through, "throughSequence": through, "entries": entries });
         if !lost.is_empty() {
             batch["lost"] = Value::Array(lost);
         }
@@ -177,7 +177,11 @@ impl App {
         let upto = last.unwrap_or(0);
         d.inflight = Some(upto);
         self.spawn(
-            move || api::diagnostics(batch),
+            // The metadata reads /proc, so it is filled in off the UI thread.
+            move || {
+                batch["metadata"] = metadata();
+                api::diagnostics(batch)
+            },
             move |s, got| {
                 let d = &mut s.diagnostics;
                 d.sending = false;
@@ -209,7 +213,7 @@ impl App {
                 if !d.waiting.is_empty() || !d.lost.is_empty() {
                     d.due = true;
                     let wait = d.wait;
-                    s.after(wait, |s| s.send_playback());
+                    s.after_quiet(wait, |s| s.send_playback());
                 }
             },
         );

@@ -61,10 +61,12 @@ impl App {
             (None, Some(_)) => self.playing.unconfirm(),
             _ => {}
         }
-        // Thumbnails for the rows; the large picture only for the Set the player shows.
-        let large = self.playing.set.as_ref().and_then(|x| x.artwork_large_url.clone());
-        let urls: Vec<String> = self.queue.items.data.iter().flat_map(|q| q.entries.iter()).filter_map(|x| x.artwork_url.clone()).chain(large).collect();
-        self.want_artwork(urls.iter().map(String::as_str));
+        // Thumbnails for the rows; for the Set the player shows, what Now Playing draws: its
+        // large picture, else its small one.
+        let shown = self.playing.set.as_ref().and_then(|x| x.artwork_large_url.clone().or_else(|| x.artwork_url.clone()));
+        let urls: Vec<String> = self.queue.items.data.iter().flat_map(|q| q.entries.iter()).filter_map(|x| x.artwork_url.clone()).collect();
+        self.want_artwork(urls.iter().map(String::as_str), crate::theme::size::THUMB);
+        self.want_artwork(shown.as_deref(), crate::playing::ART);
     }
 }
 

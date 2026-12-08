@@ -209,7 +209,7 @@ fn reconnecting_reloads_the_open_playlist() {
 #[test]
 fn a_set_change_reloads_the_open_playlist_too() {
     let mut rt = live(Screen::Playlist("p-morning".to_owned()));
-    rt.update(|s, _| s.heard_live(api::events::Event::Changed { topic: api::events::Topic::Set }));
+    rt.update_if(|s, _| s.heard_live(api::events::Event::Changed { topic: api::events::Topic::Set }));
     assert!(calls().iter().any(|c| c == "GET /playlists/p-morning"), "{:?}", calls());
 }
 
@@ -251,4 +251,79 @@ fn another_sign_in_code_can_be_made_after_the_first() {
     land(&mut rt);
     rt.update(|s, _| s.open_settings());
     assert!(rt.state.account.code.data.is_none(), "reopening Settings starts without the old code");
+}
+
+#[test]
+fn a_playlists_menu_closes_when_another_page_opens() {
+    let mut rt = live(Screen::Library);
+    let detail = |id: &str| json!({ "id": id, "name": id, "setCount": 0, "creator": { "id": "u-me", "username": "avery" }, "role": "creator", "sets": [] });
+    fixture::reply("GET /playlists/p-one", detail("p-one"));
+    fixture::reply("GET /playlists/p-two", detail("p-two"));
+    rt.update(|s, _| s.go(Screen::Playlist("p-one".to_owned())));
+    land(&mut rt);
+    still(&mut rt);
+    press(&mut rt, "playlist-more");
+    still(&mut rt);
+    assert!(shows(&rt, "playlist-menu-menu"));
+    rt.update(|s, _| s.go(Screen::Playlist("p-two".to_owned())));
+    land(&mut rt);
+    still(&mut rt);
+    assert!(!shows(&rt, "playlist-menu-menu"), "the next Playlist opens with its menu shut");
+}
+
+#[test]
+fn the_librarys_row_estimate_is_a_rows_height() {
+    let rt = live(Screen::Library);
+    let tops: Vec<f32> = rt.elements().iter().filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("row-"))).map(|e| e.rect[1]).collect();
+    assert!(tops.len() > 3, "rows show: {tops:?}");
+    for pair in tops.windows(2) {
+        assert_eq!(pair[1] - pair[0], crate::library::ROW_H, "the virtual list places rows by this estimate: {tops:?}");
+    }
+}
+
+/// Prints how long a frame of a 5,000-Set Library takes to build, typing a search and clearing
+/// it. `cargo test --release library_frame_time -- --ignored --nocapture`.
+#[test]
+#[ignore = "a measure, not a check"]
+fn library_frame_time_with_5000_sets() {
+    let mut rt = live(Screen::Library);
+    let one = rt.state.library.sets.data.as_ref().unwrap()[0].clone();
+    let sets: Vec<_> = (0..5000).map(|n| crate::model::Set { id: format!("s-{n}"), title: format!("Set {n}"), tags: vec![format!("tag-{}", n % 40)], ..one.clone() }).collect();
+    rt.state.library.sets.data = Some(sets);
+    rt.invalidate();
+    rt.frame(0.0);
+    let start = std::time::Instant::now();
+    for n in 0..100 {
+        rt.state.library.query = rune::TextEdit::new(if n % 2 == 0 { "set 4" } else { "" }.to_owned());
+        rt.invalidate();
+        rt.frame(1.0 / 60.0);
+    }
+    println!("library frame: {:.2} ms", start.elapsed().as_secs_f64() * 10.0);
+}
+
+/// The Library's rows once its Sets land from the stand-in at `clock`, on the next frame: each
+/// row's opacity.
+fn rows_after_landing_at(clock: f64) -> Vec<f32> {
+    let mut s = crate::demo_app();
+    let sets = s.library.sets.data.take();
+    s.library.sets.busy = true;
+    let mut rt = crate::goldens::runtime(s);
+    rt.frame(0.0);
+    rt.frame(clock);
+    rt.update(move |s, tx| {
+        s.landed(tx, |s| {
+            s.library.sets.land(Ok(sets.unwrap_or_default()));
+            true
+        });
+    });
+    rt.frame(1.0 / 60.0);
+    rt.elements().iter().filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("row-"))).map(|e| e.opacity).collect()
+}
+
+#[test]
+fn what_lands_in_the_first_second_shows_at_once() {
+    let rows = rows_after_landing_at(0.1);
+    assert!(!rows.is_empty() && rows.iter().all(|&o| o == 1.0), "launch data doesn't fade in: {rows:?}");
+    let later = rows_after_landing_at(5.0);
+    assert!(later.iter().any(|&o| o < 1.0), "a later landing keeps its motion: {later:?}");
 }

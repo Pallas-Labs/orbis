@@ -284,7 +284,8 @@ pub fn artwork(url: &str) -> Result<Vec<u8>, String> {
     super::http::fetch(url, 4 << 20)
 }
 
+/// The fixture's picture for `url` ([`super::fixture::picture`]); none unless the test set one.
 #[cfg(test)]
-pub fn artwork(_url: &str) -> Result<Vec<u8>, String> {
-    Err("tests fetch no Artwork".to_owned())
+pub fn artwork(url: &str) -> Result<Vec<u8>, String> {
+    super::fixture::art(url)
 }

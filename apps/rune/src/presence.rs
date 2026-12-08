@@ -111,7 +111,7 @@ impl App {
         session.renewing |= start_timer;
         self.presence.waiting.push_back((id.clone(), kind));
         if start_timer {
-            self.after(RENEW, move |s| s.renew(&id));
+            self.after_quiet(RENEW, move |s| s.renew(&id));
         }
         self.send_presence();
     }
@@ -124,7 +124,7 @@ impl App {
         if playing {
             self.presence_act(Kind::Renew);
             let id = id.to_owned();
-            self.after(RENEW, move |s| s.renew(&id));
+            self.after_quiet(RENEW, move |s| s.renew(&id));
         }
     }
 
@@ -197,7 +197,7 @@ impl App {
                                 if passing && session.tries < PLAY_TRIES {
                                     session.tries += 1;
                                     let again = id.clone();
-                                    s.after(RENEW, move |s| {
+                                    s.after_quiet(RENEW, move |s| {
                                         if s.presence.session.as_ref().is_some_and(|x| x.id == again) {
                                             s.presence_retry();
                                         }

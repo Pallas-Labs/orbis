@@ -87,7 +87,12 @@ impl App {
                 let handle = handle.clone();
                 std::thread::spawn(move || {
                     let out = work();
-                    handle.update(move |s: &mut App, _| land(s, out));
+                    handle.update(move |s: &mut App, tx| {
+                        s.landed(tx, |s| {
+                            land(s, out);
+                            true
+                        });
+                    });
                 });
             }
             Service::Demo => {}
@@ -107,17 +112,22 @@ impl App {
 
 /// Lands everything fixture work handed back, and what landing that starts, oldest first.
 #[cfg(test)]
-pub fn settle(s: &mut App) {
-    while let Some(landing) = WAITING.with_borrow_mut(|w| (!w.is_empty()).then(|| w.remove(0))) {
-        landing(s);
-    }
+pub fn settle(rt: &mut rune::Runtime<App>) {
+    while settle_one(rt) {}
 }
 
-/// Lands the oldest landing fixture work handed back. False when none waits.
+/// Lands the oldest landing fixture work handed back, as a live window lands it
+/// ([`App::landed`]). False when none waits.
 #[cfg(test)]
-pub fn settle_one(s: &mut App) -> bool {
-    let landing = WAITING.with_borrow_mut(|w| (!w.is_empty()).then(|| w.remove(0)));
-    landing.map(|landing| landing(s)).is_some()
+pub fn settle_one(rt: &mut rune::Runtime<App>) -> bool {
+    let Some(landing) = WAITING.with_borrow_mut(|w| (!w.is_empty()).then(|| w.remove(0))) else { return false };
+    rt.update(|s, tx| {
+        s.landed(tx, |s| {
+            landing(s);
+            true
+        });
+    });
+    true
 }
 
 /// The Orbis this app talks to: the API's address and the device key it signs in with.

@@ -31,7 +31,7 @@ pub fn runtime(s: App) -> Runtime<App> {
     runtime_in(s, SIZE, true)
 }
 
-fn runtime_in(s: App, size: (f32, f32), dark: bool) -> Runtime<App> {
+pub fn runtime_in(s: App, size: (f32, f32), dark: bool) -> Runtime<App> {
     let mut rt = Runtime::new(s, crate::shell::view, size, Env::new(dark, 1.0));
     rt.poll = Some(crate::poll);
     rt.on_key = Some(crate::on_key);
