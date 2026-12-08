@@ -125,7 +125,8 @@ export const visibleSetIds = Effect.fn("Visibility.visibleSetIds")(
             setId: libraryEntries.setId,
           })
           .from(libraryEntries)
-          .where(inArray(libraryEntries.setId, ids))
+          .where(inArray(libraryEntries.setId, ids)),
+      { concurrency: 1 }
     );
     const entries = entryBatches.flat();
     const held = new Set(entries.map((entry) => entry.setId));
@@ -160,7 +161,8 @@ export const visibleSetIds = Effect.fn("Visibility.visibleSetIds")(
       WHERE playlists.creator_id = ${input.personId} AND playlist_sets.set_id IN (${pendingIds})
     LIMIT ${sql.raw(String(batch.length))}
   `);
-      }
+      },
+      { concurrency: 1 }
     );
     for (const row of ownedBatches.flat()) {
       visible.add(row.setId);

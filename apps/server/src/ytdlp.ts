@@ -108,9 +108,10 @@ export class Ytdlp extends Context.Service<
           });
         }
         // A broken extractor is identifiable from the version alone.
-        yield* Effect.tryPromise(
-          async (signal) => await run([bin, "--version"], signal)
-        ).pipe(
+        yield* Effect.tryPromise({
+          catch: () => downloadFailed("yt-dlp could not run."),
+          try: async (signal) => await run([bin, "--version"], signal),
+        }).pipe(
           Effect.matchEffect({
             onFailure: () => Effect.logWarning("yt-dlp version unreadable"),
             onSuccess: (ran) =>
@@ -136,23 +137,21 @@ export class Ytdlp extends Context.Service<
                   ? "The download was canceled."
                   : "yt-dlp could not run."
               ),
-            try: async (interrupted) => {
-              const timer = setInterval(() => {
+            try: async (interrupted) =>
+              await run(
+                ytdlpArgs(bin, output, sourceUrl, cookies, playerClient),
+                AbortSignal.any([signal, interrupted])
+              ),
+          }).pipe(
+            // Reports the partial file's size until yt-dlp exits.
+            Effect.raceFirst(
+              Effect.sync(() => {
                 const { size } = Bun.file(output);
                 if (size > 0) {
                   onProgress(size, null);
                 }
-              }, PROGRESS_POLL_MS);
-              try {
-                return await run(
-                  ytdlpArgs(bin, output, sourceUrl, cookies, playerClient),
-                  AbortSignal.any([signal, interrupted])
-                );
-              } finally {
-                clearInterval(timer);
-              }
-            },
-          }).pipe(
+              }).pipe(Effect.delay(PROGRESS_POLL_MS), Effect.forever)
+            ),
             Effect.flatMap((ran) =>
               ran.code === 0 && Bun.file(output).size > 0
                 ? Effect.tryPromise({
@@ -187,13 +186,15 @@ export class Ytdlp extends Context.Service<
             onProgress: (received: number, total: number | null) => void,
             signal: AbortSignal
           ) {
-            const removePartial = Effect.promise(
-              async () =>
+            // allSettled does not reject; the catch only names the type.
+            const removePartial = Effect.tryPromise({
+              catch: () => downloadFailed("yt-dlp could not clean up."),
+              try: async () =>
                 await Promise.allSettled([
                   rm(destination, { force: true }),
                   rm(`${destination}.ytdl`, { force: true }),
-                ])
-            );
+                ]),
+            }).pipe(Effect.ignore);
             // Cookies are a fallback for content that refuses anonymous access.
             const cookies = options.ytdlpCookies;
             // YouTube's default anonymous clients can be refused with a sign-in challenge

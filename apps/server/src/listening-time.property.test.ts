@@ -125,7 +125,9 @@ test("PAL-2131: a moment lands on the day it is in the Person's time zone", () =
       fixedZone,
       (at, zone) => {
         const local = new Date(at.getTime() + zone.hours * HOUR_MS);
-        expect(dayIn(at, zone.name)).toBe(local.toISOString().slice(0, 10));
+        expect(dayIn(at.getTime(), zone.name)).toBe(
+          local.toISOString().slice(0, 10)
+        );
       }
     ),
     runs

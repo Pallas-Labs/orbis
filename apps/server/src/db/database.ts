@@ -5,7 +5,7 @@ import { sql } from "drizzle-orm";
 import * as SQLiteDrizzle from "drizzle-orm/effect-sqlite-bun";
 import { migrate } from "drizzle-orm/effect-sqlite-bun/migrator";
 import { readMigrationFiles } from "drizzle-orm/migrator";
-import { Effect, Layer, Schema } from "effect";
+import { DateTime, Effect, Layer, Schema } from "effect";
 
 import { Database } from "./service.js";
 import type { DatabaseClient } from "./service.js";
@@ -136,7 +136,7 @@ const migrateDatabase = Effect.fn("Database.migrateDatabase")(
       yield* db.run(
         sql`
           INSERT INTO __drizzle_migrations (hash, created_at, name, applied_at)
-          VALUES (${baseline.hash}, ${baseline.folderMillis}, ${baseline.name}, ${new Date().toISOString()})
+          VALUES (${baseline.hash}, ${baseline.folderMillis}, ${baseline.name}, ${DateTime.formatIso(yield* DateTime.now)})
         `
       );
     }

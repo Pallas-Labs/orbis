@@ -1,5 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
+import { wallClockMillis } from "./wall-clock.js";
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 const signature = (
   secret: Buffer,
@@ -14,9 +16,10 @@ const signature = (
 export const issueStreamGrant = (
   secret: Buffer,
   setId: string,
-  personId: string
+  personId: string,
+  now: number = wallClockMillis()
 ): string => {
-  const expiry = Date.now() + DAY_MS;
+  const expiry = now + DAY_MS;
   return `${expiry}.${personId}.${signature(secret, setId, personId, expiry)}`;
 };
 
@@ -40,7 +43,8 @@ export type StreamGrantVerdict =
 export const checkStreamGrant = (
   secret: Buffer,
   setId: string,
-  grant: string | null
+  grant: string | null,
+  now: number = wallClockMillis()
 ): StreamGrantVerdict => {
   if (grant === null || grant === "") {
     return { kind: "missing" };
@@ -71,10 +75,10 @@ export const checkStreamGrant = (
   if (!timingSafeEqual(expected, Buffer.from(mac, "hex"))) {
     return { kind: "bad-signature" };
   }
-  if (expiry <= Date.now()) {
+  if (expiry <= now) {
     return { kind: "expired" };
   }
-  if (expiry > Date.now() + DAY_MS) {
+  if (expiry > now + DAY_MS) {
     return { kind: "future-expiry" };
   }
   return { kind: "valid", personId };

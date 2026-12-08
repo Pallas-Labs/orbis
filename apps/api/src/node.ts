@@ -25,6 +25,7 @@ import { logEvent } from "../../server/src/logging.js";
 import type { LoggingOptions } from "../../server/src/logging.js";
 import { MetadataError } from "../../server/src/metadata-error.js";
 import type { SetAnalysisOutcome } from "../../server/src/set-analysis.js";
+import { epochMillisOf, wallClockMillis } from "../../server/src/wall-clock.js";
 
 const decodeNodeMessage = Schema.decodeUnknownSync(NodeMessageSchema);
 
@@ -176,7 +177,9 @@ export class GroupAudioNode {
         logEvent(
           "warn",
           {
-            ageMs: Date.now() - GroupAudioNode.attachment(replaced).acceptedAt,
+            ageMs:
+              wallClockMillis() -
+              GroupAudioNode.attachment(replaced).acceptedAt,
             current: true,
             event: "group-node-disconnected",
             reason: "Node reconnected before the close arrived",
@@ -187,7 +190,7 @@ export class GroupAudioNode {
       replaced.close(1000, "Node replaced");
     }
     const acceptedAt = Math.max(
-      Date.now(),
+      wallClockMillis(),
       (this.ctx.storage.kv.get<number>(ACCEPTED_AT_KEY) ?? 0) + 1
     );
     this.ctx.storage.kv.put(ACCEPTED_AT_KEY, acceptedAt);
@@ -250,7 +253,7 @@ export class GroupAudioNode {
         oldestQueuedMs:
           waiting.oldest === null
             ? null
-            : Date.now() - Date.parse(waiting.oldest),
+            : wallClockMillis() - epochMillisOf(waiting.oldest),
         queued: waiting.queued,
       },
       this.logging
@@ -379,10 +382,7 @@ export class GroupAudioNode {
           setId: set.id,
           url,
         } as const;
-        let timer: ReturnType<typeof setTimeout> | undefined;
         const cleanup = () => {
-          clearTimeout(timer);
-          timer = undefined;
           this.details.delete(requestId);
           // A reconnect moves the request to the newer socket.
           for (const carrier of this.ctx.getWebSockets("node")) {
@@ -404,10 +404,6 @@ export class GroupAudioNode {
             }
           }
         };
-        timer = setTimeout(() => {
-          cleanup();
-          reject(new Error("Audio node details timed out."));
-        }, 15_000);
         signal.addEventListener(
           "abort",
           () => {
@@ -438,7 +434,20 @@ export class GroupAudioNode {
         GroupAudioNode.send(socket, command);
         return await promise;
       },
-    }).pipe(this.detailSlots.withPermits(1));
+    }).pipe(
+      // Interrupting the read aborts its signal, which cleans the request up.
+      Effect.timeoutOrElse({
+        duration: "15 seconds",
+        orElse: () =>
+          Effect.fail(
+            new MetadataError({
+              message: "Audio node details timed out.",
+              reason: "provider-unavailable",
+            })
+          ),
+      }),
+      this.detailSlots.withPermits(1)
+    );
 
   private async acceptDetails(
     socket: WebSocket,
@@ -492,7 +501,7 @@ export class GroupAudioNode {
     // 1005, 1006 and 1015 describe a close and cannot be sent, so close() throws on them.
     socket.close([1005, 1006, 1015].includes(code) ? 1011 : code);
     const { acceptedAt } = GroupAudioNode.attachment(socket);
-    const ageMs = Date.now() - acceptedAt;
+    const ageMs = wallClockMillis() - acceptedAt;
     // A replaced socket's close can arrive many minutes after its replacement,
     // which `accept` already counted as lost if it was still open.
     if (acceptedAt !== this.ctx.storage.kv.get<number>(ACCEPTED_AT_KEY)) {

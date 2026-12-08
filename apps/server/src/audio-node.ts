@@ -4,7 +4,7 @@ import path from "node:path";
 import { SetIdSchema } from "@orbis/contracts/http-api";
 import type { NodeCommand, NodeMessage } from "@orbis/contracts/node";
 import { NodeCommandSchema, NodeMessageSchema } from "@orbis/contracts/node";
-import { Effect, Layer, ManagedRuntime, Schema } from "effect";
+import { Clock, Effect, Layer, ManagedRuntime, Schema } from "effect";
 
 import { makeAudioAnalysis, readStoredAnalysis } from "./audio-analysis.js";
 import { Cobalt } from "./cobalt.js";
@@ -56,6 +56,8 @@ export const startAudioNode = async (options: AudioNodeOptions) => {
       Layer.provideMerge(loggingLayer)
     )
   );
+  // Socket callbacks run outside a fiber, so they read the runtime's clock directly.
+  const clock = await runtime.runPromise(Clock.Clock);
   const media = await runtime.runPromise(MediaStore);
   const backends = await runtime.runPromise(DownloadBackends);
   await runtime.runPromise(media.ensureDirectory);
@@ -340,7 +342,7 @@ export const startAudioNode = async (options: AudioNodeOptions) => {
     let heartbeat: ReturnType<typeof setInterval> | undefined;
     const onOpen = async () => {
       opened = true;
-      openedAt = Date.now();
+      openedAt = clock.currentTimeMillisUnsafe();
       lastMessageAt = openedAt;
       heartbeat = setInterval(() => {
         if (awaitingPong) {
@@ -395,7 +397,7 @@ export const startAudioNode = async (options: AudioNodeOptions) => {
       void onOpen();
     });
     current.addEventListener("message", (event) => {
-      lastMessageAt = Date.now();
+      lastMessageAt = clock.currentTimeMillisUnsafe();
       if (event.data === "pong") {
         awaitingPong = false;
         return;
@@ -434,7 +436,7 @@ export const startAudioNode = async (options: AudioNodeOptions) => {
       clearInterval(heartbeat);
       // A connect that never opened is reported by the reconnect that follows it.
       if (opened) {
-        const now = Date.now();
+        const now = clock.currentTimeMillisUnsafe();
         logEvent(
           closed ? "info" : "warn",
           {

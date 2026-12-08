@@ -24,26 +24,29 @@ export const backfillArtwork = Effect.gen(function* backfillArtworkEffect() {
     );
 
   // One at a time: the provider is a network and a library is small.
-  const results = yield* Effect.forEach((row: (typeof rows)[number]) =>
-    Effect.gen(function* fillOne() {
-      const image = yield* metadata.enrich({
-        source: row.source,
-        url: row.url,
-      });
-      yield* db
-        .update(sets)
-        .set({
-          artworkLargeUrl: image.artworkLargeUrl,
-          artworkUrl: image.artworkUrl,
-        })
-        .where(eq(sets.id, row.id));
-    }).pipe(
-      Effect.tapError((error) =>
-        Effect.logWarning(`Kept the images on ${row.id}: ${error.message}`)
+  const results = yield* Effect.forEach(
+    rows,
+    (row: (typeof rows)[number]) =>
+      Effect.gen(function* fillOne() {
+        const image = yield* metadata.enrich({
+          source: row.source,
+          url: row.url,
+        });
+        yield* db
+          .update(sets)
+          .set({
+            artworkLargeUrl: image.artworkLargeUrl,
+            artworkUrl: image.artworkUrl,
+          })
+          .where(eq(sets.id, row.id));
+      }).pipe(
+        Effect.tapError((error) =>
+          Effect.logWarning(`Kept the images on ${row.id}: ${error.message}`)
+        ),
+        Effect.result
       ),
-      Effect.result
-    )
-  )(rows);
+    { concurrency: 1 }
+  );
 
   return {
     attempted: rows.length,

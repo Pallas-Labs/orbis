@@ -216,12 +216,15 @@ test.each(cobaltFailures)(
       });
       const logs = JSON.stringify(job?.logs);
       expect(logs).toContain(`"cobaltFailure":"${scenario.kind}"`);
-      if (scenario.status !== undefined) {
-        expect(logs).toContain(`"cobaltStatus":${scenario.status}`);
-      }
-      if (scenario.code !== undefined) {
-        expect(logs).toContain(`"cobaltProviderCode":"${scenario.code}"`);
-      }
+      expect(logs.includes(`"cobaltStatus":`)).toBe(
+        scenario.status !== undefined
+      );
+      expect(logs.includes(`"cobaltStatus":${scenario.status}`)).toBe(
+        scenario.status !== undefined
+      );
+      expect(logs.includes(`"cobaltProviderCode":"${scenario.code}"`)).toBe(
+        scenario.code !== undefined
+      );
       expect(JSON.stringify(job)).not.toContain("private-key");
       expect(JSON.stringify(job)).not.toContain("Api-Key secret");
       const artifact = path.join(process.cwd(), ".cache", "cobalt-errors");

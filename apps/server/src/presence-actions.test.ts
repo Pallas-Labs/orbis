@@ -790,10 +790,10 @@ test("Queue changes, lease expiry, revocation, the session cap, and removal clea
       }),
     ]);
     expect(queueChange.status).toBe(200);
-    expect([200, 409]).toContain(raced.status);
-    if (raced.status === 409) {
-      expect(decodeConflict(raced.body).reason).toBe("queue-changed");
-    }
+    // The race may land before or after the queue change; a refusal names it.
+    expect(
+      raced.status === 409 ? decodeConflict(raced.body).reason : raced.status
+    ).toBeOneOf([200, "queue-changed"]);
     await server.refused(
       "a-phone",
       {

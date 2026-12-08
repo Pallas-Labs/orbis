@@ -3,6 +3,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { Schema } from "effect";
 
 import { trustStorage, isTrustBusy } from "./trust-storage.js";
+import { epochMillisOf, isoOf, wallClockMillis } from "./wall-clock.js";
 
 const TokenHash = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u));
 const LegacyDevice = Schema.Struct({
@@ -250,12 +251,12 @@ export const markKeyUsed = (
       () => readTrustStrict(storePath),
       (store) => {
         const key = store.keys.find((record) => record.id === keyId);
-        const now = Date.now();
+        const now = wallClockMillis();
         if (
           !key ||
           (key.lastUsedAt !== null &&
             key.lastUsedAt !== "" &&
-            now - Date.parse(key.lastUsedAt) < USAGE_INTERVAL_MS)
+            now - epochMillisOf(key.lastUsedAt) < USAGE_INTERVAL_MS)
         ) {
           return { value: undefined };
         }
@@ -264,7 +265,10 @@ export const markKeyUsed = (
             ...store,
             keys: store.keys.map((record) =>
               record.id === keyId
-                ? { ...record, lastUsedAt: new Date(now).toISOString() }
+                ? {
+                    ...record,
+                    lastUsedAt: isoOf(now),
+                  }
                 : record
             ),
           },

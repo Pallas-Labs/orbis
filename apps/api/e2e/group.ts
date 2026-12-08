@@ -51,6 +51,29 @@ const options = {
   modules: workerModules(script),
 };
 /**
+ * Reads an event stream until `stop` holds for a chunk, and returns that chunk, or null when
+ * `ms` passes first. A timeout cancels the reader, which ends the pending read.
+ */
+const readUntil = async (
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  stop: (chunk: ReadableStreamReadResult<Uint8Array>) => boolean,
+  ms: number
+): Promise<ReadableStreamReadResult<Uint8Array> | null> => {
+  const timeout = AbortSignal.timeout(ms);
+  const cancel = () => {
+    void reader.cancel("timed out");
+  };
+  timeout.addEventListener("abort", cancel, { once: true });
+  const read = async (): Promise<ReadableStreamReadResult<Uint8Array>> => {
+    const chunk = await reader.read();
+    return chunk.done || stop(chunk) ? chunk : await read();
+  };
+  const chunk = await read();
+  timeout.removeEventListener("abort", cancel);
+  return timeout.aborted ? null : chunk;
+};
+
+/**
  * An Orbis Link's three routes answer without a key under workerd, with absolute `/api`
  * image and `/s/<id>` addresses, and the image is a 1200x630 PNG drawn from local Artwork.
  * The Worker's cache answers repeat image requests, so each image version reaches the Group
@@ -309,31 +332,16 @@ try {
   const reader = events.body.getReader();
   const first = await reader.read();
   assert.match(new TextDecoder().decode(first.value), /queue/u);
-  const heartbeatDeadline = Date.now() + 40_000;
-  let heartbeatSeen = false;
-  while (Date.now() < heartbeatDeadline) {
-    // eslint-disable-next-line no-await-in-loop -- A stream must be consumed in order.
-    const chunk = await reader.read();
-    assert.equal(chunk.done, false);
-    if (new TextDecoder().decode(chunk.value).includes('"heartbeat"')) {
-      heartbeatSeen = true;
-      break;
-    }
-  }
-  assert.equal(heartbeatSeen, true);
+  const heartbeat = await readUntil(
+    reader,
+    (chunk) => new TextDecoder().decode(chunk.value).includes('"heartbeat"'),
+    40_000
+  );
+  assert.equal(heartbeat?.done, false);
   const revoked = await call(`/admin/keys/${eventKey.id}`, "DELETE");
   assert.equal(revoked.status, 200, await revoked.clone().text());
-  let ended = false;
-  const revocationDeadline = Date.now() + 35_000;
-  while (Date.now() < revocationDeadline) {
-    // eslint-disable-next-line no-await-in-loop -- stream chunks must be read in order
-    const chunk = await reader.read();
-    if (chunk.done) {
-      ended = true;
-      break;
-    }
-  }
-  assert.equal(ended, true);
+  const end = await readUntil(reader, () => false, 35_000);
+  assert.equal(end?.done, true);
   const revokedSignIn = await call("/me", "GET", undefined, eventKey.token);
   assert.equal(revokedSignIn.status, 401);
   await Promise.all(

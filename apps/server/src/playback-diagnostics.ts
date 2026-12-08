@@ -2,6 +2,8 @@ import { playbackLosses } from "@orbis/contracts/http-api";
 import type { PlaybackDiagnosticsPayload } from "@orbis/contracts/http-api";
 import { Schema } from "effect";
 
+import { epochMillisOf, wallClockMillis } from "./wall-clock.js";
+
 export interface PlaybackDiagnosticsOptions {
   readonly url: string;
   readonly accessClientId: string;
@@ -265,7 +267,9 @@ const logsFor = (batch: PlaybackDiagnosticsPayload, environment: string) => {
       body: { stringValue: "Playback history the app could not deliver" },
       severityNumber: 13,
       severityText: "WARN",
-      timeUnixNano: nanoTime(batch.entries.at(-1)?.wallTime ?? Date.now()),
+      timeUnixNano: nanoTime(
+        batch.entries.at(-1)?.wallTime ?? wallClockMillis()
+      ),
     });
   }
   return {
@@ -375,10 +379,10 @@ const retryHeaders = (value: string | null) => {
       "retry-after": String(Number.isSafeInteger(seconds) ? seconds : 301),
     };
   }
-  const date = Date.parse(value);
+  const date = epochMillisOf(value);
   return {
     "retry-after": Number.isFinite(date)
-      ? String(Math.max(0, Math.ceil((date - Date.now()) / 1000)))
+      ? String(Math.max(0, Math.ceil((date - wallClockMillis()) / 1000)))
       : "1",
   };
 };

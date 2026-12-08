@@ -674,9 +674,6 @@ const appleMusicProvider = (
 } => {
   const token = appleMusicTokens(credentials);
   const authorization = token().pipe(
-    Effect.mapError(() =>
-      notConfigured("The Apple Music key could not sign a token.")
-    ),
     Effect.map((developerToken) => ({
       authorization: `Bearer ${developerToken}`,
     }))

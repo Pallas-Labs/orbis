@@ -3,8 +3,10 @@ import type { SaveSetResultSchema } from "@orbis/contracts/http-api";
 import { and, asc, count, eq, sql } from "drizzle-orm";
 import {
   Cause,
+  Clock,
   Context,
   Data,
+  DateTime,
   Effect,
   Exit,
   Layer,
@@ -268,7 +270,7 @@ const importStore = (db: DatabaseClient) => {
             if (!shown) {
               return null;
             }
-            yield* write(tx, resumed, Date.now());
+            yield* write(tx, resumed, yield* Clock.currentTimeMillis);
             return shown;
           })
         )
@@ -309,7 +311,7 @@ const importStore = (db: DatabaseClient) => {
               .from(playlists)
               .where(eq(playlists.creatorId, input.personId));
             const playlist = {
-              createdAt: new Date().toISOString(),
+              createdAt: DateTime.formatIso(yield* DateTime.now),
               id: crypto.randomUUID(),
               name: freePlaylistName(
                 input.title,
@@ -319,7 +321,7 @@ const importStore = (db: DatabaseClient) => {
             yield* tx
               .insert(playlists)
               .values({ ...playlist, creatorId: input.personId });
-            const now = Date.now();
+            const now = yield* Clock.currentTimeMillis;
             const [row] = yield* tx
               .insert(playlistImports)
               .values({
@@ -394,7 +396,7 @@ const importStore = (db: DatabaseClient) => {
         db.transaction((tx) =>
           Effect.gen(function* failImport() {
             const failed = { ...job, state: State.Failed({ message }) };
-            yield* write(tx, failed, Date.now());
+            yield* write(tx, failed, yield* Clock.currentTimeMillis);
             return yield* withPlaylist(tx, failed);
           })
         )
@@ -423,7 +425,7 @@ const importStore = (db: DatabaseClient) => {
                 ...job,
                 state: State.Failed({ message: playlistRemoved }),
               };
-              yield* write(tx, failed, Date.now());
+              yield* write(tx, failed, yield* Clock.currentTimeMillis);
               return failed;
             }
             const members = yield* tx
@@ -506,7 +508,7 @@ const importStore = (db: DatabaseClient) => {
                     })
                   : State.Done(),
             };
-            yield* write(tx, committed, Date.now());
+            yield* write(tx, committed, yield* Clock.currentTimeMillis);
             return committed;
           })
         )
@@ -567,11 +569,21 @@ export class PlaylistImporter extends Context.Service<
           if (!slot) {
             return Effect.void;
           }
-          return Effect.tryPromise(async () => {
-            await (running
-              ? slot.set(Date.now() + HEARTBEAT_MS)
-              : slot.cancel());
-          }).pipe(
+          return Clock.currentTimeMillis.pipe(
+            Effect.flatMap((now) =>
+              Effect.tryPromise({
+                catch: () =>
+                  new LibraryError({
+                    message: "The playlist import alarm could not be set.",
+                    statusCode: 500,
+                  }),
+                try: async () => {
+                  await (running
+                    ? slot.set(now + HEARTBEAT_MS)
+                    : slot.cancel());
+                },
+              })
+            ),
             // A missed write is retried by the next page, and a missed wake by the next request.
             Effect.ignore({
               log: "Warn",
@@ -583,7 +595,7 @@ export class PlaylistImporter extends Context.Service<
         const publish = Effect.fn("PlaylistImporter.publish")(function* publish(
           job: ImportJob
         ) {
-          const now = Date.now();
+          const now = yield* Clock.currentTimeMillis;
           const running = job.state._tag === "Running";
           if (
             running &&

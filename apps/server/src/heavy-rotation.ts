@@ -1,3 +1,6 @@
+import { DateTime } from "effect";
+
+import { epochMillisOf } from "./wall-clock.js";
 /** The seconds of one Set one Person heard on one day in their time zone. */
 export interface ListeningDay {
   readonly setId: string;
@@ -61,16 +64,16 @@ export const isTimeZone = (name: string): boolean => {
  * The day a moment falls on in a Person's time zone, as `YYYY-MM-DD`. A Person whose client
  * never sent a time zone keeps the UTC day.
  */
-export const dayIn = (at: Date, timeZone: string | null): string => {
+export const dayIn = (atMs: number, timeZone: string | null): string => {
   if (timeZone === null) {
-    return at.toISOString().slice(0, 10);
+    return DateTime.formatIsoDateUtc(DateTime.makeUnsafe(atMs));
   }
   const parts = new Intl.DateTimeFormat("en-US", {
     day: "2-digit",
     month: "2-digit",
     timeZone,
     year: "numeric",
-  }).formatToParts(at);
+  }).formatToParts(atMs);
   const part = (type: Intl.DateTimeFormatPartTypes) =>
     parts.find((entry) => entry.type === type)?.value ?? "";
   return `${part("year")}-${part("month")}-${part("day")}`;
@@ -107,9 +110,11 @@ export const listenedBetween = (
 
 /** The first day a range holds, counted back from `today`. */
 export const windowStart = (today: string, range: ListeningRange): string =>
-  new Date(Date.parse(today) - (LISTENING_RANGES[range].days - 1) * DAY_MS)
-    .toISOString()
-    .slice(0, 10);
+  DateTime.formatIsoDateUtc(
+    DateTime.makeUnsafe(
+      epochMillisOf(today) - (LISTENING_RANGES[range].days - 1) * DAY_MS
+    )
+  );
 
 /** What a Collection asks of the ranking beyond Heavy Rotation's own rule. */
 export interface RankingOptions {
@@ -134,11 +139,11 @@ export const heavyRotation = (
   const { minimumSeconds = 0, minimumSets = HEAVY_ROTATION.minimumSets } =
     options;
   const { days: windowDays, oldestWeight } = LISTENING_RANGES[range];
-  const todayAt = Date.parse(today);
+  const todayAt = epochMillisOf(today);
   const scores = new Map<string, number>();
   const heard = new Map<string, number>();
   for (const entry of days) {
-    const age = Math.round((todayAt - Date.parse(entry.day)) / DAY_MS);
+    const age = Math.round((todayAt - epochMillisOf(entry.day)) / DAY_MS);
     if (
       age < 0 ||
       age >= windowDays ||

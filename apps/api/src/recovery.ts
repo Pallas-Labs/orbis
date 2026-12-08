@@ -5,6 +5,7 @@ import {
   mutateTrustStore,
   readTrustStrict,
 } from "../../server/src/identity.js";
+import { wallClockMillis } from "../../server/src/wall-clock.js";
 import { nodeKeyId } from "./node.js";
 
 const noStore = { "cache-control": "no-store" };
@@ -48,8 +49,11 @@ export const recoverHost = (request: Request, trustPath: string): Response => {
       };
     }
   );
-  return Response.json(issueSignInCode(trustPath, HOST_PERSON_ID, Date.now()), {
-    headers: noStore,
-    status: 201,
-  });
+  return Response.json(
+    issueSignInCode(trustPath, HOST_PERSON_ID, wallClockMillis()),
+    {
+      headers: noStore,
+      status: 201,
+    }
+  );
 };

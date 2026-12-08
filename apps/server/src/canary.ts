@@ -2,7 +2,7 @@ import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import type { SavedSet } from "@orbis/contracts";
-import { Effect, Exit, Layer, Schema } from "effect";
+import { DateTime, Duration, Effect, Exit, Layer, Schema } from "effect";
 
 import { Cobalt } from "./cobalt.js";
 import { DownloadBackends } from "./download-backends.js";
@@ -115,9 +115,8 @@ const check = Effect.fn("Canary.check")(function* check(
   const id = `${fixture.name}-${backend}`;
   const tmpPath = media.partialPath(id);
   const { signal } = new AbortController();
-  const started = Date.now();
   const known = knownUnsupported(backend, fixture);
-  const result: CheckResult = yield* backends
+  const [elapsed, outcome] = yield* backends
     .fetch(backend, fixture.url, tmpPath, ignoreProgress, signal)
     .pipe(
       Effect.andThen(media.storeDownloaded(id, tmpPath)),
@@ -126,7 +125,6 @@ const check = Effect.fn("Canary.check")(function* check(
           backend,
           bytes: null,
           durationSeconds: null,
-          elapsedMs: Date.now() - started,
           fixture: fixture.name,
           knownUnsupported: known,
           ok: false,
@@ -141,7 +139,6 @@ const check = Effect.fn("Canary.check")(function* check(
             backend,
             bytes: stored.bytes,
             durationSeconds: seconds,
-            elapsedMs: Date.now() - started,
             fixture: fixture.name,
             knownUnsupported: known,
             ok,
@@ -150,8 +147,13 @@ const check = Effect.fn("Canary.check")(function* check(
               : `Stored ${seconds}s, expected ${fixture.durationSeconds}s.`,
           };
         },
-      })
+      }),
+      Effect.timed
     );
+  const result: CheckResult = {
+    ...outcome,
+    elapsedMs: Math.round(Duration.toMillis(elapsed)),
+  };
   yield* (result.ok ? Effect.logInfo : Effect.logWarning)("canary check").pipe(
     Effect.annotateLogs({ ...result })
   );
@@ -182,7 +184,8 @@ const program = Effect.gen(function* runCanary() {
     FIXTURES.flatMap((fixture) =>
       backends.map((backend) => ({ backend, fixture }))
     ),
-    ({ backend, fixture }) => check(backend, fixture)
+    ({ backend, fixture }) => check(backend, fixture),
+    { concurrency: 1 }
   );
   const failed = results.filter(
     (result) => !result.ok && result.knownUnsupported === null
@@ -199,22 +202,26 @@ const program = Effect.gen(function* runCanary() {
     ),
   ];
   const record = {
-    at: new Date().toISOString(),
+    at: DateTime.formatIso(yield* DateTime.now),
     backends,
     ok: results.length > 0 && failed === 0,
     results,
     sourcesWithoutBackend,
   };
   yield* annotateWideEvent({ failed, ok: record.ok, sourcesWithoutBackend });
-  yield* Effect.promise(async () => {
-    await writeFile(
-      path.join(canaryDirectory, "last.json"),
-      `${JSON.stringify(record, null, 2)}\n`
-    );
-    await appendFile(
-      path.join(canaryDirectory, "history.jsonl"),
-      `${JSON.stringify(record)}\n`
-    );
+  yield* Effect.tryPromise({
+    catch: () =>
+      new CanaryFailed({ message: "Could not write the canary record." }),
+    try: async () => {
+      await writeFile(
+        path.join(canaryDirectory, "last.json"),
+        `${JSON.stringify(record, null, 2)}\n`
+      );
+      await appendFile(
+        path.join(canaryDirectory, "history.jsonl"),
+        `${JSON.stringify(record)}\n`
+      );
+    },
   });
   if (sourcesWithoutBackend.length > 0) {
     return yield* new CanaryFailed({

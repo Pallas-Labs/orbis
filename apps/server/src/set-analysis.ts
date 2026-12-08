@@ -1,7 +1,7 @@
 import type { SetAnalysis } from "@orbis/contracts";
 import { SetAnalysisSchema } from "@orbis/contracts/http-api";
 import { eq } from "drizzle-orm";
-import { Effect, Schema } from "effect";
+import { DateTime, Effect, Schema } from "effect";
 
 import { setAnalysis, sets } from "./db/schema.js";
 import { Database } from "./db/service.js";
@@ -50,7 +50,7 @@ export const storeSetAnalysis = Effect.fn("SetAnalysis.store")(
     const row = {
       analysis: JSON.stringify(analysis),
       setId: id,
-      updatedAt: new Date().toISOString(),
+      updatedAt: DateTime.formatIso(yield* DateTime.now),
     };
     if (set.stored === row.analysis) {
       return "unchanged" as const;

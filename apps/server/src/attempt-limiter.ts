@@ -1,5 +1,7 @@
 import { isIPv6 } from "node:net";
 
+import { wallClockMillis } from "./wall-clock.js";
+
 /** Failed key attempts one client may make before it gets 429. */
 export const FAILED_KEY_LIMIT = 20;
 /** Failed sign-in attempts the whole Group accepts, from every address together. */
@@ -50,7 +52,7 @@ export const clientBucket = (address: string): string => {
  * concurrent guesses cannot all slip under the limit, and a real sign-in
  * costs one count too; nobody signs in a hundred times a minute.
  */
-export const makeAttemptLimiter = (now: () => number = Date.now) => {
+export const makeAttemptLimiter = (now: () => number = wallClockMillis) => {
   // Every bump re-inserts its entry, so the map stays ordered by expiry and
   // pruning stops at the first live entry.
   const clients = new Map<string, Tally>();

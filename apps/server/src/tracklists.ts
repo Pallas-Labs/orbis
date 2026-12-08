@@ -1,6 +1,6 @@
 import type { Cue, Tracklist } from "@orbis/contracts";
 import { and, asc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
-import { Duration, Effect, Schedule } from "effect";
+import { Clock, Duration, Effect, Schedule } from "effect";
 
 import { insertBatches } from "./db/batches.js";
 import {
@@ -13,6 +13,7 @@ import {
 import { Database } from "./db/service.js";
 import { LibraryError } from "./errors.js";
 import { Versos } from "./versos.js";
+import { isoOf } from "./wall-clock.js";
 
 // Waits 250 ms, doubling to a 4 s ceiling, for 8 waits: 19.75 s before the run times out.
 const pollSchedule = Schedule.exponential("250 millis").pipe(
@@ -91,8 +92,9 @@ export const claimTracklist = Effect.fn("Tracklists.claim")(
     Effect.gen(function* claimTracklistEffect() {
       const db = yield* Database;
       const token = crypto.randomUUID();
-      const startedAt = new Date().toISOString();
-      const expiredAt = new Date(Date.now() - RUN_LEASE_MS).toISOString();
+      const now = yield* Clock.currentTimeMillis;
+      const startedAt = isoOf(now);
+      const expiredAt = isoOf(now - RUN_LEASE_MS);
       const [claimed] = yield* db
         .update(sets)
         .set({

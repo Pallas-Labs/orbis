@@ -1179,17 +1179,18 @@ test("each found song starts at the sum of the song lengths before it, and the l
           const length = songLengths[index] ?? null;
           before = before === null || length === null ? null : before + length;
         }
-        if (before === null) {
-          unknown += 1;
-          expect(album.durationSeconds).toBeNull();
-        } else {
-          const last = album.songs.at(-1)?.startSeconds ?? 0;
-          const lastLength = songLengths.at(-1) ?? 0;
-          expect(
-            Math.abs(last + lastLength - (album.durationSeconds ?? 0))
-          ).toBeLessThan(1);
-          expect(Math.round(before)).toBe(album.durationSeconds ?? -1);
-        }
+        unknown += before === null ? 1 : 0;
+        expect(album.durationSeconds).toBe(
+          before === null ? null : Math.round(before)
+        );
+        // The last song ends within a second of the album's length.
+        const last = album.songs.at(-1)?.startSeconds ?? 0;
+        const lastLength = songLengths.at(-1) ?? 0;
+        expect(
+          before === null
+            ? 0
+            : Math.abs(last + lastLength - (album.durationSeconds ?? 0))
+        ).toBeLessThan(1);
         checked += 1;
       }
     });

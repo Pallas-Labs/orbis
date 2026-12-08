@@ -1,4 +1,6 @@
-import { Effect } from "effect";
+import { Clock, Effect } from "effect";
+
+import { MetadataError } from "./metadata-error.js";
 
 /** What the Host gives the Group to read the Apple Music catalog: one MusicKit key (ADR 0021). */
 export interface AppleMusicCredentials {
@@ -59,20 +61,22 @@ const signToken = async (
  * A developer token, signed once and reused until it nears expiry. A key Apple's format rejects
  * fails the read that asked, not the Group's startup.
  */
-export const appleMusicTokens = (
-  credentials: AppleMusicCredentials,
-  now: () => number = Date.now
-) => {
+export const appleMusicTokens = (credentials: AppleMusicCredentials) => {
   let cached: { readonly expiresAt: number; readonly token: string } | null =
     null;
   return Effect.fn("AppleMusic.token")(function* currentToken() {
-    const seconds = Math.floor(now() / 1000);
+    const seconds = Math.floor((yield* Clock.currentTimeMillis) / 1000);
     if (cached && cached.expiresAt - seconds > REFRESH_SECONDS) {
       return cached.token;
     }
-    const token = yield* Effect.tryPromise(
-      async () => await signToken(credentials, seconds)
-    );
+    const token = yield* Effect.tryPromise({
+      catch: () =>
+        new MetadataError({
+          message: "The Apple Music key could not sign a token.",
+          reason: "not-configured",
+        }),
+      try: async () => await signToken(credentials, seconds),
+    });
     cached = { expiresAt: seconds + TOKEN_SECONDS, token };
     return token;
   });

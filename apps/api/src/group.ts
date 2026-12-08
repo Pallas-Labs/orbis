@@ -20,6 +20,7 @@ import { Metadata } from "../../server/src/metadata.js";
 import { issueStreamGrant } from "../../server/src/stream-grant-core.js";
 import { TitleReviser } from "../../server/src/title-reviser.js";
 import { Versos } from "../../server/src/versos.js";
+import { wallClockMillis } from "../../server/src/wall-clock.js";
 import { makeAudioLayer } from "./audio.js";
 import { transferRequest } from "./data-transfer.js";
 import { databaseLayer } from "./database.js";
@@ -194,7 +195,7 @@ export class Group extends DurableObject<Environment> {
   }
 
   override async alarm(): Promise<void> {
-    this.alarms.fired(Date.now());
+    this.alarms.fired(wallClockMillis());
     const [presence, imports] = await Promise.allSettled([
       this.app.expirePresence(),
       this.app.resumeImports(),
