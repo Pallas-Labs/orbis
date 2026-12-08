@@ -131,7 +131,7 @@ fn a_stream_that_ends_early_keeps_the_place_and_ends_the_set_only_the_second_tim
     rt.frame(1.0 / 60.0);
     let generation = rt.state.playing.generation();
     let at = rt.state.playing.position;
-    rt.update(move |s, _| s.heard(generation, Event::Ended));
+    rt.update_if(move |s, _| s.heard(generation, Event::Ended));
     land(&mut rt);
     assert!(matches!(rt.state.playing.status, Status::Failed(_)), "{:?}", rt.state.playing.status);
     assert!(!calls().iter().any(|c| c.starts_with("POST /queue/completion")), "no Finish: {:?}", calls());
@@ -669,4 +669,16 @@ fn now_playing_in_a_narrow_window_starts_as_a_column() {
     let rect = |key: &str| rt.elements().iter().find(|e| e.key.as_deref() == Some(key)).map(|e| e.rect).unwrap_or_else(|| panic!("{key} shows"));
     let (player, list) = (rect("player"), rect("tracklist"));
     assert!(list[1] >= player[1] + player[3], "the first frame puts the Tracklist under the player, not beside it: player {player:?}, Tracklist {list:?}");
+}
+
+#[test]
+fn a_stopped_streams_late_word_redraws_nothing() {
+    let mut s = crate::demo_app();
+    s.screen = Screen::Playing;
+    let mut rt = crate::goldens::runtime(s);
+    rt.frame(0.0);
+    rt.frame(1.0 / 60.0);
+    let old = rt.state.playing.generation().wrapping_sub(1);
+    assert!(!rt.update_if(move |s, _| s.heard(old, crate::api::audio::Event::Time(42.0))), "a stream given up changes nothing shown");
+    assert!(rt.update_if(move |s, _| s.heard(s.playing.generation(), crate::api::audio::Event::Time(42.0))), "the current stream moves the place");
 }

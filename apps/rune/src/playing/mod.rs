@@ -451,15 +451,16 @@ impl App {
     fn open(&mut self, url: String, generation: u64) {
         let Service::Live(handle) = &self.service else { return };
         let handle = handle.clone();
-        let report = move |event: Event| handle.update(move |s: &mut App, _| s.heard(generation, event));
+        let report = move |event: Event| handle.update_if(move |s: &mut App, _| s.heard(generation, event));
         self.playing.player = Player::Live(Mpv::open(url, self.playing.position, report));
     }
 
-    /// What the player reported about the Set of `generation`.
-    pub(crate) fn heard(&mut self, generation: u64, event: Event) {
+    /// What the player reported about the Set of `generation`. Returns whether it changed what
+    /// the view reads: a stream given up, and a pause while loading, change nothing.
+    pub(crate) fn heard(&mut self, generation: u64, event: Event) -> bool {
         let p = &mut self.playing;
         if p.generation != generation {
-            return;
+            return false;
         }
         match event {
             Event::Time(t) => {
@@ -473,7 +474,7 @@ impl App {
             Event::Paused(paused) if p.status != Status::Loading => {
                 self.set_status(if paused { Status::Paused } else { Status::Playing });
             }
-            Event::Paused(_) => {}
+            Event::Paused(_) => return false,
             Event::Duration(d) => p.duration = Some(d),
             Event::Ended => {
                 let (actual, expected) = (self.playing.position, self.playing.duration);
@@ -490,6 +491,7 @@ impl App {
             }
             Event::Failed(why) => self.fail(generation, why),
         }
+        true
     }
 
     /// Whether the stream ended early at `at` once already: the audio is shorter than Orbis said,
