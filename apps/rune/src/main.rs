@@ -10,7 +10,6 @@
 mod account;
 mod api;
 mod artwork;
-mod audio;
 mod clock;
 mod demo;
 mod diagnostics;
@@ -35,6 +34,8 @@ mod timers;
 
 use std::time::Duration;
 
+use api::audio;
+
 use rune::{AppSpec, Chrome, KeyEvent, TextEdit, Tx, Waker};
 use rune_kit::shell::PaneState;
 
@@ -45,6 +46,10 @@ pub use screens::Screen;
 pub struct App {
     /// Where work goes: the live service, made-up data, or a test's stand-in.
     pub service: api::Service,
+    /// The Orbis signed in to, which each call's work keeps ([`api::with_server`]).
+    pub server: Option<api::Server>,
+    /// The live event stream, while it runs. Dropping it ends it.
+    pub live: Option<api::events::Stream>,
     pub timers: timers::Timers,
     pub screen: Screen,
     pub sidebar: PaneState,
@@ -91,9 +96,10 @@ impl App {
     /// Starts reading Orbis's live events, for a live, signed-in window.
     fn listen(&mut self) {
         #[cfg(not(test))]
-        if let api::Service::Live(handle) = &self.service {
+        {
+            let api::Service::Live(handle) = &self.service else { return };
             let handle = handle.clone();
-            api::events::start(move |event| handle.update(move |s: &mut App, _| s.heard_live(event)));
+            self.live = Some(api::events::start(self.server.clone(), move |event| handle.update(move |s: &mut App, _| s.heard_live(event))));
         }
     }
 
@@ -218,7 +224,7 @@ fn main() {
         let mut s = App { service: api::Service::Live(handle), ..App::new() };
         match api::Server::from_env_or_file() {
             Some(server) => {
-                server.connect();
+                s.server = Some(server);
                 s.go_live();
             }
             None => s.signed_out = true,

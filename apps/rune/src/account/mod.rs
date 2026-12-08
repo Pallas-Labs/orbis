@@ -196,7 +196,7 @@ impl App {
         if let Err(why) = server.save() {
             self.say(why);
         }
-        server.connect();
+        self.server = Some(server);
         self.session += 1;
         self.signed_out = false;
         self.account.signin = SignIn::default();
@@ -352,7 +352,8 @@ impl App {
     }
 
     pub(crate) fn forget_account(&mut self) {
-        api::events::stop();
+        // Dropping the stream ends it.
+        self.live = None;
         Server::forget();
         self.close();
         let service = std::mem::take(&mut self.service);

@@ -57,8 +57,7 @@ pub fn zone_here(name: Option<&str>) {
 
 /// `$TZ` when it is set, else where `/etc/localtime` links.
 fn system_zone() -> Option<String> {
-    let tz = std::env::var("TZ").ok();
-    let link = std::fs::read_link("/etc/localtime").ok();
+    let (tz, link) = crate::api::system_zone();
     iana(tz.as_deref(), link.as_deref())
 }
 

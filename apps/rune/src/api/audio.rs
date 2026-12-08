@@ -10,7 +10,6 @@ use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -94,9 +93,8 @@ fn end(mut child: Child) {
 }
 
 fn socket_path() -> PathBuf {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
     let dir = std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from);
-    dir.join(format!("orbis-rune-{}-{}.sock", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)))
+    dir.join(format!("orbis-rune-{}-{}.sock", std::process::id(), uuid::Uuid::new_v4().simple()))
 }
 
 /// Runs one stream to its end: starts mpv, connects to its socket, sends it commands from
