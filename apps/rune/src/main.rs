@@ -97,14 +97,15 @@ impl App {
         #[cfg(not(test))]
         {
             let api::Service::Live(handle) = &self.service else { return };
-            let handle = handle.clone();
-            self.live = Some(api::events::start(self.server.clone(), move |event| {
-                handle.update_if(move |s: &mut App, tx| {
-                    s.landing(tx);
-                    s.heard_live(event)
-                })
-            }));
+            let (handle, session) = (handle.clone(), self.session);
+            self.live = Some(api::events::start(self.server.clone(), move |event| handle.update_if(move |s: &mut App, tx| s.hear_live(tx, session, event))));
         }
+    }
+
+    /// Lands a live event from the stream `session` started. A stream of an account signed out
+    /// since is dropped, but its last events may still be on their way: they change nothing.
+    pub fn hear_live(&mut self, tx: &mut Tx, session: u64, event: api::events::Event) -> bool {
+        self.landed(tx, |s| s.session == session && s.heard_live(event))
     }
 
     /// One live event from Orbis. Returns whether it changed what the view reads.
@@ -124,7 +125,7 @@ impl App {
                 let me = self.account.me_id().to_owned();
                 self.presence.listening = presence.into_iter().filter(|p| p.person_id != me).collect();
                 let urls: Vec<String> = self.presence.listening.iter().filter_map(|p| p.set.artwork_url.clone()).collect();
-                self.want_artwork(urls.iter().map(String::as_str));
+                self.want_artwork(urls.iter().map(String::as_str), theme::size::THUMB);
                 true
             }
             Event::Changed { topic: Topic::Library | Topic::Set } => {
@@ -150,8 +151,10 @@ impl App {
                 self.reload_playlist();
                 true
             }
+            // Only in memory, which is the easiest to undo: the key file stays, so a refusal
+            // Orbis takes back costs a relaunch, and signing in again replaces the key.
             Event::Refused => {
-                self.forget_account();
+                self.end_session();
                 self.account.signin.error = Some("Orbis no longer accepts this device's key; it may have been signed out from another device. Sign in again.".to_owned());
                 true
             }
@@ -166,12 +169,13 @@ impl App {
 }
 
 fn poll(s: &mut App, clock: f64, tx: &mut Tx) -> bool {
-    let (ran, next) = timers::run(s, clock);
-    if let Some(wait) = next {
-        tx.wake_after(wait);
-    }
+    let (ran, _) = timers::run(s, clock);
     let moved = playing::poll(s, clock, tx);
     let pictures = s.artwork.poll();
+    // After the player, whose Set ending may set a timer.
+    if let Some(wait) = timers::next(s) {
+        tx.wake_after(wait);
+    }
     ran || moved || pictures
 }
 

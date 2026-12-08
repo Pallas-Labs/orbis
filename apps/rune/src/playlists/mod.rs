@@ -79,11 +79,18 @@ impl App {
             |s, got| {
                 let ours = matches!((&s.screen, &got), (Screen::Playlist(open), Ok(p)) if *open == p.id);
                 if ours || got.is_err() {
-                    // The rows' thumbnails, and the large picture a cover of under four Sets draws.
-                    let cover = got.iter().filter(|p| p.sets.len() < 4).filter_map(|p| p.sets.first()?.artwork_large_url.clone());
-                    let urls: Vec<String> = got.iter().flat_map(|p| p.sets.iter().filter_map(|x| x.artwork_url.clone())).chain(cover).collect();
+                    // The rows' thumbnails, and the cover: one picture for under four Sets, else
+                    // the first four's at a quarter.
+                    let sets = got.as_ref().map_or(&[][..], |p| &p.sets[..]);
+                    let rows: Vec<String> = sets.iter().filter_map(|x| x.artwork_url.clone()).collect();
+                    let (cover, side): (Vec<String>, f32) = if sets.len() < 4 {
+                        (sets.first().and_then(|x| x.artwork_large_url.clone().or_else(|| x.artwork_url.clone())).into_iter().collect(), view::SIDE)
+                    } else {
+                        (sets[..4].iter().filter_map(|x| x.artwork_url.clone()).collect(), view::SIDE / 2.0)
+                    };
                     s.playlists.open.land(got);
-                    s.want_artwork(urls.iter().map(String::as_str));
+                    s.want_artwork(rows.iter().map(String::as_str), crate::theme::size::THUMB);
+                    s.want_artwork(cover.iter().map(String::as_str), side);
                     s.recheck_playlist();
                 }
             },

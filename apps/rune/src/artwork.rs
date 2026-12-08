@@ -1,6 +1,6 @@
 //! Each Set's Artwork: its provider's image, fetched off the UI thread when a row that shows it
 //! comes into view, decoded by Rune's image cache no larger than the window draws it, and kept
-//! for the most recently wanted, up to [`KEPT`] pictures and [`BYTES`] of pixels. A fetch that
+//! for the most recently wanted, up to [`BYTES`] of pixels. A fetch that
 //! fails waits [`RETRY`] seconds before it is tried again. Until a picture lands, and when a Set
 //! has none, its square shows a colour and its first letter (`theme::Look::tile`).
 //!
@@ -12,12 +12,10 @@ use rune::{Image, ImageCache, Waker};
 
 use crate::App;
 
-/// Pictures kept decoded at once.
-const KEPT: usize = 160;
 /// The decoded pixels kept at once, in bytes.
 pub const BYTES: usize = 64 << 20;
-/// The largest side a picture decodes to: Now Playing's 300 pt Artwork at a 2x scale.
-pub const LARGEST_PX: u32 = 600;
+/// Device pixels per point a picture decodes for: a 2x screen's.
+const SCALE: f32 = 2.0;
 /// Seconds a failed fetch waits before its URL is tried again.
 pub const RETRY: f64 = 300.0;
 /// Fetches running at once.
@@ -27,7 +25,9 @@ const AT_ONCE: usize = 4;
 pub struct Artwork {
     cache: Option<ImageCache>,
     images: HashMap<String, Image>,
-    /// URLs asked for, oldest first, for eviction.
+    /// The largest side, in points, each URL was asked for: what it decodes to.
+    sides: HashMap<String, f32>,
+    /// URLs asked for, least recently wanted first, for eviction.
     order: VecDeque<String>,
     /// URLs waiting for a fetch.
     waiting: VecDeque<String>,
@@ -76,9 +76,8 @@ impl Artwork {
     }
 
     /// The bytes the decoded pictures hold.
-    #[cfg(test)]
     pub fn held_bytes(&self) -> usize {
-        self.images.values().filter_map(Image::size).map(|[w, h]| w as usize * h as usize * 4).sum()
+        self.images.values().map(pixels).sum()
     }
 
     /// Whether a picture finished decoding since the last call, so the view shows it. A picture
@@ -102,26 +101,25 @@ impl Artwork {
         self.trim();
     }
 
-    /// Drops the least recently wanted pictures until the rest fit [`KEPT`] and [`BYTES`].
+    /// Drops the least recently wanted pictures until the rest fit [`BYTES`].
     fn trim(&mut self) {
-        let size = |i: &Image| i.size().map_or(0, |[w, h]| w as usize * h as usize * 4);
-        let mut bytes: usize = self.images.values().map(size).sum();
-        while self.images.len() > KEPT || bytes > BYTES {
+        let mut bytes = self.held_bytes();
+        while bytes > BYTES {
             let Some(at) = self.order.iter().position(|u| self.images.contains_key(u)) else { break };
             let old = self.order.remove(at).expect("a position in order");
-            bytes -= self.images.remove(&old).as_ref().map_or(0, size);
+            self.sides.remove(&old);
+            bytes -= self.images.remove(&old).as_ref().map_or(0, pixels);
         }
     }
 
-    /// Whether `url` should be fetched now: not here, not on its way, and not failed lately.
-    fn wants(&mut self, url: &str) -> bool {
-        if let Some(&until) = self.failed.get(url) {
-            if crate::clock::now() < until {
-                return false;
-            }
-            self.failed.remove(url);
+    /// Whether `url` failed lately, so it waits before it is tried again.
+    fn failed_lately(&mut self, url: &str) -> bool {
+        let Some(&until) = self.failed.get(url) else { return false };
+        if crate::clock::now() < until {
+            return true;
         }
-        !(url.is_empty() || self.images.contains_key(url) || self.waiting.iter().chain(&self.out).any(|w| w == url))
+        self.failed.remove(url);
+        false
     }
 
     /// Made-up Artwork for `url`, drawn from `seed`, ready before the first frame.
@@ -130,24 +128,33 @@ impl Artwork {
         let image = cache.rgba(side, side, made_up(seed, side));
         let _ = image.wait();
         self.order.push_back(url.to_owned());
+        self.sides.insert(url.to_owned(), side as f32);
         self.keep(url, image);
     }
 }
 
 impl App {
-    /// Fetches the Artwork at each of `urls` not already here or on its way.
-    pub fn want_artwork<'a>(&mut self, urls: impl IntoIterator<Item = &'a str>) {
+    /// Wants the Artwork at each of `urls`, drawn `side` points square: each becomes the most
+    /// recently wanted, and is fetched unless it is here at that side or on its way.
+    pub fn want_artwork<'a>(&mut self, urls: impl IntoIterator<Item = &'a str>, side: f32) {
         let art = &mut self.artwork;
         if art.cache.is_none() {
             return;
         }
         for url in urls {
-            if !art.wants(url) {
+            if url.is_empty() || art.failed_lately(url) {
                 continue;
             }
             art.order.retain(|o| o != url);
             art.order.push_back(url.to_owned());
-            art.waiting.push_back(url.to_owned());
+            let wanted = art.sides.entry(url.to_owned()).or_insert(0.0);
+            let larger = side > *wanted;
+            *wanted = wanted.max(side);
+            let on_its_way = art.waiting.iter().chain(&art.out).any(|w| w == url);
+            // Here, but drawn larger now: fetch it again, to decode at the new side.
+            if !on_its_way && (larger || !art.images.contains_key(url)) {
+                art.waiting.push_back(url.to_owned());
+            }
         }
         self.fetch_artwork();
     }
@@ -164,12 +171,14 @@ impl App {
                     art.out.retain(|o| *o != url);
                     match (got, &art.cache) {
                         (Ok(bytes), Some(cache)) => {
-                            let image = cache.load_scaled(bytes, LARGEST_PX as f32, 1.0);
+                            let side = art.sides.get(&url).copied().unwrap_or(crate::theme::size::THUMB);
+                            let image = cache.load_scaled(bytes, side, SCALE);
                             art.keep(&url, image);
                         }
                         (Ok(_), None) => {}
                         (Err(_), _) => {
                             art.order.retain(|o| *o != url);
+                            art.sides.remove(&url);
                             let now = crate::clock::now();
                             art.failed.retain(|_, until| *until > now);
                             art.failed.insert(url, now + RETRY);
@@ -180,6 +189,11 @@ impl App {
             );
         }
     }
+}
+
+/// The bytes `image` holds decoded, once its size is known.
+fn pixels(image: &Image) -> usize {
+    image.size().map_or(0, |[w, h]| w as usize * h as usize * 4)
 }
 
 /// A square of made-up Artwork: a diagonal gradient between two hues from `seed`, with a soft

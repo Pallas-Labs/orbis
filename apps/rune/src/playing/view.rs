@@ -11,6 +11,9 @@ use crate::model::{Source, Tracklist, TracklistState, clock_time};
 use crate::theme::{self, Look, size};
 use crate::{App, Screen};
 
+/// The side of Now Playing's Artwork.
+pub const ART: f32 = 300.0;
+
 /// The main pane's width past which Now Playing sets the Tracklist beside the Set.
 const WIDE: f32 = 760.0;
 
@@ -26,7 +29,7 @@ pub fn screen(s: &App, l: &Look, width: Option<f32>) -> El {
         );
     };
     let wide = width.is_none_or(|w| w >= WIDE);
-    let side = 300.0;
+    let side = ART;
     let art = l.art(&s.artwork, set.artwork_large_url.as_deref().or(set.artwork_url.as_deref()), &set.id, &set.title, side).key("playing-art").shadow(8.0, 24.0, rune::Color::BLACK.alpha(0.22));
     let mut about = col()
         .key("about")

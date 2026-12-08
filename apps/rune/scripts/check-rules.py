@@ -34,6 +34,7 @@ ALLOWED = {
     ("api/mod.rs", "WAITING"): "the thread_local! above",
     ("api/config.rs", "thread_local!"): "a test's own config path",
     ("api/config.rs", "CONFIG_HERE"): "the thread_local! above",
+    ("api/config.rs", "KEY_FILE"): "a lock held while the key file is written or deleted, so a late sign-out and the next sign-in never interleave",
     ("api/fixture.rs", "thread_local!"): "the test fixture's answers, sent calls and kept key",
     ("api/fixture.rs", "ANSWERS"): "the thread_local! above",
     ("api/fixture.rs", "SENT"): "the thread_local! above",

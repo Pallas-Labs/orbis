@@ -21,25 +21,45 @@ struct Due {
 
 #[derive(Default)]
 pub struct Timers {
-    /// Rune's clock at the last `poll`, in seconds.
+    /// Rune's clock at the last `poll` or landing, in seconds.
     now: f64,
     due: Vec<Due>,
+    /// A timer was set since the last `poll`, which asks Rune to wake for it.
+    armed: bool,
 }
 
 impl Timers {
-    /// Rune's clock at the last `poll`, in seconds.
+    /// Rune's clock at the last `poll` or landing, in seconds.
     pub fn now(&self) -> f64 {
         self.now
+    }
+
+    /// Empty timers on the same clock, for a new session.
+    pub fn carried(&self) -> Timers {
+        Timers { now: self.now, ..Timers::default() }
     }
 }
 
 impl App {
-    /// Sets the motion for a landing: what lands in the window's first second shows at once,
-    /// so the launch doesn't fade in piece by piece. Later landings keep their motion.
-    pub fn landing(&self, tx: &mut rune::Tx) {
+    /// Runs `land`, work that came back or a live event, as Rune lands it, and returns what
+    /// `land` returns: whether it changed what the view reads. Every landing comes through here.
+    ///
+    /// - Rune's clock moved on while the window idled, so timers `land` sets start from
+    ///   `tx.clock()`, not the last `poll`.
+    /// - What lands in the window's first second shows at once, so the launch doesn't fade in
+    ///   piece by piece. Later landings keep their motion.
+    /// - A timer `land` sets asks for a wake at once: after a landing that changed nothing, Rune
+    ///   neither polls nor draws, but keeps a wake, and the next `poll` asks for the timer's own.
+    pub fn landed(&mut self, tx: &mut rune::Tx, land: impl FnOnce(&mut App) -> bool) -> bool {
+        self.timers.now = tx.clock();
         if self.timers.now < LAUNCH {
             tx.instant();
         }
+        let changed = land(self);
+        if std::mem::take(&mut self.timers.armed) {
+            tx.wake_after(Duration::ZERO);
+        }
+        changed
     }
 
     /// Runs `then` once `wait` has passed.
@@ -56,6 +76,7 @@ impl App {
     fn later(&mut self, wait: Duration, shows: bool, then: Later) {
         let at = self.timers.now + wait.as_secs_f64();
         self.timers.due.push(Due { at, shows, then });
+        self.timers.armed = true;
     }
 }
 
@@ -69,8 +90,15 @@ pub fn run(s: &mut App, clock: f64) -> (bool, Option<Duration>) {
         (due.then)(s);
         shown |= due.shows;
     }
-    let next = s.timers.due.iter().map(|d| d.at).min_by(f64::total_cmp).map(|at| Duration::from_secs_f64((at - clock).max(0.0)));
-    (shown, next)
+    (shown, next(s))
+}
+
+/// How long until the next timer is due, from the last `poll`. Run it after everything `poll`
+/// does, so a timer set there is counted.
+pub fn next(s: &mut App) -> Option<Duration> {
+    s.timers.armed = false;
+    let now = s.timers.now;
+    s.timers.due.iter().map(|d| d.at).min_by(f64::total_cmp).map(|at| Duration::from_secs_f64((at - now).max(0.0)))
 }
 
 #[cfg(test)]

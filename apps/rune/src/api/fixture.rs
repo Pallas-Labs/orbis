@@ -18,18 +18,29 @@ thread_local! {
     static PICTURES: RefCell<Vec<(String, Vec<u8>)>> = const { RefCell::new(Vec::new()) };
     /// Every Artwork URL fetched, in order.
     static FETCHED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-    /// The device key a test's app keeps, in place of the config file.
-    static KEY: RefCell<Option<super::Server>> = const { RefCell::new(None) };
+    /// The device key a test's app keeps, in place of the config file, and why keeping it
+    /// fails, when a test says it does.
+    static KEY: RefCell<(Option<super::Server>, Option<String>)> = const { RefCell::new((None, None)) };
 }
 
 /// The device key the app keeps now.
 pub fn key() -> Option<super::Server> {
-    KEY.with_borrow(Clone::clone)
+    KEY.with_borrow(|k| k.0.clone())
 }
 
 /// Keeps `server` as the device key, as the config file would; `None` forgets it.
 pub fn keep_key(server: Option<super::Server>) {
-    KEY.set(server);
+    KEY.with_borrow_mut(|k| k.0 = server);
+}
+
+/// Makes keeping or forgetting the key fail with `why` from now on.
+pub fn refuse_keys(why: &str) {
+    KEY.with_borrow_mut(|k| k.1 = Some(why.to_owned()));
+}
+
+/// Runs `change` on the kept key, unless a test made that fail.
+pub(super) fn keys(change: impl FnOnce(&mut Option<super::Server>) -> Result<(), String>) -> Result<(), String> {
+    KEY.with_borrow_mut(|(kept, why)| why.clone().map_or_else(|| change(kept), Err))
 }
 
 /// Answers an Artwork fetch of `url` with `bytes`. A URL with no picture fails, as a 404 would.

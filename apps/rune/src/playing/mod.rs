@@ -30,7 +30,7 @@ use crate::model::{Set, Tracklist};
 use crate::screens::{self, Def, Screen};
 
 pub use crate::presence::new_id;
-pub use view::{bar, screen};
+pub use view::{ART, bar, screen};
 
 /// Now Playing as a screen. It shows no player bar: it is the player.
 pub static SCREEN: Def = Def {
@@ -423,8 +423,11 @@ impl App {
         self.presence_begin(&id);
         self.set_status(Status::Loading);
         self.report(json!({ "session": { "_0": { "phase": "startRequested", "playbackGeneration": generation, "requestID": generation } } }));
-        let urls = self.playing.set.iter().flat_map(|x| [x.artwork_large_url.clone(), x.artwork_url.clone()]).flatten().collect::<Vec<_>>();
-        self.want_artwork(urls.iter().map(String::as_str));
+        // Now Playing draws the large picture, else the small; the player bar the small.
+        let set = self.playing.set.clone();
+        let (large, small) = set.as_ref().map_or((None, None), |x| (x.artwork_large_url.as_deref().or(x.artwork_url.as_deref()), x.artwork_url.as_deref()));
+        self.want_artwork(large, ART);
+        self.want_artwork(small, crate::theme::size::THUMB);
         self.load_tracklist(id, generation);
         generation
     }
@@ -451,7 +454,7 @@ impl App {
     fn open(&mut self, url: String, generation: u64) {
         let Service::Live(handle) = &self.service else { return };
         let handle = handle.clone();
-        let report = move |event: Event| handle.update_if(move |s: &mut App, _| s.heard(generation, event));
+        let report = move |event: Event| handle.update_if(move |s: &mut App, tx| s.landed(tx, |s| s.heard(generation, event)));
         self.playing.player = Player::Live(Mpv::open(url, self.playing.position, report));
     }
 

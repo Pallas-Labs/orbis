@@ -17,7 +17,7 @@ pub const ROW_H: f32 = 57.0;
 pub fn view(s: &App, l: &Look) -> El {
     let lib = &s.library;
     // The search runs once per view: the count, the empty state and the rows share its answer.
-    let shown = Rc::new(lib.shown());
+    let shown = lib.shown();
     let head = col().w_full().px(size::PAGE_X).pt(12.0).pb(8.0).gap(10.0).child(search(s, l, shown.len())).children(pills(s, l));
     let body = match &lib.sets.data {
         None if lib.sets.busy => l.skeleton("library-loading", 8),
@@ -34,7 +34,7 @@ pub fn view(s: &App, l: &Look) -> El {
             Some(Button::new("Save a Link").icon(&theme::PLUS).on_press(|s: &mut App| s.save_link()).build(&l.k).key("library-save")),
         ),
         Some(_) if shown.is_empty() => l.empty("library-no-match", "No Set matches", "Try fewer words, or another Tag.", None),
-        Some(_) => return col().key("library").w_full().h_full().min_h(0.0).child(head).child(list(s, l, shown)),
+        Some(_) => return col().key("library").w_full().h_full().min_h(0.0).child(head).child(list(s, l, &shown)),
     };
     col().key("library").w_full().h_full().min_h(0.0).child(head).child(body)
 }
@@ -103,30 +103,30 @@ fn pills(s: &App, l: &Look) -> Option<El> {
 
 /// The Sets the search lets through, at `shown` in the Library, built only near the viewport.
 /// Rows coming into view ask for their Artwork.
-fn list(s: &App, l: &Look, shown: Rc<Vec<usize>>) -> El {
+fn list(s: &App, l: &Look, shown: &[usize]) -> El {
     let look = l.clone();
-    let ids: Rc<Vec<String>> = Rc::new(shown.iter().filter_map(|&at| Some(s.library.sets.data.as_ref()?.get(at)?.id.clone())).collect());
-    let (keys, built, seen) = (Rc::clone(&ids), Rc::clone(&ids), Rc::clone(&ids));
-    let (built_at, seen_at) = (Rc::clone(&shown), shown);
+    // Each row's place in the Library and the id it showed there.
+    let rows: Rc<[(usize, String)]> = shown.iter().filter_map(|&at| Some((at, s.library.sets.data.as_ref()?.get(at)?.id.clone()))).collect();
+    let (keys, built, seen) = (Rc::clone(&rows), Rc::clone(&rows), Rc::clone(&rows));
     let rows = col()
         .key("sets")
         .w_full()
         .px(size::PAGE_X - size::ROW_X)
         .growth(GrowthSpec::default())
         .virtual_rows(
-            ids.len(),
+            rows.len(),
             ROW_H,
-            move |_: &App, i| keys.get(i).map_or(Cow::Borrowed(""), |id| Cow::Owned(format!("row-{id}"))),
-            move |s: &App, i| match row_set(s, &built_at, &built, i) {
+            move |_: &App, i| keys.get(i).map_or(Cow::Borrowed(""), |(_, id)| Cow::Owned(format!("row-{id}"))),
+            move |s: &App, i| match row_set(s, &built, i) {
                 Some(x) => el().key(format!("row-{}", x.id)).w_full().pb(1.0).child(set_row(s, x, &Place::Library, &look)),
                 None => el(),
             },
         )
-        .virtual_rows_version(&*ids)
+        .virtual_rows_version(&*rows)
         .on_visible_rows(move |s: &mut App, range| {
             let near = range.start.saturating_sub(8)..(range.end + 8).min(seen.len());
-            let urls: Vec<String> = near.filter_map(|i| row_set(s, &seen_at, &seen, i)?.artwork_url.clone()).collect();
-            s.want_artwork(urls.iter().map(String::as_str));
+            let urls: Vec<String> = near.filter_map(|i| row_set(s, &seen, i)?.artwork_url.clone()).collect();
+            s.want_artwork(urls.iter().map(String::as_str), size::THUMB);
             false
         });
     col().key("library-scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(12.0).child(rows).pb(8.0)
@@ -134,7 +134,7 @@ fn list(s: &App, l: &Look, shown: Rc<Vec<usize>>) -> El {
 
 /// Row `i`'s Set: found by its place in the Library, and checked against the id it showed,
 /// since the Library may change before a row builds.
-fn row_set<'a>(s: &'a App, shown: &[usize], ids: &[String], i: usize) -> Option<&'a crate::model::Set> {
-    let x = s.library.sets.data.as_ref()?.get(*shown.get(i)?)?;
-    (ids.get(i) == Some(&x.id)).then_some(x)
+fn row_set<'a>(s: &'a App, rows: &[(usize, String)], i: usize) -> Option<&'a crate::model::Set> {
+    let (at, id) = rows.get(i)?;
+    s.library.sets.data.as_ref()?.get(*at).filter(|x| x.id == *id)
 }

@@ -311,8 +311,10 @@ fn rows_after_landing_at(clock: f64) -> Vec<f32> {
     rt.frame(0.0);
     rt.frame(clock);
     rt.update(move |s, tx| {
-        s.landing(tx);
-        s.library.sets.land(Ok(sets.unwrap_or_default()));
+        s.landed(tx, |s| {
+            s.library.sets.land(Ok(sets.unwrap_or_default()));
+            true
+        });
     });
     rt.frame(1.0 / 60.0);
     rt.elements().iter().filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("row-"))).map(|e| e.opacity).collect()

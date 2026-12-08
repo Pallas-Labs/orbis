@@ -107,9 +107,11 @@ fn page(s: &App, p: &PlaylistDetail, l: &Look, layer: &mut Vec<El>) -> El {
     col().w_full().child(head).child(list)
 }
 
+/// The side of a Playlist's cover.
+pub const SIDE: f32 = 132.0;
+
 /// The first four Sets' Artwork in a square, or one picture when there are fewer.
 fn cover(s: &App, p: &PlaylistDetail, l: &Look) -> El {
-    const SIDE: f32 = 132.0;
     let radius = l.k.radius.xl;
     if p.sets.len() < 4 {
         return match p.sets.first() {

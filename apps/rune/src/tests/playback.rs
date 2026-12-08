@@ -249,7 +249,7 @@ fn a_tracklist_answer_for_the_set_shown_before_never_lands_under_the_next() {
     let queue: crate::model::Queue = serde_json::from_value(json!({ "activeSetId": "s-ferry", "entries": [set_json("s-ferry", "Night Ferry")] })).unwrap();
     rt.update_if(|s, _| s.heard_live(api::events::Event::Queue { queue }));
     // Sunrise's answer lands while Night Ferry's is still out.
-    api::settle_one(&mut rt.state);
+    api::settle_one(&mut rt);
     let titles = |rt: &Runtime<App>| rt.state.playing.tracklist.data.as_ref().map(|t| t.cues.iter().map(|c| c.title.clone()).collect::<Vec<_>>());
     assert_eq!(titles(&rt), None, "Sunrise's Cues never show under Night Ferry");
     land(&mut rt);

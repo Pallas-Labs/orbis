@@ -42,9 +42,17 @@ pub enum Event {
     /// Not from Orbis: the stream opened (true), or dropped and is trying again (false).
     #[serde(skip)]
     Connected(bool),
-    /// Not from Orbis: Orbis refused this device's key (401 or 403), so the stream ended.
+    /// Not from Orbis: Orbis refused this device's key ([`refused`]), so the stream ended.
     #[serde(skip)]
     Refused,
+}
+
+/// Whether `failure` ends the stream as a refused key, for a stream not yet stopped. Only 401
+/// says the key is gone; Orbis answers 403 for a key of the wrong kind or a request from a
+/// browser, neither of which signing in again mends. A stopped stream says nothing more: its
+/// account may be signed out already, and the next one signed in.
+pub fn refused(failure: &super::Failure, stop: &AtomicBool) -> bool {
+    failure.status == Some(401) && !stop.load(Ordering::SeqCst)
 }
 
 /// A running stream. Dropping it ends the stream: its thread stops at the next line or retry.
@@ -99,7 +107,7 @@ fn read(stop: &AtomicBool, deliver: &impl Fn(Event)) {
                 }
                 deliver(Event::Connected(false));
             }
-            Err(failure) if matches!(failure.status, Some(401 | 403)) => {
+            Err(failure) if refused(&failure, stop) => {
                 deliver(Event::Refused);
                 return;
             }

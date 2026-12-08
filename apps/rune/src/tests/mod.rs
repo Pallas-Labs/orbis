@@ -7,6 +7,7 @@
 
 mod account;
 mod artwork;
+mod landings;
 mod library;
 mod playback;
 
@@ -40,7 +41,7 @@ pub(super) fn live(screen: Screen) -> Runtime<App> {
 
 /// Lands what the fixture answered, and draws what that changed.
 pub(super) fn land(rt: &mut Runtime<App>) {
-    api::settle(&mut rt.state);
+    api::settle(rt);
     rt.invalidate();
     rt.frame(1.0 / 60.0);
 }
