@@ -1,4 +1,10 @@
-import type { Cue } from "@/components/library/tracklist";
+export interface Cue {
+  readonly position: number;
+  readonly startSeconds: number | null;
+  readonly artist: string;
+  readonly title: string;
+  readonly artworkUrl: string | null;
+}
 
 /** The Cue playing at `seconds`: the last timed Cue that starts at or before it. */
 export const currentCue = <Item extends Cue>(

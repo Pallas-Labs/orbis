@@ -17,6 +17,13 @@ import {
   waitUntil,
 } from "./helpers.mjs";
 
+// Answers a Tracklist read as pending, as the service does while Versos scans.
+const answerPending = async (route) => {
+  const response = await route.fetch();
+  const body = await response.json();
+  await route.fulfill({ json: { ...body, state: "pending" }, response });
+};
+
 const root = path.resolve(import.meta.dirname, "../../..");
 const artifacts = path.join(root, ".cache/web-tracklist");
 const dataDirectory = await mkdtemp(
@@ -200,25 +207,31 @@ try {
     steps.push("Tracklist fits phone width");
 
     await page.setViewportSize({ height: 900, width: 1280 });
-    const refresh = page.getByRole("button", { name: "Refresh tracklist" });
-    await refresh.waitFor();
-    // The journey's API has no Versos, so the refresh settles at once. One routed read holds
-    // the pending answer long enough to show what a person sees while Versos scans.
-    await page.route(
-      `**/sets/${saved.id}/tracklist`,
-      async (route) => {
-        const response = await route.fetch();
-        const body = await response.json();
-        await route.fulfill({ json: { ...body, state: "pending" }, response });
-      },
-      { times: 1 }
-    );
+    // The Set page offers the refresh in its More menu: Refresh Tracklist with Cues, else Find.
+    const more = page.getByRole("button", { name: "More" }).last();
+    const menuItem = async (name) => {
+      await more.click();
+      const item = page.getByRole("menuitem", { name });
+      await item.waitFor();
+      return item;
+    };
+    const closeMenu = async (item) => {
+      await page.keyboard.press("Escape");
+      await item.waitFor({ state: "detached" });
+    };
+    await closeMenu(await menuItem("Refresh Tracklist"));
+    // The journey's API has no Versos, so the refresh settles at once. Routed reads answer
+    // pending until the page shows it, which is what a person sees while Versos scans. The page
+    // and the player bar both read the Tracklist, so one routed read is not enough.
+    const tracklistRoute = `**/sets/${saved.id}/tracklist`;
+    await page.route(tracklistRoute, answerPending);
     const refreshed = page.waitForResponse(
       (response) =>
         response.url().endsWith(`/sets/${saved.id}/tracklist/retry`) &&
         response.request().method() === "POST"
     );
-    await refresh.click();
+    const refreshItem = await menuItem("Refresh Tracklist");
+    await refreshItem.click();
     const refreshResponse = await refreshed;
     assert.equal(refreshResponse.status(), 200);
     await page
@@ -230,12 +243,13 @@ try {
       fullPage: true,
       path: path.join(artifacts, "tracklist-refreshing.png"),
     });
+    await page.unroute(tracklistRoute, answerPending);
     await page
       .getByRole("status")
       .filter({ hasText: "Finding tracklist…" })
       .waitFor({ state: "detached" });
     assert.equal(await list.getByRole("listitem").count(), 3);
-    await refresh.waitFor();
+    await closeMenu(await menuItem("Refresh Tracklist"));
     await page.screenshot({
       fullPage: true,
       path: path.join(artifacts, "tracklist-refresh.png"),
@@ -267,30 +281,25 @@ try {
       saved.id,
     ]);
     await page.reload();
-    const retry = page.getByRole("button", { name: "Refresh tracklist" });
+    await list.waitFor({ state: "detached" });
     const retried = page.waitForResponse(
       (response) =>
         response.url().endsWith(`/sets/${saved.id}/tracklist/retry`) &&
         response.request().method() === "POST"
     );
-    await retry.click();
-    await page.getByText("Tracklist unavailable.").waitFor();
-    await page.screenshot({
-      fullPage: true,
-      path: path.join(artifacts, "tracklist-failed.png"),
-    });
-    await retry.click();
+    const findItem = await menuItem("Find Tracklist");
+    await findItem.click();
     const response = await retried;
     assert.equal(response.status(), 200);
-    // Without a description or Versos, the refresh answers that the Set has no Tracklist.
-    await page.getByText("No tracklist found.").waitFor();
-    await page.getByRole("button", { name: "Refresh tracklist" }).waitFor();
+    // Without a description or Versos, the search finds no Tracklist, so More offers it again.
+    await closeMenu(await menuItem("Find Tracklist"));
+    assert.equal(await list.count(), 0);
     await page.screenshot({
       fullPage: true,
       path: path.join(artifacts, "tracklist-none.png"),
     });
     steps.push(
-      "a failed Tracklist refreshes to none, which offers the refresh again"
+      "a failed Tracklist shows no section; Find Tracklist searches again and is offered again"
     );
   } finally {
     await browser.close();

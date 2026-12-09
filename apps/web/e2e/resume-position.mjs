@@ -122,10 +122,10 @@ try {
         positionSaves.push(request);
       }
     });
-    // The player's own play control, which only the `<audio>` element hears.
+    // The player bar's play control, named Play or Pause by what it does next.
     const playButton = page
       .getByRole("region", { name: "Audio player" })
-      .locator("media-play-button");
+      .getByRole("button", { exact: true, name: /^(?:Play|Pause)$/u });
 
     // Moves the playing element to `seconds` and pauses it with the play
     // control, then waits for the pause's own save to reach the service, and

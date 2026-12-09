@@ -23,11 +23,11 @@ import {
   TextDialog,
   duration,
 } from "@/components/library/set-row";
-import type { Cue } from "@/components/library/tracklist";
 import { useDownloadProgress } from "@/components/library/use-download-progress";
 import { usePlayer } from "@/components/player/player";
 import { Problem } from "@/components/problem";
 import { AboutThisSet } from "@/components/set-page/about-this-set";
+import type { Cue } from "@/components/set-page/cues";
 import { currentCue } from "@/components/set-page/cues";
 import { Scrubber } from "@/components/set-page/scrubber";
 import {

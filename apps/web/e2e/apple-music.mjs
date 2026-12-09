@@ -223,9 +223,9 @@ try {
       0
     );
     const pageDetails = await textOf(
-      page.locator("header p", { hasText: " · Apple Music · " })
+      page.locator("header p span", { hasText: "Apple Music · " })
     );
-    assert.match(pageDetails, / · Apple Music · (?:\d+h )?\d+m$/u);
+    assert.match(pageDetails, /^Apple Music · (?:\d+h )?\d+m(?: · \d{4})?$/u);
     assert.equal(
       await page.locator("header img").getAttribute("src"),
       saved.artworkLargeUrl ?? saved.artworkUrl
