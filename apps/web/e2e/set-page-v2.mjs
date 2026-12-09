@@ -1,11 +1,9 @@
 // A real browser, API and SQLite database verify the Set page v2 design and its player bar
-// (PAL-2295), which ship behind the flag `web-set-page-v2`. The build compiles the flag's
-// declared state, so while `flags.json` declares it off the journey has nothing to drive: it
-// says so and passes. With the flag on it drives both widths and writes screenshots.
+// (PAL-2295). The journey drives both widths and writes screenshots.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -23,19 +21,7 @@ import {
 
 const root = path.resolve(import.meta.dirname, "../../..");
 const artifacts = path.join(root, ".cache/web-set-page-v2");
-const { flags } = JSON.parse(
-  await readFile(path.join(root, "flags.json"), "utf-8")
-);
-const state = flags.find((flag) => flag.key === "web-set-page-v2")?.state;
 await mkdir(artifacts, { recursive: true });
-if (state !== "on") {
-  await writeFile(
-    path.join(artifacts, "result.json"),
-    JSON.stringify({ ok: true, skipped: `web-set-page-v2 is ${state}` })
-  );
-  console.log(`set page v2 journey skipped: web-set-page-v2 is ${state}`);
-  process.exit(0);
-}
 
 const dataDirectory = await mkdtemp(path.join(tmpdir(), "orbis-set-v2-web-"));
 const ports = { device: await freePort(), web: await freePort() };

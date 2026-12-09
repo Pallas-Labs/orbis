@@ -45,6 +45,8 @@
         "e2e/*.{mjs,ts}",
         "infra/*.ts",
         "scripts/*.mjs",
+        // `flags generate` writes the flag accessors even while no flag is declared.
+        "src/flags.gen.ts",
       ],
       // `scripts/subset-fonts.py` reads its font files to write `src/fonts`.
       "ignoreDependencies": ["@fontsource-variable/inter"],

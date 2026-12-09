@@ -16,7 +16,7 @@ import {
   AudioPlayerMuteButton,
   AudioPlayerVolumeRange,
 } from "@/components/ai-elements/audio-player";
-import type { Cue } from "@/components/library/tracklist";
+import type { Cue } from "@/components/set-page/cues";
 import { currentCue } from "@/components/set-page/cues";
 import { Scrubber } from "@/components/set-page/scrubber";
 import { Button, buttonLook } from "@/components/ui/button";

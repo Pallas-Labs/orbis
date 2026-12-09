@@ -1,18 +1,8 @@
 {
-  "flags": [
-    {
-      "key": "web-set-page-v2",
-      "kind": "release",
-      "issue": "PAL-2295",
-      "owner": "Parth",
-      "purpose": "The web Set page and player bar in the iPhone Set page v2 design, with an About This Set dialog.",
-      "state": "on",
-      "onAt": "2026-11-29",
-      "removeBy": "2026-12-06"
-    }
-  ],
+  "flags": [],
   "retired": [
     "listen-history-paging",
-    "set-page-v2"
+    "set-page-v2",
+    "web-set-page-v2"
   ]
 }

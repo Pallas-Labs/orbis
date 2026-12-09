@@ -247,7 +247,7 @@ try {
 
     await page.getByRole("button", { name: "Actions for Second set" }).click();
     await page.getByRole("menuitem", { name: "Add to queue" }).click();
-    await page.getByRole("link", { name: "Queue" }).click();
+    await page.getByRole("link", { exact: true, name: "Queue" }).click();
     const queue = page.getByRole("region", { name: "Listening queue" });
     await queue.getByText("Now: First set").waitFor();
     await queue.getByRole("button", { name: "Play Second set" }).waitFor();
@@ -307,7 +307,7 @@ try {
     const reload = page.waitForEvent("requestfailed", (request) =>
       request.url().endsWith("/me")
     );
-    await page.getByRole("link", { name: "Queue" }).click();
+    await page.getByRole("link", { exact: true, name: "Queue" }).click();
     await reload;
     await queue.getByText("Now: Second set").waitFor();
     await page.getByText("Reconnecting…").waitFor();

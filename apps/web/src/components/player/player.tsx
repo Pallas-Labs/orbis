@@ -3,22 +3,8 @@ import * as stylex from "@stylexjs/stylex";
 import { createContext, use, useRef, useState } from "react";
 import type { ReactNode, SyntheticEvent } from "react";
 
-import {
-  AudioPlayer,
-  AudioPlayerControlBar,
-  AudioPlayerDurationDisplay,
-  AudioPlayerElement,
-  AudioPlayerMuteButton,
-  AudioPlayerPlayButton,
-  AudioPlayerSeekBackwardButton,
-  AudioPlayerSeekForwardButton,
-  AudioPlayerTimeDisplay,
-  AudioPlayerTimeRange,
-  AudioPlayerVolumeRange,
-} from "@/components/ai-elements/audio-player";
+import { AudioPlayerElement } from "@/components/ai-elements/audio-player";
 import { PlayerBar } from "@/components/player/player-bar";
-import { Button } from "@/components/ui/button";
-import { flags } from "@/flags.gen";
 import { detach } from "@/lib/detach";
 import type { SavedSet } from "@/lib/library";
 import { FAILURE_MESSAGES } from "@/lib/orbis";
@@ -34,26 +20,8 @@ import {
   sendPresence,
   streamUrl,
 } from "@/lib/player";
-import { layout } from "@/styles/layout";
-import { colors, space, widths } from "@/styles/tokens.stylex";
-import { type } from "@/styles/type";
 
 const styles = stylex.create({
-  audio: { maxWidth: widths.xl, width: "100%" },
-  bar: {
-    alignItems: "center",
-    backgroundColor: colors.background,
-    borderTopColor: colors.border,
-    borderTopStyle: "solid",
-    borderTopWidth: space.px,
-    bottom: 0,
-    display: "flex",
-    flexWrap: "wrap",
-    gap: space[4],
-    paddingBlock: space[3],
-    paddingInline: space[6],
-    position: "sticky",
-  },
   page: {
     display: "flex",
     flexBasis: "0%",
@@ -598,9 +566,8 @@ export const PlayerProvider = ({
       />
     );
 
-  let bar = null;
-  if (playing !== null && flags.webSetPageV2()) {
-    bar = (
+  const bar =
+    playing === null ? null : (
       <PlayerBar
         audio={audio}
         key={playing.attempt}
@@ -615,43 +582,6 @@ export const PlayerProvider = ({
         set={playing.set}
       />
     );
-  } else if (playing !== null) {
-    bar = (
-      <section aria-label="Audio player" {...stylex.props(styles.bar)}>
-        <div {...stylex.props(layout.fill)}>
-          <p {...stylex.props(type.truncate, type.medium)}>
-            {playing.set.title}
-          </p>
-          <p {...stylex.props(type.truncate, type.sm, type.muted)}>
-            {playing.set.creator ?? "Unknown creator"}
-          </p>
-        </div>
-        <AudioPlayer key={playing.attempt} xstyle={styles.audio}>
-          {audio}
-          <AudioPlayerControlBar>
-            <AudioPlayerPlayButton />
-            <AudioPlayerSeekBackwardButton seekOffset={15} />
-            <AudioPlayerSeekForwardButton seekOffset={30} />
-            <AudioPlayerTimeDisplay />
-            <AudioPlayerTimeRange />
-            <AudioPlayerDurationDisplay />
-            <AudioPlayerMuteButton />
-            <AudioPlayerVolumeRange />
-          </AudioPlayerControlBar>
-        </AudioPlayer>
-        {problem === null ? null : (
-          <div {...stylex.props(layout.rowCenter2)}>
-            <p {...stylex.props(type.sm, type.error)} role="alert">
-              {problem}
-            </p>
-            <Button onClick={detach(retry)} size="sm" variant="outline">
-              Retry audio
-            </Button>
-          </div>
-        )}
-      </section>
-    );
-  }
 
   return (
     <PlayerContext

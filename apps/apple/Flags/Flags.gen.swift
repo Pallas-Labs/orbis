@@ -23,20 +23,13 @@ public func evaluateFlag(_ state: FlagState, _ viewer: FlagViewer) -> Bool {
 
 /// One case per declared flag. An undeclared flag does not compile.
 public enum Flag: CaseIterable, Sendable {
-    /// The web Set page and player bar in the iPhone Set page v2 design, with an About This Set dialog. (PAL-2295, release).
-    case webSetPageV2
-
     public var key: String {
-        switch self {
-        case .webSetPageV2: "web-set-page-v2"
-        }
+        switch self {}
     }
 
     /// The declared state on this commit: the compiled default.
     public var declared: FlagState {
-        switch self {
-        case .webSetPageV2: .on
-        }
+        switch self {}
     }
 }
 
@@ -59,9 +52,5 @@ public struct FlagClient: Sendable {
 
     public init(provider: any FlagProvider = DeclaredFlagProvider()) {
         self.provider = provider
-    }
-
-    public func getBooleanValue(_ flag: Flag, viewer: FlagViewer = .anonymous) -> Bool {
-        evaluateFlag(provider.state(forKey: flag.key) ?? flag.declared, viewer)
     }
 }
