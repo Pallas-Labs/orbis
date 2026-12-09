@@ -96,7 +96,7 @@ enum SetPresentation {
   ) -> DownloadCapsule.Phase {
     let own = requested && !SavedSet.isInFlight(downloadState) ? "queued" : downloadState
     let shown = phase(live?.state ?? own, live: live)
-    if shown == .available, SavedSet.isInFlight(own) {
+    if case .available = shown, SavedSet.isInFlight(own) {
       return phase(own, live: nil)
     }
     return shown
