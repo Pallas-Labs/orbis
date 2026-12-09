@@ -42,6 +42,7 @@ final class PlaybackUITests: LibraryJourney {
     XCTAssertTrue(download.waitForExistence(timeout: 15))
     try observe("initial") { $0.state == "none" }
     tapAtCentre(of: download, in: app)
+    capture("download-tapped")
     try observe("first-download") { $0.hasProgress }
     let progress = app.descendants(matching: .any).matching(
       NSPredicate(format: "label MATCHES %@", "Downloading [1-9][0-9]?%")
