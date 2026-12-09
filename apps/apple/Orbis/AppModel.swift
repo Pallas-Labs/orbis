@@ -101,26 +101,36 @@ final class AppModel {
     didSet { refreshCueMatches() }
   }
 
-  /// The Tags the Library is filtered by, in the order they were chosen. A Set must carry every
-  /// one of them, so each Tag added narrows the list.
-  var activeTags: [String] = [] {
-    didSet { refreshDerivedState() }
+  /// What the Library is filtered by, and this device's recent Tags and filters. The recent
+  /// ones are written to the device as they change.
+  private(set) var libraryFilter = LibraryFilter() {
+    didSet {
+      if libraryFilter.recentTags != oldValue.recentTags {
+        recentStore?.set(libraryFilter.recentTags, forKey: Self.recentTagsKey)
+      }
+      if libraryFilter.recentTagFilters != oldValue.recentTagFilters {
+        recentStore?.set(libraryFilter.recentTagFilters, forKey: Self.recentTagFiltersKey)
+      }
+      refreshDerivedState()
+    }
   }
-
-  /// The creator the Library is filtered by, set from a Set's page. It matches on the provider's
-  /// creator id when both sides have one, because names change and collide, and on the name
-  /// otherwise, so a Set saved before the service read its details still belongs to its creator.
+  var activeTags: [String] {
+    get { libraryFilter.activeTags }
+    set { libraryFilter.activeTags = newValue }
+  }
   var activeCreator: CreatorFilter? {
-    didSet { refreshDerivedState() }
+    get { libraryFilter.activeCreator }
+    set { libraryFilter.activeCreator = newValue }
   }
+  var recentTags: [String] { libraryFilter.recentTags }
+  var recentTagFilters: [[String]] { libraryFilter.recentTagFilters }
 
-  /// Every tag in the loaded library, in a stable order, so the filter row does not reshuffle
-  /// between loads. Derived from the Sets rather than fetched, because the Library already
-  /// holds all of them. Held rather than derived on demand, because every list body reads
-  /// it on every render.
-  private(set) var availableTags: [String] = []
-
-  private(set) var tagCounts: [String: Int] = [:]
+  /// What the Library shows for the filter. Held rather than derived on demand, because every
+  /// list body reads it on every render.
+  private(set) var libraryView = LibraryFilter.Derived()
+  var availableTags: [String] { libraryView.availableTags }
+  var tagCounts: [String: Int] { libraryView.tagCounts }
+  var visibleSets: Loadable<[SavedSet]> { libraryView.visibleSets }
 
   /// The Sets on Home's Heavy Rotation shelf, ranked by the service. Empty hides the shelf.
   private(set) var heavyRotation: [SavedSet] = []
@@ -144,18 +154,6 @@ final class AppModel {
   var collectionFailure: OrbisFailure?
   var isWorkingOnCollection = false
 
-  /// The Tags this device last put on a Set, newest first, and the last Tag filters it applied.
-  /// Kept on the device, like recent searches: they are this person's habits here, not part of
-  /// the library.
-  private(set) var recentTags: [String] = [] {
-    didSet {
-      recentStore?.set(recentTags, forKey: Self.recentTagsKey)
-      refreshDerivedState()
-    }
-  }
-  private(set) var recentTagFilters: [[String]] = [] {
-    didSet { recentStore?.set(recentTagFilters, forKey: Self.recentTagFiltersKey) }
-  }
   /// Nil outside the running app, so a test never reads or writes this device's habits.
   private let recentStore: UserDefaults?
   private static let recentTagsKey = "orbis.recentTags"
@@ -163,32 +161,14 @@ final class AppModel {
   /// Where Search and the Add to Playlist sheet keep their recent entries.
   static let recentSearchesKey = "orbis.recentSearches"
   static let recentPlaylistIdsKey = "orbis.recentPlaylistIds"
-  private static let recentTagLimit = 20
-  private static let recentTagFilterLimit = 4
 
   /// How the Library orders the Sets the filter admits. Held here rather than on the screen, so
   /// leaving the tab and coming back keeps the order a person chose.
   var librarySort: LibrarySort = .newest
 
-  /// The Sets the filter admits. Unfiltered, it is the library itself. Held for the same
-  /// reason as the tags: the body of every list reads it on every pass.
-  private(set) var visibleSets: Loadable<[SavedSet]> = .idle
-
-  /// Recomputes everything derived from the library and the filter. Every change to either
-  /// lands here, so the cached views of the library cannot drift from it.
+  /// Every change to the library or the filter lands here, so the Library cannot drift from it.
   private func refreshDerivedState() {
-    guard case .loaded(let sets) = library else {
-      availableTags = []
-      tagCounts = [:]
-      visibleSets = library
-      return
-    }
-    tagCounts = SetPresentation.tagCounts(sets)
-    availableTags = SetPresentation.orderedTags(sets, recent: recentTags)
-    visibleSets = .loaded(
-      sets.filter { set in
-        activeTags.allSatisfy(set.tags.contains) && (activeCreator?.admits(set) ?? true)
-      })
+    libraryView = libraryFilter.derive(from: library)
   }
 
   /// The artwork of the first three Sets in each Playlist, in Library order, keyed by Playlist.
@@ -348,8 +328,9 @@ final class AppModel {
     self.settings = settings
     self.session = session
     self.recentStore = recentStore
-    recentTags = recentStore?.stringArray(forKey: Self.recentTagsKey) ?? []
-    recentTagFilters = recentStore?.array(forKey: Self.recentTagFiltersKey) as? [[String]] ?? []
+    libraryFilter = LibraryFilter(
+      recentTags: recentStore?.stringArray(forKey: Self.recentTagsKey) ?? [],
+      recentTagFilters: recentStore?.array(forKey: Self.recentTagFiltersKey) as? [[String]] ?? [])
     let arguments = ProcessInfo.processInfo.arguments
     Self.resetSettings(ifRequestedBy: arguments, in: settings)
     #if DEBUG
@@ -424,33 +405,10 @@ final class AppModel {
   }
 
   /// Adds a Tag to the filter, or takes it out when the filter already holds it.
-  func toggleTagFilter(_ tag: String) {
-    if activeTags.contains(tag) {
-      activeTags.removeAll { $0 == tag }
-    } else {
-      activeTags.append(tag)
-      rememberFilter(activeTags)
-    }
-  }
-
-  /// Puts a filter at the front of the recent ones. A filter built one Tag at a time replaces
-  /// the narrower one it grew from, so building "techno and live" leaves one entry, not two.
-  private func rememberFilter(_ tags: [String]) {
-    guard !tags.isEmpty else { return }
-    var kept = recentTagFilters.filter { $0 != tags }
-    if let latest = kept.first, Set(latest).isStrictSubset(of: tags) {
-      kept.removeFirst()
-    }
-    recentTagFilters = Array(([tags] + kept).prefix(Self.recentTagFilterLimit))
-  }
+  func toggleTagFilter(_ tag: String) { libraryFilter.toggle(tag) }
 
   /// Puts Tags just added to a Set at the front of the recent ones.
-  private func rememberTags(_ tags: [String]) {
-    guard !tags.isEmpty else { return }
-    let used = Array(tags.reversed())
-    recentTags = Array(
-      (used + recentTags.filter { !used.contains($0) }).prefix(Self.recentTagLimit))
-  }
+  private func rememberTags(_ tags: [String]) { libraryFilter.rememberTags(tags) }
 
   /// Shows the Library filtered to one Set's creator, from wherever that Set's page was opened.
   func showCreator(of set: SavedSet) {
@@ -467,19 +425,14 @@ final class AppModel {
 
   /// Goes to the Library filtered by every one of these Tags, as a recent filter asks.
   func showTags(_ tags: [String]) {
-    activeTags = tags
-    rememberFilter(tags)
-    activeCreator = nil
+    libraryFilter.show(tags: tags)
     openedSets[.library] = nil
     destination = .library
   }
 
-  var isFilteringLibrary: Bool { !activeTags.isEmpty || activeCreator != nil }
+  var isFilteringLibrary: Bool { libraryFilter.isFiltering }
 
-  func clearLibraryFilters() {
-    activeTags = []
-    activeCreator = nil
-  }
+  func clearLibraryFilters() { libraryFilter.clear() }
 
   /// The ways a device signs in (ADR 0020, ADR 0022).
   enum SignIn {
@@ -631,8 +584,7 @@ final class AppModel {
     playlistMembers = .idle
     lastPlaylistMembers = [:]
     playlistFailure = nil
-    activeTags = []
-    activeCreator = nil
+    libraryFilter.clear()
     openedSets = [:]
     openedLink = nil
     reveal = nil
@@ -645,8 +597,7 @@ final class AppModel {
     appleMusicSaveFailure = nil
     // Recent Tags, filters, searches, and Playlists are the last Person's habits, not this
     // device's.
-    recentTags = []
-    recentTagFilters = []
+    libraryFilter.forgetRecents()
     recentStore?.removeObject(forKey: Self.recentSearchesKey)
     recentStore?.removeObject(forKey: Self.recentPlaylistIdsKey)
   }
@@ -2776,32 +2727,4 @@ struct CueMatch: Identifiable {
   let set: SavedSet
   let cue: Cue
   var id: String { "\(set.id)-\(cue.position)" }
-}
-
-/// The orders the Library offers. Newest is the order the service returns, grouped by day.
-enum LibrarySort: String, CaseIterable, Identifiable {
-  case newest = "Newest"
-  case title = "Title"
-  case longest = "Longest"
-
-  var id: Self { self }
-
-  func ordered(_ sets: [SavedSet]) -> [SavedSet] {
-    switch self {
-    case .newest: sets
-    case .title: sets.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
-    case .longest: sets.sorted { ($0.durationSeconds ?? 0) > ($1.durationSeconds ?? 0) }
-    }
-  }
-}
-
-/// One creator, as the Library filters by it.
-struct CreatorFilter: Hashable {
-  let id: String?
-  let name: String
-
-  func admits(_ set: SavedSet) -> Bool {
-    if let id, let setId = set.creatorId { return id == setId }
-    return set.creator == name
-  }
 }
