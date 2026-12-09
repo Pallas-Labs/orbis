@@ -30,21 +30,8 @@ private func clock(_ seconds: TimeInterval?) -> String {
 @MainActor
 @Observable
 final class AudioPlayer {
-  /// Where playback stands, and what the person last asked for. One value holds both, so a
-  /// press and a late callback can never disagree about whether sound is wanted: `.loading`
-  /// and `.playing` mean the person asked to hear the Set, `.paused` means they asked for
-  /// quiet, and `.interrupted` means the system took the sound away while they wanted it.
-  /// Sound starts only after the audio session and the latest seek are ready.
-  enum PlaybackState: Equatable {
-    case idle
-    /// Sound is wanted and has not started: the session is coming up or the stream is filling.
-    case loading
-    case playing
-    case paused
-    /// The audio session reported an interruption while sound was wanted.
-    case interrupted
-    case failed(String)
-  }
+  /// Where playback stands; `PlaybackStateMachine` holds the rules for every change.
+  typealias PlaybackState = OrbisKit.PlaybackState
 
   enum Command {
     case play, pause, toggle
@@ -61,7 +48,8 @@ final class AudioPlayer {
   /// change nothing unless the test still passes.
   @ObservationIgnored var onResumeCheck: (@MainActor (String, @escaping @MainActor () -> Bool) async -> TimeInterval?)?
 
-  private(set) var state = PlaybackState.idle {
+  /// Changed only by `send(_:)`, from `PlaybackStateMachine`'s answer.
+  private(set) var state: PlaybackState = .idle {
     didSet {
       let before = diagnosticState(oldValue)
       let after = diagnosticState(state)
@@ -514,7 +502,7 @@ final class AudioPlayer {
     elapsed = start
     isSeeking = false
     pendingSeek = start > 0 ? start : nil
-    state = autoplay ? .loading : .paused
+    let effects = send(.load(autoplay: autoplay))
     soundRequestedAt = autoplay ? ProcessInfo.processInfo.systemUptime : nil
     let span = "from \(clock(start)) of \(clock(serviceDuration))"
     logger.info("Play \(set.id, privacy: .private(mask: .hash)) \(span, privacy: .public)")
@@ -533,7 +521,7 @@ final class AudioPlayer {
     observeInterruptions()
     // The screen already reads as loading, so the sound can wait for the session rather than
     // the screen waiting for both.
-    if autoplay { startPlayback() }
+    perform(effects)
     fetchArtwork(for: set, generation: generation)
   }
 
@@ -581,8 +569,7 @@ final class AudioPlayer {
     logger.error("Playback did not recover at \(clock(self.elapsed), privacy: .public)")
     itemNeedsReload = true
     timelineSample = nil
-    engine.pause()
-    state = .failed("The audio stopped loading.")
+    perform(send(.engineFailed(.stopped)))
     publishNowPlaying(isPlaying: false)
   }
 
@@ -625,8 +612,7 @@ final class AudioPlayer {
         self.record(
           .session(.init(phase: .failed, requestID: start, playbackGeneration: generation)))
         logger.error("Playback not started: the audio session is unavailable")
-        self.engine?.pause()
-        self.state = .failed("Audio could not start on this device.")
+        self.perform(self.send(.engineFailed(.sessionUnavailable)))
         self.publishNowPlaying(isPlaying: false)
         return
       }
@@ -647,13 +633,31 @@ final class AudioPlayer {
     stallChanged(status: engine.timeControl)
   }
 
+  /// Moves `state` by `PlaybackStateMachine`'s rule for `event`, the one place it changes, and
+  /// answers what the caller must do next. A state that stays the same is not written, so views
+  /// that read it do not redraw.
+  @discardableResult
+  private func send(_ event: PlaybackEvent) -> [PlaybackEffect] {
+    let next = PlaybackStateMachine.reduce(state, event)
+    if next.state != state { state = next.state }
+    return next.effects
+  }
+
+  private func perform(_ effects: [PlaybackEffect]) {
+    for effect in effects {
+      switch effect {
+      case .quiet: engine?.pause()
+      case .startSession: startPlayback()
+      case .playIfReady: playIfReady()
+      }
+    }
+  }
+
   /// Which `startPlayback()` call is the newest; an older one that finishes first does nothing.
   @ObservationIgnored private var latestStart = 0
 
   /// True while the person has asked to hear the Set, whether or not the sound has started.
-  private var wantsSound: Bool {
-    state == .loading || state == .playing
-  }
+  private var wantsSound: Bool { state.wantsSound }
 
   /// The largest image the provider offered, fetched off the play path. A stale fetch, one that
   /// lands after another Set took over, is dropped by the generation it was made under.
@@ -690,10 +694,7 @@ final class AudioPlayer {
     soundRequestedAt = nil
     cancelResumeCheck()
     logger.debug("Pause from \(String(describing: self.state), privacy: .public)")
-    if wantsSound || state == .interrupted {
-      state = .paused
-    }
-    engine?.pause()
+    perform(send(.pause))
     let delay = ProcessInfo.processInfo.systemUptime - requestedAt
     logger.debug(
       "Pause applied generation=\(self.playbackGeneration, privacy: .public) duration=\(delay, privacy: .public) rate=\(self.engine?.rate ?? 0, privacy: .public)"
@@ -734,20 +735,15 @@ final class AudioPlayer {
       return
     }
     logger.debug("Resume from \(String(describing: self.state), privacy: .public)")
-    switch state {
-    case .paused, .interrupted, .failed:
-      let wasQuiet = state == .paused || state == .interrupted
+    let wasQuiet = state == .paused || state == .interrupted
+    let effects = send(.play)
+    if effects.contains(.startSession) {
       // Now Playing turns to playing when the sound does, in `startPlayback()`.
-      state = .loading
       soundRequestedAt = ProcessInfo.processInfo.systemUptime
       applyPendingSeek()
       if checkingPosition, wasQuiet, let currentSetId { checkResumePosition(of: currentSetId) }
-      startPlayback()
-    case .loading:
-      playIfReady()
-    case .idle, .playing:
-      return
     }
+    perform(effects)
   }
 
   /// Holds the sound while `onResumeCheck` answers, then moves to the place it names, if any, and
@@ -812,8 +808,7 @@ final class AudioPlayer {
     elapsed = target
     timelineSample = nil
     guard engine.status == .ready else {
-      if wantsSound { state = .loading }
-      engine.pause()
+      perform(send(.seekHeld))
       logger.debug("Seek to \(clock(target), privacy: .public) held until the item is ready")
       pendingSeek = target
       publishNowPlaying(isPlaying: false)
@@ -904,7 +899,7 @@ final class AudioPlayer {
     observers.removeAll()
     isObservingInterruptions = false
     currentSetId = nil
-    state = .idle
+    perform(send(.unload))
     MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     let previous = sessionWork
     let endSession = session.end
@@ -939,7 +934,7 @@ final class AudioPlayer {
       durationChanged(reported)
       logBuffer(engine, reason: .ready)
       applyPendingSeek()
-      playIfReady()
+      perform(send(.engineReady))
       publishNowPlaying(isPlaying: state == .playing)
     case .failed:
       let itemError = engine.failure
@@ -956,8 +951,7 @@ final class AudioPlayer {
       }
       itemNeedsReload = true
       timelineSample = nil
-      engine.pause()
-      state = .failed(reloadedStall ? "The audio stopped loading." : "This audio would not play.")
+      perform(send(.engineFailed(reloadedStall ? .stopped : .unplayable)))
       publishNowPlaying(isPlaying: false)
     case .unknown:
       break
@@ -1043,8 +1037,7 @@ final class AudioPlayer {
         self.playIfReady()
       } else {
         self.pendingSeek = seconds
-        self.state = .failed("The audio could not move to that position.")
-        engine.pause()
+        self.perform(self.send(.engineFailed(.seek)))
       }
       self.publishNowPlaying(isPlaying: self.state == .playing)
     }
@@ -1063,7 +1056,7 @@ final class AudioPlayer {
     case .bufferChanged:
       // Progressive file playback can pause on starvation and needs Play when data returns.
       guard state == .loading else { return }
-      playIfReady()
+      perform(send(.engineReady))
     case .rateChanged:
       rateChanged(rate: engine.rate)
     case .timeControlChanged:
@@ -1093,8 +1086,7 @@ final class AudioPlayer {
       capturePosition()
       itemNeedsReload = true
       timelineSample = nil
-      engine.pause()
-      state = .failed("The audio stopped loading.")
+      perform(send(.engineFailed(.stopped)))
       publishNowPlaying(isPlaying: false)
     case .pausedBySystem:
       record(.command(.init(kind: .pause, origin: .systemRemote)))
@@ -1158,7 +1150,7 @@ final class AudioPlayer {
       logger.notice(
         "Premature item end generation=\(self.playbackGeneration, privacy: .public) actual=\(actual, privacy: .public) duration=\(duration, privacy: .public)"
       )
-      if wantsSound { state = .loading }
+      send(.engineEndedEarly)
       publishNowPlaying(isPlaying: false)
       // With every byte loaded, no buffer change follows to play the item again, so the second
       // end never comes and the Set waits in Loading. Play once more to see whether it repeats.
@@ -1289,17 +1281,25 @@ final class AudioPlayer {
 
   /// A rate drop can be buffering. Only an audio-session notification marks an interruption.
   ///
+  /// A rate rise while the Set is quiet is a late report of a start the person has since paused,
+  /// and changes nothing: AVPlayer hops each rate to the main actor, so the rise of a play can
+  /// land after the pause that followed it. The system's music player is the exception, because
+  /// its own controls start it without asking Orbis; that rise is the person's Play, as
+  /// `.pausedBySystem` is their pause, and it resumes the Set through the session like any Play.
+  ///
   /// Internal rather than private so a test can apply a change the system made, which it cannot
   /// make an unloaded player report.
   func rateChanged(rate: Float) {
     if rate == 0 { timelineSample = nil }
     switch state {
     case .playing where rate == 0:
-      state = .loading
+      send(.engineStalled)
       publishNowPlaying(isPlaying: false)
     case .paused where rate > 0, .interrupted where rate > 0:
-      state = .playing
-      publishNowPlaying(isPlaying: true)
+      guard engine?.isSystemMusicPlayer == true else { return }
+      record(.command(.init(kind: .play, origin: .systemRemote)))
+      logger.debug("Played by the system's controls")
+      resumePlayback(checkingPosition: false)
     default:
       break
     }
@@ -1309,7 +1309,7 @@ final class AudioPlayer {
     switch status {
     case .playing:
       if state == .loading, sessionReady, pendingSeek == nil, !isSeeking, !itemNeedsReload {
-        state = .playing
+        send(.engineStarted)
         stallWatchdog?.cancel()
         stallWatchdog = nil
         if !hasStartedSound {
@@ -1322,13 +1322,9 @@ final class AudioPlayer {
       }
     case .paused:
       // As with the rate: the person's own pause is already `.paused` by the time this lands.
-      if state == .playing {
-        state = .loading
-      }
+      send(.engineStalled)
     case .waiting:
-      if state == .playing || state == .loading {
-        state = .loading
-      }
+      send(.engineStalled)
     }
     publishNowPlaying(isPlaying: state == .playing)
   }
@@ -1540,7 +1536,7 @@ final class AudioPlayer {
             self.engine?.invalidate()
             self.engine = nil
             self.artworkFetch?.cancel()
-            self.state = .failed("Audio was reset on this device. Press Play to resume.")
+            self.perform(self.send(.engineFailed(.reset)))
             self.publishNowPlaying(isPlaying: false)
             logger.notice("Media services reset; waiting for Play to reload the audio")
           }
@@ -1567,8 +1563,7 @@ final class AudioPlayer {
         guard wantsSound else { return }
         sessionReady = false
         timelineSample = nil
-        engine?.pause()
-        state = .interrupted
+        perform(send(.interruptionBegan))
         publishNowPlaying(isPlaying: false)
       case .ended:
         guard state == .interrupted else { return }
@@ -1577,7 +1572,7 @@ final class AudioPlayer {
         if shouldResume {
           resumePlayback()
         } else {
-          state = .paused
+          send(.interruptionEnded)
         }
       @unknown default:
         break

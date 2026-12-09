@@ -93,6 +93,25 @@ final class AudioPlayerTests: XCTestCase {
     player.player?.rate ?? 0
   }
 
+  /// AVPlayer hops each rate to the main actor, so the rise of a play can land after the pause
+  /// that followed it. That late rise must not read as playing while the Set is quiet.
+  func testALateRateRiseAfterAPauseKeepsTheSetPaused() async throws {
+    let gate = SessionGate()
+    let player = AudioPlayer(session: gate.session)
+    player.play(set: set(), baseURL: try silentAddress, token: "token")
+    await gate.waitForStart()
+    gate.release()
+    await player.sessionWork?.value
+    player.stallChanged(status: .playing)
+    XCTAssertEqual(player.state, .playing)
+
+    player.pause()
+    player.rateChanged(rate: 1)
+    XCTAssertEqual(player.state, .paused, "a late rate rise undid the person's pause")
+    XCTAssertEqual(rate(player), 0)
+    player.stop()
+  }
+
   /// Race 1: a pause that lands while the session is still activating must hold once the session
   /// answers.
   func testAPauseWhileTheSessionStartsIsKept() async throws {
