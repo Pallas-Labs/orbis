@@ -328,7 +328,7 @@ final class AppModel {
     self.settings = settings
     self.session = session
     self.recentStore = recentStore
-    libraryFilter = LibraryFilter(
+    var filter = LibraryFilter(
       recentTags: recentStore?.stringArray(forKey: Self.recentTagsKey) ?? [],
       recentTagFilters: recentStore?.array(forKey: Self.recentTagFiltersKey) as? [[String]] ?? [])
     let arguments = ProcessInfo.processInfo.arguments
@@ -341,8 +341,9 @@ final class AppModel {
     if let flag = arguments.firstIndex(of: "-orbisStartTagFiltered"),
       arguments.indices.contains(flag + 1)
     {
-      activeTags = [arguments[flag + 1]]
+      filter.activeTags = [arguments[flag + 1]]
     }
+    libraryFilter = filter
     serviceAddress = OrbisService.address(for: arguments)
     client = settings.configuredClient(address: serviceAddress, session: session)
     refreshDerivedState()
