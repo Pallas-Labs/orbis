@@ -5,6 +5,7 @@ import path from "node:path";
 import { Miniflare } from "miniflare";
 
 import broadFixture from "../../server/src/fixtures/playback-report-upload.json";
+import timingFixture from "../../server/src/fixtures/playback-timing-upload.json";
 import fixture from "../../server/src/fixtures/playback-upload.json";
 import { workerModules } from "./worker-modules.js";
 
@@ -83,6 +84,28 @@ try {
     accepted: broadFixture.entries.length,
     rejected: 0,
   });
+  const timing = await send(JSON.stringify(timingFixture));
+  assert.equal(timing.status, 200, await timing.clone().text());
+  assert.deepEqual(await timing.json(), {
+    accepted: timingFixture.entries.length,
+    rejected: 0,
+  });
+  const timingNames = JSON.stringify(requests.at(-1));
+  for (const name of [
+    "playback.play_held",
+    "playback.sound_started",
+    "playback.download",
+    "playback.scrub",
+    "playback.api",
+  ]) {
+    assert.ok(timingNames.includes(`"${name}"`), name);
+  }
+  const unknownField = structuredClone(timingFixture);
+  Object.assign(unknownField.entries[0]?.event.download?._0 ?? {}, {
+    private: "x",
+  });
+  const refused = await send(JSON.stringify(unknownField));
+  assert.equal(refused.status, 400, await refused.clone().text());
   const stream = new ReadableStream({
     pull(controller) {
       controller.enqueue(new Uint8Array(8192).fill(32));
@@ -90,7 +113,7 @@ try {
   });
   const oversized = await send(stream);
   assert.equal(oversized.status, 413, await oversized.clone().text());
-  assert.equal(requests.length, 2);
+  assert.equal(requests.length, 3);
   await writeFile(
     path.join(artifact, "otlp.json"),
     JSON.stringify(requests, null, 2)
@@ -100,6 +123,8 @@ try {
     JSON.stringify({
       chunked: oversized.status,
       collectorRequests: requests.length,
+      refused: refused.status,
+      timing: timing.status,
       valid: valid.status,
     })
   );

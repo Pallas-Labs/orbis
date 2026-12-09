@@ -1,0 +1,337 @@
+{
+  "schemaVersion": 1,
+  "afterSequence": 0,
+  "throughSequence": 10,
+  "entries": [
+    {
+      "event": {
+        "download": {
+          "_0": {
+            "phase": "tapped"
+          }
+        }
+      },
+      "sequence": 1,
+      "snapshot": {
+        "likelyToKeepUp": false,
+        "actualTime": null,
+        "bufferEmpty": false,
+        "rate": null,
+        "playbackGeneration": 3,
+        "itemState": "ready",
+        "sessionReady": true,
+        "bufferFull": false,
+        "bufferRanges": [],
+        "waitingReason": "none",
+        "seekInFlight": false,
+        "state": "loading",
+        "displayedTime": null,
+        "duration": null,
+        "seekID": 0,
+        "pendingSeek": null,
+        "setId": "set-fixture"
+      },
+      "uptime": 812345.35,
+      "wallTime": 1796800146670.0
+    },
+    {
+      "event": {
+        "api": {
+          "_0": {
+            "route": "POST /sets/:id/audio/download",
+            "ms": 412.5,
+            "outcome": "ok",
+            "status": 202
+          }
+        }
+      },
+      "sequence": 2,
+      "snapshot": {
+        "likelyToKeepUp": false,
+        "actualTime": null,
+        "bufferEmpty": false,
+        "rate": null,
+        "playbackGeneration": 3,
+        "itemState": "ready",
+        "sessionReady": true,
+        "bufferFull": false,
+        "bufferRanges": [],
+        "waitingReason": "none",
+        "seekInFlight": false,
+        "state": "loading",
+        "displayedTime": null,
+        "duration": null,
+        "seekID": 0,
+        "pendingSeek": null,
+        "setId": "set-fixture"
+      },
+      "uptime": 812345.45,
+      "wallTime": 1796800146770.0
+    },
+    {
+      "event": {
+        "download": {
+          "_0": {
+            "phase": "answered",
+            "ms": 412.5,
+            "status": 202
+          }
+        }
+      },
+      "sequence": 3,
+      "snapshot": {
+        "likelyToKeepUp": false,
+        "actualTime": null,
+        "bufferEmpty": false,
+        "rate": null,
+        "playbackGeneration": 3,
+        "itemState": "ready",
+        "sessionReady": true,
+        "bufferFull": false,
+        "bufferRanges": [],
+        "waitingReason": "none",
+        "seekInFlight": false,
+        "state": "loading",
+        "displayedTime": null,
+        "duration": null,
+        "seekID": 0,
+        "pendingSeek": null,
+        "setId": "set-fixture"
+      },
+      "uptime": 812345.55,
+      "wallTime": 1796800146870.0
+    },
+    {
+      "event": {
+        "download": {
+          "_0": {
+            "phase": "shown",
+            "capsule": "queued"
+          }
+        }
+      },
+      "sequence": 4,
+      "snapshot": {
+        "likelyToKeepUp": false,
+        "actualTime": null,
+        "bufferEmpty": false,
+        "rate": null,
+        "playbackGeneration": 3,
+        "itemState": "ready",
+        "sessionReady": true,
+        "bufferFull": false,
+        "bufferRanges": [],
+        "waitingReason": "none",
+        "seekInFlight": false,
+        "state": "loading",
+        "displayedTime": null,
+        "duration": null,
+        "seekID": 0,
+        "pendingSeek": null,
+        "setId": "set-fixture"
+      },
+      "uptime": 812345.65,
+      "wallTime": 1796800146970.0
+    },
+    {
+      "event": {
+        "api": {
+          "_0": {
+            "route": "PUT /queue/active",
+            "ms": null,
+            "outcome": "timeout"
+          }
+        }
+      },
+      "sequence": 5,
+      "snapshot": {
+        "likelyToKeepUp": false,
+        "actualTime": null,
+        "bufferEmpty": false,
+        "rate": null,
+        "playbackGeneration": 3,
+        "itemState": "ready",
+        "sessionReady": true,
+        "bufferFull": false,
+        "bufferRanges": [],
+        "waitingReason": "none",
+        "seekInFlight": false,
+        "state": "loading",
+        "displayedTime": null,
+        "duration": null,
+        "seekID": 0,
+        "pendingSeek": null,
+        "setId": "set-fixture"
+      },
+      "uptime": 812345.75,
+      "wallTime": 1796800147070.0
+    },
+    {
+      "event": {
+        "api": {
+          "_0": {
+            "route": "GET /queue",
+            "ms": 2004.1,
+            "outcome": "ok",
+            "status": 200
+          }
+        }
+      },
+      "sequence": 6,
+      "snapshot": {
+        "likelyToKeepUp": false,
+        "actualTime": null,
+        "bufferEmpty": false,
+        "rate": null,
+        "playbackGeneration": 3,
+        "itemState": "ready",
+        "sessionReady": true,
+        "bufferFull": false,
+        "bufferRanges": [],
+        "waitingReason": "none",
+        "seekInFlight": false,
+        "state": "loading",
+        "displayedTime": null,
+        "duration": null,
+        "seekID": 0,
+        "pendingSeek": null,
+        "setId": "set-fixture"
+      },
+      "uptime": 812345.85,
+      "wallTime": 1796800147170.0
+    },
+    {
+      "event": {
+        "playHeld": {
+          "_0": {
+            "reason": "isCheckingResume"
+          }
+        }
+      },
+      "sequence": 7,
+      "snapshot": {
+        "likelyToKeepUp": false,
+        "actualTime": null,
+        "bufferEmpty": false,
+        "rate": null,
+        "playbackGeneration": 3,
+        "itemState": "ready",
+        "sessionReady": true,
+        "bufferFull": false,
+        "bufferRanges": [],
+        "waitingReason": "none",
+        "seekInFlight": false,
+        "state": "loading",
+        "displayedTime": null,
+        "duration": null,
+        "seekID": 0,
+        "pendingSeek": null,
+        "setId": "set-fixture"
+      },
+      "uptime": 812345.95,
+      "wallTime": 1796800147270.0
+    },
+    {
+      "event": {
+        "soundStarted": {
+          "_0": {
+            "msSinceCommand": 2310.4
+          }
+        }
+      },
+      "sequence": 8,
+      "snapshot": {
+        "likelyToKeepUp": false,
+        "actualTime": null,
+        "bufferEmpty": false,
+        "rate": null,
+        "playbackGeneration": 3,
+        "itemState": "ready",
+        "sessionReady": true,
+        "bufferFull": false,
+        "bufferRanges": [],
+        "waitingReason": "none",
+        "seekInFlight": false,
+        "state": "loading",
+        "displayedTime": null,
+        "duration": null,
+        "seekID": 0,
+        "pendingSeek": null,
+        "setId": "set-fixture"
+      },
+      "uptime": 812346.05,
+      "wallTime": 1796800147370.0
+    },
+    {
+      "event": {
+        "scrub": {
+          "_0": {
+            "phase": "began"
+          }
+        }
+      },
+      "sequence": 9,
+      "snapshot": {
+        "likelyToKeepUp": false,
+        "actualTime": null,
+        "bufferEmpty": false,
+        "rate": null,
+        "playbackGeneration": 3,
+        "itemState": "ready",
+        "sessionReady": true,
+        "bufferFull": false,
+        "bufferRanges": [],
+        "waitingReason": "none",
+        "seekInFlight": false,
+        "state": "loading",
+        "displayedTime": null,
+        "duration": null,
+        "seekID": 0,
+        "pendingSeek": null,
+        "setId": "set-fixture"
+      },
+      "uptime": 812346.15,
+      "wallTime": 1796800147470.0
+    },
+    {
+      "event": {
+        "scrub": {
+          "_0": {
+            "phase": "ended",
+            "dragMs": 1840.2,
+            "valueChanges": 37
+          }
+        }
+      },
+      "sequence": 10,
+      "snapshot": {
+        "likelyToKeepUp": false,
+        "actualTime": null,
+        "bufferEmpty": false,
+        "rate": null,
+        "playbackGeneration": 3,
+        "itemState": "ready",
+        "sessionReady": true,
+        "bufferFull": false,
+        "bufferRanges": [],
+        "waitingReason": "none",
+        "seekInFlight": false,
+        "state": "loading",
+        "displayedTime": null,
+        "duration": null,
+        "seekID": 0,
+        "pendingSeek": null,
+        "setId": "set-fixture"
+      },
+      "uptime": 812346.25,
+      "wallTime": 1796800147570.0
+    }
+  ],
+  "runId": "5D1F0B7E-2C4A-4E1B-9A3F-6B8C0D2E4F61",
+  "metadata": {
+    "appBuild": "1",
+    "appVersion": "0.1.0",
+    "osName": "iOS",
+    "osVersion": "Version 27.0 (Build 24A434)"
+  }
+}

@@ -38,6 +38,8 @@ const bool = (key: string, value: boolean): Attribute => ({
 });
 const maybeDouble = (key: string, value: number | null): Attribute[] =>
   value === null ? [] : [double(key, value)];
+const maybeInteger = (key: string, value: number | undefined): Attribute[] =>
+  value === undefined ? [] : [integer(key, value)];
 const nanoTime = (milliseconds: number) =>
   String(
     BigInt(Math.trunc(milliseconds)) * 1_000_000n +
@@ -59,6 +61,8 @@ interface ErrorValue {
 const errorType = (error: ErrorValue) =>
   text("error.type", `${error.domain}:${error.code}`);
 const none = (): Attribute[] => [];
+const isSuccess = (status: number | undefined) =>
+  status !== undefined && status >= 200 && status < 300;
 
 type EventAttributes = {
   [K in EventKind]: (value: EventValue<K>) => Attribute[];
@@ -74,6 +78,12 @@ const eventAttributes: EventAttributes = {
     text("playback.phase", _0.phase),
     ...maybeDouble("playback.activation.duration", _0.requestDuration),
   ],
+  api: ({ _0 }) => [
+    text("playback.api.route", _0.route),
+    text("playback.api.outcome", _0.outcome),
+    ...maybeDouble("playback.api.ms", _0.ms),
+    ...maybeInteger("playback.api.status", _0.status),
+  ],
   buffer: ({ _0 }) => [text("playback.reason", _0.reason)],
   command: ({ _0 }) => [
     text("playback.command.kind", _0.kind),
@@ -81,6 +91,18 @@ const eventAttributes: EventAttributes = {
     ...maybeDouble("playback.command.target", _0.target),
   ],
   discontinuity: ({ _0 }) => maybeDouble("playback.discontinuity.gap", _0.gap),
+  download: ({ _0 }) => [
+    text("playback.phase", _0.phase),
+    ...(_0.phase === "answered"
+      ? [
+          ...maybeDouble("playback.download.ms", _0.ms),
+          ...maybeInteger("playback.download.status", _0.status),
+        ]
+      : []),
+    ...(_0.phase === "shown"
+      ? [text("playback.download.capsule", _0.capsule)]
+      : []),
+  ],
   ended: ({ _0 }) => [
     bool("playback.ended.premature", _0.premature),
     ...(_0.reason === undefined
@@ -93,9 +115,18 @@ const eventAttributes: EventAttributes = {
     text("playback.phase", _0.phase),
     ...(_0.error ? [errorType(_0.error)] : []),
   ],
+  playHeld: ({ _0 }) => [text("playback.reason", _0.reason)],
   reset: none,
   route: ({ _0 }) => [text("playback.reason", _0.reason)],
   sample: none,
+  scrub: ({ _0 }) =>
+    _0.phase === "ended"
+      ? [
+          text("playback.phase", _0.phase),
+          ...maybeDouble("playback.scrub.drag_ms", _0.dragMs),
+          integer("playback.scrub.value_changes", _0.valueChanges),
+        ]
+      : [text("playback.phase", _0.phase)],
   seekResult: ({ _0 }) => [
     ...maybeDouble("playback.seek.duration", _0.duration),
     bool("playback.seek.finished", _0.finished),
@@ -103,6 +134,8 @@ const eventAttributes: EventAttributes = {
     ...maybeDouble("playback.seek.actual", _0.actual),
   ],
   session: ({ _0 }) => [text("playback.phase", _0.phase)],
+  soundStarted: ({ _0 }) =>
+    maybeDouble("playback.sound_started.ms", _0.msSinceCommand),
   stallUnrecovered: none,
   stalled: none,
   state: ({ _0 }) => [text("playback.state.from", _0.from)],
@@ -110,15 +143,83 @@ const eventAttributes: EventAttributes = {
   waiting: ({ _0 }) => [text("playback.reason", _0.reason)],
 };
 
+type TimingEvent = Extract<
+  Event,
+  | { api: unknown }
+  | { download: unknown }
+  | { playHeld: unknown }
+  | { scrub: unknown }
+  | { soundStarted: unknown }
+>;
+type PlayerEvent = Exclude<Event, TimingEvent>;
+
+/** The entries that time a tap to a visible change, as opposed to the player's own record. */
+const isTimingEvent = (event: Event): event is TimingEvent =>
+  "api" in event ||
+  "download" in event ||
+  "playHeld" in event ||
+  "scrub" in event ||
+  "soundStarted" in event;
+
+const timingFacts = (event: TimingEvent) => {
+  if ("api" in event) {
+    return { attributes: eventAttributes.api(event.api), kind: "api" };
+  }
+  if ("download" in event) {
+    return {
+      attributes: eventAttributes.download(event.download),
+      kind: "download",
+    };
+  }
+  if ("playHeld" in event) {
+    return {
+      attributes: eventAttributes.playHeld(event.playHeld),
+      kind: "play_held",
+    };
+  }
+  if ("scrub" in event) {
+    return { attributes: eventAttributes.scrub(event.scrub), kind: "scrub" };
+  }
+  return {
+    attributes: eventAttributes.soundStarted(event.soundStarted),
+    kind: "sound_started",
+  };
+};
+
+const timingWarning = (event: TimingEvent) => {
+  if ("api" in event) {
+    return event.api._0.outcome !== "ok";
+  }
+  if (!("download" in event)) {
+    return false;
+  }
+  const download = event.download._0;
+  return download.phase === "answered"
+    ? !isSuccess(download.status)
+    : download.phase === "shown" && download.capsule === "failed";
+};
+
+const playerWarning = (event: PlayerEvent) =>
+  "stalled" in event ||
+  "stallUnrecovered" in event ||
+  "error" in event ||
+  ("item" in event && event.item._0.phase === "failed") ||
+  ("session" in event && event.session._0.phase === "failed") ||
+  ("activation" in event && event.activation._0.phase === "failed") ||
+  ("seekResult" in event && !event.seekResult._0.finished) ||
+  ("ended" in event && event.ended._0.premature) ||
+  ("state" in event && event.state._0.to === "failed");
+
 /**
  * The attributes and event name a log entry carries. The schema accepts only
  * single-key events, so the first key each member matches names its kind; the
  * unreachable tail keeps a new event kind a compile error until it is handled.
  */
-const factsFor = (event: Event) => {
+const playerFacts = (event: PlayerEvent) => {
   if ("access" in event) {
     return { attributes: eventAttributes.access(event.access), kind: "access" };
   }
+
   if ("activation" in event) {
     return {
       attributes: eventAttributes.activation(event.activation),
@@ -140,6 +241,7 @@ const factsFor = (event: Event) => {
       kind: "discontinuity",
     };
   }
+
   if ("ended" in event) {
     return { attributes: eventAttributes.ended(event.ended), kind: "ended" };
   }
@@ -155,6 +257,7 @@ const factsFor = (event: Event) => {
   if ("item" in event) {
     return { attributes: eventAttributes.item(event.item), kind: "item" };
   }
+
   if ("reset" in event) {
     return { attributes: eventAttributes.reset(event.reset), kind: "reset" };
   }
@@ -164,6 +267,7 @@ const factsFor = (event: Event) => {
   if ("sample" in event) {
     return { attributes: eventAttributes.sample(event.sample), kind: "sample" };
   }
+
   if ("seekResult" in event) {
     return {
       attributes: eventAttributes.seekResult(event.seekResult),
@@ -176,6 +280,7 @@ const factsFor = (event: Event) => {
       kind: "session",
     };
   }
+
   if ("stalled" in event) {
     return {
       attributes: eventAttributes.stalled(event.stalled),
@@ -207,21 +312,17 @@ const factsFor = (event: Event) => {
   return exhaustive;
 };
 
+const factsFor = (event: Event) =>
+  isTimingEvent(event) ? timingFacts(event) : playerFacts(event);
+const isWarning = (event: Event) =>
+  isTimingEvent(event) ? timingWarning(event) : playerWarning(event);
+
 const logsFor = (batch: PlaybackDiagnosticsPayload, environment: string) => {
   const shared = [text("session.id", batch.runId)];
   const logs = batch.entries.map((entry) => {
     const { event } = entry;
     const { attributes, kind } = factsFor(event);
-    const warning =
-      "stalled" in event ||
-      "stallUnrecovered" in event ||
-      "error" in event ||
-      ("item" in event && event.item._0.phase === "failed") ||
-      ("session" in event && event.session._0.phase === "failed") ||
-      ("activation" in event && event.activation._0.phase === "failed") ||
-      ("seekResult" in event && !event.seekResult._0.finished) ||
-      ("ended" in event && event.ended._0.premature) ||
-      ("state" in event && event.state._0.to === "failed");
+    const warning = isWarning(event);
     const facts: Attribute[] = [
       ...shared,
       integer("orbis.sequence", entry.sequence),

@@ -3,6 +3,9 @@ import { Schema } from "effect";
 const SafeInteger = Schema.Int;
 const Sequence = SafeInteger.check(Schema.isGreaterThanOrEqualTo(0));
 const Finite = Schema.NullOr(Schema.Finite);
+const HttpStatus = SafeInteger.check(
+  Schema.isBetween({ maximum: 599, minimum: 100 })
+);
 const State = Schema.Literals([
   "idle",
   "loading",
@@ -203,6 +206,76 @@ const Event = Schema.Union([
     }),
   }),
   Schema.Struct({ error: Schema.Struct({ _0: ErrorValue }) }),
+  Schema.Struct({
+    playHeld: Schema.Struct({
+      _0: Schema.Struct({
+        reason: Schema.Literals([
+          "isCheckingResume",
+          "pendingSeek",
+          "seeking",
+          "sessionNotReady",
+          "itemNeedsReload",
+          "activationPending",
+        ]),
+      }),
+    }),
+  }),
+  Schema.Struct({
+    soundStarted: Schema.Struct({
+      _0: Schema.Struct({ msSinceCommand: Finite }),
+    }),
+  }),
+  Schema.Struct({
+    download: Schema.Struct({
+      _0: Schema.Union([
+        Schema.Struct({ phase: Schema.Literal("tapped") }),
+        Schema.Struct({
+          ms: Finite,
+          phase: Schema.Literal("answered"),
+          /** Absent when no HTTP response arrived. */
+          status: Schema.optionalKey(HttpStatus),
+        }),
+        Schema.Struct({
+          capsule: Schema.Literals(["queued", "downloading", "failed"]),
+          phase: Schema.Literal("shown"),
+        }),
+      ]),
+    }),
+  }),
+  Schema.Struct({
+    scrub: Schema.Struct({
+      _0: Schema.Union([
+        Schema.Struct({ phase: Schema.Literal("began") }),
+        Schema.Struct({
+          dragMs: Finite,
+          phase: Schema.Literal("ended"),
+          valueChanges: Sequence,
+        }),
+      ]),
+    }),
+  }),
+  Schema.Struct({
+    api: Schema.Struct({
+      _0: Schema.Struct({
+        ms: Finite,
+        outcome: Schema.Literals([
+          "ok",
+          "httpError",
+          "transport",
+          "timeout",
+          "cancelled",
+        ]),
+        /** The route template only: never an id, token or address. */
+        route: Schema.Literals([
+          "PUT /queue/active",
+          "GET /queue",
+          "POST /sets/:id/audio/download",
+        ]),
+        /** Absent when no HTTP response arrived. */
+        status: Schema.optionalKey(HttpStatus),
+      }),
+    }),
+  }),
 ]);
 const MetadataString = Schema.String.check(Schema.isMaxLength(64));
 /** A sequence range `(afterSequence, throughSequence]` that a run will never deliver. */
