@@ -492,6 +492,173 @@ test("strict nested privacy schema rejects unknown fields and inconsistent seque
   }
 });
 
+const timingFixture = readFileSync(
+  new URL("fixtures/playback-timing-upload.json", import.meta.url),
+  "utf-8"
+);
+
+test("play-held, sound-started, Download, scrub and API-timing entries are written with their attributes", async () => {
+  const s = setup();
+  try {
+    const response = await s.send(timingFixture);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ accepted: 10, rejected: 0 });
+    const sent = s.requests[0]?.body;
+    if (!isOtlpBody(sent)) {
+      throw new Error("the relay did not post an OTLP body");
+    }
+    const records = recordsOf(sent);
+    const names = records.map((record) => record["event.name"]?.stringValue);
+    expect(names).toEqual([
+      "playback.download",
+      "playback.api",
+      "playback.download",
+      "playback.download",
+      "playback.api",
+      "playback.api",
+      "playback.play_held",
+      "playback.sound_started",
+      "playback.scrub",
+      "playback.scrub",
+    ]);
+    const [
+      tapped,
+      downloadApi,
+      answered,
+      shown,
+      activeApi,
+      resumeApi,
+      held,
+      sound,
+      began,
+      ended,
+    ] = records;
+    expect(tapped).toMatchObject({
+      "orbis.set_id": { stringValue: "set-fixture" },
+      "playback.phase": { stringValue: "tapped" },
+    });
+    expect(tapped).not.toHaveProperty("playback.download.status");
+    expect(downloadApi).toMatchObject({
+      "playback.api.ms": { doubleValue: 412.5 },
+      "playback.api.outcome": { stringValue: "ok" },
+      "playback.api.route": { stringValue: "POST /sets/:id/audio/download" },
+      "playback.api.status": { intValue: "202" },
+    });
+    expect(answered).toMatchObject({
+      "playback.download.ms": { doubleValue: 412.5 },
+      "playback.download.status": { intValue: "202" },
+      "playback.phase": { stringValue: "answered" },
+    });
+    expect(shown).toMatchObject({
+      "playback.download.capsule": { stringValue: "queued" },
+      "playback.phase": { stringValue: "shown" },
+    });
+    expect(activeApi).toMatchObject({
+      "playback.api.outcome": { stringValue: "timeout" },
+      "playback.api.route": { stringValue: "PUT /queue/active" },
+    });
+    expect(activeApi).not.toHaveProperty("playback.api.ms");
+    expect(activeApi).not.toHaveProperty("playback.api.status");
+    expect(resumeApi).toMatchObject({
+      "playback.api.ms": { doubleValue: 2004.1 },
+      "playback.api.route": { stringValue: "GET /queue" },
+      "playback.api.status": { intValue: "200" },
+    });
+    expect(held).toMatchObject({
+      "playback.reason": { stringValue: "isCheckingResume" },
+    });
+    expect(sound).toMatchObject({
+      "playback.sound_started.ms": { doubleValue: 2310.4 },
+    });
+    expect(began).toMatchObject({ "playback.phase": { stringValue: "began" } });
+    expect(began).not.toHaveProperty("playback.scrub.value_changes");
+    expect(ended).toMatchObject({
+      "playback.phase": { stringValue: "ended" },
+      "playback.scrub.drag_ms": { doubleValue: 1840.2 },
+      "playback.scrub.value_changes": { intValue: "37" },
+    });
+    expect(
+      sent.resourceLogs[0]?.scopeLogs[0]?.logRecords.map(
+        (record) => record.severityText
+      )
+    ).toEqual([
+      "INFO",
+      "INFO",
+      "INFO",
+      "INFO",
+      "WARN",
+      "INFO",
+      "INFO",
+      "INFO",
+      "INFO",
+      "INFO",
+    ]);
+  } finally {
+    await s.close();
+  }
+});
+
+test("the new entries keep the fixed shape: an unknown field, value or mixed phase is refused", async () => {
+  const s = setup();
+  try {
+    const [first] = fixture.entries;
+    if (!first) {
+      throw new Error("fixture is empty");
+    }
+    const invalid = [
+      { playHeld: { _0: { reason: "isCheckingResume", setTitle: "x" } } },
+      { playHeld: { _0: { reason: "somethingElse" } } },
+      { soundStarted: { _0: { msSinceCommand: 1, token: "x" } } },
+      { download: { _0: { phase: "tapped", status: 200 } } },
+      { download: { _0: { capsule: "available", phase: "shown" } } },
+      { download: { _0: { ms: 1, phase: "answered", status: 99 } } },
+      { download: { _0: { phase: "cancelled" } } },
+      { scrub: { _0: { dragMs: 1, phase: "began" } } },
+      { scrub: { _0: { dragMs: 1, phase: "ended", valueChanges: -1 } } },
+      {
+        api: {
+          _0: {
+            ms: 1,
+            outcome: "ok",
+            route: "POST /sets/set-42/audio/download",
+          },
+        },
+      },
+      {
+        api: {
+          _0: { ms: 1, outcome: "ok", route: "GET /queue", url: "https://x" },
+        },
+      },
+      { api: { _0: { ms: 1, outcome: "slow", route: "GET /queue" } } },
+    ];
+    const statuses = await Promise.all(
+      invalid.map(async (event) => {
+        const response = await s.send(
+          JSON.stringify({
+            ...batch(),
+            afterSequence: 0,
+            entries: [{ ...first, event, sequence: 1 }],
+            throughSequence: 1,
+          })
+        );
+        return response.status;
+      })
+    );
+    expect(statuses).toEqual(invalid.map(() => 400));
+    expect(s.requests).toHaveLength(0);
+    const unknownField = await s.send(
+      timingFixture.replace(
+        '"phase": "tapped"',
+        '"phase": "tapped", "private": "x"'
+      )
+    );
+    expect(unknownField.status).toBe(400);
+    expect(s.requests).toHaveLength(0);
+  } finally {
+    await s.close();
+  }
+});
+
 test.each([
   { collectorStatus: 429, relayStatus: 503 },
   { collectorStatus: 502, relayStatus: 503 },
