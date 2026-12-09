@@ -12,6 +12,7 @@ import OrbisKit
     @Bindable var model: AppModel
     let setId: String
     @FocusState private var focus: Focus?
+    @Environment(\.reducesMotion) private var reduceMotion
 
     private enum Focus {
       case play
@@ -149,7 +150,7 @@ import OrbisKit
     }
 
     private func isDownloading(_ set: SavedSet) -> Bool {
-      switch SetPresentation.downloadPhase(set.downloadState, live: model.audioStates[set.id]) {
+      switch model.downloadPhase(set) {
       case .queued, .downloading: true
       case .available, .failed: false
       }
@@ -234,7 +235,7 @@ import OrbisKit
     /// itself: a button to start or retry, and while the service works a focusable progress label
     /// beside Cancel.
     @ViewBuilder private func downloadButtons(_ set: SavedSet) -> some View {
-      let phase = SetPresentation.downloadPhase(set.downloadState, live: model.audioStates[set.id])
+      let phase = model.downloadPhase(set)
       let label = DownloadCapsule.label(for: phase)
       if isDownloading(set) {
         Label(label, systemImage: "arrow.down")
@@ -255,6 +256,9 @@ import OrbisKit
         .accessibilityIdentifier("detail-cancel-download")
       } else {
         Button {
+          withAnimation(OrbisMotion.downloadProgressed.curve(reduceMotion: reduceMotion).animation) {
+            model.markDownloadRequested(set.id)
+          }
           Task { await model.downloadAudio(set.id) }
         } label: {
           Label(label, systemImage: phase == .failed ? "arrow.clockwise" : "arrow.down")
