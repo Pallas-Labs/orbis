@@ -85,6 +85,30 @@ final class SetPresentationTests: XCTestCase {
     XCTAssertEqual(SetPresentation.downloadPhase("none", live: nil), .available)
   }
 
+  /// A Download tapped but not yet answered shows as queued, a Retry included, and a settled live
+  /// answer of "nothing kept" never takes a Download the Set or the tap holds back to Download.
+  func testARequestedDownloadShowsQueuedUntilTheServiceSaysMore() {
+    let live = { (state: String, received: Int, total: Int?) in
+      AudioState(state: state, bytesReceived: received, bytesTotal: total, format: nil)
+    }
+    for state in ["none", "failed", "canceled"] {
+      XCTAssertEqual(
+        SetPresentation.downloadPhase(state, live: nil, requested: true), .queued,
+        "a tapped Download on a \(state) Set shows as queued")
+    }
+    XCTAssertEqual(
+      SetPresentation.downloadPhase("none", live: live("none", 0, nil), requested: true), .queued)
+    XCTAssertEqual(
+      SetPresentation.downloadPhase("none", live: live("downloading", 42, 100), requested: true),
+      .downloading(0.42), "the live state still leads once bytes arrive")
+    // The service answered the request, and its first poll beat the node to the job.
+    XCTAssertEqual(SetPresentation.downloadPhase("queued", live: live("none", 0, nil)), .queued)
+    XCTAssertEqual(
+      SetPresentation.downloadPhase("downloading", live: live("none", 0, nil)), .downloading(nil))
+    // A Download that ended is not held back by a request that is gone.
+    XCTAssertEqual(SetPresentation.downloadPhase("none", live: live("none", 0, nil)), .available)
+  }
+
   /// The artwork's control exists only where there is Retained Audio, and for the Set in the
   /// player it names the change it makes rather than the state it is in.
   func testRowPlaybackFollowsRetainedAudioAndThePlayer() throws {
