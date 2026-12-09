@@ -88,8 +88,22 @@ enum SetPresentation {
 
   /// What the Download control shows. The live state the watch polls leads: the Set's own state
   /// only moves when the library is read again, so alone it stayed "queued" for the whole Download.
-  static func downloadPhase(_ downloadState: String, live: AudioState?) -> DownloadCapsule.Phase {
-    switch live?.state ?? downloadState {
+  /// A Download the person asked for whose request has not landed counts as queued. A live answer
+  /// of "nothing kept" never undoes a Download the Set or the request still holds: the service can
+  /// answer it before its node takes the job, and the library read that follows settles it.
+  static func downloadPhase(
+    _ downloadState: String, live: AudioState?, requested: Bool = false
+  ) -> DownloadCapsule.Phase {
+    let own = requested && !SavedSet.isInFlight(downloadState) ? "queued" : downloadState
+    let shown = phase(live?.state ?? own, live: live)
+    if case .available = shown, SavedSet.isInFlight(own) {
+      return phase(own, live: nil)
+    }
+    return shown
+  }
+
+  private static func phase(_ state: String, live: AudioState?) -> DownloadCapsule.Phase {
+    switch state {
     case "queued":
       return .queued
     case "downloading":

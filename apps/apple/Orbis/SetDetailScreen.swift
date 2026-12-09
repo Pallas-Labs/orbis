@@ -11,6 +11,7 @@ struct SetDetailScreen: View {
   let setId: String
   @State private var isRenaming = false
   @Environment(\.openURL) private var openURL
+  @Environment(\.reducesMotion) private var reduceMotion
 
   var body: some View {
     Group {
@@ -162,8 +163,13 @@ struct SetDetailScreen: View {
       .transition(.opacity.combined(with: .scale(0.96, anchor: .top)))
     } else if set.source.isDownloadable {
       DownloadCapsule(
-        phase: SetPresentation.downloadPhase(set.downloadState, live: model.audioStates[set.id]),
-        start: { Task { await model.downloadAudio(set.id) } },
+        phase: model.downloadPhase(set),
+        start: {
+          withAnimation(OrbisMotion.downloadProgressed.curve(reduceMotion: reduceMotion).animation) {
+            model.markDownloadRequested(set.id)
+          }
+          Task { await model.downloadAudio(set.id) }
+        },
         cancel: { Task { await model.cancelAudioDownload(set.id) } }
       )
       .frame(maxWidth: .infinity)

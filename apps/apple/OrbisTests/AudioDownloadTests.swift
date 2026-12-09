@@ -1,5 +1,6 @@
 import AVFoundation
 import MediaPlayer
+import OrbisDesign
 import OrbisKitTesting
 import XCTest
 
@@ -498,5 +499,101 @@ final class AudioDownloadTests: XCTestCase {
     XCTAssertEqual(
       log.times(endingWith: "/sets/1/tracklist").count, atClose,
       "no screen asks for the Tracklist, so no read goes out")
+  }
+
+  // MARK: - The control answers the tap
+
+  /// A model whose `POST` the stub holds for two seconds, the way a stalled connection does, with
+  /// a stream that yields once the held request has reached the stub. Waiting on that stream rather
+  /// than on a clock is what puts each assertion inside the hold.
+  private func heldDownloadModel(
+    postStatus: Int, liveState: String = "downloading"
+  ) throws -> (model: AppModel, posted: AsyncStream<Void>) {
+    let (posted, reached) = AsyncStream.makeStream(of: Void.self)
+    let model = AppModel(
+      client: OrbisClient(
+        address: try XCTUnwrap(URL(string: "https://orbis.example.test")),
+        token: "token",
+        session: StubProtocol.session(
+          responder: { request in
+            switch (request.httpMethod, request.url?.path()) {
+            case ("POST", "/sets/1/audio/download"):
+              reached.yield()
+              return postStatus == 202
+                ? (202, Self.setJSON(id: "1", state: "queued"))
+                : (postStatus, "{\"message\":\"The service failed.\"}")
+            case ("GET", "/sets/1/audio/state"):
+              return (
+                200,
+                "{\"state\":\"\(liveState)\",\"bytesReceived\":0,\"bytesTotal\":null,\"format\":null}"
+              )
+            case ("GET", "/sets"):
+              return (200, Self.libraryJSON(state: "none"))
+            default:
+              return (404, "{\"message\":\"Set not found.\"}")
+            }
+          },
+          holding: { $0.httpMethod == "POST" ? 2 : 0 })
+      ), settings: MemoryClientSettings())
+    model.library = .loaded([
+      try JSONDecoder().decode(
+        SavedSet.self, from: Data(Self.setJSON(id: "1", state: "none").utf8))
+    ])
+    return (model, posted)
+  }
+
+  private func phase(_ model: AppModel) -> DownloadCapsule.Phase? {
+    model.savedSet("1").map(model.downloadPhase)
+  }
+
+  /// The control changes in the turn of the tap, and holds while the service is slow to answer.
+  func testTheTapShowsQueuedBeforeTheServiceAnswers() async throws {
+    let (model, posted) = try heldDownloadModel(postStatus: 202)
+    XCTAssertEqual(phase(model), .available)
+
+    model.markDownloadRequested("1")
+    XCTAssertEqual(phase(model), .queued, "the tap must change the control in its own turn")
+
+    let download = Task { await model.downloadAudio("1") }
+    for await _ in posted { break }
+    XCTAssertEqual(phase(model), .queued, "the control must hold while the request is held")
+    XCTAssertEqual(model.savedSet("1")?.downloadState, "none", "the service has not answered yet")
+
+    await download.value
+    XCTAssertEqual(model.savedSet("1")?.downloadState, "queued")
+    XCTAssertEqual(phase(model), .queued)
+    XCTAssertTrue(model.requestedDownloads.isEmpty, "the landed answer replaces the request")
+    XCTAssertNil(model.setFailure)
+  }
+
+  /// A refused request takes the control back to Download and says why.
+  func testARefusedDownloadReturnsTheControlAndSaysWhy() async throws {
+    let (model, posted) = try heldDownloadModel(postStatus: 500)
+    model.markDownloadRequested("1")
+    let download = Task { await model.downloadAudio("1") }
+    for await _ in posted { break }
+    XCTAssertEqual(phase(model), .queued)
+
+    await download.value
+    XCTAssertEqual(phase(model), .available)
+    XCTAssertNotNil(model.setFailure)
+    XCTAssertTrue(model.requestedDownloads.isEmpty)
+  }
+
+  /// The service can answer "nothing kept" before its node takes the job. While the request is
+  /// out, that answer and the library read it starts must not show Download again.
+  func testANoneLiveStateWhileTheRequestIsOutKeepsTheControlQueued() async throws {
+    let (model, posted) = try heldDownloadModel(postStatus: 202, liveState: "none")
+    model.markDownloadRequested("1")
+    let download = Task { await model.downloadAudio("1") }
+    for await _ in posted { break }
+
+    let answered = await model.refreshAudioState("1")
+    XCTAssertTrue(answered)
+    XCTAssertEqual(model.savedSet("1")?.downloadState, "none", "the library read said none")
+    XCTAssertEqual(phase(model), .queued, "a settled none must not undo a pending Download")
+
+    await download.value
+    XCTAssertEqual(phase(model), .queued)
   }
 }

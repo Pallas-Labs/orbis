@@ -597,6 +597,7 @@ final class AppModel {
     stopDownloadWatches()
     stopReportingPosition()
     audioStates.removeAll()
+    requestedDownloads.removeAll()
     tracklistGeneration += 1
     for load in tracklistLoads.values {
       load.task.cancel()
@@ -979,10 +980,33 @@ final class AppModel {
     }
   }
 
+  /// The Sets whose Download was tapped and whose request has not landed yet. The control shows
+  /// them as queued from the tap on, because the request can take seconds on a stalled connection
+  /// and a tap that changes nothing reads as a tap that missed.
+  private(set) var requestedDownloads: Set<String> = []
+
+  /// Marks a Download as asked for, in the turn of the tap, before its request goes out. The view
+  /// calls it inside its animation, then starts `downloadAudio`.
+  func markDownloadRequested(_ id: String) {
+    guard client != nil else { return }
+    requestedDownloads.insert(id)
+  }
+
+  /// What the Download control on this Set's page shows.
+  func downloadPhase(_ set: SavedSet) -> DownloadCapsule.Phase {
+    SetPresentation.downloadPhase(
+      set.downloadState, live: audioStates[set.id],
+      requested: requestedDownloads.contains(set.id))
+  }
+
   /// Asks the service to fetch this Set's audio and keep it. The answer carries the
-  /// new download state straight into the list, the way a rename lands.
+  /// new download state straight into the list, the way a rename lands. The Set stays marked as
+  /// requested until that answer is in the list, so the control never steps back to Download
+  /// between the two.
   func downloadAudio(_ id: String) async {
     guard let client else { return }
+    requestedDownloads.insert(id)
+    defer { requestedDownloads.remove(id) }
     do {
       await publish(try await client.requestAudioDownload(id))
     } catch OrbisError.cancelled {
