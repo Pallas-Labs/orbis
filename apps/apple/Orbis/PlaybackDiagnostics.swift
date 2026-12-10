@@ -1,4 +1,5 @@
 import Foundation
+import OrbisKit
 
 final class PlaybackDiagnostics {
   static let retainedEntryLimit = 256
@@ -213,6 +214,82 @@ final class PlaybackDiagnostics {
     let requestDuration: Finite
   }
 
+  /// Why sound that is wanted has not started: the first guard that holds it. Times in this and
+  /// the entries below are milliseconds.
+  struct PlayHeldEvent: Codable, Equatable, Sendable {
+    enum Reason: String, Codable, Sendable {
+      case isCheckingResume, pendingSeek, seeking, sessionNotReady, itemNeedsReload, activationPending
+    }
+    let reason: Reason
+  }
+
+  /// The first move of the media clock after a play command.
+  struct SoundStartedEvent: Codable, Equatable, Sendable {
+    let msSinceCommand: Finite
+  }
+
+  /// One step of a Download tap. Each phase encodes only its own fields; `status` is absent when
+  /// no answer arrived.
+  struct DownloadEvent: Codable, Equatable, Sendable {
+    enum Phase: String, Codable, Sendable { case tapped, answered, shown }
+    enum Capsule: String, Codable, Sendable { case queued, downloading, failed }
+    let phase: Phase
+    private(set) var ms: Finite?
+    private(set) var status: Int?
+    private(set) var capsule: Capsule?
+
+    private init(phase: Phase) { self.phase = phase }
+
+    static let tapped = DownloadEvent(phase: .tapped)
+
+    static func answered(ms: Double, status: Int?) -> DownloadEvent {
+      var event = DownloadEvent(phase: .answered)
+      event.ms = Finite(ms)
+      event.status = status
+      return event
+    }
+
+    static func shown(_ capsule: Capsule) -> DownloadEvent {
+      var event = DownloadEvent(phase: .shown)
+      event.capsule = capsule
+      return event
+    }
+  }
+
+  /// A drag on the seek bar: its start, and its end with its length and number of value changes.
+  struct ScrubEvent: Codable, Equatable, Sendable {
+    enum Phase: String, Codable, Sendable { case began, ended }
+    let phase: Phase
+    private(set) var dragMs: Finite?
+    private(set) var valueChanges: Int?
+
+    private init(phase: Phase) { self.phase = phase }
+
+    static let began = ScrubEvent(phase: .began)
+
+    static func ended(dragMs: Double, valueChanges: Int) -> ScrubEvent {
+      var event = ScrubEvent(phase: .ended)
+      event.dragMs = Finite(dragMs)
+      event.valueChanges = max(valueChanges, 0)
+      return event
+    }
+  }
+
+  /// A request the player waits on, named by its route template only.
+  struct APIEvent: Codable, Equatable, Sendable {
+    let route: APITiming.Route
+    let ms: Finite
+    let outcome: APITiming.Outcome
+    let status: Int?
+
+    init(_ timing: APITiming) {
+      route = timing.route
+      ms = Finite(timing.milliseconds)
+      outcome = timing.outcome
+      status = timing.status
+    }
+  }
+
   enum Event: Codable, Equatable, Sendable {
     case command(CommandEvent)
     case state(StateEvent)
@@ -234,6 +311,11 @@ final class PlaybackDiagnostics {
     case reset
     case activation(ActivationEvent)
     case error(NormalizedError)
+    case playHeld(PlayHeldEvent)
+    case soundStarted(SoundStartedEvent)
+    case download(DownloadEvent)
+    case scrub(ScrubEvent)
+    case api(APIEvent)
   }
 
   struct Entry: Codable, Equatable, Sendable {

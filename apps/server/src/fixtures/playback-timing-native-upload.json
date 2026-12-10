@@ -1,0 +1,918 @@
+{
+  "entries": [
+    {
+      "snapshot": {
+        "waitingReason": "none",
+        "rate": null,
+        "displayedTime": 0,
+        "seekInFlight": false,
+        "bufferRanges": [],
+        "bufferFull": false,
+        "likelyToKeepUp": false,
+        "duration": null,
+        "itemState": "none",
+        "actualTime": null,
+        "playbackGeneration": 0,
+        "state": "idle",
+        "pendingSeek": null,
+        "sessionReady": false,
+        "bufferEmpty": false,
+        "seekID": 0
+      },
+      "sequence": 3,
+      "uptime": 1329387.8387452918,
+      "event": { "playHeld": { "_0": { "reason": "activationPending" } } },
+      "wallTime": 1796873810000
+    },
+    {
+      "snapshot": {
+        "waitingReason": "none",
+        "rate": null,
+        "displayedTime": 0,
+        "seekInFlight": false,
+        "bufferRanges": [],
+        "bufferFull": false,
+        "likelyToKeepUp": false,
+        "duration": null,
+        "itemState": "none",
+        "actualTime": null,
+        "playbackGeneration": 0,
+        "state": "idle",
+        "pendingSeek": null,
+        "sessionReady": false,
+        "bufferEmpty": false,
+        "seekID": 0
+      },
+      "sequence": 4,
+      "uptime": 1329387.840335,
+      "event": {
+        "api": {
+          "_0": {
+            "ms": 1.266042,
+            "route": "PUT \/queue\/active",
+            "status": 200,
+            "outcome": "ok"
+          }
+        }
+      },
+      "wallTime": 1796873810000
+    },
+    {
+      "snapshot": {
+        "waitingReason": "none",
+        "rate": null,
+        "displayedTime": 0,
+        "seekInFlight": false,
+        "bufferRanges": [],
+        "bufferFull": false,
+        "likelyToKeepUp": false,
+        "duration": null,
+        "itemState": "none",
+        "actualTime": null,
+        "playbackGeneration": 0,
+        "state": "idle",
+        "pendingSeek": null,
+        "sessionReady": false,
+        "bufferEmpty": false,
+        "seekID": 0
+      },
+      "sequence": 5,
+      "uptime": 1329387.8406662084,
+      "event": {
+        "activation": {
+          "_0": {
+            "target": null,
+            "generation": 1,
+            "requestDuration": 0.0019507918041199446,
+            "wantsSound": true,
+            "phase": "accepted"
+          }
+        }
+      },
+      "wallTime": 1796873810000
+    },
+    {
+      "snapshot": {
+        "waitingReason": "none",
+        "rate": null,
+        "displayedTime": 600,
+        "seekInFlight": false,
+        "bufferRanges": [],
+        "bufferFull": false,
+        "likelyToKeepUp": false,
+        "duration": 5400,
+        "itemState": "none",
+        "actualTime": null,
+        "playbackGeneration": 1,
+        "state": "loading",
+        "pendingSeek": 600,
+        "sessionReady": false,
+        "bufferEmpty": false,
+        "seekID": 0,
+        "setId": "a"
+      },
+      "sequence": 6,
+      "uptime": 1329387.8407272084,
+      "event": { "state": { "_0": { "to": "loading", "from": "idle" } } },
+      "wallTime": 1796873810000
+    },
+    {
+      "snapshot": {
+        "waitingReason": "none",
+        "rate": 0,
+        "displayedTime": 600,
+        "seekInFlight": false,
+        "bufferRanges": [],
+        "bufferFull": false,
+        "likelyToKeepUp": false,
+        "duration": 5400,
+        "itemState": "unknown",
+        "actualTime": 0,
+        "playbackGeneration": 2,
+        "state": "loading",
+        "pendingSeek": 600,
+        "sessionReady": false,
+        "bufferEmpty": false,
+        "seekID": 0,
+        "setId": "a"
+      },
+      "sequence": 7,
+      "uptime": 1329387.840783375,
+      "event": { "item": { "_0": { "phase": "installed" } } },
+      "wallTime": 1796873810000
+    },
+    {
+      "snapshot": {
+        "waitingReason": "none",
+        "rate": 0,
+        "displayedTime": 600,
+        "seekInFlight": false,
+        "bufferRanges": [],
+        "bufferFull": false,
+        "likelyToKeepUp": false,
+        "duration": 5400,
+        "itemState": "unknown",
+        "actualTime": 0,
+        "playbackGeneration": 2,
+        "state": "loading",
+        "pendingSeek": 600,
+        "sessionReady": false,
+        "bufferEmpty": false,
+        "seekID": 0,
+        "setId": "a"
+      },
+      "sequence": 8,
+      "uptime": 1329387.8407859167,
+      "event": {
+        "session": {
+          "_0": {
+            "requestID": 1,
+            "playbackGeneration": 2,
+            "phase": "startRequested"
+          }
+        }
+      },
+      "wallTime": 1796873810000
+    },
+    {
+      "snapshot": {
+        "waitingReason": "none",
+        "rate": 0,
+        "displayedTime": 600,
+        "seekInFlight": false,
+        "bufferRanges": [],
+        "bufferFull": false,
+        "likelyToKeepUp": false,
+        "duration": 5400,
+        "itemState": "ready",
+        "actualTime": 600,
+        "playbackGeneration": 2,
+        "state": "loading",
+        "pendingSeek": 600,
+        "sessionReady": false,
+        "bufferEmpty": false,
+        "seekID": 0,
+        "setId": "a"
+      },
+      "sequence": 9,
+      "uptime": 1329387.840852125,
+      "event": { "item": { "_0": { "phase": "ready" } } },
+      "wallTime": 1796873810000
+    },
+    {
+      "snapshot": {
+        "waitingReason": "none",
+        "rate": 0,
+        "displayedTime": 600,
+        "seekInFlight": false,
+        "bufferRanges": [],
+        "bufferFull": false,
+        "likelyToKeepUp": false,
+        "duration": 5400,
+        "itemState": "ready",
+        "actualTime": 600,
+        "playbackGeneration": 2,
+        "state": "loading",
+        "pendingSeek": 600,
+        "sessionReady": false,
+        "bufferEmpty": false,
+        "seekID": 0,
+        "setId": "a"
+      },
+      "sequence": 10,
+      "uptime": 1329387.8408735,
+      "event": { "buffer": { "_0": { "reason": "ready" } } },
+      "wallTime": 1796873810000
+    },
+    {
+      "snapshot": {
+        "waitingReason": "none",
+        "rate": 0,
+        "displayedTime": 600,
+        "seekInFlight": false,
+        "bufferRanges": [],
+        "bufferFull": false,
+        "likelyToKeepUp": false,
+        "duration": 5400,
+        "itemState": "ready",
+        "actualTime": 600,
+        "playbackGeneration": 2,
+        "state": "loading",
+        "pendingSeek": null,
+        "sessionReady": false,
+        "bufferEmpty": false,
+        "seekID": 1,
+        "setId": "a"
+      },
+      "sequence": 11,
+      "uptime": 1329387.8408859584,
+      "event": {
+        "seekResult": {
+          "_0": {
+            "seekID": 1,
+            "target": 600,
+            "finished": true,
+            "duration": 4.375120624899864e-6,
+            "actual": 600
+          }
+        }
+      },
+      "wallTime": 1796873810000
+    },
+    {
+      "snapshot": {
+        "waitingReason": "none",
+        "rate": 0,
+        "displayedTime": 600,
+        "seekInFlight": false,
+        "bufferRanges": [],
+        "bufferFull": false,
+        "likelyToKeepUp": false,
+        "duration": 5400,
+        "itemState": "ready",
+        "actualTime": 600,
+        "playbackGeneration": 2,
+        "state": "loading",
+        "pendingSeek": null,
+        "sessionReady": false,
+        "bufferEmpty": false,
+        "seekID": 1,
+        "setId": "a"
+      },
+      "sequence": 12,
+      "uptime": 1329387.8408889584,
+      "event": { "playHeld": { "_0": { "reason": "sessionNotReady" } } },
+      "wallTime": 1796873810000
+    },
+    {
+      "snapshot": {
+        "waitingReason": "none",
+        "rate": 0,
+        "displayedTime": 600,
+        "seekInFlight": false,
+        "bufferRanges": [],
+        "bufferFull": false,
+        "likelyToKeepUp": false,
+        "duration": 5400,
+        "itemState": "ready",
+        "actualTime": 600,
+        "playbackGeneration": 2,
+        "state": "loading",
+        "pendingSeek": null,
+        "sessionReady": true,
+        "bufferEmpty": false,
+        "seekID": 1,
+        "setId": "a"
+      },
+      "sequence": 13,
+      "uptime": 1329387.8410232083,
+      "event": {
+        "session": {
+          "_0": { "requestID": 1, "playbackGeneration": 2, "phase": "ready" }
+        }
+      },
+      "wallTime": 1796873810000
+    },
+    {
+      "snapshot": {
+        "waitingReason": "none",
+        "rate": 1,
+        "displayedTime": 600,
+        "seekInFlight": false,
+        "bufferRanges": [],
+        "bufferFull": false,
+        "likelyToKeepUp": false,
+        "duration": 5400,
+        "itemState": "ready",
+        "actualTime": 600,
+        "playbackGeneration": 2,
+        "state": "playing",
+        "pendingSeek": null,
+        "sessionReady": true,
+        "bufferEmpty": false,
+        "seekID": 1,
+        "setId": "a"
+      },
+      "sequence": 14,
+      "uptime": 1329387.8410353751,
+      "event": { "state": { "_0": { "to": "playing", "from": "loading" } } },
+      "wallTime": 1796873810000
+    },
+    {
+      "snapshot": {
+        "waitingReason": "none",
+        "rate": 1,
+        "displayedTime": 600,
+        "seekInFlight": false,
+        "bufferRanges": [],
+        "bufferFull": false,
+        "likelyToKeepUp": false,
+        "duration": 5400,
+        "itemState": "ready",
+        "actualTime": 600,
+        "playbackGeneration": 2,
+        "state": "playing",
+        "pendingSeek": null,
+        "sessionReady": true,
+        "bufferEmpty": false,
+        "seekID": 1,
+        "setId": "a"
+      },
+      "sequence": 15,
+      "uptime": 1329387.841075375,
+      "event": { "sample": {} },
+      "wallTime": 1796873810000
+    },
+    {
+      "snapshot": {
+        "waitingReason": "none",
+        "rate": 1,
+        "displayedTime": 600,
+        "seekInFlight": false,
+        "bufferRanges": [],
+        "bufferFull": false,
+        "likelyToKeepUp": false,
+        "duration": 5400,
+        "itemState": "ready",
+        "actualTime": 600.5,
+        "playbackGeneration": 2,
+        "state": "playing",
+        "pendingSeek": null,
+        "sessionReady": true,
+        "bufferEmpty": false,
+        "seekID": 1,
+        "setId": "a"
+      },
+      "sequence": 16,
+      "uptime": 1329387.841084125,
+      "event": {
+        "soundStarted": { "_0": { "msSinceCommand": 2.37025017850101 } }
+      },
+      "wallTime": 1796873810000
+    },
+    {
+      "snapshot": {
+        "waitingReason": "none",
+        "rate": 1,
+        "displayedTime": 600.5,
+        "seekInFlight": false,
+        "bufferRanges": [],
+        "bufferFull": false,
+        "likelyToKeepUp": false,
+        "duration": 5400,
+        "itemState": "ready",
+        "actualTime": 600.5,
+        "playbackGeneration": 2,
+        "state": "playing",
+        "pendingSeek": null,
+        "sessionReady": true,
+        "bufferEmpty": false,
+        "seekID": 1,
+        "setId": "a"
+      },
+      "sequence": 17,
+      "uptime": 1329387.8410870833,
+      "event": {
+        "command": {
+          "_0": { "origin": "app", "target": null, "kind": "pause" }
+        }
+      },
+      "wallTime": 1796873810000
+    },
+    {
+      "snapshot": {
+        "waitingReason": "none",
+        "rate": 1,
+        "displayedTime": 600.5,
+        "seekInFlight": false,
+        "bufferRanges": [],
+        "bufferFull": false,
+        "likelyToKeepUp": false,
+        "duration": 5400,
+        "itemState": "ready",
+        "actualTime": 600.5,
+        "playbackGeneration": 2,
+        "state": "paused",
+        "pendingSeek": null,
+        "sessionReady": true,
+        "bufferEmpty": false,
+        "seekID": 1,
+        "setId": "a"
+      },
+      "sequence": 18,
+      "uptime": 1329387.8410909167,
+      "event": { "state": { "_0": { "to": "paused", "from": "playing" } } },
+      "wallTime": 1796873810000
+    },
+    {
+      "snapshot": {
+        "waitingReason": "none",
+        "rate": 0,
+        "displayedTime": 600.5,
+        "seekInFlight": false,
+        "bufferRanges": [],
+        "bufferFull": false,
+        "likelyToKeepUp": false,
+        "duration": 5400,
+        "itemState": "ready",
+        "actualTime": 600.5,
+        "playbackGeneration": 2,
+        "state": "paused",
+        "pendingSeek": null,
+        "sessionReady": true,
+        "bufferEmpty": false,
+        "seekID": 1,
+        "setId": "a"
+      },
+      "sequence": 19,
+      "uptime": 1329387.8442345834,
+      "event": {
+        "command": { "_0": { "origin": "app", "target": null, "kind": "play" } }
+      },
+      "wallTime": 1796873810000
+    },
+    {
+      "snapshot": {
+        "waitingReason": "none",
+        "rate": 0,
+        "displayedTime": 600.5,
+        "seekInFlight": false,
+        "bufferRanges": [],
+        "bufferFull": false,
+        "likelyToKeepUp": false,
+        "duration": 5400,
+        "itemState": "ready",
+        "actualTime": 600.5,
+        "playbackGeneration": 2,
+        "state": "loading",
+        "pendingSeek": null,
+        "sessionReady": true,
+        "bufferEmpty": false,
+        "seekID": 1,
+        "setId": "a"
+      },
+      "sequence": 20,
+      "uptime": 1329387.844248,
+      "event": { "state": { "_0": { "to": "loading", "from": "paused" } } },
+      "wallTime": 1796873810000
+    },
+    {
+      "snapshot": {
+        "waitingReason": "none",
+        "rate": 0,
+        "displayedTime": 600.5,
+        "seekInFlight": false,
+        "bufferRanges": [],
+        "bufferFull": false,
+        "likelyToKeepUp": false,
+        "duration": 5400,
+        "itemState": "ready",
+        "actualTime": 600.5,
+        "playbackGeneration": 2,
+        "state": "loading",
+        "pendingSeek": null,
+        "sessionReady": false,
+        "bufferEmpty": false,
+        "seekID": 1,
+        "setId": "a"
+      },
+      "sequence": 21,
+      "uptime": 1329387.8442609585,
+      "event": {
+        "session": {
+          "_0": {
+            "requestID": 2,
+            "playbackGeneration": 2,
+            "phase": "startRequested"
+          }
+        }
+      },
+      "wallTime": 1796873810000
+    },
+    {
+      "snapshot": {
+        "waitingReason": "none",
+        "rate": 0,
+        "displayedTime": 600.5,
+        "seekInFlight": false,
+        "bufferRanges": [],
+        "bufferFull": false,
+        "likelyToKeepUp": false,
+        "duration": 5400,
+        "itemState": "ready",
+        "actualTime": 600.5,
+        "playbackGeneration": 2,
+        "state": "loading",
+        "pendingSeek": null,
+        "sessionReady": true,
+        "bufferEmpty": false,
+        "seekID": 1,
+        "setId": "a"
+      },
+      "sequence": 22,
+      "uptime": 1329387.8443789585,
+      "event": {
+        "session": {
+          "_0": { "requestID": 2, "playbackGeneration": 2, "phase": "ready" }
+        }
+      },
+      "wallTime": 1796873810000
+    },
+    {
+      "snapshot": {
+        "waitingReason": "none",
+        "rate": 0,
+        "displayedTime": 600.5,
+        "seekInFlight": false,
+        "bufferRanges": [],
+        "bufferFull": false,
+        "likelyToKeepUp": false,
+        "duration": 5400,
+        "itemState": "ready",
+        "actualTime": 600.5,
+        "playbackGeneration": 2,
+        "state": "loading",
+        "pendingSeek": null,
+        "sessionReady": true,
+        "bufferEmpty": false,
+        "seekID": 1,
+        "setId": "a"
+      },
+      "sequence": 23,
+      "uptime": 1329387.8443828751,
+      "event": { "playHeld": { "_0": { "reason": "isCheckingResume" } } },
+      "wallTime": 1796873810000
+    },
+    {
+      "snapshot": {
+        "waitingReason": "none",
+        "rate": 0,
+        "displayedTime": 600.5,
+        "seekInFlight": false,
+        "bufferRanges": [],
+        "bufferFull": false,
+        "likelyToKeepUp": false,
+        "duration": 5400,
+        "itemState": "ready",
+        "actualTime": 600.5,
+        "playbackGeneration": 2,
+        "state": "loading",
+        "pendingSeek": null,
+        "sessionReady": true,
+        "bufferEmpty": false,
+        "seekID": 1,
+        "setId": "a"
+      },
+      "sequence": 24,
+      "uptime": 1329389.8533327084,
+      "event": {
+        "api": {
+          "_0": {
+            "ms": 2008.944542,
+            "route": "GET \/queue",
+            "status": 200,
+            "outcome": "ok"
+          }
+        }
+      },
+      "wallTime": 1796873813000
+    },
+    {
+      "snapshot": {
+        "waitingReason": "none",
+        "rate": 1,
+        "displayedTime": 600.5,
+        "seekInFlight": false,
+        "bufferRanges": [],
+        "bufferFull": false,
+        "likelyToKeepUp": false,
+        "duration": 5400,
+        "itemState": "ready",
+        "actualTime": 600.5,
+        "playbackGeneration": 2,
+        "state": "playing",
+        "pendingSeek": null,
+        "sessionReady": true,
+        "bufferEmpty": false,
+        "seekID": 1,
+        "setId": "a"
+      },
+      "sequence": 25,
+      "uptime": 1329389.8536305418,
+      "event": { "state": { "_0": { "to": "playing", "from": "loading" } } },
+      "wallTime": 1796873813000
+    },
+    {
+      "snapshot": {
+        "waitingReason": "none",
+        "rate": 1,
+        "displayedTime": 600.5,
+        "seekInFlight": false,
+        "bufferRanges": [],
+        "bufferFull": false,
+        "likelyToKeepUp": false,
+        "duration": 5400,
+        "itemState": "ready",
+        "actualTime": 601,
+        "playbackGeneration": 2,
+        "state": "playing",
+        "pendingSeek": null,
+        "sessionReady": true,
+        "bufferEmpty": false,
+        "seekID": 1,
+        "setId": "a"
+      },
+      "sequence": 26,
+      "uptime": 1329389.8537801667,
+      "event": {
+        "soundStarted": { "_0": { "msSinceCommand": 2009.5260415691882 } }
+      },
+      "wallTime": 1796873813000
+    },
+    {
+      "snapshot": {
+        "waitingReason": "none",
+        "rate": 1,
+        "displayedTime": 601,
+        "seekInFlight": false,
+        "bufferRanges": [],
+        "bufferFull": false,
+        "likelyToKeepUp": false,
+        "duration": 5400,
+        "itemState": "ready",
+        "actualTime": 601,
+        "playbackGeneration": 2,
+        "state": "playing",
+        "pendingSeek": null,
+        "sessionReady": true,
+        "bufferEmpty": false,
+        "seekID": 1,
+        "setId": "a"
+      },
+      "sequence": 27,
+      "uptime": 1329389.8567982083,
+      "event": { "scrub": { "_0": { "phase": "began" } } },
+      "wallTime": 1796873813000
+    },
+    {
+      "snapshot": {
+        "waitingReason": "none",
+        "rate": 1,
+        "displayedTime": 601,
+        "seekInFlight": false,
+        "bufferRanges": [],
+        "bufferFull": false,
+        "likelyToKeepUp": false,
+        "duration": 5400,
+        "itemState": "ready",
+        "actualTime": 601,
+        "playbackGeneration": 2,
+        "state": "playing",
+        "pendingSeek": null,
+        "sessionReady": true,
+        "bufferEmpty": false,
+        "seekID": 1,
+        "setId": "a"
+      },
+      "sequence": 28,
+      "uptime": 1329389.8568129584,
+      "event": {
+        "scrub": {
+          "_0": {
+            "valueChanges": 4,
+            "dragMs": 0.019750092178583145,
+            "phase": "ended"
+          }
+        }
+      },
+      "wallTime": 1796873813000
+    },
+    {
+      "snapshot": {
+        "waitingReason": "none",
+        "rate": 1,
+        "displayedTime": 601,
+        "seekInFlight": false,
+        "bufferRanges": [],
+        "bufferFull": false,
+        "likelyToKeepUp": false,
+        "duration": 5400,
+        "itemState": "ready",
+        "actualTime": 601,
+        "playbackGeneration": 2,
+        "state": "playing",
+        "pendingSeek": null,
+        "sessionReady": true,
+        "bufferEmpty": false,
+        "seekID": 1,
+        "setId": "a"
+      },
+      "sequence": 29,
+      "uptime": 1329389.8568149167,
+      "event": {
+        "command": { "_0": { "origin": "app", "target": 900, "kind": "seek" } }
+      },
+      "wallTime": 1796873813000
+    },
+    {
+      "snapshot": {
+        "waitingReason": "none",
+        "rate": 1,
+        "displayedTime": 900,
+        "seekInFlight": false,
+        "bufferRanges": [],
+        "bufferFull": false,
+        "likelyToKeepUp": false,
+        "duration": 5400,
+        "itemState": "ready",
+        "actualTime": 900,
+        "playbackGeneration": 2,
+        "state": "playing",
+        "pendingSeek": null,
+        "sessionReady": true,
+        "bufferEmpty": false,
+        "seekID": 2,
+        "setId": "a"
+      },
+      "sequence": 30,
+      "uptime": 1329389.8568435835,
+      "event": {
+        "seekResult": {
+          "_0": {
+            "seekID": 2,
+            "target": 900,
+            "finished": true,
+            "duration": 4.958361387252808e-6,
+            "actual": 900
+          }
+        }
+      },
+      "wallTime": 1796873813000
+    },
+    {
+      "snapshot": {
+        "waitingReason": "none",
+        "rate": 1,
+        "displayedTime": 900,
+        "seekInFlight": false,
+        "bufferRanges": [],
+        "bufferFull": false,
+        "likelyToKeepUp": false,
+        "duration": 5400,
+        "itemState": "ready",
+        "actualTime": 900,
+        "playbackGeneration": 2,
+        "state": "playing",
+        "pendingSeek": null,
+        "sessionReady": true,
+        "bufferEmpty": false,
+        "seekID": 2,
+        "setId": "a"
+      },
+      "sequence": 31,
+      "uptime": 1329389.8571427919,
+      "event": { "download": { "_0": { "phase": "tapped" } } },
+      "wallTime": 1796873813000
+    },
+    {
+      "snapshot": {
+        "waitingReason": "none",
+        "rate": 1,
+        "displayedTime": 900,
+        "seekInFlight": false,
+        "bufferRanges": [],
+        "bufferFull": false,
+        "likelyToKeepUp": false,
+        "duration": 5400,
+        "itemState": "ready",
+        "actualTime": 900,
+        "playbackGeneration": 2,
+        "state": "playing",
+        "pendingSeek": null,
+        "sessionReady": true,
+        "bufferEmpty": false,
+        "seekID": 2,
+        "setId": "a"
+      },
+      "sequence": 32,
+      "uptime": 1329389.8571454168,
+      "event": {
+        "download": { "_0": { "capsule": "queued", "phase": "shown" } }
+      },
+      "wallTime": 1796873813000
+    },
+    {
+      "snapshot": {
+        "waitingReason": "none",
+        "rate": 1,
+        "displayedTime": 900,
+        "seekInFlight": false,
+        "bufferRanges": [],
+        "bufferFull": false,
+        "likelyToKeepUp": false,
+        "duration": 5400,
+        "itemState": "ready",
+        "actualTime": 900,
+        "playbackGeneration": 2,
+        "state": "playing",
+        "pendingSeek": null,
+        "sessionReady": true,
+        "bufferEmpty": false,
+        "seekID": 2,
+        "setId": "a"
+      },
+      "sequence": 33,
+      "uptime": 1329389.8574846669,
+      "event": {
+        "api": {
+          "_0": {
+            "ms": 0.306125,
+            "route": "POST \/sets\/:id\/audio\/download",
+            "status": 202,
+            "outcome": "ok"
+          }
+        }
+      },
+      "wallTime": 1796873813000
+    },
+    {
+      "snapshot": {
+        "waitingReason": "none",
+        "rate": 1,
+        "displayedTime": 900,
+        "seekInFlight": false,
+        "bufferRanges": [],
+        "bufferFull": false,
+        "likelyToKeepUp": false,
+        "duration": 5400,
+        "itemState": "ready",
+        "actualTime": 900,
+        "playbackGeneration": 2,
+        "state": "playing",
+        "pendingSeek": null,
+        "sessionReady": true,
+        "bufferEmpty": false,
+        "seekID": 2,
+        "setId": "a"
+      },
+      "sequence": 34,
+      "uptime": 1329389.8574867917,
+      "event": {
+        "download": {
+          "_0": { "ms": 0.306125, "status": 202, "phase": "answered" }
+        }
+      },
+      "wallTime": 1796873813000
+    }
+  ],
+  "metadata": {
+    "appBuild": "1",
+    "osVersion": "Version 27.0 (Build 26A428)",
+    "appVersion": "0.1.0",
+    "osName": "macOS"
+  },
+  "schemaVersion": 1,
+  "throughSequence": 34,
+  "runId": "F12BDB0C-F4F5-45C2-9C3B-D2516A777D59",
+  "afterSequence": 2
+}

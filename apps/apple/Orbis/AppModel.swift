@@ -942,6 +942,26 @@ final class AppModel {
   func markDownloadRequested(_ id: String) {
     guard client != nil else { return }
     requestedDownloads.insert(id)
+    downloadsAwaitingShown.insert(id)
+    audioPlayer.recordDownload(.tapped)
+  }
+
+  /// The Sets whose Download was tapped and whose control has not yet shown a phase past
+  /// Download.
+  @ObservationIgnored private var downloadsAwaitingShown: Set<String> = []
+
+  /// Called by the Download control each time its phase changes. Records the first phase past
+  /// Download after a tap, which says the tap reached the screen.
+  func downloadControlShowed(_ phase: DownloadCapsule.Phase, for id: String) {
+    let capsule: PlaybackDiagnostics.DownloadEvent.Capsule? =
+      switch phase {
+      case .available: nil
+      case .queued: .queued
+      case .downloading: .downloading
+      case .failed: .failed
+      }
+    guard let capsule, downloadsAwaitingShown.remove(id) != nil else { return }
+    audioPlayer.recordDownload(.shown(capsule))
   }
 
   /// What the Download control on this Set's page shows.
@@ -960,7 +980,12 @@ final class AppModel {
     requestedDownloads.insert(id)
     defer { requestedDownloads.remove(id) }
     do {
-      await publish(try await client.requestAudioDownload(id))
+      let timed = client.timing { @MainActor [weak self] timing in
+        self?.audioPlayer.recordAPI(timing)
+        self?.audioPlayer.recordDownload(
+          .answered(ms: timing.milliseconds, status: timing.status))
+      }
+      await publish(try await timed.requestAudioDownload(id))
     } catch OrbisError.cancelled {
       return
     } catch let error as OrbisError {
@@ -1173,6 +1198,14 @@ final class AppModel {
     audioPlayer.recordActivation(
       phase, generation: playGeneration, wantsSound: pending.wantsSound,
       target: pending.startAt, latency: latency)
+    if phase == .began || phase == .intentChanged, pending.wantsSound {
+      audioPlayer.recordPlayHeld(.activationPending)
+    }
+  }
+
+  /// `client`, recording in playback diagnostics how each request the player waits on went.
+  private func timed(_ client: OrbisClient) -> OrbisClient {
+    client.timing { @MainActor [weak self] timing in self?.audioPlayer.recordAPI(timing) }
   }
 
   // MARK: - Playback through the Listening Queue
@@ -1202,7 +1235,7 @@ final class AppModel {
     Task { [weak self] in
       guard let self else { return }
       let outcome = await self.queueStore.play(
-        id, client: client, currentToken: self.currentToken,
+        id, client: self.timed(client), currentToken: self.currentToken,
         isCurrent: self.isCurrent(generation))
       guard case .failed(let error) = outcome, generation == self.playGeneration else { return }
       self.setFailure = OrbisFailure.explaining(error, at: client.address)
@@ -1276,7 +1309,7 @@ final class AppModel {
       }
     }
     let outcome = await queueStore.play(
-      id, client: client, currentToken: currentToken, isCurrent: isCurrent(generation))
+      id, client: timed(client), currentToken: currentToken, isCurrent: isCurrent(generation))
     // A newer play, or signing out, owns the player now. Playing this answer would start audio
     // with a key the device may no longer hold.
     guard generation == playGeneration else { return }
@@ -1284,6 +1317,7 @@ final class AppModel {
     guard let playing = loaded.entries.first(where: { $0.id == id }) else { return }
     let wantsSound = pendingActivation?.wantsSound ?? false
     let requestedStart = pendingActivation?.startAt
+    let requestedAt = pendingActivation?.requestedAt
     pendingActivation = nil
     savedPosition = (playing.id, playing.playbackPositionSeconds)
     audioPlayer.play(
@@ -1291,7 +1325,7 @@ final class AppModel {
       startAt: requestedStart
         ?? AudioPlayer.startPosition(
           playing.resumePosition, duration: playing.durationSeconds.map(TimeInterval.init)),
-      autoplay: wantsSound)
+      autoplay: wantsSound, requestedAt: requestedAt)
     attachTracklist(to: playing)
     startReportingPosition(id)
   }
@@ -1561,6 +1595,7 @@ final class AppModel {
     guard generation == playGeneration else { return }
     guard let loaded = acceptedQueue(outcome, at: client.address) else { return }
     let wantsSound = pendingActivation?.wantsSound ?? false
+    let requestedAt = pendingActivation?.requestedAt
     pendingActivation = nil
     // Which Set comes first is known only now, after a shuffle, so an Apple Music Set asks for
     // access here, as it does when played by itself. Refused, the queue stays and nothing plays.
@@ -1571,12 +1606,13 @@ final class AppModel {
       return
     }
     guard generation == playGeneration else { return }
-    playActiveEntry(of: loaded, from: client, autoplay: wantsSound)
+    playActiveEntry(of: loaded, from: client, autoplay: wantsSound, requestedAt: requestedAt)
   }
 
   /// Plays the active entry of a queue, or stops when it holds none.
   private func playActiveEntry(
-    of loaded: ListeningQueue, from client: OrbisClient, autoplay: Bool = true
+    of loaded: ListeningQueue, from client: OrbisClient, autoplay: Bool = true,
+    requestedAt: TimeInterval? = nil
   ) {
     guard let active = loaded.active else {
       audioPlayer.stop()
@@ -1588,7 +1624,7 @@ final class AppModel {
       set: active, baseURL: client.address, token: client.token,
       startAt: AudioPlayer.startPosition(
         active.resumePosition, duration: active.durationSeconds.map(TimeInterval.init)),
-      autoplay: autoplay)
+      autoplay: autoplay, requestedAt: requestedAt)
     attachTracklist(to: active)
     startReportingPosition(active.id)
   }
@@ -1729,7 +1765,7 @@ final class AppModel {
     of id: String, isCurrent: @MainActor () -> Bool
   ) async -> TimeInterval? {
     guard let client, savedPosition?.setId == id else { return nil }
-    guard let loaded = try? await client.listeningQueue(), isCurrent(),
+    guard let loaded = try? await timed(client).listeningQueue(), isCurrent(),
       self.client?.token == client.token, audioPlayer.currentSetId == id,
       let known = savedPosition, known.setId == id,
       let set = loaded.entries.first(where: { $0.id == id }),

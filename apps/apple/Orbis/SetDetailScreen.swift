@@ -172,6 +172,9 @@ struct SetDetailScreen: View {
         },
         cancel: { Task { await model.cancelAudioDownload(set.id) } }
       )
+      .onChange(of: model.downloadPhase(set)) { _, phase in
+        model.downloadControlShowed(phase, for: set.id)
+      }
       .frame(maxWidth: .infinity)
       .transition(.opacity.combined(with: .scale(0.96, anchor: .top)))
     }
