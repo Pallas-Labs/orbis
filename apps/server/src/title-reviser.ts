@@ -1,21 +1,9 @@
-import {
-  OpenRouterClient,
-  OpenRouterLanguageModel,
-} from "@effect/ai-openrouter";
 import type { SetSource } from "@orbis/contracts";
-import {
-  Config,
-  Context,
-  Effect,
-  Layer,
-  Option,
-  Redacted,
-  Schema,
-} from "effect";
-import { LanguageModel } from "effect/ai";
-import { FetchHttpClient } from "effect/http";
+import { Config, Context, Effect, Layer, Option, Redacted } from "effect";
+import type { LanguageModel } from "effect/ai";
 
 import { TitleReviserError } from "./title-reviser-error.js";
+import type * as TitleReviserModel from "./title-reviser-model.js";
 
 export interface ReviseTitleInput {
   readonly creator: string | null;
@@ -34,37 +22,8 @@ export interface TitleReviserOptions {
   readonly model?: string | undefined;
 }
 
-const RevisedTitle = Schema.Struct({
-  title: Schema.String,
-});
-
-const REVISE_TIMEOUT = "5 seconds";
-
-const PROMPT = `Rewrite the title of a music set so every entry in the library scans the same way.
-
-Format: "Artist - Event" or "Artist - Track name".
-
-- Keep every artist, event, and track name exactly as given. Never invent names, venues, or dates.
-- Remove platform noise: suffixes such as "| SoundCloud", "Free Download", "OUT NOW", "Preview", bracketed marketing text, and emojis.
-- The artist is the creator when one is given, otherwise the leading artist in the title.
-- If the title already matches the format, return it unchanged.
-- Keep the title under 60 characters.
-- Answer with the revised title only.`;
-
-const revisePrompt = (input: ReviseTitleInput) =>
-  [
-    PROMPT,
-    `Creator: ${input.creator ?? "not given"}`,
-    `Source: ${input.source}`,
-    `Title: ${input.title}`,
-  ].join("\n\n");
-
 const notConfigured = (message: string) =>
   new TitleReviserError({ message, reason: "not-configured" });
-const unavailable = (message: string) =>
-  new TitleReviserError({ message, reason: "model-unavailable" });
-const unexpected = (message: string) =>
-  new TitleReviserError({ message, reason: "unexpected-response" });
 
 export class TitleReviser extends Context.Service<
   TitleReviser,
@@ -77,43 +36,35 @@ export class TitleReviser extends Context.Service<
   static layerWithModel<R>(
     model: Layer.Layer<LanguageModel.LanguageModel, never, R>
   ): Layer.Layer<TitleReviser, never, R> {
-    return Layer.effect(
-      TitleReviser,
-      Effect.gen(function* layer() {
-        const languageModel = yield* LanguageModel.LanguageModel;
-        const revise = Effect.fn("TitleReviser.revise")(function* reviseTitle(
-          input: ReviseTitleInput
-        ) {
-          const response = yield* languageModel
-            .generateObject({
-              objectName: "revised_title",
-              prompt: revisePrompt(input),
-              schema: RevisedTitle,
-            })
-            .pipe(
-              Effect.timeoutOrElse({
-                duration: REVISE_TIMEOUT,
-                orElse: () =>
-                  unavailable("The title model did not answer in time."),
-              }),
-              Effect.catchTag("AiError", (error) =>
-                Effect.logWarning("title model request failed").pipe(
-                  Effect.annotateLogs({ reason: error.message }),
-                  Effect.andThen(unavailable("The title model did not answer."))
-                )
-              )
-            );
-          const title = response.value.title.trim();
-          if (title === "") {
-            return yield* Effect.fail(
-              unexpected("The title model returned an empty title.")
-            );
-          }
-          return title;
-        });
-        return TitleReviser.of({ revise });
-      })
-    ).pipe(Layer.provide(model));
+    return TitleReviser.withModel((loaded) => loaded.layerWithModel(model));
+  }
+
+  /**
+   * Loads the model packages only when a model is configured, so a process
+   * without one, such as the Group, never pays for them at startup (PAL-3527).
+   */
+  private static withModel<R>(
+    build: (
+      model: typeof TitleReviserModel
+    ) => Layer.Layer<TitleReviser, never, R>
+  ): Layer.Layer<TitleReviser, never, R> {
+    return Layer.unwrap(
+      Effect.tryPromise({
+        catch: (cause) =>
+          notConfigured(`The title model could not load: ${String(cause)}`),
+        try: async () => await import("./title-reviser-model.js"),
+      }).pipe(
+        Effect.map(build),
+        Effect.catchTag("TitleReviserError", (failure) =>
+          Effect.logWarning(
+            "the title model could not load, so automatic title revision is unavailable."
+          ).pipe(
+            Effect.annotateLogs({ reason: failure.message }),
+            Effect.as(TitleReviser.unconfigured())
+          )
+        )
+      )
+    );
   }
 
   static layer(options: TitleReviserOptions = {}): Layer.Layer<TitleReviser> {
@@ -127,19 +78,8 @@ export class TitleReviser extends Context.Service<
     ) {
       return TitleReviser.unconfigured();
     }
-    return TitleReviser.layerWithModel(
-      OpenRouterLanguageModel.layer({
-        config: { strictJsonSchema: true },
-        model,
-      })
-    ).pipe(
-      Layer.provide(
-        OpenRouterClient.layer({
-          apiKey: Redacted.make(apiKey),
-          siteTitle: "Orbis",
-        })
-      ),
-      Layer.provide(FetchHttpClient.layer)
+    return TitleReviser.withModel((loaded) =>
+      loaded.openRouterLayer(Redacted.make(apiKey), model)
     );
   }
 
@@ -181,19 +121,10 @@ export class TitleReviser extends Context.Service<
         if (Option.isNone(settings.model)) {
           return yield* missingVariable("ORBIS_TITLE_MODEL");
         }
-        return TitleReviser.layerWithModel(
-          OpenRouterLanguageModel.layer({
-            config: { strictJsonSchema: true },
-            model: settings.model.value.trim(),
-          })
-        ).pipe(
-          Layer.provide(
-            OpenRouterClient.layer({
-              apiKey: settings.apiKey.value,
-              siteTitle: "Orbis",
-            })
-          ),
-          Layer.provide(FetchHttpClient.layer)
+        const apiKey = settings.apiKey.value;
+        const model = settings.model.value.trim();
+        return TitleReviser.withModel((loaded) =>
+          loaded.openRouterLayer(apiKey, model)
         );
       })
     );

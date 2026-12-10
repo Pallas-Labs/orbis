@@ -67,9 +67,20 @@ export default {
       }
     }
     url.pathname = url.pathname.slice(4);
+    const forwarded = performance.now();
     const response = await env.GROUP.getByName("group").fetch(
       new Request(url, request)
     );
+    if (request.method === "GET" && url.pathname === "/health") {
+      // The clock moves across I/O, so this is the Group's share of the
+      // request, start included; `scripts/group-cold-start.ts` prints it.
+      const timed = new Response(response.body, response);
+      timed.headers.set(
+        "Server-Timing",
+        `group;dur=${Math.round(performance.now() - forwarded)}`
+      );
+      return timed;
+    }
     if (
       key !== null &&
       response.status === 200 &&
