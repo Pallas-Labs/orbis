@@ -1,0 +1,83 @@
+factory lease: PAL-3525:test:1347377@2026-12-10T07:13:34.415Z granted: mac: xcode-1
+factory lease: PAL-3525:test:1347377@2026-12-10T07:13:34.415Z runs on mac, no simulator
+factory lease: PAL-3525:test:1347377@2026-12-10T07:13:34.415Z copied .lease-out back to /home/parth/.cache/agent-scratch/pal-3525/agent-pal-3525-12100437/proof-1796886813
+Test Case '-[OrbisTests.AppleMusicPlaybackTests testACueStartThatDiffersInTheLastDigitsStartsItsOwnSong]' passed (0.001 seconds).
+Test Case '-[OrbisTests.AppleMusicPlaybackTests testAnAppleMusicSetDecodesAndCanPlayWithoutRetainedAudio]' passed (0.001 seconds).
+Test Case '-[OrbisTests.AppleMusicPlaybackTests testAnEmptyAlbumHasNoPlaceToLand]' passed (0.001 seconds).
+Test Case '-[OrbisTests.AppleMusicPlaybackTests testAnUnknownSongOrOffsetIsAnUnknownTime]' passed (0.001 seconds).
+Test Case '-[OrbisTests.AppleMusicPlaybackTests testAPauseFromTheLockScreenReadsAsPaused]' passed (0.012 seconds).
+Test Case '-[OrbisTests.AppleMusicPlaybackTests testAPlayFromTheLockScreenAfterAPauseReadsAsPlaying]' passed (0.002 seconds).
+Test Case '-[OrbisTests.AppleMusicPlaybackTests testASongThatRunsLongStaysInsideItsOwnSpan]' passed (0.001 seconds).
+Test Case '-[OrbisTests.AppleMusicPlaybackTests testASongWithNoLengthTakesNoTime]' passed (0.001 seconds).
+Test Case '-[OrbisTests.AppleMusicPlaybackTests testATimeInAMixLandsInTheSongThatHoldsIt]' passed (0.001 seconds).
+Test Case '-[OrbisTests.AppleMusicPlaybackTests testATimeInASongIsThatSongsStartPlusTheOffset]' passed (0.001 seconds).
+Test Case '-[OrbisTests.AppleMusicPlaybackTests testATimeOutsideTheMixLandsAtItsEdges]' passed (0.001 seconds).
+Test Case '-[OrbisTests.AppleMusicPlaybackTests testEachSetGoesToTheEngineForItsSource]' passed (0.003 seconds).
+Test Case '-[OrbisTests.AppleMusicPlaybackTests testOrbisLeavesNowPlayingAndTheRemoteCommandsToMusicKit]' passed (0.003 seconds).
+Test Case '-[OrbisTests.AppleMusicPlaybackTests testTheClockAndTheLengthAreInMixTime]' passed (0.001 seconds).
+Test Case '-[OrbisTests.AppleMusicPlaybackTests testTheEndOfAnAppleMusicSetFinishesItAndTheNextSetGetsItsOwnEngine]' passed (0.002 seconds).
+Test Case '-[OrbisTests.AppleMusicPlaybackTests testTheMixIsAsLongAsItsSongs]' passed (0.001 seconds).
+Test Case '-[OrbisTests.AudioPlayerTests testAFailedStartDoesNotOverrideTheStartQueuedBehindIt]' passed (0.031 seconds).
+Test Case '-[OrbisTests.AudioPlayerTests testALateRateRiseAfterAPauseKeepsTheSetPaused]' passed (0.009 seconds).
+Test Case '-[OrbisTests.AudioPlayerTests testAPauseWhileTheSessionStartsIsKept]' passed (0.008 seconds).
+Test Case '-[OrbisTests.AudioPlayerTests testAResumeAfterAFailedSessionAsksForTheSessionAgain]' passed (0.015 seconds).
+Test Case '-[OrbisTests.AudioPlayerTests testAResumeHeldByItsQueueCheckRecordsTheHoldThenTheSound]' passed (2.033 seconds).
+Test Case '-[OrbisTests.AudioPlayerTests testAResumeWaitsForTheSession]' passed (0.017 seconds).
+Test Case '-[OrbisTests.AudioPlayerTests testAResumeWhoseQueueCheckIsSlowPlaysFromItsOwnPlace]' passed (2.025 seconds).
+Test Case '-[OrbisTests.AudioPlayerTests testASeekPastTheEndStopsAtTheServiceLength]' passed (0.004 seconds).
+Test Case '-[OrbisTests.AudioPlayerTests testTheItemLengthIsUsedWhenTheServiceHasNone]' passed (0.003 seconds).
+Test Case '-[OrbisTests.AudioPlayerTests testTheMiniPlayerToggleWhileLoadingPauses]' passed (0.003 seconds).
+Test Case '-[OrbisTests.AudioPlayerTests testTheServiceLengthWinsOverAnOverstatedItemLength]' passed (0.001 seconds).
+Test Case '-[OrbisTests.AudioPlayerTests testTheServiceLengthWinsOverAnUnderstatedItemLength]' passed (0.001 seconds).
+Test Case '-[OrbisTests.PlaybackDiagnosticsTests testADownloadTapRecordsTappedShownAndAnswered]' passed (0.309 seconds).
+Test Case '-[OrbisTests.PlaybackDiagnosticsTests testADragOnTheSeekBarRecordsItsStartAndItsEnd]' passed (0.002 seconds).
+Test Case '-[OrbisTests.PlaybackDiagnosticsTests testPrivatePlaybackValuesAndSDKErrorTextNeverEnterAReport]' passed (0.003 seconds).
+Test Case '-[OrbisTests.PlaybackDiagnosticsTests testReportCapsEntriesBytesAndNonFiniteNumbers]' passed (0.015 seconds).
+Test Case '-[OrbisTests.PlaybackDiagnosticsTests testRoutineSamplesRetainAnIncidentAndFullSnapshotsStayBounded]' passed (0.042 seconds).
+Test Case '-[OrbisTests.PlaybackDiagnosticsTests testTimingEntriesEncodeOnlyTheirOwnFields]' passed (0.001 seconds).
+Test Case '-[OrbisTests.PlaybackReliabilityTests testAColdExplicitCueNearTheEndKeepsItsTimestamp]' passed (0.166 seconds).
+Test Case '-[OrbisTests.PlaybackReliabilityTests testACueOnTheCurrentSetSupersedesADelayedPlayOfAnotherSet]' passed (1.026 seconds).
+Test Case '-[OrbisTests.PlaybackReliabilityTests testAPauseWhoseAnswerIsLostIsSentAgain]' passed (5.191 seconds).
+Test Case '-[OrbisTests.PlaybackReliabilityTests testAResumeDroppedByAPauseLeavesTheNewerPlaceForTheNextResume]' passed (1.266 seconds).
+Test Case '-[OrbisTests.PlaybackReliabilityTests testAResumeFollowsAPlaceAnotherDeviceSavedLater]' passed (0.894 seconds).
+Test Case '-[OrbisTests.PlaybackReliabilityTests testAResumeWhoseReadFailsPlaysFromItsOwnPlace]' passed (1.984 seconds).
+Test Case '-[OrbisTests.PlaybackReliabilityTests testAResumeWithNoOtherSavePlaysFromItsOwnPause]' passed (1.962 seconds).
+Test Case '-[OrbisTests.PlaybackReliabilityTests testInitialSeekFinishesBeforeAudioStarts]' passed (0.106 seconds).
+Test Case '-[OrbisTests.PlaybackReliabilityTests testLatestSeekWinsAndPauseSurvivesItsCompletion]' passed (0.267 seconds).
+Test Case '-[OrbisTests.PlaybackReliabilityTests testPausingAPendingSelectionDoesNotActivateItAgain]' passed (0.507 seconds).
+Test Case '-[OrbisTests.PlaybackReliabilityTests testReportFollowsRealAdvancementPauseAndSeek]' passed (0.738 seconds).
+Test Case '-[OrbisTests.PlaybackReliabilityTests testRetryAfterARealHTTPItemFailurePlaysAgain]' passed (0.471 seconds).
+Test Case '-[OrbisTests.PositionReportTimingTests testAStartAResumeASeekAndAnEndEachReportAtOnce]' passed (0.037 seconds).
+Test Case '-[OrbisTests.QueueTests testACompletionRefusedWith404IsSentOnce]' passed (0.003 seconds).
+Test Case '-[OrbisTests.QueueTests testACompletionRefusedWith503IsSentAgainAndTheQueueAdvances]' passed (0.006 seconds).
+Test Case '-[OrbisTests.QueueTests testACompletionThatFailsFourTimesSaysSoAfterTheFourthRequest]' passed (0.015 seconds).
+Test Case '-[OrbisTests.QueueTests testAFirstPlayLoadsItsItemWhileTheServiceAnswers]' passed (2.008 seconds).
+Test Case '-[OrbisTests.QueueTests testAFirstPlayWhoseItemIsReadyAfterTheAnswerStartsAtTheAnswersPlace]' passed (2.019 seconds).
+Test Case '-[OrbisTests.QueueTests testAnEmptyQueueAfterAFinishLeavesNothingPlaying]' passed (0.006 seconds).
+Test Case '-[OrbisTests.QueueTests testAPlaylistWithNothingPlayableStopsPlayback]' passed (0.002 seconds).
+Test Case '-[OrbisTests.QueueTests testARefusedFirstPlayEmptiesThePlayer]' passed (2.013 seconds).
+Test Case '-[OrbisTests.QueueTests testARefusedQueueActionSaysWhatTheServiceSaid]' passed (0.007 seconds).
+Test Case '-[OrbisTests.QueueTests testFinishingASetStartsTheNextEntry]' passed (0.003 seconds).
+Test Case '-[OrbisTests.QueueTests testPlayingASetMakesItTheActiveEntry]' passed (0.003 seconds).
+Test Case '-[OrbisTests.QueueTests testPlayNextIsSentAsAnInsertAfterTheActiveSet]' passed (0.002 seconds).
+Test Case '-[OrbisTests.QueueTests testShufflingIntoAnAppleMusicSetAsksForAccessFirst]' passed (0.002 seconds).
+Test Case '-[OrbisTests.QueueTests testShufflingIntoASetWithRetainedAudioAsksNothing]' passed (0.002 seconds).
+Test Case '-[OrbisTests.QueueTests testSigningOutClearsTheQueue]' passed (0.008 seconds).
+Test Case '-[OrbisTests.QueueTests testTheQueueIsReadAgainWhenASetIsRemoved]' passed (0.004 seconds).
+Test Case '-[OrbisTests.SupersessionTests testADownloadThatLandsWhileTheLibraryIsLoadingIsNotDropped]' passed (0.005 seconds).
+Test Case '-[OrbisTests.SupersessionTests testALibraryResponseThatArrivesAfterANewerOneStartedCannotPublish]' passed (0.316 seconds).
+Test Case '-[OrbisTests.SupersessionTests testAPlaylistsResponseThatArrivesAfterSigningOutCannotPublish]' passed (0.015 seconds).
+Test Case '-[OrbisTests.SupersessionTests testSigningOutResetsEverythingThatBelongedToTheService]' passed (0.002 seconds).
+Test Case '-[OrbisTests.SupersessionTests testTheSearchHeadingKeepsTheQueryTheResultsAnswer]' passed (0.002 seconds).
+Test Suite 'AppleMusicPlaybackTests' passed at 2026-12-09 23:14:03.513.
+Test Suite 'AudioPlayerTests' passed at 2026-12-09 23:14:07.670.
+Test Suite 'PlaybackDiagnosticsTests' passed at 2026-12-09 23:14:08.044.
+Test Suite 'PlaybackReliabilityTests' passed at 2026-12-09 23:14:22.630.
+Test Suite 'PositionReportTimingTests' passed at 2026-12-09 23:14:22.669.
+Test Suite 'QueueTests' passed at 2026-12-09 23:14:28.779.
+Test Suite 'SupersessionTests' passed at 2026-12-09 23:14:29.122.
+Test Suite 'OrbisTests.xctest' passed at 2026-12-09 23:14:29.122.
+	 Executed 68 tests, with 0 failures (0 unexpected) in 25.612 (25.650) seconds
+Test Suite 'Selected tests' passed at 2026-12-09 23:14:29.122.
+	 Executed 68 tests, with 0 failures (0 unexpected) in 25.612 (25.651) seconds
+** TEST SUCCEEDED **
