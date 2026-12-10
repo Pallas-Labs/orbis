@@ -114,6 +114,10 @@ It downloads about 400 MB a night and keeps none of it.
 
 `last.json` records `ok`, which is true only when every check passed, and `sourcesWithoutBackend`, the sources for which no backend downloaded a fixture. The canary's event is an `error` only when `sourcesWithoutBackend` is not empty, because users then cannot download from that source. When a source still downloads through one backend but another backend fails, the event is a `warn`: the source has lost its fallback. The unit fails whenever `ok` is false. A backend that `KNOWN_UNSUPPORTED` in `apps/server/src/canary.ts` lists for a source, such as Cobalt for SoundCloud, still runs its checks, and its failures log a warning with a `knownUnsupported` reason, but they leave `ok` true.
 
+Each check gets a second try at once, so one refused request does not fail the unit. A result records `attempts`, and `firstFailure` keeps the reason of a first try that the retry hid. A known-unsupported pair gets one try.
+
+When Cobalt fails with `Cobalt sent an empty stream.` on every YouTube fixture, test a fresh container before you change the image. On 2026-12-10, the running container returned a 200 tunnel with no bytes, while a new container from the same image, with the same settings, sent the whole file. Restart `orbis-cobalt-trial` with `docker compose ... restart cobalt` (see [the Cobalt trial](../../docs/ops/cobalt-trial.md)), then run the canary once.
+
 ## Send events to SigNoz
 
 SigNoz runs on Vanta and accepts OTLP/HTTP logs at `127.0.0.1:4318`. Every event has `service.name=orbis` and an `orbis.component` resource attribute: `node`, `canary`, or `group`.

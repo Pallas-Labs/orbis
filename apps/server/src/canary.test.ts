@@ -33,6 +33,15 @@ const decodeOtlpBody = Schema.decodeUnknownSync(OtlpBody);
 
 const LastRun = Schema.Struct({
   ok: Schema.Boolean,
+  results: Schema.Array(
+    Schema.Struct({
+      attempts: Schema.Number,
+      backend: Schema.String,
+      firstFailure: Schema.NullOr(Schema.String),
+      fixture: Schema.String,
+      ok: Schema.Boolean,
+    })
+  ),
   sourcesWithoutBackend: Schema.Array(Schema.String),
 });
 const decodeLastRun = Schema.decodeUnknownSync(LastRun);
@@ -42,6 +51,8 @@ const decodeCobaltRequest = Schema.decodeUnknownSync(CobaltRequest);
 
 let directory = "";
 let cobaltRefusesYoutube = false;
+// Requests Cobalt refuses before it answers again, as YouTube did on 2026-12-10.
+let cobaltRefusalsLeft = 0;
 const bodies: (typeof OtlpBody.Type)[] = [];
 let collector: ReturnType<typeof Bun.serve> | undefined;
 let cobalt: ReturnType<typeof Bun.serve> | undefined;
@@ -108,7 +119,11 @@ shutil.copyfile(os.path.join(here, name), sys.argv[sys.argv.index('-o') + 1])
         );
       }
       const { url } = decodeCobaltRequest(await request.json());
-      if (url.includes("soundcloud") || cobaltRefusesYoutube) {
+      const refuseOnce = cobaltRefusalsLeft > 0 && url.includes("YE7VzlLtp-4");
+      if (refuseOnce) {
+        cobaltRefusalsLeft -= 1;
+      }
+      if (url.includes("soundcloud") || cobaltRefusesYoutube || refuseOnce) {
         return Response.json(
           { error: { code: "error.api.fetch.empty" }, status: "error" },
           { status: 400 }
@@ -188,10 +203,40 @@ test("a known-unsupported backend passes, a lost safety net warns, and a dead so
     value: { stringValue: "canary" },
   });
 
+  // One refusal, then success: the retry passes the check and keeps the reason.
+  cobaltRefusalsLeft = 1;
+  const flaky = await runCanary();
+  expect(flaky.exitCode).toBe(0);
+  expect(flaky.last.ok).toBe(true);
+  expect(flaky.last.results).toContainEqual({
+    attempts: 2,
+    backend: "cobalt",
+    firstFailure: expect.any(String),
+    fixture: "youtube-short",
+    ok: true,
+  });
+  // The known-unsupported pair gets no second try.
+  expect(flaky.last.results).toContainEqual(
+    expect.objectContaining({
+      attempts: 1,
+      backend: "cobalt",
+      fixture: "soundcloud-long",
+    })
+  );
+
   cobaltRefusesYoutube = true;
   const degraded = await runCanary();
   expect(degraded.exitCode).toBe(1);
   expect(degraded.last).toMatchObject({ ok: false, sourcesWithoutBackend: [] });
+  // A backend that fails both tries still fails the check.
+  expect(degraded.last.results).toContainEqual(
+    expect.objectContaining({
+      attempts: 2,
+      backend: "cobalt",
+      fixture: "youtube-short",
+      ok: false,
+    })
+  );
   expect(severity(degraded)).toBe("WARN");
   expect(degraded.canaryEvents[0]?.record.attributes).toContainEqual({
     key: "ok",
