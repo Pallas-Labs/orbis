@@ -110,8 +110,6 @@ final class AudioPlayer {
   private var isCheckingResume = false
   /// Which resume check is the newest. A seek, a pause, or a newer resume drops an older answer.
   @ObservationIgnored private var latestResumeCheck = 0
-  /// The resume check whose wait ended before it answered, so its late answer is logged.
-  @ObservationIgnored private var abandonedResumeCheck: Int?
   /// How long a resume holds the sound for `onResumeCheck`. Past it the Set plays from its own
   /// place, because a jump once the sound has started is worse than an older place (PAL-3525).
   private let resumeCheckWait: Duration
@@ -916,33 +914,46 @@ final class AudioPlayer {
     }
     let wait = resumeCheckWait
     Task { [weak self] in
-      await withTaskGroup(of: Void.self) { group in
-        group.addTask { @MainActor [weak self] in
+      await withTaskGroup(of: ResumeCheckEvent.self) { group in
+        group.addTask { .answered(await onResumeCheck(id, isCurrent)) }
+        group.addTask {
           try? await Task.sleep(for: wait)
-          guard !Task.isCancelled, let self, isCurrent() else { return }
-          self.abandonedResumeCheck = check
-          self.cancelResumeCheck()
-          logger.notice("Resume check unanswered after \(wait, privacy: .public); playing from here")
-          self.playIfReady()
+          return .waitEnded
         }
-        let target = await onResumeCheck(id, isCurrent)
-        group.cancelAll()
-        guard let self else { return }
-        guard isCurrent() else {
-          if self.abandonedResumeCheck == check {
-            self.abandonedResumeCheck = nil
-            logger.notice("Resume check answered after its wait; the answer is ignored")
+        var waitEnded = false
+        for await event in group {
+          guard let self else { return }
+          switch event {
+          case .waitEnded:
+            guard !waitEnded, isCurrent() else { continue }
+            waitEnded = true
+            self.cancelResumeCheck()
+            logger.notice("Resume check unanswered after \(wait, privacy: .public); playing from here")
+            self.playIfReady()
+          case .answered(let target):
+            group.cancelAll()
+            if waitEnded {
+              logger.notice("Resume check answered after its wait; the answer is ignored")
+              return
+            }
+            guard isCurrent() else { return }
+            self.isCheckingResume = false
+            if let target {
+              logger.info("Resume moves to \(clock(target), privacy: .public), saved on another device")
+              self.seek(to: target, origin: .internalOperation)
+            }
+            self.playIfReady()
+            return
           }
-          return
         }
-        self.isCheckingResume = false
-        if let target {
-          logger.info("Resume moves to \(clock(target), privacy: .public), saved on another device")
-          self.seek(to: target, origin: .internalOperation)
-        }
-        self.playIfReady()
       }
     }
+  }
+
+  /// What ends a resume check's wait: its answer, or the end of `resumeCheckWait`.
+  private enum ResumeCheckEvent: Sendable {
+    case answered(TimeInterval?)
+    case waitEnded
   }
 
   private func cancelResumeCheck() {
