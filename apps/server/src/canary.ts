@@ -34,7 +34,8 @@ class CanaryFailed extends taggedFailure<CanaryFailed>()("CanaryFailed", {
  * `canary/last.json` and appends `canary/history.jsonl` under ORBIS_DATA_DIR, and
  * exits 1 when a check fails so the unit shows as failed. The event is an error
  * only when a source has no working backend, which users would notice; a source
- * that lost its safety net but still downloads is a warning. A failure listed in
+ * that lost its safety net but still downloads is a warning. Each check gets a
+ * second try at once, and `firstFailure` keeps the reason a retry hid. A failure listed in
  * KNOWN_UNSUPPORTED logs a warning but fails nothing, so a new fault stands out.
  */
 
@@ -92,21 +93,27 @@ const knownUnsupported = (backend: BackendName, fixture: Fixture) =>
 const DURATION_TOLERANCE = 0.1;
 
 interface CheckResult {
+  readonly attempts: number;
   readonly backend: BackendName;
   readonly bytes: number | null;
   readonly durationSeconds: number | null;
   readonly elapsedMs: number;
+  readonly firstFailure: string | null;
   readonly fixture: string;
   readonly knownUnsupported: string | null;
   readonly ok: boolean;
   readonly reason: string | null;
 }
 
+// YouTube refuses a single request now and then (HTTP 403 on 2026-12-10, gone
+// by the next run), so a check fails only when a second try fails as well.
+const MAX_ATTEMPTS = 2;
+
 const ignoreProgress = () => {
   // The canary reads the stored result, not progress.
 };
 
-const check = Effect.fn("Canary.check")(function* check(
+const attempt = Effect.fn("Canary.attempt")(function* attempt(
   backend: BackendName,
   fixture: Fixture
 ) {
@@ -115,18 +122,14 @@ const check = Effect.fn("Canary.check")(function* check(
   const id = `${fixture.name}-${backend}`;
   const tmpPath = media.partialPath(id);
   const { signal } = new AbortController();
-  const known = knownUnsupported(backend, fixture);
-  const [elapsed, outcome] = yield* backends
+  return yield* backends
     .fetch(backend, fixture.url, tmpPath, ignoreProgress, signal)
     .pipe(
       Effect.andThen(media.storeDownloaded(id, tmpPath)),
       Effect.match({
         onFailure: (error) => ({
-          backend,
           bytes: null,
           durationSeconds: null,
-          fixture: fixture.name,
-          knownUnsupported: known,
           ok: false,
           reason: error.message,
         }),
@@ -136,23 +139,45 @@ const check = Effect.fn("Canary.check")(function* check(
             Math.abs(stored.durationSeconds - fixture.durationSeconds) <=
             fixture.durationSeconds * DURATION_TOLERANCE;
           return {
-            backend,
             bytes: stored.bytes,
             durationSeconds: seconds,
-            fixture: fixture.name,
-            knownUnsupported: known,
             ok,
             reason: ok
               ? null
               : `Stored ${seconds}s, expected ${fixture.durationSeconds}s.`,
           };
         },
-      }),
-      Effect.timed
+      })
     );
+});
+
+const check = Effect.fn("Canary.check")(function* check(
+  backend: BackendName,
+  fixture: Fixture
+) {
+  const known = knownUnsupported(backend, fixture);
+  // A known-unsupported pair fails every run, so a second try only costs time.
+  const allowed = known === null ? MAX_ATTEMPTS : 1;
+  const [elapsed, [outcome, attempts, firstFailure]] = yield* Effect.gen(
+    function* retry() {
+      let earlier: string | null = null;
+      for (let count = 1; ; count += 1) {
+        const tried = yield* attempt(backend, fixture);
+        if (tried.ok || count >= allowed) {
+          return [tried, count, earlier] as const;
+        }
+        earlier ??= tried.reason;
+      }
+    }
+  ).pipe(Effect.timed);
   const result: CheckResult = {
     ...outcome,
+    attempts,
+    backend,
     elapsedMs: Math.round(Duration.toMillis(elapsed)),
+    firstFailure,
+    fixture: fixture.name,
+    knownUnsupported: known,
   };
   yield* (result.ok ? Effect.logInfo : Effect.logWarning)("canary check").pipe(
     Effect.annotateLogs({ ...result })
