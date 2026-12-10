@@ -448,13 +448,15 @@ final class AudioPlayerTests: XCTestCase {
     let gate = ResumeCheckGate()
     let queue = "{\"queue\":{\"activeSetId\":\"a\",\"entries\":[\(Self.timingSet(id: "a", state: "ready"))]}}"
     var made: [FakeEngine] = []
+    // The check answers after 2 s, inside this wait, so the hold lasts until the answer.
     let player = AudioPlayer(
       session: OwnSession().session,
       engines: { set in
         let engine = FakeEngine(source: set.source)
         made.append(engine)
         return engine
-      })
+      },
+      resumeCheckWait: .seconds(30))
     let model = AppModel(
       client: OrbisClient(
         address: try XCTUnwrap(URL(string: "https://orbis.example.test")), token: "token",
@@ -555,5 +557,72 @@ final class AudioPlayerTests: XCTestCase {
     attachment.name = "playback-timing-native-upload.json"
     attachment.lifetime = .keepAlways
     add(attachment)
+  }
+
+  /// PAL-3525: a resume whose `GET /queue` is held 2 s plays within 0.35 s, from its own place,
+  /// and the late answer, which names a newer place, does not move the player.
+  func testAResumeWhoseQueueCheckIsSlowPlaysFromItsOwnPlace() async throws {
+    let gate = ResumeCheckGate()
+    let atPause = "{\"queue\":{\"activeSetId\":\"a\",\"entries\":[\(Self.timingSet(id: "a", state: "ready"))]}}"
+    let elsewhere = atPause.replacingOccurrences(
+      of: "\"playbackPositionSeconds\":600", with: "\"playbackPositionSeconds\":1200")
+    XCTAssertNotEqual(atPause, elsewhere)
+    var made: [FakeEngine] = []
+    let player = AudioPlayer(
+      session: OwnSession().session,
+      engines: { set in
+        let engine = FakeEngine(source: set.source)
+        made.append(engine)
+        return engine
+      })
+    let model = AppModel(
+      client: OrbisClient(
+        address: try XCTUnwrap(URL(string: "https://orbis.example.test")), token: "token",
+        session: StubProtocol.session(
+          responder: { request in
+            switch (request.httpMethod, request.url?.path()) {
+            case ("PUT", "/queue/active"): (200, atPause)
+            // Another device saved 1200 s since the pause.
+            case ("GET", "/queue"): (200, elsewhere)
+            case ("PUT", "/sets/a/position"): (200, Self.timingSet(id: "a", state: "ready"))
+            default: (404, "{}")
+            }
+          },
+          holding: { gate.hold($0) })
+      ), settings: MemoryClientSettings(), player: player)
+    defer { model.signOut() }
+    // Says when the player has the check's answer in hand: the player deals with it on the main
+    // actor straight after this returns, before the test's next turn there.
+    let (answered, answer) = AsyncStream.makeStream(of: Void.self)
+    let check = try XCTUnwrap(player.onResumeCheck)
+    player.onResumeCheck = { id, isCurrent in
+      let target = await check(id, isCurrent)
+      answer.yield()
+      return target
+    }
+
+    await model.playSet("a")
+    let engine = try XCTUnwrap(made.last)
+    engine.time = 600
+    engine.ready(duration: 5400)
+    await whenObserved { player.state == .playing }
+    player.pause()
+    engine.time = 610
+    gate.arm()
+    let plays = engine.playedAt.count
+    let commandedAt = ProcessInfo.processInfo.systemUptime
+    player.resume()
+    for await _ in gate.reached { break }
+    await whenObserved { player.state == .playing }
+    let playedAt = try XCTUnwrap(engine.playedAt.dropFirst(plays).first)
+    XCTAssertLessThan(playedAt - commandedAt, 0.35, "the resume waited on its queue check")
+    XCTAssertEqual(engine.time, 610, "the resume did not play from its own place")
+
+    // The answer lands 2 s after the command and must change nothing.
+    for await _ in answered { break }
+    XCTAssertEqual(engine.time, 610, "the late answer moved the player")
+    XCTAssertEqual(player.state, .playing)
+    XCTAssertTrue(engine.playing)
+    XCTAssertEqual(made.count, 1)
   }
 }

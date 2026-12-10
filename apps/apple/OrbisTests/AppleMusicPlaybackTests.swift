@@ -351,6 +351,8 @@ final class FakeEngine: PlaybackEngine {
   var time: TimeInterval = 0
   var length: TimeInterval = .nan
   var playing = false
+  /// The uptime of each `play()`, for a test that times how soon the sound was asked for.
+  var playedAt: [TimeInterval] = []
   var invalidated = false
   var status = PlaybackEngineStatus.unknown
   /// Orbis's session, when this engine starts out of process as MusicKit does: a start while that
@@ -378,6 +380,7 @@ final class FakeEngine: PlaybackEngine {
 
   func play() {
     playing = true
+    playedAt.append(ProcessInfo.processInfo.systemUptime)
     #if !os(macOS)
       if interrupts?.isActive == true {
         NotificationCenter.default.post(

@@ -120,6 +120,122 @@ final class QueueTests: XCTestCase {
     XCTAssertEqual(queue(model)?.entries.map(\.id), ["a"])
   }
 
+  // MARK: - The play does not wait on the service's answer to load (PAL-3525)
+
+  /// Returns once `condition` holds, waking each time a value it reads changes. The test's own
+  /// time limit ends a wait that never does.
+  private func whenObserved(_ condition: () -> Bool) async {
+    while !condition() {
+      await withCheckedContinuation { continuation in
+        withObservationTracking {
+          _ = condition()
+        } onChange: {
+          continuation.resume()
+        }
+      }
+    }
+  }
+
+  /// A model whose player makes `FakeEngine`s, whose Library holds Set a saved at 600 s, and whose
+  /// service holds `PUT /queue/active` for 2 s, then answers `activation`.
+  private func preloadingModel(
+    activation: @Sendable @escaping () -> (Int, String)
+  ) throws -> (AppModel, () -> [FakeEngine]) {
+    var made: [FakeEngine] = []
+    let player = AudioPlayer(
+      session: OwnSession().session,
+      engines: { set in
+        let engine = FakeEngine(source: set.source)
+        made.append(engine)
+        return engine
+      })
+    let client = OrbisClient(
+      address: try XCTUnwrap(URL(string: "https://orbis.example.test")),
+      token: "token",
+      session: StubProtocol.session(
+        responder: { request in
+          switch (request.httpMethod, request.url?.path()) {
+          case ("PUT", "/queue/active"): return activation()
+          case ("PUT", "/sets/a/position"): return (200, Self.set(id: "a", position: 900))
+          default: return (200, "{}")
+          }
+        },
+        holding: { $0.url?.path() == "/queue/active" ? 2 : 0 }))
+    let model = AppModel(client: client, settings: MemoryClientSettings(), player: player)
+    model.library = .loaded([
+      try JSONDecoder().decode(SavedSet.self, from: Data(Self.set(id: "a", position: 600).utf8))
+    ])
+    return (model, { made })
+  }
+
+  /// The service saved 900 s since the Library was read, and the answer's place wins.
+  private nonisolated static let answerAt900 =
+    (200, queueBody(active: "a", entries: [set(id: "a", position: 900)]))
+
+  /// Plays Set a and returns once its item is in the player, with `PUT /queue/active` still out.
+  private func startPlay(_ model: AppModel) async throws -> Task<Void, Never> {
+    let play = Task { await model.playSet("a") }
+    await whenObserved { model.audioPlayer.currentSetId == "a" }
+    XCTAssertNil(queue(model), "the item was installed after the service answered")
+    return play
+  }
+
+  /// The item becomes ready while the service is out: it waits at the Library's place, quiet,
+  /// even through a press of Play, then moves to the answer's place and sounds.
+  func testAFirstPlayLoadsItsItemWhileTheServiceAnswers() async throws {
+    let (model, made) = try preloadingModel { Self.answerAt900 }
+    defer { model.signOut() }
+    let player = model.audioPlayer
+    let play = try await startPlay(model)
+    let engine = try XCTUnwrap(made().last)
+    engine.ready(duration: 5400)
+    XCTAssertEqual(engine.time, 600)
+    model.togglePlayback()
+    XCTAssertFalse(engine.playing, "the Set sounded before the service accepted the play")
+    XCTAssertEqual(player.state, .paused)
+
+    await play.value
+    XCTAssertEqual(queue(model)?.activeSetId, "a")
+    await whenObserved { player.state == .playing }
+    XCTAssertEqual(made().count, 1, "the answer loaded a second item")
+    XCTAssertEqual(engine.time, 900)
+    XCTAssertTrue(engine.playing)
+  }
+
+  /// The service answers before the item is ready: the answer's place waits as the item's held
+  /// seek, and the sound starts there once it is ready.
+  func testAFirstPlayWhoseItemIsReadyAfterTheAnswerStartsAtTheAnswersPlace() async throws {
+    let (model, made) = try preloadingModel { Self.answerAt900 }
+    defer { model.signOut() }
+    let player = model.audioPlayer
+    let play = try await startPlay(model)
+    await play.value
+    let engine = try XCTUnwrap(made().last)
+    XCTAssertEqual(made().count, 1, "the answer loaded a second item")
+    XCTAssertFalse(engine.playing)
+    engine.ready(duration: 5400)
+    await whenObserved { player.state == .playing }
+    XCTAssertEqual(engine.time, 900)
+    XCTAssertTrue(engine.playing)
+  }
+
+  /// A play the service refuses leaves nothing in the player to resume.
+  func testARefusedFirstPlayEmptiesThePlayer() async throws {
+    let (model, made) = try preloadingModel {
+      (400, #"{"message":"Only sets with audio can be added to the queue."}"#)
+    }
+    defer { model.signOut() }
+    let play = try await startPlay(model)
+    let engine = try XCTUnwrap(made().last)
+    engine.ready(duration: 5400)
+    await play.value
+    XCTAssertNil(model.audioPlayer.currentSetId)
+    XCTAssertEqual(model.audioPlayer.state, .idle)
+    XCTAssertFalse(engine.playing)
+    XCTAssertTrue(engine.invalidated)
+    XCTAssertNotNil(model.setFailure)
+  }
+
   func testPlayNextIsSentAsAnInsertAfterTheActiveSet() async throws {
     let model = try model { request in
       if request.url?.path() == "/queue/entries" {
