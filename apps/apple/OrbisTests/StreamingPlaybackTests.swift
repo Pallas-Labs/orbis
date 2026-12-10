@@ -367,4 +367,92 @@ final class StreamingPlaybackTests: XCTestCase {
     XCTAssertEqual(player.state, .playing)
     XCTAssertEqual(finishes, 0, "Recovery must keep the current Listen open")
   }
+
+  /// The moments of one start, each stamped the first time AVPlayer reports it. KVO and the
+  /// time observer can call from any thread, so the stamps sit behind a lock.
+  private final class StartStamps: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stamps: [String: TimeInterval] = [:]
+    let moving: XCTestExpectation
+
+    init(moving: XCTestExpectation) { self.moving = moving }
+
+    func mark(_ name: String, at uptime: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+      let first = lock.withLock {
+        guard stamps[name] == nil else { return false }
+        stamps[name] = uptime
+        return true
+      }
+      if first, name == "moving" { moving.fulfill() }
+    }
+
+    func value(_ name: String) -> TimeInterval? { lock.withLock { stamps[name] } }
+  }
+
+  /// Plays the Set from 0 and answers, in seconds after `play()`, when the item was ready, when
+  /// the player said "playing", and when the media time began to move. The time observer runs
+  /// every 10 ms while time moves; its first time past 0.02 s, less that media time, is when
+  /// the sound began.
+  private func timedStart(_ player: AudioPlayer, fixture: Fixture) async throws -> [String: Double]
+  {
+    let stamps = StartStamps(moving: expectation(description: "The media time must move"))
+    player.onStartedPlaying = { _, _ in stamps.mark("playing") }
+    let requested = ProcessInfo.processInfo.systemUptime
+    player.play(set: fixture.set, baseURL: fixture.streamAddress, token: fixture.client.token)
+    let engine = try XCTUnwrap(player.player)
+    engine.volume = 0
+    let item = try XCTUnwrap(engine.currentItem)
+    let status = item.observe(\.status, options: [.initial, .new]) { @Sendable item, _ in
+      if item.status == .readyToPlay { stamps.mark("ready") }
+    }
+    let ticks = engine.addPeriodicTimeObserver(
+      forInterval: CMTime(value: 1, timescale: 100), queue: .main
+    ) { @Sendable time in
+      let media = time.seconds
+      if media.isFinite, media > 0.02 {
+        stamps.mark("moving", at: ProcessInfo.processInfo.systemUptime - media)
+      }
+    }
+    defer {
+      status.invalidate()
+      engine.removeTimeObserver(ticks)
+      player.onStartedPlaying = nil
+    }
+    await fulfillment(of: [stamps.moving], timeout: 30)
+    let since = { (name: String) -> Double in stamps.value(name).map { $0 - requested } ?? -1 }
+    return [
+      "readySeconds": since("ready"), "playingSeconds": since("playing"),
+      "mediaMovingSeconds": since("moving"),
+    ]
+  }
+
+  /// PAL-3526: the sound starts as soon as the item can play, rather than after AVPlayer has
+  /// judged the stream's rate. Ten starts of the 600 s Ogg Set over the lane's paced stream; the
+  /// middle time from `play()` to the media time moving is at most 0.3 s.
+  func testTenOggStartsMoveTheMediaTimeWithinAThirdOfASecond() async throws {
+    let fixture = try await fixture()
+    let player = AudioPlayer()
+    var starts: [[String: Double]] = []
+    defer { player.stop() }
+    for _ in 0..<10 {
+      starts.append(try await timedStart(player, fixture: fixture))
+      player.stop()
+    }
+    let moving = starts.compactMap { $0["mediaMovingSeconds"] }.sorted()
+    let median = (moving[4] + moving[5]) / 2
+    let summary: [String: Any] = [
+      "starts": starts, "mediaMovingSeconds": starts.compactMap { $0["mediaMovingSeconds"] },
+      "medianMediaMovingSeconds": median,
+    ]
+    let data = try JSONSerialization.data(
+      withJSONObject: summary, options: [.prettyPrinted, .sortedKeys])
+    let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.json")
+    attachment.name = "ogg-start-to-moving-seconds"
+    attachment.lifetime = .keepAlways
+    add(attachment)
+    print("PAL-3526 starts: \(String(decoding: data, as: UTF8.self))")
+    XCTAssertEqual(moving.count, 10)
+    XCTAssertLessThanOrEqual(
+      median, 0.3, "Half the starts must move the media time within 0.3 s of play()")
+  }
 }
