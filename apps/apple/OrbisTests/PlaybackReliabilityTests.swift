@@ -478,6 +478,11 @@ final class PlaybackReliabilityTests: XCTestCase {
     return seconds
   }
 
+  /// A player that waits for a resume's position check as long as it takes. These tests prove what
+  /// the answer does, and a slow read on a busy Mac must not turn them into tests of the 0.3 s
+  /// wait, which `AudioPlayerTests` covers.
+  private static func patientPlayer() -> AudioPlayer { AudioPlayer(resumeCheckWait: .seconds(30)) }
+
   /// Plays the fixture's Set through the model, silent.
   private func start(_ model: AppModel, _ fixture: Fixture) async throws {
     await model.playSet(fixture.set.id)
@@ -517,7 +522,7 @@ final class PlaybackReliabilityTests: XCTestCase {
   /// saved since the pause, and this device's next report keeps that place.
   func testAResumeFollowsAPlaceAnotherDeviceSavedLater() async throws {
     let fixture = try await fixture()
-    let model = AppModel(client: fixture.client, settings: MemoryClientSettings())
+    let model = AppModel(client: fixture.client, settings: MemoryClientSettings(), player: Self.patientPlayer())
     defer { model.signOut() }
     let otherDevice = OrbisClient(address: fixture.client.address, token: fixture.client.token)
     try await start(model, fixture)
@@ -618,7 +623,7 @@ final class PlaybackReliabilityTests: XCTestCase {
     let client = OrbisClient(
       address: fixture.client.address, token: fixture.client.token,
       session: Self.sessionLosingPositionAnswers(answers))
-    let model = AppModel(client: client, settings: MemoryClientSettings())
+    let model = AppModel(client: client, settings: MemoryClientSettings(), player: Self.patientPlayer())
     defer { model.signOut() }
     let otherDevice = OrbisClient(address: fixture.client.address, token: fixture.client.token)
     try await start(model, fixture)
@@ -668,7 +673,7 @@ final class PlaybackReliabilityTests: XCTestCase {
     let client = OrbisClient(
       address: fixture.client.address, token: fixture.client.token,
       session: Self.sessionHoldingTheFirstQueueRead(gate))
-    let model = AppModel(client: client, settings: MemoryClientSettings())
+    let model = AppModel(client: client, settings: MemoryClientSettings(), player: Self.patientPlayer())
     defer {
       gate.release()
       model.signOut()

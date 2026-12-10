@@ -1229,6 +1229,7 @@ final class AppModel {
     recordPendingActivation(.superseded)
     playGeneration += 1
     pendingActivation = nil
+    audioPlayer.discardPrepared()
     guard let id = audioPlayer.currentSetId, let client else { return }
     startReportingPosition(id)
     let generation = playGeneration
@@ -1302,9 +1303,12 @@ final class AppModel {
       setId: id, wantsSound: true, startAt: startAt,
       requestedAt: ProcessInfo.processInfo.systemUptime)
     recordPendingActivation(.began)
+    let prepared = prepare(id, startAt: startAt, from: client)
     defer {
       if generation == playGeneration {
         pendingActivation = nil
+        // A Set the service did not accept leaves the player, so nothing can resume it.
+        audioPlayer.discardPrepared()
         if positionReporter == nil, let id = audioPlayer.currentSetId { startReportingPosition(id) }
       }
     }
@@ -1320,14 +1324,41 @@ final class AppModel {
     let requestedAt = pendingActivation?.requestedAt
     pendingActivation = nil
     savedPosition = (playing.id, playing.playbackPositionSeconds)
-    audioPlayer.play(
-      set: playing, baseURL: client.address, token: client.token,
-      startAt: requestedStart
-        ?? AudioPlayer.startPosition(
-          playing.resumePosition, duration: playing.durationSeconds.map(TimeInterval.init)),
-      autoplay: wantsSound, requestedAt: requestedAt)
+    let start =
+      requestedStart
+      ?? AudioPlayer.startPosition(
+        playing.resumePosition, duration: playing.durationSeconds.map(TimeInterval.init))
+    let adopted = prepared.map {
+      audioPlayer.adoptPrepared(
+        $0, set: playing, startAt: start, autoplay: wantsSound, requestedAt: requestedAt)
+    }
+    if adopted != true {
+      audioPlayer.play(
+        set: playing, baseURL: client.address, token: client.token, startAt: start,
+        autoplay: wantsSound, requestedAt: requestedAt)
+    }
     attachTracklist(to: playing)
     startReportingPosition(id)
+  }
+
+  /// Installs the Set's item from the copy this device holds, quiet, so its audio loads while
+  /// `PUT /queue/active` is out; the answer then names the place and allows the sound. Only a Set
+  /// with Retained Audio: loading an Apple Music Set replaces the system player's queue. Any
+  /// other play empties the player of an item no play took, so the one quiet item in the player
+  /// is always the pending play's. Answers the item's generation, or nil when nothing was
+  /// installed.
+  private func prepare(_ id: String, startAt: TimeInterval?, from client: OrbisClient) -> Int? {
+    guard let set = savedSet(id) ?? visitedSets[id], set.source != .appleMusic,
+      set.downloadState == "ready"
+    else {
+      audioPlayer.discardPrepared()
+      return nil
+    }
+    return audioPlayer.prepare(
+      set: set, baseURL: client.address, token: client.token,
+      startAt: startAt
+        ?? AudioPlayer.startPosition(
+          set.resumePosition, duration: set.durationSeconds.map(TimeInterval.init)))
   }
 
   /// Whether a Set has a place to start over from: a saved position, or a place in the player.
@@ -1354,7 +1385,10 @@ final class AppModel {
   private func play(_ id: String, from seconds: TimeInterval) async {
     let inPlayer =
       switch audioPlayer.state {
-      case .loading, .playing, .paused, .interrupted: audioPlayer.currentSetId == id
+      // A Set whose play is still out may be in the player, quiet, but only the service's answer
+      // may start it, so it goes the way of Play too.
+      case .loading, .playing, .paused, .interrupted:
+        audioPlayer.currentSetId == id && pendingActivation?.setId != id
       // A failed item cannot resume, so a Set that failed in the player starts again too.
       case .idle, .failed: false
       }
@@ -1582,6 +1616,7 @@ final class AppModel {
     stopReportingPosition()
     pendingActivation = nil
     audioPlayer.pause(origin: .internalOperation)
+    audioPlayer.discardPrepared()
     pendingActivation = PendingActivation(
       setId: nil, wantsSound: true, requestedAt: ProcessInfo.processInfo.systemUptime)
     recordPendingActivation(.began)

@@ -43,9 +43,10 @@ final class AudioPlayer {
   /// Asked before a paused or interrupted Set plays again, with the Set's id and a test that
   /// answers whether the player still waits for this check. Answers a place to move to first,
   /// when another device saved a newer one, or nil to play from where the player stands. The
-  /// sound and the position the reporter reads both wait for the answer. A pause, a seek, or
-  /// another Set drops the check, and the player then ignores its answer, so the answer must
-  /// change nothing unless the test still passes.
+  /// sound and the position the reporter reads both wait for the answer, for at most
+  /// `resumeCheckWait`. A pause, a seek, another Set, or the end of that wait drops the check,
+  /// and the player then ignores its answer, so the answer must change nothing unless the test
+  /// still passes.
   @ObservationIgnored var onResumeCheck: (@MainActor (String, @escaping @MainActor () -> Bool) async -> TimeInterval?)?
 
   /// Changed only by `send(_:)`, from `PlaybackStateMachine`'s answer.
@@ -109,6 +110,11 @@ final class AudioPlayer {
   private var isCheckingResume = false
   /// Which resume check is the newest. A seek, a pause, or a newer resume drops an older answer.
   @ObservationIgnored private var latestResumeCheck = 0
+  /// How long a resume holds the sound for `onResumeCheck`. Past it the Set plays from its own
+  /// place, because a jump once the sound has started is worse than an older place (PAL-3525).
+  private let resumeCheckWait: Duration
+  /// The generation of a Set installed by `prepare`, while its play waits for the service.
+  @ObservationIgnored private var preparedGeneration: Int?
   private var sessionReady = false
   private var itemNeedsReload = false
 
@@ -217,10 +223,12 @@ final class AudioPlayer {
 
   init(
     session: Session = .system,
-    engines: @escaping @MainActor (SavedSet) -> any PlaybackEngine = AudioPlayer.engine(for:)
+    engines: @escaping @MainActor (SavedSet) -> any PlaybackEngine = AudioPlayer.engine(for:),
+    resumeCheckWait: Duration = .milliseconds(300)
   ) {
     self.session = session
     makeEngine = engines
+    self.resumeCheckWait = resumeCheckWait
     answerRemoteCommands()
   }
 
@@ -538,6 +546,60 @@ final class AudioPlayer {
       requestedAt: requestedAt)
   }
 
+  /// Installs a Set's item quietly, so its audio loads while the play that asked for it waits
+  /// for the service. Nothing sounds until `adoptPrepared` takes the item; `discardPrepared`
+  /// empties the player of one that no play took. Answers the item's generation.
+  func prepare(set: SavedSet, baseURL: URL, token: String, startAt: TimeInterval) -> Int {
+    play(set: set, baseURL: baseURL, token: token, startAt: startAt, autoplay: false)
+    preparedGeneration = playbackGeneration
+    return playbackGeneration
+  }
+
+  /// Plays the item `prepare` installed under `generation`, from the place the service answered
+  /// with the Set's facts. Answers false, and changes nothing, when the player has moved on or
+  /// the item failed: the caller then plays the Set afresh.
+  func adoptPrepared(
+    _ generation: Int, set: SavedSet, startAt: TimeInterval, autoplay: Bool,
+    requestedAt: TimeInterval?
+  ) -> Bool {
+    guard preparedGeneration == generation, playbackGeneration == generation,
+      currentSetId == set.id, state == .paused, !itemNeedsReload, let engine,
+      engine.status != .failed, let prepared = source
+    else { return false }
+    preparedGeneration = nil
+    source = Source(set: set, baseURL: prepared.baseURL, token: prepared.token)
+    retriedFailure = false
+    reloadedStall = false
+    serviceDuration = set.durationSeconds.flatMap { $0 > 0 ? TimeInterval($0) : nil }
+    durationChanged(engine.status == .ready ? engine.duration : .nan)
+    let target = boundedPosition(startAt)
+    elapsed = target
+    if engine.status == .ready {
+      // The item applied its held seek at ready, so the answer's place moves it now, even to 0.
+      pendingSeek = nil
+      if isSeeking || abs(engine.currentTime - target) > 0.25 { move(to: target) }
+    } else {
+      pendingSeek = target > 0 ? target : nil
+    }
+    let span = "from \(clock(target)) of \(clock(duration))"
+    logger.info("Play prepared \(set.id, privacy: .private(mask: .hash)) \(span, privacy: .public)")
+    guard autoplay else {
+      publishNowPlaying(isPlaying: false)
+      return true
+    }
+    soundRequestedAt = ProcessInfo.processInfo.systemUptime
+    awaitingSound = (requestedAt ?? ProcessInfo.processInfo.systemUptime, nil)
+    perform(send(.play))
+    return true
+  }
+
+  /// Empties the player of an item `prepare` installed that no play took, so a Set the service
+  /// never accepted cannot be resumed.
+  func discardPrepared() {
+    guard let preparedGeneration, preparedGeneration == playbackGeneration else { return }
+    stop()
+  }
+
   private func load(
     set: SavedSet, baseURL: URL, token: String, startAt: TimeInterval, autoplay: Bool,
     requestedAt: TimeInterval? = nil
@@ -838,7 +900,9 @@ final class AudioPlayer {
   }
 
   /// Holds the sound while `onResumeCheck` answers, then moves to the place it names, if any, and
-  /// plays. A pause, a seek, or another Set in the meantime drops the answer.
+  /// plays. A pause, a seek, or another Set in the meantime drops the answer. An answer slower
+  /// than `resumeCheckWait` is dropped too: the Set plays from its own place, and the late answer
+  /// is only logged.
   private func checkResumePosition(of id: String) {
     guard let onResumeCheck else { return }
     latestResumeCheck += 1
@@ -848,16 +912,48 @@ final class AudioPlayer {
     let isCurrent: @MainActor () -> Bool = { [weak self] in
       self?.playbackGeneration == generation && self?.latestResumeCheck == check
     }
+    let wait = resumeCheckWait
     Task { [weak self] in
-      let target = await onResumeCheck(id, isCurrent)
-      guard let self, isCurrent() else { return }
-      self.isCheckingResume = false
-      if let target {
-        logger.info("Resume moves to \(clock(target), privacy: .public), saved on another device")
-        self.seek(to: target, origin: .internalOperation)
+      await withTaskGroup(of: ResumeCheckEvent.self) { group in
+        group.addTask { .answered(await onResumeCheck(id, isCurrent)) }
+        group.addTask {
+          try? await Task.sleep(for: wait)
+          return .waitEnded
+        }
+        var waitEnded = false
+        for await event in group {
+          guard let self else { return }
+          switch event {
+          case .waitEnded:
+            guard !waitEnded, isCurrent() else { continue }
+            waitEnded = true
+            self.cancelResumeCheck()
+            logger.notice("Resume check unanswered after \(wait, privacy: .public); playing from here")
+            self.playIfReady()
+          case .answered(let target):
+            group.cancelAll()
+            if waitEnded {
+              logger.notice("Resume check answered after its wait; the answer is ignored")
+              return
+            }
+            guard isCurrent() else { return }
+            self.isCheckingResume = false
+            if let target {
+              logger.info("Resume moves to \(clock(target), privacy: .public), saved on another device")
+              self.seek(to: target, origin: .internalOperation)
+            }
+            self.playIfReady()
+            return
+          }
+        }
       }
-      self.playIfReady()
     }
+  }
+
+  /// What ends a resume check's wait: its answer, or the end of `resumeCheckWait`.
+  private enum ResumeCheckEvent: Sendable {
+    case answered(TimeInterval?)
+    case waitEnded
   }
 
   private func cancelResumeCheck() {
@@ -958,6 +1054,7 @@ final class AudioPlayer {
     if engine != nil { record(.command(.init(kind: .stop, origin: .internalOperation))) }
     // Anything the player in hand still has queued belongs to a playback that is over.
     playbackGeneration += 1
+    preparedGeneration = nil
     artworkFetch?.cancel()
     artworkFetch = nil
     stallWatchdog?.cancel()
