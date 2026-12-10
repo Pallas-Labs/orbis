@@ -66,7 +66,7 @@ final class AudioPlayerTests: XCTestCase {
   /// An address in a block no host answers, so the item waits and never sounds.
   private var silentAddress: URL { get throws { try XCTUnwrap(URL(string: "http://10.255.255.1:9")) } }
 
-  private func set(id: String = "1") -> SavedSet {
+  private func set(id: String = "1", durationSeconds: Int? = nil) -> SavedSet {
     SavedSet(
       id: id,
       url: "https://www.youtube.com/watch?v=abcdefghijk",
@@ -78,7 +78,7 @@ final class AudioPlayerTests: XCTestCase {
       creator: nil,
       artworkUrl: nil,
       artworkLargeUrl: nil,
-      durationSeconds: nil,
+      durationSeconds: durationSeconds,
       metadataState: "enriched",
       downloadState: "ready",
       playlistIds: [],
@@ -307,4 +307,72 @@ final class AudioPlayerTests: XCTestCase {
       player.stop()
     }
   #endif
+
+  // MARK: - The Set's length
+
+  /// A player whose engine is a `FakeEngine` that reports the length a test gives it.
+  private func playerWithEngine(serviceLength: Int?) throws -> (AudioPlayer, FakeEngine) {
+    var made: FakeEngine?
+    let player = AudioPlayer(
+      session: OwnSession().session,
+      engines: { set in
+        let engine = FakeEngine(source: set.source)
+        made = engine
+        return engine
+      })
+    player.play(
+      set: set(durationSeconds: serviceLength), baseURL: try silentAddress, token: "token",
+      autoplay: false)
+    return (player, try XCTUnwrap(made))
+  }
+
+  /// AVFoundation estimated 094dc0ed's Ogg Opus length at 127,984.5 s; ffprobe and the service
+  /// measured 3,644 s. The bar must use the service's length.
+  func testTheServiceLengthWinsOverAnOverstatedItemLength() throws {
+    let (player, engine) = try playerWithEngine(serviceLength: 3644)
+    defer { player.stop() }
+    engine.ready(duration: 127_984.5)
+    XCTAssertEqual(try XCTUnwrap(player.duration), 3644, accuracy: 1)
+    engine.length = 130_000
+    engine.send(.durationChanged)
+    XCTAssertEqual(try XCTUnwrap(player.duration), 3644, accuracy: 1)
+  }
+
+  /// AVFoundation estimated d3ee83f6 at 7,014 s against the service's 7,173 s, which left the last
+  /// 159 s out of reach of the bar.
+  func testTheServiceLengthWinsOverAnUnderstatedItemLength() throws {
+    let (player, engine) = try playerWithEngine(serviceLength: 7173)
+    defer { player.stop() }
+    engine.ready(duration: 7014)
+    XCTAssertEqual(try XCTUnwrap(player.duration), 7173, accuracy: 1)
+  }
+
+  /// A Set the service has no length for takes the item's.
+  func testTheItemLengthIsUsedWhenTheServiceHasNone() throws {
+    let (player, engine) = try playerWithEngine(serviceLength: nil)
+    defer { player.stop() }
+    engine.ready(duration: 3644.2)
+    XCTAssertEqual(try XCTUnwrap(player.duration), 3644.2, accuracy: 0.01)
+  }
+
+  /// On 2026-12-09 a drag on 094dc0ed sought to 44,731 s in a 3,644 s file, and the item ended.
+  func testASeekPastTheEndStopsAtTheServiceLength() throws {
+    let (player, engine) = try playerWithEngine(serviceLength: 3644)
+    defer { player.stop() }
+    engine.ready(duration: 127_984.5)
+    player.seek(to: 50_000)
+
+    XCTAssertLessThanOrEqual(engine.time, 3644)
+    XCTAssertLessThanOrEqual(player.elapsed, 3644)
+    let decoder = JSONDecoder()
+    decoder.dateDecodingStrategy = .iso8601
+    let report = try decoder.decode(
+      PlaybackDiagnostics.Report.self, from: Data(player.playbackReport().utf8))
+    let result = try XCTUnwrap(
+      report.entries.compactMap { entry -> PlaybackDiagnostics.SeekEvent? in
+        guard case .seekResult(let result) = entry.event else { return nil }
+        return result
+      }.last)
+    XCTAssertLessThanOrEqual(try XCTUnwrap(result.target.value), 3644)
+  }
 }

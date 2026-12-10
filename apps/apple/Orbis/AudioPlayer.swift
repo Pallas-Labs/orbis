@@ -958,10 +958,19 @@ final class AudioPlayer {
     }
   }
 
-  /// The item's own length when it has a usable one, else the service's. A change of more than a
-  /// second is logged, because a mismatch is the sign of a stream whose timing is estimated.
+  /// The service's length when it has one, else the item's. AVFoundation estimates an Ogg Opus
+  /// length from its bytes, and on Parth's iPhone that estimate was 35 times the real length, so
+  /// a small drag on the bar jumped hours past the end. The service measured the retained file.
+  /// A reported length more than a second from the service's is logged, as the sign of a stream
+  /// whose timing is estimated.
   private func durationChanged(_ reported: Double) {
-    let next = reported.isFinite && reported > 0 ? reported : serviceDuration
+    let usable = reported.isFinite && reported > 0 ? reported : nil
+    if let usable, let serviceDuration, abs(usable - serviceDuration) > 1 {
+      logger.notice(
+        "Item length \(clock(usable), privacy: .public) differs from the service's \(clock(serviceDuration), privacy: .public); using the service's"
+      )
+    }
+    let next = serviceDuration ?? usable
     guard next != duration else { return }
     if let next, let duration, abs(next - duration) > 1 {
       logger.notice(
