@@ -205,7 +205,9 @@ private struct PlaybackProgress: View {
         }
       )
       .background { cueMarks }
-      .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
+      .onGeometryChange(for: CGFloat.self) {
+        $0.size.width
+      } action: {
         trackWidth = max($0 - 2 * Self.thumbInset, 0)
       }
       .sensoryFeedback(.impact(weight: .light), trigger: snappedCue) { _, cue in cue != nil }
