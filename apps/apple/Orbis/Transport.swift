@@ -153,9 +153,9 @@ private struct PlaybackProgress: View {
   /// The width the thumb's centre travels, for the snap distance and the Cue marks.
   @State private var trackWidth: CGFloat = 0
 
-  /// How far the thumb's centre sits in from each end of the bar, measured on the iPhone 17 Pro
-  /// simulator, where the native tick marks sat at the same place.
-  private static let thumbInset: CGFloat = 14
+  /// How far the thumb's centre sits in from each end of the bar: half the thumb's width, measured
+  /// against the native tick marks on the iPhone 17 Pro simulator.
+  private static let thumbInset: CGFloat = 19
 
   private var length: TimeInterval { duration ?? 0 }
 
