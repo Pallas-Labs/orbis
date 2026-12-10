@@ -1,4 +1,5 @@
 import OrbisDesign
+import OrbisKit
 import SwiftUI
 
 /// The controls for the Set in the player: the seek bar, the clock, the skips, and Play.
@@ -147,12 +148,34 @@ private struct PlaybackProgress: View {
   let identifierPrefix: String
   let cueStarts: [TimeInterval]
 
-  /// Where the person has dragged to but not let go of. Nil is following the player.
+  /// Where the person's finger is on the bar while they drag. Nil is following the player.
   @State private var scrubPosition: TimeInterval?
+  /// The width the thumb's centre travels, for the snap distance and the Cue marks.
+  @State private var trackWidth: CGFloat = 0
 
+  /// How far the thumb's centre sits in from each end of the bar, measured on iOS 26.
+  private static let thumbInset: CGFloat = 12
+
+  private var length: TimeInterval { duration ?? 0 }
+
+  /// The Cues that draw a mark: the start and the end of the bar are not marks.
+  private var marks: [TimeInterval] { cueStarts.filter { $0 > 0 && $0 < length } }
+
+  /// The Cue the drag is near enough to land on. Nil away from every Cue, and when no drag is on.
+  private var snappedCue: TimeInterval? {
+    scrubPosition.flatMap {
+      ScrubSnap.cue(near: $0, cueStarts: cueStarts, length: length, trackWidth: trackWidth)
+    }
+  }
+
+  /// The bar's value: the drag, on its Cue when it is near one, or else the player's time. The
+  /// setter keeps the finger's own point, so a drag past a Cue goes past it.
   private var position: Binding<TimeInterval> {
     Binding(
-      get: { scrubPosition ?? (isCurrent ? player.elapsed : savedPosition) },
+      get: {
+        if let scrubPosition { return snappedCue ?? scrubPosition }
+        return isCurrent ? player.elapsed : savedPosition
+      },
       set: {
         scrubPosition = $0
         player.scrubMoved()
@@ -162,29 +185,30 @@ private struct PlaybackProgress: View {
 
   var body: some View {
     let shown = position.wrappedValue
-    let length = duration ?? 0
     VStack(spacing: 4) {
+      // No `SliderTick`s: with them the bar takes only a tick's value, and a 20-minute gap
+      // between two Cues cannot be reached (PAL-3541). The marks are drawn under it instead.
       Slider(
         value: position,
         in: 0...max(length, 1),
         label: { Text("Position") },
-        ticks: {
-          SliderTickContentForEach(cueStarts.filter { $0 > 0 && $0 < length }, id: \.self) {
-            SliderTick($0)
-          }
-        },
         onEditingChanged: { editing in
           if editing {
             player.scrubBegan()
           } else {
             player.scrubEnded()
           }
-          if !editing, let position = scrubPosition {
-            player.seek(to: position)
-            scrubPosition = nil
+          if !editing, let scrubPosition {
+            player.seek(to: snappedCue ?? scrubPosition)
+            self.scrubPosition = nil
           }
         }
       )
+      .background { cueMarks }
+      .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
+        trackWidth = max($0 - 2 * Self.thumbInset, 0)
+      }
+      .sensoryFeedback(.impact(weight: .light), trigger: snappedCue) { _, cue in cue != nil }
       // The label is for VoiceOver; a Mac draws it beside the bar, which neither player wants.
       .labelsHidden()
       .disabled(!isCurrent || duration == nil)
@@ -220,6 +244,20 @@ private struct PlaybackProgress: View {
       .foregroundStyle(.secondary)
       .accessibilityHidden(true)
     }
+  }
+
+  /// A short mark across the track at each Cue's start, where the thumb's centre sits on it.
+  private var cueMarks: some View {
+    Canvas { context, size in
+      guard length > 0 else { return }
+      let travel = size.width - 2 * Self.thumbInset
+      for cue in marks {
+        let x = Self.thumbInset + travel * cue / length
+        let mark = CGRect(x: x - 1, y: size.height / 2 - 5, width: 2, height: 10)
+        context.fill(Path(roundedRect: mark, cornerRadius: 1), with: .style(.secondary))
+      }
+    }
+    .accessibilityHidden(true)
   }
 }
 
