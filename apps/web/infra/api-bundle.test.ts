@@ -56,7 +56,9 @@ test("the deployed API splits the Group from the Worker entry and starts in work
     [
       ...(
         modules.find((module) => module.path === name)?.contents ?? ""
-      ).matchAll(/import(?:\{[^}]*\}|\*as \w+|\w+)from"\.\/(?<file>[^"]+)"/gu),
+      ).matchAll(
+        /import(?:(?:\{[^}]*\}|\*as \w+|\w+)from)?"\.\/(?<file>[^"]+)"/gu
+      ),
     ].flatMap((match) => match.groups?.file ?? []);
   /** The modules a module loads before it runs: itself and its static imports. */
   const loads = (name: string, seen = new Set<string>()): Set<string> => {
@@ -72,7 +74,7 @@ test("the deployed API splits the Group from the Worker entry and starts in work
     modules
       .filter((module) => names.has(module.path))
       .reduce((total, module) => total + module.contents.length, 0);
-  // The forwarding Worker parses this much on a cold start; it was 2 MB.
+  // The forwarding Worker evaluates this much on a cold start; it was 2 MB.
   expect(bytes(loads("index.js"))).toBeLessThan(8 * 1024);
   for (const module of modules) {
     expect(module.contents).not.toMatch(/bun:sqlite|node:fs|yt-dlp|cobalt/u);
