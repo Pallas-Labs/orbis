@@ -153,8 +153,9 @@ private struct PlaybackProgress: View {
   /// The width the thumb's centre travels, for the snap distance and the Cue marks.
   @State private var trackWidth: CGFloat = 0
 
-  /// How far the thumb's centre sits in from each end of the bar, measured on iOS 26.
-  private static let thumbInset: CGFloat = 12
+  /// How far the thumb's centre sits in from each end of the bar, measured on the iPhone 17 Pro
+  /// simulator, where the native tick marks sat at the same place.
+  private static let thumbInset: CGFloat = 14
 
   private var length: TimeInterval { duration ?? 0 }
 
@@ -248,15 +249,16 @@ private struct PlaybackProgress: View {
     }
   }
 
-  /// A short mark across the track at each Cue's start, where the thumb's centre sits on it.
+  /// A dot under the track at each Cue's start, where the thumb's centre sits on it, as the
+  /// native tick marks drew them.
   private var cueMarks: some View {
     Canvas { context, size in
       guard length > 0 else { return }
       let travel = size.width - 2 * Self.thumbInset
       for cue in marks {
         let x = Self.thumbInset + travel * cue / length
-        let mark = CGRect(x: x - 1, y: size.height / 2 - 5, width: 2, height: 10)
-        context.fill(Path(roundedRect: mark, cornerRadius: 1), with: .style(.secondary))
+        let dot = CGRect(x: x - 1.5, y: size.height / 2 + 7.5, width: 3, height: 3)
+        context.fill(Path(ellipseIn: dot), with: .style(.secondary))
       }
     }
     .accessibilityHidden(true)
