@@ -414,7 +414,11 @@ final class AudioPlayerTests: XCTestCase {
   private func whenObserved(_ condition: () -> Bool) async {
     while !condition() {
       await withCheckedContinuation { continuation in
-        withObservationTracking { _ = condition() } onChange: { continuation.resume() }
+        withObservationTracking {
+          _ = condition()
+        } onChange: {
+          continuation.resume()
+        }
       }
     }
   }
