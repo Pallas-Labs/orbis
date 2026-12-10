@@ -529,7 +529,9 @@ final class AudioPlayerTests: XCTestCase {
     model.downloadControlShowed(.queued, for: "b")
     await model.downloadAudio("b")
 
-    let kept = try entries(player)
+    // The relay takes at most 32 entries a batch, the sender's own limit, so the kept upload is
+    // the run's last 32, which must still hold every timing entry.
+    let kept = Array(try entries(player).suffix(32))
     let kinds = Set(
       kept.compactMap { entry -> String? in
         switch entry.event {
