@@ -150,6 +150,18 @@ final class AudioPlayer {
   @ObservationIgnored private let diagnostics = PlaybackDiagnostics()
   @ObservationIgnored private var lastDiagnosticSample: TimeInterval = 0
   @ObservationIgnored private var diagnosticsEpoch = 0
+  /// The guard last recorded as holding wanted sound, so each change of reason is recorded once.
+  @ObservationIgnored private var heldReason: PlaybackDiagnostics.PlayHeldEvent.Reason?
+  /// When the latest play command was made, and the media time a tick first saw playing after it.
+  /// The next tick that sees the media time past that records the sound as started.
+  @ObservationIgnored private var awaitingSound: (since: TimeInterval, baseline: TimeInterval?)?
+  /// The drag on the seek bar in progress, if any.
+  @ObservationIgnored private var scrub: Scrub?
+
+  private struct Scrub {
+    let began: TimeInterval
+    var valueChanges = 0
+  }
 
   /// Called with the Set that has just played to its natural end, so the caller can finish its
   /// Listen and start whatever the Listening Queue holds next. Nothing is called when playback
@@ -254,6 +266,42 @@ final class AudioPlayer {
 
   func recordError(_ error: any Error) {
     record(.error(.init(error)))
+  }
+
+  /// Records `reason` as what holds wanted sound, unless it is already the recorded reason.
+  func recordPlayHeld(_ reason: PlaybackDiagnostics.PlayHeldEvent.Reason) {
+    guard reason != heldReason else { return }
+    heldReason = reason
+    record(.playHeld(.init(reason: reason)))
+  }
+
+  func recordAPI(_ timing: APITiming) {
+    record(.api(.init(timing)))
+  }
+
+  func recordDownload(_ event: PlaybackDiagnostics.DownloadEvent) {
+    record(.download(event))
+  }
+
+  /// A drag on the seek bar started. A value change before it starts the drag too.
+  func scrubBegan() {
+    guard scrub == nil else { return }
+    scrub = Scrub(began: ProcessInfo.processInfo.systemUptime)
+    record(.scrub(.began))
+  }
+
+  /// The drag moved the bar's value once.
+  func scrubMoved() {
+    scrubBegan()
+    scrub?.valueChanges += 1
+  }
+
+  /// The drag ended, before its seek is sent.
+  func scrubEnded() {
+    guard let scrub else { return }
+    self.scrub = nil
+    let dragMs = (ProcessInfo.processInfo.systemUptime - scrub.began) * 1_000
+    record(.scrub(.ended(dragMs: dragMs, valueChanges: scrub.valueChanges)))
   }
 
   private func record(_ event: PlaybackDiagnostics.Event) {
@@ -477,17 +525,22 @@ final class AudioPlayer {
     #endif
   }
 
+  /// `requestedAt` is the uptime of the tap that asked for this play, when it came before the
+  /// play, so the time to the first sound counts from the tap.
   func play(
     set: SavedSet, baseURL: URL, token: String, startAt: TimeInterval = 0,
-    autoplay: Bool = true
+    autoplay: Bool = true, requestedAt: TimeInterval? = nil
   ) {
     retriedFailure = false
     reloadedStall = false
-    load(set: set, baseURL: baseURL, token: token, startAt: startAt, autoplay: autoplay)
+    load(
+      set: set, baseURL: baseURL, token: token, startAt: startAt, autoplay: autoplay,
+      requestedAt: requestedAt)
   }
 
   private func load(
-    set: SavedSet, baseURL: URL, token: String, startAt: TimeInterval, autoplay: Bool
+    set: SavedSet, baseURL: URL, token: String, startAt: TimeInterval, autoplay: Bool,
+    requestedAt: TimeInterval? = nil
   ) {
     stop()
     source = Source(set: set, baseURL: baseURL, token: token)
@@ -504,6 +557,7 @@ final class AudioPlayer {
     pendingSeek = start > 0 ? start : nil
     let effects = send(.load(autoplay: autoplay))
     soundRequestedAt = autoplay ? ProcessInfo.processInfo.systemUptime : nil
+    awaitingSound = autoplay ? (requestedAt ?? ProcessInfo.processInfo.systemUptime, nil) : nil
     let span = "from \(clock(start)) of \(clock(serviceDuration))"
     logger.info("Play \(set.id, privacy: .private(mask: .hash)) \(span, privacy: .public)")
     playbackGeneration += 1
@@ -626,11 +680,45 @@ final class AudioPlayer {
   }
 
   private func playIfReady() {
-    guard sessionReady, wantsSound, !itemNeedsReload, pendingSeek == nil, !isSeeking,
-      !isCheckingResume, let engine, engine.status != .failed
-    else { return }
+    guard wantsSound, let engine else { return }
+    if let reason = holdReason(engine) {
+      recordPlayHeld(reason)
+      return
+    }
+    heldReason = nil
     if engine.rate == 0 { engine.play() }
     stallChanged(status: engine.timeControl)
+  }
+
+  /// The first guard that keeps wanted sound from starting, in the order a reader checks them;
+  /// nil when none does.
+  private func holdReason(_ engine: any PlaybackEngine) -> PlaybackDiagnostics.PlayHeldEvent.Reason? {
+    if isCheckingResume { return .isCheckingResume }
+    if pendingSeek != nil { return .pendingSeek }
+    if isSeeking { return .seeking }
+    if !sessionReady { return .sessionNotReady }
+    if itemNeedsReload || engine.status == .failed { return .itemNeedsReload }
+    return nil
+  }
+
+  /// Records the sound as started at the first tick whose media time is past the one a tick saw
+  /// playing before it. Ticks come twice a second, so the time may be late by up to a tick.
+  private func recordSoundIfStarted(_ engine: any PlaybackEngine) {
+    guard let awaiting = awaitingSound else { return }
+    let now = engine.currentTime
+    guard engine.rate > 0, !isSeeking, pendingSeek == nil, now.isFinite else {
+      awaitingSound?.baseline = nil
+      return
+    }
+    guard let baseline = awaiting.baseline else {
+      awaitingSound?.baseline = now
+      return
+    }
+    guard now > baseline else { return }
+    awaitingSound = nil
+    heldReason = nil
+    let ms = (ProcessInfo.processInfo.systemUptime - awaiting.since) * 1_000
+    record(.soundStarted(.init(msSinceCommand: .init(ms))))
   }
 
   /// Moves `state` by `PlaybackStateMachine`'s rule for `event`, the one place it changes, and
@@ -692,6 +780,8 @@ final class AudioPlayer {
     let requestedAt = ProcessInfo.processInfo.systemUptime
     timelineSample = nil
     soundRequestedAt = nil
+    awaitingSound = nil
+    heldReason = nil
     cancelResumeCheck()
     logger.debug("Pause from \(String(describing: self.state), privacy: .public)")
     perform(send(.pause))
@@ -740,6 +830,7 @@ final class AudioPlayer {
     if effects.contains(.startSession) {
       // Now Playing turns to playing when the sound does, in `startPlayback()`.
       soundRequestedAt = ProcessInfo.processInfo.systemUptime
+      awaitingSound = (ProcessInfo.processInfo.systemUptime, nil)
       applyPendingSeek()
       if checkingPosition, wasQuiet, let currentSetId { checkResumePosition(of: currentSetId) }
     }
@@ -888,6 +979,9 @@ final class AudioPlayer {
     timelineSample = nil
     lastTimelineLog = 0
     soundRequestedAt = nil
+    awaitingSound = nil
+    heldReason = nil
+    scrub = nil
     hasStartedSound = false
     completionReported = false
     prematureEnd = nil
@@ -1012,6 +1106,7 @@ final class AudioPlayer {
   private func move(to seconds: TimeInterval) {
     guard let engine else { return }
     timelineSample = nil
+    awaitingSound?.baseline = nil
     isSeeking = true
     latestSeek += 1
     let seekNumber = latestSeek
@@ -1027,6 +1122,7 @@ final class AudioPlayer {
       else { return }
       self.isSeeking = false
       self.timelineSample = nil
+      self.awaitingSound?.baseline = nil
       let landed = engine.currentTime
       let outcome = finished ? "landed at" : "stopped at"
       logger.debug(
@@ -1073,6 +1169,7 @@ final class AudioPlayer {
       stallChanged(status: engine.timeControl)
     case .tick:
       recordPeriodicSnapshotIfNeeded()
+      recordSoundIfStarted(engine)
       sampleTimeline()
       let seconds = engine.currentTime
       guard !isSeeking, pendingSeek == nil, seconds.isFinite else { return }

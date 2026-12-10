@@ -192,6 +192,9 @@ import OrbisKit
         }
       }
       .orbisAnimation(.downloadProgressed, value: set.isPlayable)
+      .onChange(of: model.downloadPhase(set)) { _, phase in
+        model.downloadControlShowed(phase, for: set.id)
+      }
     }
 
     /// What an Apple Music Set shows in place of Play when this TV cannot play it. The TV has no

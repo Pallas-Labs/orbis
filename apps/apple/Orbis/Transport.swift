@@ -153,7 +153,10 @@ private struct PlaybackProgress: View {
   private var position: Binding<TimeInterval> {
     Binding(
       get: { scrubPosition ?? (isCurrent ? player.elapsed : savedPosition) },
-      set: { scrubPosition = $0 }
+      set: {
+        scrubPosition = $0
+        player.scrubMoved()
+      }
     )
   }
 
@@ -171,6 +174,11 @@ private struct PlaybackProgress: View {
           }
         },
         onEditingChanged: { editing in
+          if editing {
+            player.scrubBegan()
+          } else {
+            player.scrubEnded()
+          }
           if !editing, let position = scrubPosition {
             player.seek(to: position)
             scrubPosition = nil

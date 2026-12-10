@@ -375,4 +375,179 @@ final class AudioPlayerTests: XCTestCase {
       }.last)
     XCTAssertLessThanOrEqual(try XCTUnwrap(result.target.value), 3644)
   }
+
+  // MARK: - Where the time goes from a tap to the sound
+
+  /// Holds `GET /queue` once armed, and says when the held request has reached the stub.
+  final class ResumeCheckGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var isArmed = false
+    let reached: AsyncStream<Void>
+    private let reach: AsyncStream<Void>.Continuation
+
+    init() { (reached, reach) = AsyncStream.makeStream(of: Void.self) }
+
+    func arm() { lock.withLock { isArmed = true } }
+
+    /// Seconds to hold `request`: two for the armed resume check, none for anything else.
+    func hold(_ request: URLRequest) -> TimeInterval {
+      guard request.httpMethod == "GET", request.url?.path() == "/queue",
+        lock.withLock({ isArmed })
+      else { return 0 }
+      reach.yield()
+      return 2
+    }
+  }
+
+  private nonisolated static func timingSet(id: String, state: String) -> String {
+    """
+    {"id":"\(id)","url":"https://www.youtube.com/watch?v=aabcdefghij","title":"Set \(id)",
+    "source":"youtube","tags":[],"createdAt":"2026-01-01T00:00:00.000Z","creator":null,
+    "artworkUrl":null,"durationSeconds":5400,"metadataState":"enriched",
+    "downloadState":"\(state)","playlistIds":[],"playbackPositionSeconds":600,
+    "listenCount":0,"finishCount":0,"lastListenedAt":null}
+    """
+  }
+
+  /// Returns once `condition` holds, waking each time a value it reads changes. The test's own
+  /// time limit ends a wait that never does.
+  private func whenObserved(_ condition: () -> Bool) async {
+    while !condition() {
+      await withCheckedContinuation { continuation in
+        withObservationTracking { _ = condition() } onChange: { continuation.resume() }
+      }
+    }
+  }
+
+  private func entries(_ player: AudioPlayer) throws -> [PlaybackDiagnostics.Entry] {
+    let decoder = JSONDecoder()
+    decoder.dateDecodingStrategy = .iso8601
+    return try decoder.decode(
+      PlaybackDiagnostics.Report.self, from: Data(player.playbackReport().utf8)
+    ).entries
+  }
+
+  /// Moves the media clock by half a second over two ticks, as AVPlayer's twice-a-second ticks do
+  /// once the sound plays.
+  private func tickPlaying(_ engine: FakeEngine, from time: TimeInterval) {
+    engine.time = time
+    engine.send(.tick)
+    engine.time = time + 0.5
+    engine.send(.tick)
+  }
+
+  /// PAL-3530: a resume whose `GET /queue` is held 2 s records the guard that held the sound,
+  /// then the sound's start, so SigNoz can say where the 2 s went. The first play records its
+  /// wait for the queue request and its start the same way. Then a drag and a Download tap, and
+  /// the whole run is kept as the upload the relay's fixture test reads.
+  func testAResumeHeldByItsQueueCheckRecordsTheHoldThenTheSound() async throws {
+    let gate = ResumeCheckGate()
+    let queue = "{\"queue\":{\"activeSetId\":\"a\",\"entries\":[\(Self.timingSet(id: "a", state: "ready"))]}}"
+    var made: [FakeEngine] = []
+    let player = AudioPlayer(
+      session: OwnSession().session,
+      engines: { set in
+        let engine = FakeEngine(source: set.source)
+        made.append(engine)
+        return engine
+      })
+    let model = AppModel(
+      client: OrbisClient(
+        address: try XCTUnwrap(URL(string: "https://orbis.example.test")), token: "token",
+        session: StubProtocol.session(
+          responder: { request in
+            switch (request.httpMethod, request.url?.path()) {
+            case ("PUT", "/queue/active"), ("GET", "/queue"): (200, queue)
+            case ("PUT", "/sets/a/position"): (200, Self.timingSet(id: "a", state: "ready"))
+            case ("POST", "/sets/b/audio/download"): (202, Self.timingSet(id: "b", state: "queued"))
+            case ("POST", "/diagnostics/playback"): (404, "{}")
+            default: (200, "{}")
+            }
+          },
+          holding: { gate.hold($0) })
+      ), settings: MemoryClientSettings(), player: player)
+    defer { model.signOut() }
+
+    // The first play waits for `PUT /queue/active`, then sounds.
+    await model.playSet("a")
+    let engine = try XCTUnwrap(made.last)
+    engine.time = 600
+    engine.ready(duration: 5400)
+    await whenObserved { player.state == .playing }
+    tickPlaying(engine, from: 600)
+
+    // The resume asks the service where to play from, and the service takes 2 s to answer.
+    player.pause()
+    gate.arm()
+    let resumedAt = try entries(player).last?.sequence ?? 0
+    player.resume()
+    for await _ in gate.reached { break }
+    await player.sessionWork?.value
+    let held = try entries(player).filter { $0.sequence > resumedAt }.map(\.event)
+    XCTAssertTrue(
+      held.contains(.playHeld(.init(reason: .isCheckingResume))),
+      "with the session up, the resume check must be what holds the sound: \(held)")
+    XCTAssertFalse(held.contains { if case .soundStarted = $0 { true } else { false } })
+    await whenObserved { player.state == .playing }
+    XCTAssertTrue(engine.playing)
+    tickPlaying(engine, from: 600.5)
+
+    let all = try entries(player)
+    let resume = all.filter { $0.sequence > resumedAt }.map(\.event)
+    let holdIndex = try XCTUnwrap(resume.firstIndex(of: .playHeld(.init(reason: .isCheckingResume))))
+    let checkIndex = try XCTUnwrap(
+      resume.firstIndex { if case .api(let api) = $0 { api.route == .queue } else { false } })
+    let soundIndex = try XCTUnwrap(
+      resume.firstIndex { if case .soundStarted = $0 { true } else { false } })
+    XCTAssertLessThan(holdIndex, checkIndex)
+    XCTAssertLessThan(checkIndex, soundIndex)
+    guard case .api(let check) = resume[checkIndex], case .soundStarted(let sound) = resume[soundIndex]
+    else { return XCTFail("unexpected entries") }
+    XCTAssertEqual(check.outcome, .ok)
+    XCTAssertEqual(check.status, 200)
+    XCTAssertGreaterThanOrEqual(try XCTUnwrap(check.ms.value), 1_900)
+    XCTAssertGreaterThanOrEqual(try XCTUnwrap(sound.msSinceCommand.value), 1_900)
+
+    // The first play: its hold on the queue request, its timing, and its start.
+    let first = all.filter { $0.sequence <= resumedAt }.map(\.event)
+    XCTAssertTrue(first.contains(.playHeld(.init(reason: .activationPending))), "\(first)")
+    XCTAssertTrue(first.contains { if case .api(let api) = $0 { api.route == .activeQueue } else { false } })
+    XCTAssertEqual(first.filter { if case .soundStarted = $0 { true } else { false } }.count, 1)
+    XCTAssertEqual(
+      resume.filter { if case .soundStarted = $0 { true } else { false } }.count, 1,
+      "one start for each play command")
+
+    // A drag on the bar and a Download tap, so the kept upload holds every timing entry.
+    player.scrubBegan()
+    for _ in 0..<4 { player.scrubMoved() }
+    player.scrubEnded()
+    player.seek(to: 900)
+    model.library = .loaded([
+      try JSONDecoder().decode(SavedSet.self, from: Data(Self.timingSet(id: "b", state: "none").utf8))
+    ])
+    model.markDownloadRequested("b")
+    model.downloadControlShowed(.queued, for: "b")
+    await model.downloadAudio("b")
+
+    let kept = try entries(player)
+    let kinds = Set(
+      kept.compactMap { entry -> String? in
+        switch entry.event {
+        case .playHeld: "playHeld"
+        case .soundStarted: "soundStarted"
+        case .download: "download"
+        case .scrub: "scrub"
+        case .api: "api"
+        default: nil
+        }
+      })
+    XCTAssertEqual(kinds, ["playHeld", "soundStarted", "download", "scrub", "api"])
+    let batch = try await PlaybackDiagnosticsEncoder().encode(
+      pending: .init(entries: kept, lost: []), runID: UUID(), metadata: .current)
+    XCTAssertEqual(batch.lastEntry, kept.last?.sequence, "the upload must carry the whole run")
+    let attachment = XCTAttachment(data: batch.body, uniformTypeIdentifier: "public.json")
+    attachment.name = "playback-timing-native-upload.json"
+    attachment.lifetime = .keepAlways
+    add(attachment)
+  }
 }

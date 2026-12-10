@@ -238,6 +238,8 @@ public struct OrbisClient: Sendable {
   public let address: URL
   public let token: String
   public let session: URLSession
+  /// Hears how each timed request went; set through `timing(_:)`.
+  var timingObserver: (@Sendable (APITiming) async -> Void)?
 
   public init(address: URL, token: String, session: URLSession = .orbisAPI) {
     self.address = address
@@ -646,7 +648,8 @@ public struct OrbisClient: Sendable {
   /// Asks the service to fetch this Set's audio through Cobalt and keep it. The answer
   /// is the Set with its new download state; progress arrives through audioState.
   public func requestAudioDownload(_ id: String) async throws -> SavedSet {
-    let response = try await send(path: "sets/\(id)/audio/download", method: "POST", body: nil)
+    let response = try await send(
+      path: "sets/\(id)/audio/download", method: "POST", body: nil, timed: .download)
     return try decodedSet(response)
   }
 
@@ -667,7 +670,7 @@ public struct OrbisClient: Sendable {
 
   /// The one Listening Queue, in play order.
   public func listeningQueue() async throws -> ListeningQueue {
-    let response = try await send(path: "queue", method: "GET", body: nil)
+    let response = try await send(path: "queue", method: "GET", body: nil, timed: .queue)
     return try decodedQueue(response)
   }
 
@@ -675,7 +678,7 @@ public struct OrbisClient: Sendable {
   /// is already queued, and takes the listening position when it is not.
   public func playSet(_ id: String) async throws -> ListeningQueue {
     let body = try Self.encoder.encode(SetIdRequest(setId: id))
-    let response = try await send(path: "queue/active", method: "PUT", body: body)
+    let response = try await send(path: "queue/active", method: "PUT", body: body, timed: .activeQueue)
     return try decodedQueue(response)
   }
 
@@ -816,8 +819,18 @@ public struct OrbisClient: Sendable {
   }
 
   private func send(
-    path: String, method: String, body: Data?, timeout: TimeInterval = 15
+    path: String, method: String, body: Data?, timeout: TimeInterval = 15,
+    timed route: APITiming.Route? = nil
   ) async throws -> Data {
+    let started = ContinuousClock.now
+    /// Tells the timing observer, when there is one and the route is timed, before the caller
+    /// hears the answer.
+    func report(_ outcome: APITiming.Outcome, status: Int?) async {
+      guard let route, let timingObserver else { return }
+      let milliseconds = (ContinuousClock.now - started) / .milliseconds(1)
+      await timingObserver(
+        APITiming(route: route, milliseconds: milliseconds, outcome: outcome, status: status))
+    }
     // Resolving against the address would drop its last path segment, so an address such as
     // the Funnel address with `/api` would lose `/api`. Join the strings instead.
     let root = address.absoluteString
@@ -842,8 +855,10 @@ public struct OrbisClient: Sendable {
     do {
       (data, response) = try await session.data(for: request)
     } catch let error as URLError where error.code == .cancelled {
+      await report(.cancelled, status: nil)
       throw OrbisError.cancelled
     } catch {
+      await report(APITiming.outcome(of: error), status: nil)
       #if DEBUG
         // A transport failure is otherwise invisible, which makes a wrong address, a
         // blocked connection, and a rejected certificate look identical. Written to
@@ -856,9 +871,13 @@ public struct OrbisClient: Sendable {
       throw OrbisError.unreachable
     }
     guard let http = response as? HTTPURLResponse else {
+      await report(.httpError, status: nil)
       throw OrbisError.malformed
     }
     let head = data.prefix(160)
+    let answered = (200..<300).contains(http.statusCode) && head.first != UInt8(ascii: "<")
+    await report(
+      answered ? .ok : .httpError, status: (100...599).contains(http.statusCode) ? http.statusCode : nil)
     // Markup at any status means a web server answered, not Orbis. Reported before the status
     // is judged, because a 403 from a web page is not a refusal by the library.
     if head.first == UInt8(ascii: "<") {
