@@ -598,6 +598,68 @@ test("play-held, sound-started, Download, scrub and API-timing entries are writt
   }
 });
 
+const nativeTimingFixture = readFileSync(
+  new URL("fixtures/playback-timing-native-upload.json", import.meta.url),
+  "utf-8"
+);
+
+test("the Apple app's own timing upload is accepted whole, with every timing entry", async () => {
+  const s = setup();
+  try {
+    const { entries } = decodePlaybackDiagnosticsBatch(
+      JSON.parse(nativeTimingFixture)
+    );
+    const response = await s.send(nativeTimingFixture);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      accepted: entries.length,
+      rejected: 0,
+    });
+    const sent = s.requests[0]?.body;
+    if (!isOtlpBody(sent)) {
+      throw new Error("the relay did not post an OTLP body");
+    }
+    const records = recordsOf(sent);
+    const names = new Set(
+      records.map((record) => record["event.name"]?.stringValue)
+    );
+    for (const name of [
+      "playback.play_held",
+      "playback.sound_started",
+      "playback.download",
+      "playback.scrub",
+      "playback.api",
+    ]) {
+      expect(names).toContain(name);
+    }
+    const reasons = records
+      .filter(
+        (record) => record["event.name"]?.stringValue === "playback.play_held"
+      )
+      .map((record) => record["playback.reason"]?.stringValue);
+    expect(reasons).toContain("isCheckingResume");
+    expect(reasons).toContain("activationPending");
+    const routes = records
+      .filter((record) => record["event.name"]?.stringValue === "playback.api")
+      .map((record) => record["playback.api.route"]?.stringValue);
+    expect(new Set(routes)).toEqual(
+      new Set([
+        "PUT /queue/active",
+        "GET /queue",
+        "POST /sets/:id/audio/download",
+      ])
+    );
+    const phases = records
+      .filter(
+        (record) => record["event.name"]?.stringValue === "playback.download"
+      )
+      .map((record) => record["playback.phase"]?.stringValue);
+    expect(phases).toEqual(["tapped", "shown", "answered"]);
+  } finally {
+    await s.close();
+  }
+});
+
 test("the new entries keep the fixed shape: an unknown field, value or mixed phase is refused", async () => {
   const s = setup();
   try {
