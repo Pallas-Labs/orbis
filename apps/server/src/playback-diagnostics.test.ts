@@ -52,10 +52,14 @@ const playbackEvents = (events: WideEvent[]) => {
 
 const setup = (
   respond: (request: Request) => Response | Promise<Response> = () =>
-    Response.json({})
+    Response.json({}),
+  timeoutMs = 5000
 ) => {
   const events: WideEvent[] = [];
   const requests: { headers: Headers; body: unknown }[] = [];
+  const arrivals: { count: number; resolve: (value: true) => void }[] = [];
+  // A stalled collector answers only when the test closes, after the relay's deadline.
+  const { promise: released, resolve: release } = Promise.withResolvers<true>();
   const collector = Bun.serve({
     fetch: async (request) => {
       // The relay only POSTs. On a dev machine, a local tool (T3's port scan) can GET any
@@ -64,6 +68,11 @@ const setup = (
         return new Response(null, { status: 404 });
       }
       requests.push({ body: await request.json(), headers: request.headers });
+      for (const arrival of arrivals) {
+        if (requests.length >= arrival.count) {
+          arrival.resolve(true);
+        }
+      }
       return await respond(request);
     },
     hostname: "127.0.0.1",
@@ -80,17 +89,29 @@ const setup = (
       accessClientId: "test-id",
       accessClientSecret: "test-secret",
       environment: "test",
+      timeoutMs,
       url: collector.url.toString(),
     },
   });
   return {
     app,
+    /** Resolves once the collector has received `count` exports. */
+    arrived: (count: number) => {
+      const { promise, resolve } = Promise.withResolvers<true>();
+      arrivals.push({ count, resolve });
+      if (requests.length >= count) {
+        resolve(true);
+      }
+      return promise;
+    },
     close: async () => {
+      release(true);
       await app.dispose();
       await collector.stop(true);
     },
     collector,
     events,
+    released,
     requests,
     send: (body = JSON.stringify(batch())) => app.handler(post(body), "device"),
   };
@@ -910,22 +931,22 @@ test("actual chunked body over 64 KiB is refused before the caller finishes send
   }
 });
 
-test("two active exports have no queue and deadline releases both slots", async () => {
+/** A collector that sends no headers until the test closes. */
+const stalled = (timeoutMs: number) => {
   const s = setup(async () => {
-    await Bun.sleep(6500);
+    await s.released;
     return Response.json({});
-  });
+  }, timeoutMs);
+  return s;
+};
+
+test("two active exports have no queue and deadline releases both slots", async () => {
+  // Long enough for a loaded host to start two exports and send a third.
+  const s = stalled(200);
   try {
     const first = s.send();
     const second = s.send();
-    const waitForExports = async (attemptsLeft = 200): Promise<void> => {
-      if (s.requests.length >= 2 || attemptsLeft <= 0) {
-        return;
-      }
-      await Bun.sleep(10);
-      await waitForExports(attemptsLeft - 1);
-    };
-    await waitForExports();
+    await s.arrived(2);
     expect(s.requests).toHaveLength(2);
     const excess = await s.send();
     expect(excess.status).toBe(503);
@@ -1021,10 +1042,7 @@ const outcome = async (s: ReturnType<typeof setup>) => {
 };
 
 test("a collector that never sends headers fails as deadline-before-headers", async () => {
-  const s = setup(async () => {
-    await Bun.sleep(6500);
-    return Response.json({});
-  });
+  const s = stalled(10);
   try {
     expect(await outcome(s)).toEqual({
       body: { message: "Playback collector unavailable." },
@@ -1047,7 +1065,9 @@ test("a collector that stalls its receipt fails as deadline-reading-receipt", as
           },
         }),
         { headers: { "content-type": "application/json" } }
-      )
+      ),
+    // Long enough for a loaded host to send headers before the deadline.
+    100
   );
   try {
     expect(await outcome(s)).toEqual({
