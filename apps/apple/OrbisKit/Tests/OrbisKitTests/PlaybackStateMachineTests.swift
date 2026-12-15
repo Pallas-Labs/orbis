@@ -139,6 +139,26 @@ struct PlaybackStateMachineTests {
     #expect(runsThatPlayed > Self.seeds.count / 2)
   }
 
+  /// Play from a quiet or failed state must bring the audio session back; a state that only says
+  /// `.loading` with no start would wait for sound forever.
+  @Test(arguments: [PlaybackState.paused, .interrupted, .failed("The audio stopped loading.")])
+  func playFromQuietStartsTheSession(_ state: PlaybackState) {
+    let next = PlaybackStateMachine.reduce(state, .play)
+    #expect(next.state == .loading)
+    #expect(next.effects == [.startSession])
+  }
+
+  /// A held seek keeps the person's ask for sound, so the item plays again once it is ready.
+  @Test(arguments: [PlaybackState.playing, .loading])
+  func seekHeldKeepsTheAskForSound(_ state: PlaybackState) {
+    let held = PlaybackStateMachine.reduce(state, .seekHeld)
+    #expect(held.state == .loading)
+    #expect(held.effects == [.quiet])
+    let ready = PlaybackStateMachine.reduce(held.state, .engineReady)
+    #expect(ready.state == .loading)
+    #expect(ready.effects == [.playIfReady])
+  }
+
   /// The player shows these sentences, and the UI tests read some of them.
   @Test func eachFailureNamesItsSentence() {
     #expect(
