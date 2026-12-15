@@ -731,6 +731,25 @@ test("explicit actions own live Presence through play, pause, resume, stale devi
     });
     // The clock has not moved, so only the pause can clear the own report.
     await viewer.presence(absent("a"));
+    // A paused session still belongs to its owner: a new pause and then a stop both land.
+    expect(
+      await server.accepted("a-legacy", {
+        actionId: "legacy-pause-again",
+        actionNumber: 3,
+        kind: "pause",
+        ownerGeneration: optedIn.session.ownerGeneration,
+        sessionId: "legacy-s1",
+      })
+    ).toMatchObject({ outcome: "accepted", session: { state: "paused" } });
+    expect(
+      await server.accepted("a-legacy", {
+        actionId: "legacy-stop",
+        actionNumber: 4,
+        kind: "stop",
+        ownerGeneration: optedIn.session.ownerGeneration,
+        sessionId: "legacy-s1",
+      })
+    ).toMatchObject({ outcome: "accepted", session: { state: "stopped" } });
   } finally {
     await Promise.all(opened.map((open) => open.close().catch(() => null)));
     await server.stop();
