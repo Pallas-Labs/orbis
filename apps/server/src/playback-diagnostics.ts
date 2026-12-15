@@ -9,6 +9,8 @@ export interface PlaybackDiagnosticsOptions {
   readonly accessClientId: string;
   readonly accessClientSecret: string;
   readonly environment: string;
+  /** How long one export may take before it fails as a deadline; 5 seconds by default. */
+  readonly timeoutMs?: number;
 }
 
 type AttributeValue =
@@ -534,6 +536,7 @@ export const makePlaybackDiagnosticsRelay = (
   options?: PlaybackDiagnosticsOptions
 ) => {
   let active = 0;
+  const timeoutMs = options?.timeoutMs ?? 5000;
   return async (
     batch: PlaybackDiagnosticsPayload,
     signal: AbortSignal
@@ -550,7 +553,7 @@ export const makePlaybackDiagnosticsRelay = (
       return failed(unavailable(), "busy");
     }
     active += 1;
-    const timeout = AbortSignal.timeout(5000);
+    const timeout = AbortSignal.timeout(timeoutMs);
     const abort = AbortSignal.any([timeout, signal]);
     let headersArrived = false;
     try {
