@@ -35,7 +35,7 @@ for (const set of sets) {
 return stuck;
 ```
 
-A call to a name that is not in the catalog fails with the nearest names, such as `sets.lsit is not a function (did you mean sets.list)`.
+A call to a name that is not in the catalog fails with the nearest names: `sets.lsit()` gives the message `Error: sets.lsit is not a function` with the stack line `at <program>:1:14`, and the suggestion `sets.list`.
 
 ## What `curate` leaves out
 

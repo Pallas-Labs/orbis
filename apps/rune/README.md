@@ -2,7 +2,7 @@
 
 A desktop client for Orbis, built with [Rune](https://github.com/anomalyco/rune), a GPU-drawn Rust UI framework. It shows the person's Library, Playlists and Listening Queue with their Artwork, plays a Set's Retained Audio, keeps the Playback Position, moves through the queue as each Set ends, tells the Group what it plays, and follows Orbis's live events so changes from other devices show at once. It talks to the same API as the other clients (`packages/contracts/src/http-api.ts`).
 
-It started from the `rune-app` skill's template. It pins Rune `13c057c`, with Rune's `[patch.crates-io]` list at the same rev (`scripts/check-pins` checks both). Its look takes OpenCode Desktop's sizes (rune-kit's reference) and Orbis's own colours (`docs/design/tokens.json`).
+It started from the `rune-app` skill's template. It pins Rune `3a2b6a3`, which needs no `[patch.crates-io]` entries (`scripts/check-pins` checks the pins). Its look takes OpenCode Desktop's sizes (rune-kit's reference) and Orbis's own colours (`docs/design/tokens.json`).
 
 ![The Library](shots/library.png)
 
