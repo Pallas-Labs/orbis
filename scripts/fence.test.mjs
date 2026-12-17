@@ -7,6 +7,9 @@
 //   shrinking: planted sources and baselines give the wrong findings.
 // - The Swift concurrency ratchet misses an unstructured Task in an @Observable model or a
 //   wall-clock wait in a test, flags one in a comment or string, or its baseline stops shrinking.
+// - The fixed-wait ratchet misses a sleep in a TypeScript or JavaScript test, flags a member
+//   call such as `socket.setTimeout(`, a comment, a string or a marked wait, or reads a file
+//   that is not a test.
 // - The host check misses a tailnet address, a `.ts.net` name or a home path, flags a stand-in
 //   such as `example.test`, or keeps an allow entry that no longer allows anything.
 // - The agent guard lets `--no-verify` or another hook bypass through, or refuses quoted text.
@@ -26,6 +29,11 @@ import { describe, test } from "node:test";
 
 import { decide, refusal } from "./agent-guard.mjs";
 import { newFindings, scanSource, staleReads } from "./check-bounded-reads.mjs";
+import {
+  isTestFile,
+  scanRepo as scanWaitsRepo,
+  scanSource as scanWaits,
+} from "./check-fixed-waits.mjs";
 import { run as checkHosts } from "./check-host-addresses.mjs";
 import {
   declaresObservable,
@@ -261,6 +269,98 @@ describe("swift concurrency", () => {
     const run = spawnSync(
       process.execPath,
       [path.join(root, "scripts/check-swift-concurrency.mjs")],
+      { cwd: root, encoding: "utf-8" }
+    );
+    assert.equal(run.status, 0, run.stderr);
+  });
+});
+
+const waitLines = (source) =>
+  scanWaits(source, "apps/server/src/x.test.ts").map(({ line }) => line);
+
+describe("fixed waits", () => {
+  test("finds fixed waits, but not member timeouts, comments, strings or marked waits", () => {
+    assert.deepEqual(
+      waitLines(
+        [
+          "await Bun.sleep(25);",
+          'await Effect.runPromise(Effect.sleep("1 second"));',
+          "await setTimeout(100);",
+          "await page.waitForTimeout(300);",
+          "await sleep(5);",
+          "globalThis.setTimeout(done, 10);",
+          "socket.setTimeout(3000, () => {});",
+          "function sleep(ms) {",
+          "// await Bun.sleep(25);",
+          'const text = "Bun.sleep(25)";',
+          "// fixed-wait: a TestClock moves this sleep",
+          'yield* Effect.sleep("5 minutes");',
+          "await Bun.sleep(1); // fixed-wait: the poll interval",
+        ].join("\n")
+      ),
+      [1, 2, 3, 4, 5, 6]
+    );
+  });
+
+  test("finds a call of a name imported as setTimeout from timers/promises", () => {
+    assert.deepEqual(
+      waitLines(
+        [
+          'import { setTimeout as delay } from "node:timers/promises";',
+          "await delay(500);",
+          "const delayed = redelay(5);",
+          "await page.delay(5);",
+        ].join("\n")
+      ),
+      [2]
+    );
+  });
+
+  test("reads test files and helpers, not product code or the Swift app", () => {
+    assert.deepEqual(
+      [
+        "apps/server/src/audio.test.ts",
+        "apps/server/src/test-http.ts",
+        "apps/web/e2e/helpers.mjs",
+        "apps/web/src/queue.spec.tsx",
+        "apps/server/src/audio.ts",
+        "apps/apple/OrbisTests/e2e/x.ts",
+        "docs/test-plan.ts",
+      ].map(isTestFile),
+      [true, true, true, true, false, false, false]
+    );
+  });
+
+  test("a sleep planted in a server test fails against the real baseline", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "orbis-waits-"));
+    try {
+      mkdirSync(path.join(dir, "apps/server/src"), { recursive: true });
+      writeFileSync(
+        path.join(dir, "apps/server/src/planted.test.ts"),
+        'test("waits", async () => {\n  await Bun.sleep(25);\n});\n'
+      );
+      execFileSync("git", ["init", "-q"], { cwd: dir });
+      const baseline = JSON.parse(
+        readFileSync(
+          path.join(root, "scripts/fixed-waits.baseline.json"),
+          "utf-8"
+        )
+      );
+      assert.deepEqual(
+        newSwiftFindings(scanWaitsRepo(dir), baseline).map(
+          ({ file, line }) => `${file}:${line}`
+        ),
+        ["apps/server/src/planted.test.ts:2"]
+      );
+    } finally {
+      rmSync(dir, { force: true, recursive: true });
+    }
+  });
+
+  test("the repository holds at its baseline", () => {
+    const run = spawnSync(
+      process.execPath,
+      [path.join(root, "scripts/check-fixed-waits.mjs")],
       { cwd: root, encoding: "utf-8" }
     );
     assert.equal(run.status, 0, run.stderr);

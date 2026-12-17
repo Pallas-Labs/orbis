@@ -11,7 +11,7 @@ import type { WideEvent } from "evlog";
 import { createApp } from "./app.js";
 import { hashToken } from "./identity.js";
 import { Metadata } from "./metadata.js";
-import { runInOrder, runTimesInOrder } from "./test-http.js";
+import { runTimesInOrder } from "./test-http.js";
 
 const HOST_TOKEN = "share-host-key";
 const FRIEND_TOKEN = "share-friend-key";
@@ -45,7 +45,16 @@ const startArtworkHost = (recovered: ReadonlySet<string> = new Set()) =>
         });
       }
       if (video === "slowArtwork") {
-        await Bun.sleep(10_000);
+        // Good Artwork, sent only once the image has stopped waiting for it.
+        const { promise: abandoned, resolve } = Promise.withResolvers<true>();
+        request.signal.addEventListener(
+          "abort",
+          () => {
+            resolve(true);
+          },
+          { once: true }
+        );
+        await abandoned;
         return new Response(ARTWORK);
       }
       if (video === "hugeArtwork") {
@@ -67,7 +76,10 @@ const metaContent = (page: string, key: string) =>
     page
   )?.[1];
 
-const startApp = async (artworkHost: string) => {
+const startApp = async (
+  artworkHost: string,
+  shareArtworkTimeoutMs?: number
+) => {
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-share-"));
   const devicesPath = path.join(directory, "devices.json");
   const databasePath = path.join(directory, "library.sqlite");
@@ -119,6 +131,7 @@ const startApp = async (artworkHost: string) => {
         });
       },
     }),
+    shareArtworkTimeoutMs,
   });
   const call = async (
     token: string,
@@ -404,48 +417,51 @@ test("an Orbis Link answers without a key, under any spelling the router accepts
 test("the preview image is a 1200x630 PNG that draws the Artwork, and draws without it when the Artwork cannot load", async () => {
   const artworkHost = startArtworkHost();
   const server = await startApp(artworkHost.url.origin);
+  // The slow host answers only once the image stops waiting, so its Set draws on a service
+  // with a short deadline; the others keep the default one.
+  const hurried = await startApp(artworkHost.url.origin, 50);
   try {
+    type App = Awaited<ReturnType<typeof startApp>>;
+    const draw = async (app: App, video: string) => {
+      const saved = await app.call(HOST_TOKEN, "POST", "/sets", {
+        url: `https://www.youtube.com/watch?v=${video}`,
+      });
+      const response = await app.open(await app.imagePath(saved.id));
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-type")).toBe("image/png");
+      return {
+        cache: response.headers.get("cache-control"),
+        image: readPng(await response.bytes()),
+      };
+    };
     const videos = [
       "goodArtwork",
       "brokenImage",
-      "slowArtwork",
       "hugeArtwork",
       "corruptJpeg",
       "localFileXX",
     ];
-    const ids: string[] = [];
-    await runInOrder(videos, async (video) => {
-      const saved = await server.call(HOST_TOKEN, "POST", "/sets", {
-        url: `https://www.youtube.com/watch?v=${video}`,
-      });
-      ids.push(saved.id);
-    });
-    const images = await Promise.all(
-      ids.map(async (id, index) => {
-        const response = await server.open(await server.imagePath(id));
-        expect(response.status).toBe(200);
-        expect(response.headers.get("content-type")).toBe("image/png");
-        // A preview drawn without its Artwork may only be a provider's passing failure,
-        // so only the drawn one is kept for good.
-        expect(response.headers.get("cache-control")).toBe(
-          index === 0
-            ? "public, max-age=31536000, immutable"
-            : "public, max-age=3600"
-        );
-        return readPng(await response.bytes());
-      })
-    );
-    for (const image of images) {
+    const drawn = [
+      ...(await Promise.all(videos.map((video) => draw(server, video)))),
+      await draw(hurried, "slowArtwork"),
+    ];
+    // A preview drawn without its Artwork may only be a provider's passing failure, so only
+    // the drawn one is kept for good.
+    expect(drawn.map(({ cache }) => cache)).toEqual([
+      "public, max-age=31536000, immutable",
+      ...Array.from({ length: 5 }, () => "public, max-age=3600"),
+    ]);
+    for (const { image } of drawn) {
       expect([image.width, image.height]).toEqual([1200, 630]);
     }
-    const [drawn, ...fallbacks] = images.map((image) =>
+    const [good, ...fallbacks] = drawn.map(({ image }) =>
       Buffer.from(image.pixels).toString("base64")
     );
-    // The slow host answers with good Artwork after 10 seconds, so it joins the fallbacks
-    // only because the image stops waiting for it.
+    // The slow host's good Artwork joins the fallbacks only because of the deadline.
     expect(new Set(fallbacks).size).toBe(1);
-    expect(fallbacks[0]).not.toBe(drawn);
+    expect(fallbacks[0]).not.toBe(good);
   } finally {
+    await hurried.dispose();
     await server.dispose();
     await artworkHost.stop(true);
   }

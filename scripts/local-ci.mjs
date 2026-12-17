@@ -17,10 +17,18 @@
 // reports only issues that HEAD adds against --base (origin/main). Just before posting, it
 // checks the checkout still is the starting commit and still clean; otherwise it posts nothing
 // (PAL-1138).
+//
+// After `bun install`, the Linux lane runs the OrbisKit tests beside the JS checks, and skips the
+// Chromium install when Playwright's browsers are already there (PAL-3950). A run that passes on
+// an unchanged checkout records the Linux lane's time as the perf.budget metric `check.duration`
+// through `factory metrics record-budget`, when the factory command exists; a run whose status
+// post fails reports it with `agent-feedback submit --tool verify-orbis` (AGENT_FEEDBACK names
+// another command). Neither changes the exit code.
 
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 
@@ -114,18 +122,90 @@ const lane = async (name, [first, ...rest], log) => {
 
 const kitTest = "swift test --package-path apps/apple/OrbisKit";
 
-const linux = () =>
-  lane("checks", [
+// The browsers `playwright install chromium` fetches: Chromium, its headless shell and ffmpeg.
+const journeyBrowsers = ["chromium", "chromium-headless-shell", "ffmpeg"];
+
+/// True when each journey browser of the installed Playwright has the INSTALLATION_COMPLETE
+/// marker Playwright writes in its folder once an install finishes. `playwright install` takes
+/// seconds even when nothing is missing, so the lane skips it then. It reads the revisions from
+/// Playwright's own browsers.json; anything it cannot read or does not expect, such as a
+/// platform revision override or PLAYWRIGHT_BROWSERS_PATH=0, answers false, and the lane installs.
+const journeyBrowsersInstalled = () => {
+  try {
+    const fromRoot = createRequire(path.join(root, "package.json"));
+    const playwright = path.dirname(
+      fromRoot.resolve("playwright/package.json")
+    );
+    const core = path.dirname(
+      createRequire(path.join(playwright, "package.json")).resolve(
+        "playwright-core/package.json"
+      )
+    );
+    const { browsers } = JSON.parse(
+      readFileSync(path.join(core, "browsers.json"), "utf-8")
+    );
+    const configured = process.env.PLAYWRIGHT_BROWSERS_PATH;
+    if (configured === "0") {
+      return false;
+    }
+    const cache =
+      configured ||
+      (process.platform === "darwin"
+        ? path.join(os.homedir(), "Library/Caches/ms-playwright")
+        : path.join(
+            process.env.XDG_CACHE_HOME || path.join(os.homedir(), ".cache"),
+            "ms-playwright"
+          ));
+    return journeyBrowsers.every((name) => {
+      const browser = browsers.find((entry) => entry.name === name);
+      return (
+        browser !== undefined &&
+        browser.revisionOverrides === undefined &&
+        existsSync(
+          path.join(
+            cache,
+            `${name.replaceAll("-", "_")}-${browser.revision}`,
+            "INSTALLATION_COMPLETE"
+          )
+        )
+      );
+    });
+  } catch {
+    return false;
+  }
+};
+
+/// Runs the Linux checks and returns the name of each step that failed. After `bun install`,
+/// the OrbisKit tests, which read no node_modules, run beside the JS checks with their output
+/// collected, so the two lanes do not interleave.
+const linux = async () => {
+  const installFailed = await lane("checks", [
     ["Install dependencies", ["bun", "install", "--frozen-lockfile"]],
+  ]);
+  if (installFailed) {
+    return [installFailed];
+  }
+  const browser = journeyBrowsersInstalled()
+    ? [
+        "Install browser for web journey (skipped: Playwright's browsers are installed)",
+        ["true"],
+      ]
+    : [
+        "Install browser for web journey",
+        ["bunx", "playwright", "install", "chromium"],
+      ];
+  const kitLog = [];
+  // OrbisKit holds the service client and the Listening Queue state, with no UI framework, so
+  // its tests run here with no simulator and no Mac lease.
+  const kit = lane(
+    "orbiskit",
+    [["Test OrbisKit (no simulator)", ["sh", "-c", kitTest]]],
+    kitLog
+  );
+  const checks = lane("checks", [
     // The HTTP download tests probe audio with ffprobe.
     ["Find ffprobe", ["sh", "-c", "command -v ffprobe"]],
-    [
-      "Install browser for web journey",
-      ["bunx", "playwright", "install", "chromium"],
-    ],
-    // OrbisKit holds the service client and the Listening Queue state, with no UI framework, so
-    // its tests run here with no simulator and no Mac lease.
-    ["Test OrbisKit (no simulator)", ["sh", "-c", kitTest]],
+    browser,
     [
       "bun run check (oxlint, oxfmt, Ultracite, tsgo, tests, diagnostics)",
       ["bun", "run", "check"],
@@ -148,6 +228,10 @@ const linux = () =>
       ],
     ],
   ]);
+  const failed = await Promise.all([checks, kit]);
+  process.stdout.write(Buffer.concat(kitLog));
+  return failed.filter(Boolean);
+};
 
 // On a Mac the same tests also compile the Apple-only code the Linux build leaves out: the event
 // stream and the diagnostics upload.
@@ -266,7 +350,10 @@ const skipReason = reaches(changed, macInputs)
   : `no change to apps/apple/, package.json, scripts/local-ci.mjs or scripts/native-lanes.mjs since ${base}`;
 const withApp = reaches(changed, appInputs);
 const macRun = mac(skipReason, withApp);
-const linuxFailed = await linux();
+const linuxStarted = performance.now();
+const linuxFailures = await linux();
+const linuxMs = Math.round(performance.now() - linuxStarted);
+const linuxFailed = linuxFailures.length > 0;
 const { failed: macFailed, log } = await macRun;
 process.stdout.write(Buffer.concat(log));
 // On this Mac the app lane shares the checkout's node_modules, so it starts after the Linux lane's
@@ -278,23 +365,83 @@ const appFailed =
       ])
     : undefined;
 
-const failures = [linuxFailed, macFailed, appFailed].filter(Boolean);
+const failures = [...linuxFailures, macFailed, appFailed].filter(Boolean);
 if (failures.length > 0) {
   console.error(
     `\nlocal-ci: failed at ${failures.join("; ")}. No status posted.`
   );
   process.exit(1);
 }
-if (!postStatus) {
-  console.log("\nlocal-ci: passed. --no-status: no status posted.");
-  process.exit(0);
-}
-
 // The status names the commit the checks started on, so that commit must still be HEAD and
 // the tree still clean. Another process may edit or commit in this worktree during the run.
 const head = git("rev-parse", "HEAD");
 const changes = git("status", "--porcelain");
-if (head !== sha || changes !== "") {
+const unchanged = head === sha && changes === "";
+
+/// Records the Linux lane's time as perf.budget `check.duration` (observe mode: no limit). The
+/// Linux lane, not the whole run, because a Mac lease can wait for a slot. Best effort: only when
+/// the factory command exists, within 30 s, and a failure changes nothing.
+const recordBudget = () => {
+  if (!unchanged || !(process.env.FACTORY_CLI || existsSync(factory[0]))) {
+    return;
+  }
+  const recorded = spawnSync(
+    factory[0],
+    [
+      ...factory.slice(1),
+      "metrics",
+      "record-budget",
+      "--repo",
+      "Pallas-Labs/orbis",
+      "--kind",
+      "check",
+      "--metric",
+      "check.duration",
+      "--unit",
+      "ms",
+      "--value",
+      String(linuxMs),
+      "--sha",
+      sha,
+    ],
+    { cwd: root, encoding: "utf-8", timeout: 30_000 }
+  );
+  console.log(
+    recorded.status === 0
+      ? `local-ci: recorded perf.budget check.duration=${linuxMs} ms.`
+      : "local-ci: could not record perf.budget check.duration; the result stands."
+  );
+};
+
+/// Reports a fault of the gate itself, not of the code it checks, to the agent-feedback sink.
+/// It never blocks or fails: agent-feedback exits 0 and prints one line.
+const reportFriction = (text) => {
+  spawnSync(
+    process.env.AGENT_FEEDBACK ?? "agent-feedback",
+    [
+      "submit",
+      "--tool",
+      "verify-orbis",
+      "--tool-version",
+      sha.slice(0, 7),
+      "--kind",
+      "friction",
+      "--input",
+      "bun run ci",
+      "--text",
+      text,
+    ],
+    { cwd: root, stdio: "inherit", timeout: 30_000 }
+  );
+};
+
+if (!postStatus) {
+  recordBudget();
+  console.log("\nlocal-ci: passed. --no-status: no status posted.");
+  process.exit(0);
+}
+
+if (!unchanged) {
   const moved = head === sha ? "" : `, now ${head}`;
   const dirty = changes === "" ? "" : `, with changes:\n${changes}`;
   console.error(
@@ -334,11 +481,16 @@ for (const context of contexts) {
   );
   if (posted.status !== 0) {
     console.error(
-      `\nlocal-ci: passed, but posting the ${context} status failed. Push ${sha} first.\n${posted.stderr}`
+      `\nlocal-ci: passed, but posting the ${context} status failed. Push ${sha} first.\n${posted.stderr ?? posted.error?.message ?? ""}`
+    );
+    const why = (posted.stderr || posted.error?.message || "").trim();
+    reportFriction(
+      `local-ci passed but posting the ${context} status on ${sha} failed: ${why.slice(0, 500)}`
     );
     process.exit(1);
   }
 }
+recordBudget();
 console.log(
   `\nlocal-ci: passed. Posted ${contexts.map((context) => `${context}=success`).join(" and ")} on ${repo}@${sha}.`
 );

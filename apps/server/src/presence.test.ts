@@ -1,6 +1,5 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
-import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -36,17 +35,12 @@ const stream = (response: Response) => {
   };
   return {
     close: () => frames.close(),
-    /** Reads frames until a presence event satisfies `accept`; fails after `ms`. */
+    /** Reads frames until a presence event satisfies `accept`; the test's time limit bounds it. */
     presence: (
-      accept: (usernames: string[]) => boolean,
-      ms = 6000
+      accept: (usernames: string[]) => boolean
     ): Promise<readonly PresenceEntry[]> => {
-      const timer = Bun.sleep(ms).then(() => null);
       const attempt = async (): Promise<readonly PresenceEntry[]> => {
-        const event = await Promise.race([read(), timer]);
-        if (event === null) {
-          throw new Error("No matching presence event arrived");
-        }
+        const event = await read();
         if (event.kind === "presence") {
           const names = event.presence.map((entry) => entry.username);
           if (accept(names)) {
@@ -132,30 +126,39 @@ test("Presence reaches only viewers who pass the gate and lapses when reports st
     ).toBe(200);
     await viewerA.presence((names) => names.length === 0);
 
-    const saved = await call("b", "/sets", "POST", {
-      title: "Presence Set",
-      url: "https://www.youtube.com/watch?v=abcdefghijk",
-    });
-    const set = decodeIdOnly(await saved.json());
-    const sqlite = new Database(databasePath);
-    sqlite.run("UPDATE sets SET download_state = 'ready' WHERE id = ?", [
-      set.id,
-    ]);
-    sqlite.close();
-    expect(await statusOf("b", "/queue/active", "PUT", { setId: set.id })).toBe(
-      200
-    );
-    expect(
-      await statusOf("b", `/sets/${set.id}/position`, "PUT", { seconds: 5 })
-    ).toBe(200);
+    /** Saves a ready Set for `key`, makes it active and reports a Playback Position. */
+    const listen = async (key: string, video: string) => {
+      const saved = await call(key, "/sets", "POST", {
+        title: "Presence Set",
+        url: `https://www.youtube.com/watch?v=${video}`,
+      });
+      const set = decodeIdOnly(await saved.json());
+      const sqlite = new Database(databasePath);
+      sqlite.run("UPDATE sets SET download_state = 'ready' WHERE id = ?", [
+        set.id,
+      ]);
+      sqlite.close();
+      expect(
+        await statusOf(key, "/queue/active", "PUT", { setId: set.id })
+      ).toBe(200);
+      expect(
+        await statusOf(key, `/sets/${set.id}/position`, "PUT", { seconds: 5 })
+      ).toBe(200);
+      return set;
+    };
+    const set = await listen("b", "abcdefghijk");
 
     const seen = await viewerA.presence((names) => names.includes("b"));
     expect(seen).toMatchObject([{ personId: "b", set: { id: set.id } }]);
-    // C fails the gate, so C never receives B's Presence.
-    await assert.rejects(
-      viewerC.presence((names) => names.includes("b"), 2500),
-      /No matching presence event arrived/u
-    );
+    // C fails the gate, so C never receives B's Presence. A's Listen is the barrier: C reads
+    // frames until A's Presence arrives, and no frame up to it names B.
+    await listen("a", "aaaaaaaaaaa");
+    const heard: string[][] = [];
+    await viewerC.presence((names) => {
+      heard.push(names);
+      return names.includes("a");
+    });
+    expect(heard.filter((names) => names.includes("b"))).toEqual([]);
     // B stops reporting, so the Presence lapses.
     await viewerA.presence((names) => names.length === 0);
   } finally {

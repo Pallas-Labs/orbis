@@ -243,7 +243,5 @@ test("revoking a key closes its open stream", async () => {
   };
   const closed = awaitClose();
   await call("a1", "/me/devices/a2", "DELETE");
-  expect(await Promise.race([closed, Bun.sleep(1500).then(() => false)])).toBe(
-    true
-  );
+  expect(await closed).toBe(true);
 });

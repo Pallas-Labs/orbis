@@ -70,8 +70,12 @@ export interface PortableAppOptions {
    * it before the Group sees a request. A share page puts it in its absolute image address.
    */
   publicApiPath?: string;
+  /** How long a share image may wait for its Artwork; 3 seconds by default. */
+  shareArtworkTimeoutMs?: number | undefined;
   /** The clock Sign-in Codes and Approval Requests expire by. Tests move it to prove expiry. */
   signInCodeNow?: () => number;
+  /** Hears each wait on an Approval Request as it starts holding, with how long it holds. */
+  observeApprovalWait?: (holdMs: number) => void;
   /** How long a wait on an Approval Request stays open; 25 seconds by default. */
   approvalWaitMs?: number;
   /** How long an Approval Request lives; 2 minutes by default. A lane shortens it to show a new code. */

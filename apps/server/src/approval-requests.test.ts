@@ -86,6 +86,8 @@ const setup = async () => {
   );
   const clock = { now: Date.UTC(2026, 0, 1) };
   const events: WideEvent[] = [];
+  const holdMs: number[] = [];
+  const holds: { count: number; resolve: (value: true) => void }[] = [];
   const app = createApp({
     approvalWaitMs: WAIT_MS,
     databasePath: path.join(directory, "library.sqlite"),
@@ -96,6 +98,14 @@ const setup = async () => {
       },
       silent: true,
     },
+    observeApprovalWait: (ms) => {
+      holdMs.push(ms);
+      for (const hold of holds) {
+        if (holdMs.length >= hold.count) {
+          hold.resolve(true);
+        }
+      }
+    },
     signInCodeNow: () => clock.now,
   });
   const store = () => readTrustStrict(devicesPath);
@@ -103,7 +113,16 @@ const setup = async () => {
     await app.dispose();
     await rm(directory, { force: true, recursive: true });
   };
-  return { app, cleanup, clock, events, store };
+  /** Resolves once `count` waits have started holding. */
+  const held = (count: number) => {
+    const { promise, resolve } = Promise.withResolvers<true>();
+    holds.push({ count, resolve });
+    if (holdMs.length >= count) {
+      resolve(true);
+    }
+    return promise;
+  };
+  return { app, cleanup, clock, events, held, holdMs, store };
 };
 
 type App = ReturnType<typeof createApp>;
@@ -307,7 +326,7 @@ test("transcript: a TV is approved, signs in once, and its request expires after
 });
 
 test("a wait holds until its wait time and answers pending, and an open wait answers approved at once with a key for the approver", async () => {
-  const { app, cleanup, clock, store } = await setup();
+  const { app, cleanup, clock, held, holdMs, store } = await setup();
   try {
     const unapproved = await started(app);
     const pairing = await started(app);
@@ -317,12 +336,13 @@ test("a wait holds until its wait time and answers pending, and an open wait ans
       answered.push(name);
       return settled;
     };
-    // An in-process request settles without yielding to timers, so each wait
-    // gets a timer tick, shorter than WAIT_MS, to start holding.
+    // Each wait is holding before the next step, so the approval below wakes an open wait.
     const pendingWait = track("pending", wait(app, unapproved.secret));
-    await Bun.sleep(WAIT_MS / 4);
+    await held(1);
     const openWait = track("approved", wait(app, pairing.secret));
-    await Bun.sleep(WAIT_MS / 4);
+    await held(2);
+    // Each holds for its whole wait time, which the request outlives.
+    expect(holdMs).toEqual([WAIT_MS, WAIT_MS]);
     expect(answered).toEqual([]);
     const typed = `${pairing.code.slice(0, 3)} ${pairing.code.slice(3)}`;
     const found = await find(app, typed);

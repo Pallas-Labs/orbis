@@ -7,7 +7,13 @@ import { Predicate, Schema } from "effect";
 
 import type { AudioOptions } from "./audio.js";
 import { createTestApp as createApp, storedKey } from "./test-app.js";
-import { idIn, request, runInOrder, runTimesInOrder } from "./test-http.js";
+import {
+  idIn,
+  pollUntil,
+  request,
+  runInOrder,
+  waitUntil,
+} from "./test-http.js";
 
 const youTubeUrl = "https://www.youtube.com/watch?v=aqzKEbpKQAA";
 const haveFfmpeg =
@@ -123,31 +129,24 @@ const rawRequest = (
   );
 };
 
-// Polling is inherent: the worker runs on its own fiber, so the test waits for a
-// terminal state with a deadline rather than sleeping a fixed duration.
-const waitForState = async (
+// The worker runs on its own fiber, so the test polls for the state it waits for.
+const waitForState = (
   app: ReturnType<typeof createApp>,
   id: string,
-  wanted: readonly string[],
-  attemptsLeft = 400
-): Promise<AudioStateResponse> => {
-  const state = await request(app, {
-    method: "GET",
-    url: `/sets/${id}/audio/state`,
-  });
-  expect(state.statusCode).toBe(200);
-  const body = state.json();
-  if (wanted.includes(body.state)) {
-    return body;
-  }
-  if (attemptsLeft <= 0) {
-    throw new Error(
-      `state never reached ${wanted.join("/")} (last: ${body.state})`
-    );
-  }
-  await Bun.sleep(25);
-  return await waitForState(app, id, wanted, attemptsLeft - 1);
-};
+  wanted: readonly string[]
+): Promise<AudioStateResponse> =>
+  pollUntil(
+    async () => {
+      const state = await request(app, {
+        method: "GET",
+        url: `/sets/${id}/audio/state`,
+      });
+      expect(state.statusCode).toBe(200);
+      const body: AudioStateResponse = state.json();
+      return wanted.includes(body.state) ? body : null;
+    },
+    { message: `state never reached ${wanted.join("/")}` }
+  );
 
 // Response needs an exact ArrayBuffer; a Uint8Array view over a pool would over-read.
 const responseBytes = (bytes: Uint8Array) => {
@@ -365,18 +364,15 @@ test("a cobalt error lands the set in failed with no partial file", async () => 
 test("canceling mid-flight returns to none with no files", async () => {
   const { app, cleanup, root } = await setUp({
     cobalt: () => Response.json({ status: "tunnel", url: "http://cdn.test/a" }),
-    tunnel: (_url) => {
-      const stream = new ReadableStream({
-        async start(controller) {
-          await runTimesInOrder(40, async () => {
-            await Bun.sleep(50);
+    // One chunk, then the tunnel stays open, so the download is mid-flight until canceled.
+    tunnel: (_url) =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
             controller.enqueue(new Uint8Array(1024));
-          });
-          controller.close();
-        },
-      });
-      return new Response(stream);
-    },
+          },
+        })
+      ),
   });
   try {
     const id = await seedSet(app);
@@ -406,18 +402,13 @@ test("a download requested again after a cancel is still worked on", async () =>
       if (attempts > 1) {
         return new Response("gone", { status: 500 });
       }
+      // One chunk, then the tunnel stays open until the cancel aborts it.
       const stream = new ReadableStream({
-        async start(controller) {
+        start(controller) {
           signal.addEventListener("abort", () => {
             controller.error(new DOMException("aborted", "AbortError"));
           });
-          for (let index = 0; index < 40 && !signal.aborted; index += 1) {
-            // eslint-disable-next-line no-await-in-loop -- polling loop: each attempt waits for the previous one
-            await Bun.sleep(50);
-            if (!signal.aborted) {
-              controller.enqueue(new Uint8Array(1024));
-            }
-          }
+          controller.enqueue(new Uint8Array(1024));
         },
       });
       return new Response(stream);
@@ -474,16 +465,10 @@ test("a cancel after the file is stored leaves the Set at none with no file", as
     },
     { ffmpegPath, ffprobePath }
   );
-  const fileStored = async (attemptsLeft = 400): Promise<void> => {
-    if (await Bun.file(stored).exists()) {
-      return;
-    }
-    if (attemptsLeft <= 0) {
-      throw new Error("the worker never stored the file");
-    }
-    await Bun.sleep(25);
-    await fileStored(attemptsLeft - 1);
-  };
+  const fileStored = () =>
+    waitUntil(() => Bun.file(stored).exists(), {
+      message: "the worker never stored the file",
+    });
   try {
     const id = await seedSet(app);
     await request(app, { method: "POST", url: `/sets/${id}/audio/download` });

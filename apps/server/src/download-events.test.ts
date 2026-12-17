@@ -6,7 +6,7 @@ import path from "node:path";
 import type { WideEvent } from "evlog";
 
 import { createTestApp as createApp } from "./test-app.js";
-import { idIn, request } from "./test-http.js";
+import { idIn, request, waitUntil } from "./test-http.js";
 
 const youTubeUrl = "https://www.youtube.com/watch?v=aqzKEbpKQAA";
 
@@ -14,19 +14,8 @@ const youTubeUrl = "https://www.youtube.com/watch?v=aqzKEbpKQAA";
 const longYtdlpStderr = `ERROR: [youtube] aqzKEbpKQAA: Sign in to confirm you're not a bot. ${"x".repeat(400)}`;
 
 // The worker runs on its own fiber, so the test polls for the job's event.
-const waitForJob = async (
-  events: readonly WideEvent[],
-  attemptsLeft = 400
-): Promise<void> => {
-  if (
-    events.some((event) => event.job === "audio-download") ||
-    attemptsLeft <= 0
-  ) {
-    return;
-  }
-  await Bun.sleep(25);
-  await waitForJob(events, attemptsLeft - 1);
-};
+const waitForJob = (events: readonly WideEvent[]) =>
+  waitUntil(() => events.some((event) => event.job === "audio-download"));
 
 // The failure from 2026-09-29: yt-dlp exits with an error and Cobalt's tunnel answers
 // 200 with no bytes. One event per download must name both causes.
