@@ -204,6 +204,7 @@ test("node reconnects when the Group stops answering heartbeats", async () => {
   cleanups.push(() => rm(directory, { force: true, recursive: true }));
   const messages: NodeMessage[] = [];
   let answering = true;
+  let answered = 0;
   const server = Bun.serve({
     fetch(request, listener) {
       if (listener.upgrade(request)) {
@@ -216,6 +217,7 @@ test("node reconnects when the Group stops answering heartbeats", async () => {
       message(ws, message) {
         if (message === "ping") {
           if (answering) {
+            answered += 1;
             ws.send("pong");
           }
           return;
@@ -237,7 +239,8 @@ test("node reconnects when the Group stops answering heartbeats", async () => {
   });
   cleanups.push(() => node.close());
   await until(() => messages.some((message) => message.kind === "inventory"));
-  await Bun.sleep(300);
+  // Six answered heartbeats, 50 ms apart, keep the one link open.
+  await until(() => answered >= 6);
   expect(
     messages.filter((message) => message.kind === "inventory")
   ).toHaveLength(1);
@@ -250,7 +253,7 @@ test("node reconnects when the Group stops answering heartbeats", async () => {
     { heartbeatTimedOut: true, level: "warn" },
   ]);
   const [silent] = named("node-link-closed");
-  // Open for the 300 ms of answered pings; silent for at least one unanswered beat.
+  // Open for the six answered pings, 300 ms; silent for at least one unanswered beat.
   expect(silent?.ageMs).toBeGreaterThanOrEqual(300);
   expect(silent?.sinceMessageMs).toBeGreaterThanOrEqual(50);
   expect(Number(silent?.sinceMessageMs)).toBeLessThan(Number(silent?.ageMs));

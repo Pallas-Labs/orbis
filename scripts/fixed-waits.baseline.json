@@ -1,0 +1,49 @@
+{
+  "apps/api/e2e/imports.ts": {
+    "fixed-wait": [
+      "await Bun.sleep(Math.max(heartbeat - Date.now(), 0) + 5000);"
+    ]
+  },
+  "apps/api/e2e/node.ts": {
+    "fixed-wait": [
+      "await Bun.sleep(20);",
+      "await Bun.sleep(50);",
+      "await Bun.sleep(30);",
+      "await Bun.sleep(30);",
+      "await Bun.sleep(4000);"
+    ]
+  },
+  "apps/api/e2e/presence.ts": {
+    "fixed-wait": [
+      "await Bun.sleep(Math.max(deadline - Date.now(), 0) + 5000);"
+    ]
+  },
+  "apps/web/e2e/helpers.mjs": {
+    "fixed-wait": [
+      "await setTimeout(startLimitSeconds * 1000, undefined, { ref: false });",
+      "await setTimeout(100);",
+      "await setTimeout(200);"
+    ]
+  },
+  "apps/web/e2e/live-queue.mjs": {
+    "fixed-wait": ["await page.waitForTimeout(300);", "await delay(500);"]
+  },
+  "apps/web/e2e/presence.mjs": {
+    "fixed-wait": [
+      "await alice.waitForTimeout(1000);",
+      "await alice.waitForTimeout(1000);"
+    ]
+  },
+  "apps/web/e2e/resume-position.mjs": {
+    "fixed-wait": ["await page.waitForTimeout(1500);"]
+  },
+  "apps/web/e2e/sign-in.mjs": {
+    "fixed-wait": ["await setTimeout(500);"]
+  },
+  "apps/web/e2e/timeout.mjs": {
+    "fixed-wait": ["await app.waitForTimeout(2000);"]
+  },
+  "apps/web/e2e/tracklist.mjs": {
+    "fixed-wait": ["await page.waitForTimeout(200);"]
+  }
+}

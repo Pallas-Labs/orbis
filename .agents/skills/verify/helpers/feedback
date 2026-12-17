@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Reports a bug, a confusing step, a missing feature or praise about the Orbis verify tooling
+# (this skill, its helpers and `bun run ci`) to the agent-feedback sink, as tool `verify-orbis`.
+#
+#   .agents/skills/verify/helpers/feedback --kind friction --text 'what happened'
+#
+# Other flags go to `agent-feedback submit`. AGENT_FEEDBACK names another command. It never blocks
+# or fails: agent-feedback prints one line and exits 0.
+set -uo pipefail
+
+version="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
+exec "${AGENT_FEEDBACK:-agent-feedback}" submit --tool verify-orbis --tool-version "$version" "$@"

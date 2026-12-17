@@ -8,7 +8,8 @@
 #
 # Evidence goes to $VERIFY_OUT, else ~/.cache/agent-scratch/verify-orbis/<sha7>-<epoch>/:
 # ci.log, statuses.json and summary.json. Exits with bun run ci's code, or 1 when the
-# readback fails or does not show both statuses at success.
+# readback fails or does not show both statuses at success; that fault of the gate itself goes to
+# agent-feedback through helpers/feedback.
 set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -46,6 +47,8 @@ if [ "$code" -eq 0 ] && [ "$posted" = true ]; then
     posted=true
   else
     echo "gate: statuses.json does not show local-ci and verify at success on $sha." >&2
+    "$here/feedback" --kind friction --input "helpers/gate" \
+      --text "bun run ci passed on $sha, but the readback does not show local-ci and verify at success."
     code=1
   fi
   cat "$out/statuses.json"

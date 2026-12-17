@@ -59,6 +59,9 @@
     "//#swift-concurrency": {
       "outputs": []
     },
+    "//#fixed-waits": {
+      "cache": false
+    },
     "//#hosts": {
       "cache": false
     },

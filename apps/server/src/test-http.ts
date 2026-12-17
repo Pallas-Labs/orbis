@@ -153,6 +153,7 @@ export const waitUntil = async (
     if (tryNumber >= attempts) {
       throw new Error(message);
     }
+    // fixed-wait: the poll interval; the check ends the wait, not the clock.
     await Bun.sleep(interval);
     await attempt(tryNumber + 1);
   };
@@ -182,6 +183,7 @@ export const pollUntil = async <Value>(
     if (tryNumber >= attempts) {
       throw new Error(message);
     }
+    // fixed-wait: the poll interval; the check ends the wait, not the clock.
     await Bun.sleep(interval);
     return await attempt(tryNumber + 1);
   };

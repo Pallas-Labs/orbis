@@ -124,10 +124,16 @@ test("decodes HTML entities in the description and turns nbsp into a space", asy
 test("never runs more yt-dlp processes than maxConcurrent", async () => {
   let active = 0;
   let peak = 0;
+  // Every run holds until the limit is full, so a third run the limit let through would
+  // overlap the first two.
+  const full = Promise.withResolvers<true>();
   const run: RunYtDlp = async () => {
     active += 1;
     peak = Math.max(peak, active);
-    await Bun.sleep(20);
+    if (active >= 2) {
+      full.resolve(true);
+    }
+    await full.promise;
     active -= 1;
     return JSON.stringify(SOUNDCLOUD);
   };

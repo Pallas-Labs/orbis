@@ -16,7 +16,7 @@ import type {
 } from "./metadata.js";
 import { Metadata } from "./metadata.js";
 import { createTestApp as createApp } from "./test-app.js";
-import { request } from "./test-http.js";
+import { request, waitUntil } from "./test-http.js";
 import type { SourceDetails, YtDlpMetadataService } from "./ytdlp-metadata.js";
 
 const decodeSavedSet = Schema.decodeUnknownSync(SavedSetSchema);
@@ -502,14 +502,10 @@ test("reports each provider failure with its own reason", async () => {
 // The fill runs after the response, so wait for it rather than assume it is done.
 const waitFor = async <T extends object | null | undefined>(
   ready: () => boolean,
-  read: () => T,
-  attempts = 50
+  read: () => T
 ): Promise<T> => {
-  if (ready() || attempts === 0) {
-    return read();
-  }
-  await Bun.sleep(20);
-  return await waitFor(ready, read, attempts - 1);
+  await waitUntil(ready);
+  return read();
 };
 
 const DETAILS: SourceDetails = {
@@ -680,8 +676,15 @@ const detailsStateAfterSave = async (
 ) => {
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-details-state-"));
   const databasePath = path.join(directory, "library.sqlite");
+  const jobs: unknown[] = [];
   const app = createApp({
     databasePath,
+    logging: {
+      onEvent: (event) => {
+        jobs.push(event.job);
+      },
+      silent: true,
+    },
     metadata: Metadata.layerOf(metadata),
   });
   try {
@@ -695,10 +698,13 @@ const detailsStateAfterSave = async (
       database
         .query<{ details_state: string }, []>("SELECT details_state FROM sets")
         .get();
-    const row = await waitFor(
-      () => readRow()?.details_state !== "pending",
-      readRow
+    // Details the save already stored settle at once; otherwise the background details read
+    // logs its event once it has written what it found, or found nothing to read.
+    await waitUntil(
+      () =>
+        readRow()?.details_state !== "pending" || jobs.includes("set-details")
     );
+    const row = readRow();
     database.close();
     return row?.details_state;
   } finally {
