@@ -14,6 +14,7 @@ import {
 import type { LogLevel } from "effect";
 import {
   FetchHttpClient,
+  HttpMiddleware,
   HttpServerRequest,
   HttpServerResponse,
   UrlParams,
@@ -189,48 +190,6 @@ export const flushTelemetry = async (): Promise<void> => {
     flushSpans === undefined ? undefined : Effect.runPromise(flushSpans),
   ]);
 };
-
-/** Every query parameter: a query string can carry a stream grant or a token. */
-const ALL_QUERY_PARAMETERS = [/.*/u];
-
-/**
- * Exports Effect spans, such as each request's `http.server` span, to the
- * collector's `/v1/traces`, with the resource attributes events carry. Each
- * span's URL keeps its path, and every query value becomes `<redacted>`. With no
- * collector, spans stay in memory and only their IDs reach the events.
- */
-export const tracingLayer = (
-  otlp: OtlpOptions | undefined
-): Layer.Layer<never> =>
-  otlp === undefined
-    ? Layer.empty
-    : Layer.effect(Tracer.Tracer)(
-        Effect.gen(function* otlpTracer() {
-          // @effect-diagnostics-next-line unstableApiUsage:off -- PAL-3999: Effect's OTLP exporter has no stable form yet
-          const tracer = yield* OtlpTracer.make({
-            headers: { ...otlp.headers },
-            resource: {
-              attributes: { "orbis.component": otlp.component },
-              serviceName: "orbis",
-            },
-            url: `${otlpBase(otlp)}/v1/traces`,
-          });
-          // @effect-diagnostics-next-line unstableApiUsage:off -- PAL-3999: Effect's OTLP exporter has no stable form yet
-          flushSpans = (yield* OtlpExporter.Flusher).flush;
-          return tracer;
-        })
-      ).pipe(
-        Layer.provide([
-          // @effect-diagnostics-next-line unstableApiUsage:off -- PAL-3999: Effect's OTLP exporter has no stable form yet
-          OtlpExporter.layerFlusher,
-          FetchHttpClient.layer,
-          // @effect-diagnostics-next-line unstableApiUsage:off -- PAL-3999: Effect's OTLP exporter has no stable form yet
-          OtlpSerialization.layerJson,
-        ]),
-        Layer.provideMerge(
-          Layer.succeed(UrlParams.CurrentRedactedNames, ALL_QUERY_PARAMETERS)
-        )
-      );
 
 /**
  * Configures evlog once for the process. evlog keeps a single process-wide
@@ -673,6 +632,10 @@ const requestLoggers: ReadonlySet<Logger.Logger<unknown, void>> = new Set([
  */
 export const loggingLayer = Logger.layer([effectLogBridge]);
 
+/** A health check, which runs untraced: see `isRoutineHealthCheck`. */
+const isHealthCheck = (method: string, path: string): boolean =>
+  method === "GET" && path === "/health";
+
 /**
  * A health check that passed: monitors and the Group's own alarms send one every
  * few minutes, so its event would be noise. A failed check, or one whose work
@@ -684,8 +647,7 @@ const isRoutineHealthCheck = (
   completion: RequestCompletion,
   logger: RequestLogger
 ): boolean =>
-  method === "GET" &&
-  path === "/health" &&
+  isHealthCheck(method, path) &&
   completion.status === 200 &&
   (raisedLevels.get(logger) ?? "info") === "info";
 
@@ -713,7 +675,10 @@ export const makeRequestLogMiddleware =
         path,
         requestId,
       });
-      return yield* Effect.andThen(recordTrace, httpEffect).pipe(
+      const traced = isHealthCheck(request.method, path)
+        ? Effect.withTracerEnabled(httpEffect, false)
+        : httpEffect;
+      return yield* Effect.andThen(recordTrace, traced).pipe(
         Effect.provideService(EvlogLogger, logger),
         Effect.provideService(References.CurrentLoggers, requestLoggers),
         Effect.annotateLogs({ method: request.method, path, requestId }),
@@ -737,6 +702,88 @@ export const makeRequestLogMiddleware =
         )
       );
     });
+
+/**
+ * A failed span keeps what a failed request's event keeps: the failure's name,
+ * and for a defect its cleaned message. Effect's exporter would otherwise send the
+ * raw message and the stack, which can quote a grant or a request body.
+ */
+const cleanSpanExit = (
+  exit: Exit.Exit<unknown, unknown>
+): Exit.Exit<unknown, unknown> => {
+  if (Exit.isSuccess(exit) || Cause.hasInterruptsOnly(exit.cause)) {
+    return exit;
+  }
+  const { message, name } = deathCause(exit.cause) ?? {
+    message: "",
+    name: "unknown",
+  };
+  const failure = new Error(message);
+  failure.name = name;
+  failure.stack = `${name}: ${message}`;
+  return Exit.fail(failure);
+};
+
+/** Wraps only `span`: `tracingLayer` gives the OTLP tracer no `context` hook to keep. */
+const withCleanFailures = (tracer: Tracer.Tracer): Tracer.Tracer =>
+  Tracer.make({
+    span(options) {
+      const span = tracer.span(options);
+      const end = span.end.bind(span);
+      span.end = (endTime, exit) => {
+        end(endTime, cleanSpanExit(exit));
+      };
+      return span;
+    },
+  });
+
+/** Every query parameter: a query string can carry a stream grant or a token. */
+const ALL_QUERY_PARAMETERS = [/.*/u];
+
+/**
+ * Exports Effect spans, such as the router's server span for each request, to the
+ * collector's `/v1/traces`, with the resource attributes events carry. Each
+ * span's URL keeps its path, and every query value becomes `REDACTED`. A health
+ * check runs untraced. With no collector, spans stay in memory and only their IDs
+ * reach the events.
+ */
+export const tracingLayer = (
+  otlp: OtlpOptions | undefined
+): Layer.Layer<never> =>
+  otlp === undefined
+    ? Layer.empty
+    : Layer.effect(Tracer.Tracer)(
+        Effect.gen(function* otlpTracer() {
+          // @effect-diagnostics-next-line unstableApiUsage:off -- PAL-3999: Effect's OTLP exporter has no stable form yet
+          const tracer = yield* OtlpTracer.make({
+            headers: { ...otlp.headers },
+            resource: {
+              attributes: { "orbis.component": otlp.component },
+              serviceName: "orbis",
+            },
+            url: `${otlpBase(otlp)}/v1/traces`,
+          });
+          // @effect-diagnostics-next-line unstableApiUsage:off -- PAL-3999: Effect's OTLP exporter has no stable form yet
+          flushSpans = (yield* OtlpExporter.Flusher).flush;
+          return withCleanFailures(tracer);
+        })
+      ).pipe(
+        Layer.provide([
+          // @effect-diagnostics-next-line unstableApiUsage:off -- PAL-3999: Effect's OTLP exporter has no stable form yet
+          OtlpExporter.layerFlusher,
+          FetchHttpClient.layer,
+          // @effect-diagnostics-next-line unstableApiUsage:off -- PAL-3999: Effect's OTLP exporter has no stable form yet
+          OtlpSerialization.layerJson,
+        ]),
+        Layer.provideMerge(
+          Layer.succeed(UrlParams.CurrentRedactedNames, ALL_QUERY_PARAMETERS)
+        ),
+        Layer.provideMerge(
+          Layer.succeed(HttpMiddleware.TracerDisabledWhen, (request) =>
+            isHealthCheck(request.method, safeRequestPath(request.url))
+          )
+        )
+      );
 
 /** One background job's wide event, for code that settles the job itself. */
 export interface JobLog {

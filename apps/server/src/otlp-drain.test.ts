@@ -1,12 +1,15 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
+import { HttpRouter, HttpServerResponse } from "effect/http";
 
 import {
   configureLogging,
   flushTelemetry,
   logEvent,
   loggingLayer,
+  makeRequestLogMiddleware,
+  tracingLayer,
 } from "./logging.js";
 import { createTestApp as createApp } from "./test-app.js";
 import { request } from "./test-http.js";
@@ -32,7 +35,12 @@ interface OtlpBody {
 
 interface OtlpSpan {
   readonly attributes: readonly OtlpAttribute[];
+  readonly events: readonly {
+    readonly attributes: readonly OtlpAttribute[];
+    readonly name: string;
+  }[];
   readonly name: string;
+  readonly status: { readonly code: number; readonly message?: string };
   readonly spanId: string;
   readonly traceId: string;
 }
@@ -282,4 +290,78 @@ test("writes nothing to the console when a collector receives the events", async
     }
     await server.stop(true);
   }
+});
+
+/** Serves `routes` through the request middleware, with spans sent to a fresh collector. */
+const tracedRouter = (
+  routes: Layer.Layer<never, never, HttpRouter.HttpRouter>
+) => {
+  const { received, server } = startCollector();
+  const otlp = collectorOptions(server.port);
+  const { handler, dispose } = HttpRouter.toWebHandler(
+    routes.pipe(Layer.provideMerge(tracingLayer(otlp))),
+    {
+      disableLogger: true,
+      middleware: makeRequestLogMiddleware({ silent: true }),
+    }
+  );
+  const exportedSpans = async () => {
+    await flushTelemetry();
+    await dispose();
+    await server.stop(true);
+    return {
+      bodies: JSON.stringify(received.map((entry) => entry.body)),
+      exported: spans(
+        received
+          .filter((entry) => entry.path === "/v1/traces")
+          .map((entry) => entry.body)
+      ),
+    };
+  };
+  return { exportedSpans, handler };
+};
+
+test("a failed span carries the cleaned failure, never its secrets or stack", async () => {
+  const { exportedSpans, handler } = tracedRouter(
+    HttpRouter.add(
+      "GET",
+      "/boom",
+      Effect.die(
+        new TypeError(
+          "Invalid URL: https://node.example/sets/a/audio?grant=1.host.abc token=tok-123 Bearer bearer-456"
+        )
+      ).pipe(Effect.withSpan("boom.inner"))
+    )
+  );
+  const response = await handler(new Request("http://127.0.0.1:4310/boom"));
+  expect(response.status).toBe(500);
+  const { bodies, exported } = await exportedSpans();
+  const inner = exported.find((span) => span.name === "boom.inner");
+  expect(inner?.status.message).toBe(
+    "Invalid URL: https://node.example/sets/a/audio?[redacted] token=[redacted] Bearer [redacted]"
+  );
+  const exception = inner?.events.find((event) => event.name === "exception");
+  expect(attribute(exception?.attributes ?? [], "exception.type")).toBe(
+    "TypeError"
+  );
+  expect(exported.find((span) => span.name === "GET")?.status.code).toBe(2);
+  for (const secret of ["1.host.abc", "tok-123", "bearer-456", "    at "]) {
+    expect(bodies).not.toContain(secret);
+  }
+});
+
+test("a health check exports no spans", async () => {
+  const { exportedSpans, handler } = tracedRouter(
+    HttpRouter.add(
+      "GET",
+      "/health",
+      Effect.succeed(HttpServerResponse.text("ok")).pipe(
+        Effect.withSpan("health.inner")
+      )
+    )
+  );
+  const response = await handler(new Request("http://127.0.0.1:4310/health"));
+  expect(response.status).toBe(200);
+  const { exported } = await exportedSpans();
+  expect(exported).toEqual([]);
 });

@@ -92,6 +92,31 @@ test("emits nothing for a passing health check", async () => {
   }
 });
 
+test("logs a failed health check once", async () => {
+  const { events, logging } = collect();
+  const { handler, dispose } = HttpRouter.toWebHandler(
+    HttpRouter.add(
+      "GET",
+      "/health",
+      Effect.succeed(HttpServerResponse.text("down", { status: 503 }))
+    ),
+    { disableLogger: true, middleware: makeRequestLogMiddleware(logging) }
+  );
+  try {
+    const response = await handler(new Request("http://127.0.0.1:4310/health"));
+    expect(response.status).toBe(503);
+    expect(events).toHaveLength(1);
+    expect(firstEvent(events)).toMatchObject({
+      level: "error",
+      outcome: "failure",
+      path: "/health",
+      status: 503,
+    });
+  } finally {
+    await dispose();
+  }
+});
+
 test("gives a request event its fields and the IDs of its trace", async () => {
   const { events, logging } = collect();
   const app = createApp({ logging });

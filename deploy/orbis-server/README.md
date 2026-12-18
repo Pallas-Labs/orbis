@@ -120,9 +120,9 @@ When Cobalt fails with `Cobalt sent an empty stream.` on every YouTube fixture, 
 
 ## Send events to SigNoz
 
-SigNoz runs on Vanta and accepts OTLP/HTTP logs and traces at `127.0.0.1:4318`. Every event and span has `service.name=orbis` and an `orbis.component` resource attribute: `node`, `canary`, or `group`. Each event's `traceId` and `spanId` open its trace.
+SigNoz runs on Vanta and accepts OTLP/HTTP logs and traces at `127.0.0.1:4318`. Every event and span has `service.name=orbis` and an `orbis.component` resource attribute: `node`, `canary`, or `group`. A routed request's event, and a `withWideEvent` job's such as `download-canary`, carries `traceId` and `spanId`, which open its trace. The node's `audio-download` events and audio requests carry none yet.
 
-With a collector set, the node and the canary stop writing events to the journal. The journal keeps a crash's stack, a startup failure, and the warning for a batch the collector refused. A passing `GET /health` writes no event anywhere.
+With a collector set, the node and the canary stop writing events to the journal. The journal keeps a crash's stack, a startup failure, and the warning for a batch the collector refused. A passing `GET /health` writes no event and no span.
 
 Add this line to the environment of both `orbis-server` and `orbis-canary`, for example in a drop-in, then restart each in the update window:
 
