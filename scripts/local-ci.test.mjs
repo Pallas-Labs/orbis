@@ -91,7 +91,7 @@ const bin = (name) => {
 case "$*" in
   *"command -v ffprobe"*) exit 0 ;;
   *"swift test --package-path apps/apple/OrbisKit")
-    if [ -n "$LOCAL_CI_TEST_FIFO" ]; then timeout 30 sh -c 'echo kit > "$LOCAL_CI_TEST_FIFO"' || exit 1; fi
+    if [ -n "$LOCAL_CI_TEST_FIFO" ]; then timeout 30 /bin/sh -c 'echo kit > "$LOCAL_CI_TEST_FIFO"' || exit 1; fi
     [ "$LOCAL_CI_TEST_KIT" = "fail" ] && exit 1
     ;;
   *"turbo run lint")
@@ -531,9 +531,9 @@ test("the OrbisKit tests run beside the checks, and the web journeys start after
     dir,
     bin("order"),
     {
+      LOCAL_CI_TEST_FIFO: fifo,
       LOCAL_CI_TEST_GH_LOG: path.join(scratch, "gh-order.log"),
       LOCAL_CI_TEST_MUTATE: "none",
-      LOCAL_CI_TEST_FIFO: fifo,
       LOCAL_CI_TEST_ORDER_LOG: orderLog,
     },
     ["--base", "base"]

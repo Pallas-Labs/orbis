@@ -226,7 +226,8 @@ const linux = async () => {
     browser,
     ...steps,
   ]);
-  const failed = (await Promise.all([checks, kit])).filter(Boolean);
+  const ends = await Promise.all([checks, kit]);
+  const failed = ends.filter(Boolean);
   process.stdout.write(Buffer.concat(kitLog));
   if (failed.length > 0) {
     return failed;
