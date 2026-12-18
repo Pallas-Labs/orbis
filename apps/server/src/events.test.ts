@@ -146,10 +146,7 @@ test("live Queue snapshots stay personal and reconnect to current state", async 
       playlistId: playlist.id,
     });
     expect(start.status).toBe(200);
-    const changed = await Promise.race([a.next(), Bun.sleep(3000)]);
-    if (changed === undefined) {
-      throw new Error("The Queue snapshot did not arrive within 3 seconds");
-    }
+    const changed = await a.next();
     expect(changed.kind).toBe("queue");
     if (changed.kind !== "queue") {
       throw new Error("Expected Queue snapshot");
@@ -161,12 +158,27 @@ test("live Queue snapshots stay personal and reconnect to current state", async 
     const peer = frames(await call("a2", "/events"));
     opened.push(peer);
     expect(await peer.next()).toEqual(changed);
-    const bNext = b.next();
-    bNext.catch(() => null);
-    const quiet = await Promise.race([
-      bNext.then(() => false),
-      Bun.sleep(150).then(() => true),
-    ]);
+    // Person b's own Queue change is the barrier: had a's change reached b's stream, it
+    // would arrive before b's own snapshot.
+    const own = await call("b1", "/sets", "POST", {
+      title: "Person b's Set",
+      url: "https://www.youtube.com/watch?v=bbbbbbbbbbb",
+    });
+    expect(own.status).toBe(201);
+    const ownSet = decodeIdOnly(await own.json());
+    const ownDb = new Database(databasePath);
+    ownDb.run(
+      "UPDATE sets SET download_state = 'ready', retained_audio_format = 'm4a', retained_audio_bytes = 100 WHERE id = ?",
+      [ownSet.id]
+    );
+    ownDb.close();
+    const ownActive = await call("b1", "/queue/active", "PUT", {
+      setId: ownSet.id,
+    });
+    expect(ownActive.status).toBe(200);
+    const bFrame = await b.next();
+    const quiet =
+      bFrame.kind === "queue" && bFrame.queue.activeSetId === ownSet.id;
     expect(quiet).toBe(true);
     await a.close();
     const reconnected = frames(await call("a1", "/events"));
@@ -193,7 +205,6 @@ test("live Queue snapshots stay personal and reconnect to current state", async 
       path.resolve(import.meta.dir, "../../../.cache/queue-events/http.json"),
       JSON.stringify({ changed, completed, otherPersonQuiet: quiet }, null, 2)
     );
-    bNext.catch(() => null);
   } finally {
     await Promise.all(opened.map((stream) => stream.close().catch(() => null)));
     await listeners.stop();

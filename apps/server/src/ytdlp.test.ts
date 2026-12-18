@@ -7,7 +7,7 @@ import path from "node:path";
 import { Effect } from "effect";
 
 import { createTestApp as createApp } from "./test-app.js";
-import { idIn, request } from "./test-http.js";
+import { idIn, pollUntil, request } from "./test-http.js";
 import type { YtdlpRunner } from "./ytdlp.js";
 import { Ytdlp, ytdlpArgs } from "./ytdlp.js";
 
@@ -20,22 +20,15 @@ const haveFfmpeg =
 const testFfmpeg = test.skipIf(!haveFfmpeg);
 
 // The worker runs on its own fiber, so the tests poll for a terminal state.
-const waitForState = async (
-  app: ReturnType<typeof createApp>,
-  id: string,
-  attemptsLeft = 400
-): Promise<string> => {
-  const state = await request(app, {
-    method: "GET",
-    url: `/sets/${id}/audio/state`,
+const waitForState = (app: ReturnType<typeof createApp>, id: string) =>
+  pollUntil(async () => {
+    const state = await request(app, {
+      method: "GET",
+      url: `/sets/${id}/audio/state`,
+    });
+    const current: string = state.json().state;
+    return current === "ready" || current === "failed" ? current : null;
   });
-  const current: string = state.json().state;
-  if (current === "ready" || current === "failed" || attemptsLeft <= 0) {
-    return current;
-  }
-  await Bun.sleep(25);
-  return await waitForState(app, id, attemptsLeft - 1);
-};
 
 const outputOf = (argv: readonly string[]) => {
   const index = argv.indexOf("-o");

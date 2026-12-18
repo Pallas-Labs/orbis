@@ -12,7 +12,7 @@ import { layer as databaseLayer } from "./db/database.js";
 import { MetadataError } from "./metadata-error.js";
 import { Metadata } from "./metadata.js";
 import { createTestApp as createApp } from "./test-app.js";
-import { request, transcript } from "./test-http.js";
+import { pollUntil, request, transcript, waitUntil } from "./test-http.js";
 import { runClaimedTracklist } from "./tracklists.js";
 import { Versos, VersosError } from "./versos.js";
 import type { TracklistPoll } from "./versos.js";
@@ -90,20 +90,8 @@ const save = (app: ReturnType<typeof createApp>) =>
 const read = (app: ReturnType<typeof createApp>, id: string) =>
   request(app, { method: "GET", url: `/sets/${id}/tracklist` });
 
-const eventually = async <T>(
-  check: () => Promise<T | null>,
-  attempts = 100
-): Promise<T> => {
-  const value = await check();
-  if (value !== null) {
-    return value;
-  }
-  if (attempts === 0) {
-    throw new Error("Expected background work to finish.");
-  }
-  await Bun.sleep(10);
-  return await eventually(check, attempts - 1);
-};
+const eventually = <T>(check: () => Promise<T | null>): Promise<T> =>
+  pollUntil(check, { message: "Expected background work to finish." });
 
 const waitForState = (
   app: ReturnType<typeof createApp>,
@@ -369,11 +357,11 @@ test("a refresh while one is pending starts no second Versos request", async () 
     });
     expect(second.statusCode).toBe(200);
     expect(second.json()).toEqual({ cues: CUES, state: "pending" });
-    await Bun.sleep(25);
-    expect(requests).toBe(2);
     blocked.resolve(null);
     const ready = await waitForState(server.app, id, "ready");
     expect(ready.json()).toEqual({ cues: CUES, state: "ready" });
+    // A request the second refresh started would have counted before the Set settled.
+    expect(requests).toBe(2);
   } finally {
     blocked.resolve(null);
     await server.dispose();
@@ -727,11 +715,11 @@ test("two HTTP retries arriving together start only one Versos run", async () =>
       200, 200,
     ]);
     await eventually(() => Promise.resolve(requests > 0 ? true : null));
-    await Bun.sleep(25);
-    expect(requests).toBe(1);
     blocked.resolve(null);
     const none = await waitForState(app, id, "none");
     expect(none.json()).toEqual({ cues: [], state: "none" });
+    // A request the other retry started would have counted before the Set settled.
+    expect(requests).toBe(1);
   } finally {
     blocked.resolve(null);
     await app.dispose();
@@ -1187,9 +1175,25 @@ test("transcript: a pending Tracklist whose run was lost is found again when som
       }),
     });
     try {
+      /** The run this service claimed, if any: not none and not the other worker's. */
+      const ownRun = () => {
+        const db = new Sqlite(stopped.databasePath);
+        try {
+          const run = db
+            .query<{ run: string | null }, [string]>(
+              "SELECT tracklist_run_id AS run FROM sets WHERE id = ?"
+            )
+            .get(id)?.run;
+          return run !== null && run !== undefined && run !== "another-worker";
+        } finally {
+          db.close();
+        }
+      };
+      // A read claims a run before it answers, so once no run of this service holds the
+      // Set, the run the read started, if any, has settled.
       const settled = async () => {
         await read(restarted, id);
-        await Bun.sleep(50);
+        await waitUntil(() => !ownRun());
         const answer = await read(restarted, id);
         return `${answer.json().state} | ${row(id)}`;
       };
@@ -1422,8 +1426,8 @@ test("transcript: a Set whose details read was lost to a restart reads its detai
     await read(app, ids.fails);
     await waitForState(app, ids.fails, "failed");
     t.step("read a Set whose source fails, read again", await line("fails"));
-    await Bun.sleep(50);
-    t.step("wait, read again", await line("fails"));
+    // This read's round trip outlasts the start of any details read the last one forked.
+    t.step("read once more", await line("fails"));
 
     expect(t.text()).toMatchInlineSnapshot(`
       "
@@ -1435,7 +1439,7 @@ test("transcript: a Set whose details read was lost to a restart reads its detai
       Try again (200), read again  -> pending | details pending, Tracklist pending, 1 reads
       the source answers, read again  -> ready | details filled, Tracklist ready, 1 reads
       read a Set whose source fails, read again  -> failed | details failed, Tracklist failed, 1 reads
-      wait, read again  -> failed | details failed, Tracklist failed, 1 reads
+      read once more  -> failed | details failed, Tracklist failed, 1 reads
       "
     `);
   } finally {

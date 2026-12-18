@@ -54,7 +54,7 @@ export const shareGroup = ({ db, options }: RouteDeps) => {
       return { drawn: known, image: "reused" as const };
     }
     const drawn = (async () => {
-      const picture = await loadArtwork(artwork);
+      const picture = await loadArtwork(artwork, options.shareArtworkTimeoutMs);
       const png = await renderShareImage({
         artwork: picture,
         creator: set.creator,

@@ -34,6 +34,7 @@ export const signInGroup = ({
   approvalWaitMs,
   approvals,
   failedApproval,
+  options,
   signInCodeNow,
   trustCall,
 }: RouteDeps) =>
@@ -94,8 +95,10 @@ export const signInGroup = ({
                 EXPIRED_APPROVAL
               );
             }
+            const holdMs = Math.min(approvalWaitMs, watched.msLeft);
+            options.observeApprovalWait?.(holdMs);
             yield* Deferred.await(watched.approved).pipe(
-              Effect.timeoutOption(Math.min(approvalWaitMs, watched.msLeft))
+              Effect.timeoutOption(holdMs)
             );
             const outcome = approvals.collect(secret);
             if (outcome === null) {

@@ -4,6 +4,7 @@ import { readCapped } from "../capped-read.js";
 import type { Bitmap } from "./raster.js";
 
 const MAX_BYTES = 4 * 1024 * 1024;
+/** How long the loads of one image may take together, by default. */
 const TIMEOUT_MS = 3000;
 
 const isJpeg = (bytes: Uint8Array) =>
@@ -38,13 +39,15 @@ const load = async (
 };
 
 /**
- * The first of `urls` that loads as a JPEG within the shared time limit, or null. Every
- * failure, from a refused address to a corrupt file, means the image draws without Artwork.
+ * The first of `urls` that loads as a JPEG within the shared time limit, `timeoutMs`, or
+ * null. Every failure, from a refused address to a corrupt file, means the image draws
+ * without Artwork.
  */
 export const loadArtwork = async (
-  urls: readonly (string | null)[]
+  urls: readonly (string | null)[],
+  timeoutMs = TIMEOUT_MS
 ): Promise<Bitmap | null> => {
-  const signal = AbortSignal.timeout(TIMEOUT_MS);
+  const signal = AbortSignal.timeout(timeoutMs);
   const candidates = [...new Set(urls)];
   // Each address is tried only after the one before fails, so the fallback is
   // stated as a step that names the next one rather than as a suppressed loop.
