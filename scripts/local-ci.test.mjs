@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -29,14 +29,21 @@ const git = (cwd, ...args) => {
   return result.stdout.trim();
 };
 
-// A checkout shaped like the repository: a package.json with a native format command, which
-// the leased macOS step runs, and a tracked file under apps/apple.
+// The scripts the run reads from package.json: the native format command the leased macOS step
+// runs, and `check` as turbo runs joined by `&&`, as the repository's is.
+const CHECKOUT_SCRIPTS = {
+  check: "turbo run lint && turbo run e2e",
+  "native:format": "true",
+};
+
+// A checkout shaped like the repository: a package.json with those scripts and a tracked file
+// under apps/apple.
 const checkout = (name) => {
   const dir = path.join(scratch, name);
   mkdirSync(path.join(dir, "apps/apple"), { recursive: true });
   writeFileSync(
     path.join(dir, "package.json"),
-    JSON.stringify({ scripts: { "native:format": "true" } })
+    JSON.stringify({ scripts: CHECKOUT_SCRIPTS })
   );
   writeFileSync(path.join(dir, "apps/apple/marker.txt"), "start\n");
   git(dir, "init", "--quiet");
@@ -55,8 +62,9 @@ const checkout = (name) => {
   return dir;
 };
 
-// Every command the script runs comes from this directory. `bun run check` changes the
-// checkout the way another process in the same worktree would; the rest succeed quietly and
+// Every command the script runs comes from this directory. The last part of `bun run check`
+// (`turbo run e2e`, through the sh stub) changes the checkout the way another process in the
+// same worktree would; the rest succeed quietly and
 // the gh stub records any call, so a test can tell that no status was posted. The factory stub
 // stands in for `factory lease run` and `factory metrics record-budget`, so no test waits on a
 // real Mac lease or writes a real reading; it fails when LOCAL_CI_TEST_FACTORY is `fail`, and
@@ -72,29 +80,39 @@ const bin = (name) => {
     writeFileSync(target, `#!/bin/sh\n${body}`);
     chmodSync(target, 0o755);
   };
-  write(
-    "bun",
-    `if [ "$1" = "run" ] && [ "$2" = "check" ]; then
-  case "$LOCAL_CI_TEST_MUTATE" in
-    dirty) echo changed >> apps/apple/marker.txt ;;
-    commit)
-      echo changed >> apps/apple/marker.txt
-      git add --all
-      git -c user.email=test@example.com -c user.name=Test commit --quiet -m mid-run
-      ;;
-  esac
-  if [ "$LOCAL_CI_TEST_CHECK" = "fail" ]; then exit 1; fi
-fi
-exit 0
-`
-  );
+  write("bun", "exit 0\n");
   write(
     "bunx",
     'if [ -n "$LOCAL_CI_TEST_BUNX_LOG" ]; then echo "$@" >> "$LOCAL_CI_TEST_BUNX_LOG"; fi\nexit 0\n'
   );
   write(
     "sh",
-    'case "$*" in\n  *"command -v ffprobe"*) exit 0 ;;\n  *"swift test --package-path apps/apple/OrbisKit") [ "$LOCAL_CI_TEST_KIT" = "fail" ] && exit 1 ;;\nesac\ncat > /dev/null\nexit 0\n'
+    `if [ -n "$LOCAL_CI_TEST_ORDER_LOG" ]; then echo "start $*" >> "$LOCAL_CI_TEST_ORDER_LOG"; fi
+case "$*" in
+  *"command -v ffprobe"*) exit 0 ;;
+  *"swift test --package-path apps/apple/OrbisKit")
+    if [ -n "$LOCAL_CI_TEST_FIFO" ]; then timeout 30 sh -c 'echo kit > "$LOCAL_CI_TEST_FIFO"' || exit 1; fi
+    [ "$LOCAL_CI_TEST_KIT" = "fail" ] && exit 1
+    ;;
+  *"turbo run lint")
+    if [ -n "$LOCAL_CI_TEST_FIFO" ]; then timeout 30 head -n 1 "$LOCAL_CI_TEST_FIFO" > /dev/null || exit 1; fi
+    [ "$LOCAL_CI_TEST_CHECK" = "fail" ] && exit 1
+    ;;
+  *"turbo run e2e")
+    case "$LOCAL_CI_TEST_MUTATE" in
+      dirty) echo changed >> apps/apple/marker.txt ;;
+      commit)
+        echo changed >> apps/apple/marker.txt
+        git add --all
+        git -c user.email=test@example.com -c user.name=Test commit --quiet -m mid-run
+        ;;
+    esac
+    ;;
+esac
+cat > /dev/null
+if [ -n "$LOCAL_CI_TEST_ORDER_LOG" ]; then echo "end $*" >> "$LOCAL_CI_TEST_ORDER_LOG"; fi
+exit 0
+`
   );
   write(
     "factory",
@@ -284,7 +302,7 @@ test("a diff that changes only package.json leaves the app build out", () => {
   git(dir, "branch", "base");
   writeFileSync(
     path.join(dir, "package.json"),
-    JSON.stringify({ scripts: { "native:format": "true", other: "true" } })
+    JSON.stringify({ scripts: { ...CHECKOUT_SCRIPTS, other: "true" } })
   );
   git(
     dir,
@@ -410,7 +428,7 @@ test("the OrbisKit tests run beside the JS checks, and each lane reports its own
   assert.equal(result.status, 1, result.stderr);
   assert.match(
     result.stderr,
-    /failed at checks: bun run check .*; orbiskit: Test OrbisKit \(no simulator\)\./u
+    /failed at checks: bun run check, part 1 of 2: turbo run lint; orbiskit: Test OrbisKit \(no simulator\)\./u
   );
   // The OrbisKit lane's output is collected and printed whole, after the checks lane.
   assert.match(
@@ -499,4 +517,33 @@ test("a journey browser with no install marker runs the Chromium install", () =>
     readFileSync(bunxLog, "utf-8"),
     /^playwright install chromium$/mu
   );
+});
+
+test("the OrbisKit tests run beside the checks, and the web journeys start after both end", () => {
+  const dir = checkout("order");
+  branch(dir, "apps/web/src/page.ts");
+  const orderLog = path.join(scratch, "order.log");
+  // The OrbisKit stub writes to this pipe and the first check part reads it, so each waits for
+  // the other: run one after the other, they would time out.
+  const fifo = path.join(scratch, "order.fifo");
+  execFileSync("mkfifo", [fifo]);
+  const result = run(
+    dir,
+    bin("order"),
+    {
+      LOCAL_CI_TEST_GH_LOG: path.join(scratch, "gh-order.log"),
+      LOCAL_CI_TEST_MUTATE: "none",
+      LOCAL_CI_TEST_FIFO: fifo,
+      LOCAL_CI_TEST_ORDER_LOG: orderLog,
+    },
+    ["--base", "base"]
+  );
+  assert.equal(result.status, 0, result.stderr);
+  const order = readFileSync(orderLog, "utf-8").split("\n");
+  const at = (line) => order.findIndex((entry) => entry.endsWith(line));
+  assert.ok(
+    at("start -c turbo run e2e") >
+      at("end -c swift test --package-path apps/apple/OrbisKit")
+  );
+  assert.ok(at("start -c turbo run e2e") > at("end -c turbo run lint"));
 });

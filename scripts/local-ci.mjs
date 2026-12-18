@@ -18,8 +18,9 @@
 // checks the checkout still is the starting commit and still clean; otherwise it posts nothing
 // (PAL-1138).
 //
-// After `bun install`, the Linux lane runs the OrbisKit tests beside the JS checks, and skips the
-// Chromium install when Playwright's browsers are already there (PAL-3950). A run that passes on
+// After `bun install`, the Linux lane runs the OrbisKit tests beside the checks that come before
+// the web journeys in `bun run check`, and skips the Chromium install when Playwright's browsers
+// are already there (PAL-3950). A run that passes on
 // an unchanged checkout records the Linux lane's time as the perf.budget metric `check.duration`
 // through `factory metrics record-budget`, when the factory command exists; a run whose status
 // post fails reports it with `agent-feedback submit --tool verify-orbis` (AGENT_FEEDBACK names
@@ -175,9 +176,24 @@ const journeyBrowsersInstalled = () => {
   }
 };
 
+// `bun run check` is turbo runs joined by `&&`: the checks, then the web journeys alone, which
+// miss their time limits beside other work (PAL-2472). The lane runs each part as its own step,
+// with node_modules/.bin on PATH as `bun run` puts it, so the OrbisKit tests can run beside the
+// parts before the last and finish before the journeys start.
+const checkParts = scripts.check.split(" && ");
+const checkEnv = {
+  PATH: `${path.join(root, "node_modules/.bin")}${path.delimiter}${process.env.PATH}`,
+  TURBO_TELEMETRY_DISABLED: "1",
+};
+const checkStep = (part, index) => [
+  `bun run check, part ${index + 1} of ${checkParts.length}: ${part.length > 60 ? `${part.slice(0, 60)}…` : part}`,
+  ["sh", "-c", part],
+  { env: checkEnv },
+];
+
 /// Runs the Linux checks and returns the name of each step that failed. After `bun install`,
-/// the OrbisKit tests, which read no node_modules, run beside the JS checks with their output
-/// collected, so the two lanes do not interleave.
+/// the OrbisKit tests, which read no node_modules, run beside the checks before the web journeys,
+/// with their output collected, so the two lanes do not interleave.
 const linux = async () => {
   const installFailed = await lane("checks", [
     ["Install dependencies", ["bun", "install", "--frozen-lockfile"]],
@@ -202,15 +218,21 @@ const linux = async () => {
     [["Test OrbisKit (no simulator)", ["sh", "-c", kitTest]]],
     kitLog
   );
+  const steps = checkParts.map(checkStep);
+  const last = steps.length > 1 ? steps.pop() : undefined;
   const checks = lane("checks", [
     // The HTTP download tests probe audio with ffprobe.
     ["Find ffprobe", ["sh", "-c", "command -v ffprobe"]],
     browser,
-    [
-      "bun run check (oxlint, oxfmt, Ultracite, tsgo, tests, diagnostics)",
-      ["bun", "run", "check"],
-      { env: { TURBO_TELEMETRY_DISABLED: "1" } },
-    ],
+    ...steps,
+  ]);
+  const failed = (await Promise.all([checks, kit])).filter(Boolean);
+  process.stdout.write(Buffer.concat(kitLog));
+  if (failed.length > 0) {
+    return failed;
+  }
+  const rest = await lane("checks", [
+    ...(last ? [last] : []),
     [
       `React Doctor (apps/web, changed against ${base})`,
       [
@@ -228,9 +250,7 @@ const linux = async () => {
       ],
     ],
   ]);
-  const failed = await Promise.all([checks, kit]);
-  process.stdout.write(Buffer.concat(kitLog));
-  return failed.filter(Boolean);
+  return rest ? [rest] : [];
 };
 
 // On a Mac the same tests also compile the Apple-only code the Linux build leaves out: the event
