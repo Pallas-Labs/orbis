@@ -32,7 +32,7 @@ The installed node keeps `ORBIS_API_FORWARD_URL=https://orbis.p11a.xyz/api` for 
 
 The node opens an outbound WebSocket and reconnects with exponential backoff, capped at 30 seconds. Its files are its only persistent state. Each connection reports validated audio files. The Group reconciles missing and unreferenced files and resumes interrupted Downloads using the existing job rows. Download commands and replies carry a Set ID and a request ID; a result from a canceled attempt cannot finish a later attempt.
 
-Set `ORBIS_OTLP_LOGS_URL` to SigNoz's local collector, `http://127.0.0.1:4318/v1/logs`, to send the node's events to SigNoz as well as the journal. When the variable is unset, the node logs only to the journal. [Send events to SigNoz](#send-events-to-signoz) lists where to set it.
+Set `ORBIS_OTLP_LOGS_URL` to SigNoz's local collector, `http://127.0.0.1:4318/v1/logs`, to send the node's events and traces to SigNoz instead of the journal. When the variable is unset, the node logs only to the journal. [Send events to SigNoz](#send-events-to-signoz) lists where to set it.
 
 Run `bun run --cwd apps/api test:node` to exercise the local Group with a fake node and the built node process. The journey writes a protocol transcript and process log under `.cache/audio-node/<run>/`, including a forced process stop, recovery of the same job, progress through the API, and file deletion after removing the Library Entry. It needs ffmpeg and ffprobe on `PATH`.
 
@@ -120,7 +120,9 @@ When Cobalt fails with `Cobalt sent an empty stream.` on every YouTube fixture, 
 
 ## Send events to SigNoz
 
-SigNoz runs on Vanta and accepts OTLP/HTTP logs at `127.0.0.1:4318`. Every event has `service.name=orbis` and an `orbis.component` resource attribute: `node`, `canary`, or `group`.
+SigNoz runs on Vanta and accepts OTLP/HTTP logs and traces at `127.0.0.1:4318`. Every event and span has `service.name=orbis` and an `orbis.component` resource attribute: `node`, `canary`, or `group`. Each event's `traceId` and `spanId` open its trace.
+
+With a collector set, the node and the canary stop writing events to the journal. The journal keeps a crash's stack, a startup failure, and the warning for a batch the collector refused. A passing `GET /health` writes no event anywhere.
 
 Add this line to the environment of both `orbis-server` and `orbis-canary`, for example in a drop-in, then restart each in the update window:
 
@@ -128,11 +130,11 @@ Add this line to the environment of both `orbis-server` and `orbis-canary`, for 
 ORBIS_OTLP_LOGS_URL=http://127.0.0.1:4318/v1/logs
 ```
 
-The Group on Cloudflare sends its events through the Access-protected endpoint that the playback relay uses, with the same `SIGNOZ_OTLP_*` bindings. [Worker configuration](../../apps/api/README.md#worker-configuration) names them. Each process sends events in batches of up to 50, at least every 5 seconds. A batch that fails three tries is dropped with one console warning and does not change the request or the download.
+The Group on Cloudflare sends its events and traces through the Access-protected endpoint that the playback relay uses, with the same `SIGNOZ_OTLP_*` bindings, and keeps its events in Workers Logs too. [Worker configuration](../../apps/api/README.md#worker-configuration) names them. Each process sends events in batches of up to 50, at least every 5 seconds. A batch that fails three tries is dropped with one console warning and does not change the request or the download.
 
 ## Where to look when a download fails
 
-Each record below is written for an agent to read without extra setup. The service and the canary log one JSON object per line when stdout is not a terminal, as under systemd.
+Each record below is written for an agent to read without extra setup. The service and the canary log one JSON object per line when stdout is not a terminal, as under systemd. The `journalctl` commands find events only while `ORBIS_OTLP_LOGS_URL` is unset; otherwise use the SigNoz filters after the block.
 
 ```sh
 # Did last night's canary pass, and when did it start failing?

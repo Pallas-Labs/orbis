@@ -11,6 +11,7 @@ import {
 import { Library } from "../../server/src/library.js";
 import {
   finishRequestLog,
+  flushTelemetry,
   outcomeForStatus,
   startRequestLog,
 } from "../../server/src/logging.js";
@@ -195,7 +196,22 @@ export class GroupCore {
     this.node.disconnected(socket, 1011);
   }
 
+  /** Keeps the object awake until this event's spans and events reach SigNoz. */
+  private flushTelemetry(): void {
+    if (this.logging.otlp !== undefined) {
+      this.ctx.waitUntil(flushTelemetry());
+    }
+  }
+
   async alarm(): Promise<void> {
+    try {
+      await this.runAlarm();
+    } finally {
+      this.flushTelemetry();
+    }
+  }
+
+  private async runAlarm(): Promise<void> {
     this.alarms.fired(wallClockMillis());
     const [presence, imports] = await Promise.allSettled([
       this.app.expirePresence(),
@@ -211,6 +227,14 @@ export class GroupCore {
   }
 
   async fetch(request: Request): Promise<Response> {
+    try {
+      return await this.route(request);
+    } finally {
+      this.flushTelemetry();
+    }
+  }
+
+  private async route(request: Request): Promise<Response> {
     if (new URL(request.url).pathname === "/recovery") {
       const logger = startRequestLog({
         method: request.method,

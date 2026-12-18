@@ -10,10 +10,11 @@ import type { BackendName } from "./download-backends.js";
 import {
   annotateWideEvent,
   configureLogging,
-  flushLogs,
+  flushTelemetry,
   loggingLayer,
   otlpFromEnvironment,
   raiseWideEventLevel,
+  tracingLayer,
   withWideEvent,
 } from "./logging.js";
 import { MediaStore } from "./media-store.js";
@@ -189,9 +190,10 @@ const dataDirectory = path.resolve(process.env.ORBIS_DATA_DIR ?? "data");
 const canaryDirectory = path.join(dataDirectory, "canary");
 await mkdir(canaryDirectory, { recursive: true });
 const workDirectory = await mkdtemp(path.join(canaryDirectory, "run-"));
+const otlp = otlpFromEnvironment("canary");
 configureLogging({
   environment: process.env.NODE_ENV ?? "development",
-  otlp: otlpFromEnvironment("canary"),
+  otlp,
 });
 const options = {
   audioDir: workDirectory,
@@ -269,11 +271,12 @@ const exit = await Effect.runPromiseExit(
         Layer.provideMerge(MediaStore.layer(options)),
         Layer.provide(Cobalt.layer(options)),
         Layer.provide(Ytdlp.layer(options)),
-        Layer.provideMerge(loggingLayer)
+        Layer.provideMerge(loggingLayer),
+        Layer.provideMerge(tracingLayer(otlp))
       )
     )
   )
 );
 await rm(workDirectory, { force: true, recursive: true });
-await flushLogs();
+await flushTelemetry();
 process.exit(Exit.isSuccess(exit) && exit.value.ok ? 0 : 1);

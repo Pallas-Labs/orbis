@@ -8,8 +8,10 @@ import type { LoggingOptions } from "./logging.js";
 import {
   configureLogging,
   finishRequestLog,
+  loggingLayer,
   makeRequestLogMiddleware,
   startRequestLog,
+  withWideEvent,
 } from "./logging.js";
 import { createTestApp as createApp } from "./test-app.js";
 import { request } from "./test-http.js";
@@ -45,10 +47,10 @@ test("keeps the query string and any source link out of the event", async () => 
   try {
     await request(app, {
       method: "GET",
-      url: "/health?token=super-secret&next=https://www.youtube.com/watch?v=abcdefghijk",
+      url: "/sets?token=super-secret&next=https://www.youtube.com/watch?v=abcdefghijk",
     });
     const event = firstEvent(events);
-    expect(event.path).toBe("/health");
+    expect(event.path).toBe("/sets");
     const serialized = JSON.stringify(event);
     expect(serialized).not.toContain("super-secret");
     expect(serialized).not.toContain("youtube.com");
@@ -76,6 +78,65 @@ test("logs a rejected request once, without the claimed device token", async () 
   } finally {
     await app.dispose();
   }
+});
+
+test("emits nothing for a passing health check", async () => {
+  const { events, logging } = collect();
+  const app = createApp({ logging });
+  try {
+    const response = await request(app, { method: "GET", url: "/health" });
+    expect(response.statusCode).toBe(200);
+    expect(events).toHaveLength(0);
+  } finally {
+    await app.dispose();
+  }
+});
+
+test("gives a request event its fields and the IDs of its trace", async () => {
+  const { events, logging } = collect();
+  const app = createApp({ logging });
+  try {
+    const response = await request(app, { method: "GET", url: "/sets" });
+    expect(response.statusCode).toBe(200);
+    expect(events).toHaveLength(1);
+    const event = firstEvent(events);
+    expect(event).toMatchObject({
+      level: "info",
+      method: "GET",
+      outcome: "success",
+      path: "/sets",
+      service: "orbis",
+      status: 200,
+    });
+    expect(event.requestId).toMatch(/^[\da-f-]{36}$/u);
+    expect(event.traceId).toMatch(/^[\da-f]{32}$/u);
+    expect(event.spanId).toMatch(/^[\da-f]{16}$/u);
+    expect(event.duration).toMatch(/^\d+(?:\.\d+)?m?s$/u);
+  } finally {
+    await app.dispose();
+  }
+});
+
+test("gives a background job's event the IDs of its own span", async () => {
+  const { events, logging } = collect();
+  configureLogging(logging);
+  await Effect.runPromise(
+    Effect.logInfo("job step").pipe(
+      withWideEvent({ job: "probe-job", set: "set-1" }, logging),
+      Effect.provide(loggingLayer)
+    )
+  );
+  expect(events).toHaveLength(1);
+  const event = firstEvent(events);
+  expect(event).toMatchObject({
+    job: "probe-job",
+    level: "info",
+    outcome: "success",
+    set: "set-1",
+  });
+  expect(event.traceId).toMatch(/^[\da-f]{32}$/u);
+  expect(event.spanId).toMatch(/^[\da-f]{16}$/u);
+  expect(JSON.stringify(event.logs)).toContain("job step");
 });
 
 test("redacts credential-shaped values before they reach a listener", () => {
@@ -193,7 +254,8 @@ test("redacts a credential annotation and bounds oversized values", async () => 
   try {
     await handler(new Request("http://127.0.0.1:4310/secret-annotation"));
     const serialized = JSON.stringify(firstEvent(events).logs);
-    expect(serialized).toContain("[redacted]");
+    // evlog redacts the key too and writes its own marker, `[REDACTED]`.
+    expect(serialized).toMatch(/\[redacted\]/iu);
     expect(serialized).not.toContain("token-opaque-value");
     expect(serialized.length).toBeLessThan(4000);
   } finally {
