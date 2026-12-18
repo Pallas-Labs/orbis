@@ -16,6 +16,7 @@ import {
   logEvent,
   loggingLayer,
   startJobLog,
+  tracingLayer,
 } from "./logging.js";
 import type { LoggedRecord, LoggingOptions } from "./logging.js";
 import { MediaStore } from "./media-store.js";
@@ -53,7 +54,8 @@ export const startAudioNode = async (options: AudioNodeOptions) => {
       Layer.provide(Ytdlp.layer(options)),
       Layer.provideMerge(mediaLayer),
       // Startup lines, such as a source with one backend, go out as events too.
-      Layer.provideMerge(loggingLayer)
+      Layer.provideMerge(loggingLayer),
+      Layer.provideMerge(tracingLayer(options.logging?.otlp))
     )
   );
   // Socket callbacks run outside a fiber, so they read the runtime's clock directly.

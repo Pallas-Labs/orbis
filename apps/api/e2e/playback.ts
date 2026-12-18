@@ -18,8 +18,9 @@ await mkdir(artifact, { recursive: true });
 const requests: unknown[] = [];
 const collector = Bun.serve({
   fetch: async (request) => {
-    // The Group's own log events share this collector.
-    if (new URL(request.url).pathname === "/v1/logs") {
+    // The Group's own events and spans share this collector.
+    const { pathname } = new URL(request.url);
+    if (pathname === "/v1/logs" || pathname === "/v1/traces") {
       return Response.json({});
     }
     // A local tool (T3's port scan) can GET any new port; the relay only POSTs.

@@ -4,14 +4,34 @@ import {
   Effect,
   Exit,
   Formatter,
+  Layer,
   Logger,
+  Option,
   References,
   Schema,
+  Tracer,
 } from "effect";
 import type { LogLevel } from "effect";
-import { HttpServerRequest, HttpServerResponse } from "effect/http";
+import {
+  FetchHttpClient,
+  HttpMiddleware,
+  HttpServerRequest,
+  HttpServerResponse,
+  UrlParams,
+} from "effect/http";
+import {
+  OtlpExporter,
+  OtlpSerialization,
+  OtlpTracer,
+} from "effect/observability";
 import { createLogger, createRequestLogger, initLogger } from "evlog";
-import type { DrainContext, RequestLogger, WideEvent } from "evlog";
+import type {
+  AuditableLogger,
+  DrainContext,
+  RequestLogger,
+  WideEvent,
+} from "evlog";
+import { EvlogLogger, set as setWideEventFields } from "evlog/effect";
 import { createOTLPDrain } from "evlog/otlp";
 import { createDrainPipeline } from "evlog/pipeline";
 import type { PipelineDrainFn } from "evlog/pipeline";
@@ -64,7 +84,10 @@ const MAX_LOGGED_VALUE_NODES = 200;
 const REDACTED_VALUE = "[redacted]";
 const DROPPED_VALUE = "[unlogged]";
 
-/** Where events go besides the console: SigNoz's OTLP/HTTP logs endpoint. */
+/**
+ * Where events and spans go: SigNoz's OTLP/HTTP endpoints. Events go to this logs
+ * URL; spans go to `/v1/traces` beside it, with the same headers.
+ */
 export interface OtlpOptions {
   /** The full logs URL, such as `http://127.0.0.1:4318/v1/logs`. */
   readonly url: string;
@@ -89,9 +112,13 @@ export interface LoggingOptions {
    * journal and the agents that read it. Defaults to whether stdout is a terminal.
    */
   readonly pretty?: boolean;
-  /** Suppress evlog's own console output. Used by tests. */
+  /**
+   * Suppress evlog's own console output. Defaults to on when `otlp` is set, so a
+   * systemd service does not write each event to both the journal and the
+   * collector, and on in tests. The Group sets it off to keep Workers Logs.
+   */
   readonly silent?: boolean;
-  /** Also send every event to this collector. Unset, events stay on the console. */
+  /** Send every event, and every span, to this collector. Unset, events stay on the console. */
   readonly otlp?: OtlpOptions | undefined;
 }
 
@@ -116,8 +143,12 @@ const discardEvent = (context: DrainContext): void => {
 };
 
 /** Events queued for the collector, sent in batches of up to 50 or every 5 seconds. */
-// oxlint-disable-next-line orbis/no-module-level-mutable-state -- the process's one drain pipeline, set by configureLogging at startup so flushLogs can empty it before exit.
+// oxlint-disable-next-line orbis/no-module-level-mutable-state -- the process's one drain pipeline, set by configureLogging at startup so flushTelemetry can empty it before exit.
 let otlpBatches: PipelineDrainFn<DrainContext> | undefined;
+
+/** The collector's base URL: evlog and Effect each append their signal's path. */
+const otlpBase = (otlp: OtlpOptions): string =>
+  otlp.url.replace(/(?:\/v1\/logs)?\/?$/u, "");
 
 const otlpDrain = (otlp: OtlpOptions) => {
   const batches = createDrainPipeline<DrainContext>({
@@ -128,8 +159,7 @@ const otlpDrain = (otlp: OtlpOptions) => {
     },
   })(
     createOTLPDrain({
-      // evlog appends the signal path itself.
-      endpoint: otlp.url.replace(/\/v1\/logs\/?$/u, ""),
+      endpoint: otlpBase(otlp),
       headers: { ...otlp.headers },
       // Flat dotted attributes, such as `audio.set`, are what SigNoz filters on.
       // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- evlog names this option.
@@ -145,9 +175,20 @@ const otlpDrain = (otlp: OtlpOptions) => {
   };
 };
 
-/** Sends every queued event and waits for the collector to accept or refuse it. */
-export const flushLogs = async (): Promise<void> => {
-  await otlpBatches?.flush();
+/** Sends the spans `tracingLayer` holds; set when that layer is built. */
+// oxlint-disable-next-line orbis/no-module-level-mutable-state -- the process's one span exporter, set by tracingLayer so flushTelemetry can empty it before exit or from a Durable Object's waitUntil.
+let flushSpans: Effect.Effect<void> | undefined;
+
+/**
+ * Sends every queued event and ended span, and waits for the collector to accept
+ * or refuse them. A process calls it before it exits; the Group passes it to
+ * `ctx.waitUntil` after each request.
+ */
+export const flushTelemetry = async (): Promise<void> => {
+  await Promise.all([
+    otlpBatches?.flush(),
+    flushSpans === undefined ? undefined : Effect.runPromise(flushSpans),
+  ]);
 };
 
 /**
@@ -164,8 +205,11 @@ export const configureLogging = (options: LoggingOptions = {}): void => {
   // isTTY is typed boolean but is undefined when stdout is not a terminal, and
   // a non-terminal must say so: evlog reads a missing `pretty` as pretty.
   const pretty = options.pretty ?? process.stdout.isTTY ?? false;
-  // Bun runs tests with NODE_ENV=test, so an unconfigured suite stays quiet.
-  const silent = options.silent ?? process.env.NODE_ENV === "test";
+  // A collector replaces the console. Bun runs tests with NODE_ENV=test, so an
+  // unconfigured suite stays quiet too.
+  const silent =
+    options.silent ??
+    (options.otlp !== undefined || process.env.NODE_ENV === "test");
   if (options.otlp !== undefined) {
     initLogger({ drain: otlpDrain(options.otlp), env, pretty, redact, silent });
     return;
@@ -190,7 +234,7 @@ export const startRequestLog = (request: {
   readonly method: string;
   readonly path: string;
   readonly requestId: string;
-}): RequestLogger =>
+}): AuditableLogger =>
   createRequestLogger({
     method: request.method,
     path: request.path,
@@ -286,31 +330,45 @@ const describeExit = (
   return { outcome: outcomeForStatus(failureStatus), status: failureStatus };
 };
 
-const CurrentWideEvent = Context.Reference<RequestLogger | null>(
-  "orbis/CurrentWideEvent",
-  { defaultValue: () => null }
-);
+/**
+ * The wide event of the current request or job: evlog/effect's `EvlogLogger`, so
+ * evlog's own Effect helpers, such as `set`, reach the same event. Absent outside one.
+ */
+const currentWideEvent = (
+  context: Context.Context<never>
+): RequestLogger | null =>
+  Option.getOrNull(Context.getOption(context, EvlogLogger));
 
 /** Adds fields to the active request's wide event; outside one it does nothing. */
-export const annotateWideEvent = Effect.fn("Logging.annotateWideEvent")(
-  function* wideEventAnnotation(fields: LoggedRecord) {
-    const logger = yield* CurrentWideEvent;
-    logger?.set(fields);
-  }
-);
+export const annotateWideEvent = (fields: LoggedRecord): Effect.Effect<void> =>
+  setWideEventFields(fields);
 
 /** Raises the active wide event to at least `level`, whatever its outcome. */
-export const raiseWideEventLevel = Effect.fn("Logging.raiseWideEventLevel")(
-  function* wideEventLevel(level: EventLevel) {
-    const logger = yield* CurrentWideEvent;
+export const raiseWideEventLevel = (level: EventLevel): Effect.Effect<void> =>
+  Effect.withFiber((fiber) => {
+    const logger = currentWideEvent(fiber.context);
     if (logger !== null) {
       const current = raisedLevels.get(logger) ?? "info";
       if (LEVEL_RANK[level] > LEVEL_RANK[current]) {
         raisedLevels.set(logger, level);
       }
     }
+    return Effect.void;
+  });
+
+/**
+ * Ties a wide event to the current span, so SigNoz can open an event's trace. The
+ * IDs come from the span `Effect.withSpan` or the router's tracer opened.
+ */
+const recordTrace: Effect.Effect<void> = Effect.withFiber((fiber) => {
+  const logger = currentWideEvent(fiber.context);
+  const span = Context.getOption(fiber.context, Tracer.ParentSpan);
+  if (logger !== null && Option.isSome(span)) {
+    const { spanId, traceId } = span.value;
+    logger.set({ spanId, traceId });
   }
-);
+  return Effect.void;
+});
 
 /**
  * Emits one standalone event, such as a node link change, at a chosen level. Fields
@@ -488,7 +546,7 @@ const sanitizedEntry = (options: Logger.Options<unknown>): LoggedRecord => {
  */
 export const effectLogBridge: Logger.Logger<unknown, void> = Logger.make(
   (options: Logger.Options<unknown>) => {
-    const requestLog = options.fiber.getRef(CurrentWideEvent);
+    const requestLog = currentWideEvent(options.fiber.context);
     if (requestLog === null) {
       logEvent(levelOf(options.logLevel), sanitizedEntry(options));
       return;
@@ -574,10 +632,30 @@ const requestLoggers: ReadonlySet<Logger.Logger<unknown, void>> = new Set([
  */
 export const loggingLayer = Logger.layer([effectLogBridge]);
 
+/** A health check, which runs untraced: see `isRoutineHealthCheck`. */
+const isHealthCheck = (method: string, path: string): boolean =>
+  method === "GET" && path === "/health";
+
 /**
- * Wraps the router so every routed request gets exactly one wide event. The
- * event carries the request id, method, path, status, and evlog's own elapsed
- * time, and settles on success, typed failure, defect, or interruption.
+ * A health check that passed: monitors and the Group's own alarms send one every
+ * few minutes, so its event would be noise. A failed check, or one whose work
+ * raised its level, still logs.
+ */
+const isRoutineHealthCheck = (
+  method: string,
+  path: string,
+  completion: RequestCompletion,
+  logger: RequestLogger
+): boolean =>
+  isHealthCheck(method, path) &&
+  completion.status === 200 &&
+  (raisedLevels.get(logger) ?? "info") === "info";
+
+/**
+ * Wraps the router so every routed request gets exactly one wide event, except a
+ * passing `GET /health`. The event carries the request id, method, path, status,
+ * trace and span IDs, and evlog's own elapsed time, and settles on success, typed
+ * failure, defect, or interruption.
  */
 export const makeRequestLogMiddleware =
   (options: LoggingOptions = {}) =>
@@ -597,23 +675,115 @@ export const makeRequestLogMiddleware =
         path,
         requestId,
       });
-      return yield* httpEffect.pipe(
-        Effect.provideService(CurrentWideEvent, logger),
+      const traced = isHealthCheck(request.method, path)
+        ? Effect.withTracerEnabled(httpEffect, false)
+        : httpEffect;
+      return yield* Effect.andThen(recordTrace, traced).pipe(
+        Effect.provideService(EvlogLogger, logger),
         Effect.provideService(References.CurrentLoggers, requestLoggers),
         Effect.annotateLogs({ method: request.method, path, requestId }),
         Effect.onExit((exit) =>
           Effect.sync(() => {
+            const completion = describeExit(exit);
+            if (
+              isRoutineHealthCheck(request.method, path, completion, logger)
+            ) {
+              logger.discard();
+              return;
+            }
             const cause = Exit.isFailure(exit)
               ? deathCause(exit.cause)
               : undefined;
             if (cause !== undefined) {
               logger.set({ cause });
             }
-            finishRequestLog(logger, describeExit(exit), options);
+            finishRequestLog(logger, completion, options);
           })
         )
       );
     });
+
+/**
+ * A failed span keeps what a failed request's event keeps: the failure's name,
+ * and for a defect its cleaned message. Effect's exporter would otherwise send the
+ * raw message and the stack, which can quote a grant or a request body.
+ */
+const cleanSpanExit = (
+  exit: Exit.Exit<unknown, unknown>
+): Exit.Exit<unknown, unknown> => {
+  if (Exit.isSuccess(exit) || Cause.hasInterruptsOnly(exit.cause)) {
+    return exit;
+  }
+  const { message, name } = deathCause(exit.cause) ?? {
+    message: "",
+    name: "unknown",
+  };
+  const failure = new Error(message);
+  failure.name = name;
+  failure.stack = `${name}: ${message}`;
+  return Exit.fail(failure);
+};
+
+/** Wraps only `span`: `tracingLayer` gives the OTLP tracer no `context` hook to keep. */
+const withCleanFailures = (tracer: Tracer.Tracer): Tracer.Tracer =>
+  Tracer.make({
+    span(options) {
+      const span = tracer.span(options);
+      const end = span.end.bind(span);
+      span.end = (endTime, exit) => {
+        end(endTime, cleanSpanExit(exit));
+      };
+      return span;
+    },
+  });
+
+/** Every query parameter: a query string can carry a stream grant or a token. */
+const ALL_QUERY_PARAMETERS = [/.*/u];
+
+/**
+ * Exports Effect spans, such as the router's server span for each request, to the
+ * collector's `/v1/traces`, with the resource attributes events carry. Each
+ * span's URL keeps its path, and every query value becomes `REDACTED`. A health
+ * check runs untraced. With no collector, spans stay in memory and only their IDs
+ * reach the events.
+ */
+export const tracingLayer = (
+  otlp: OtlpOptions | undefined
+): Layer.Layer<never> =>
+  otlp === undefined
+    ? Layer.empty
+    : Layer.effect(Tracer.Tracer)(
+        Effect.gen(function* otlpTracer() {
+          // @effect-diagnostics-next-line unstableApiUsage:off -- PAL-3999: Effect's OTLP exporter has no stable form yet
+          const tracer = yield* OtlpTracer.make({
+            headers: { ...otlp.headers },
+            resource: {
+              attributes: { "orbis.component": otlp.component },
+              serviceName: "orbis",
+            },
+            url: `${otlpBase(otlp)}/v1/traces`,
+          });
+          // @effect-diagnostics-next-line unstableApiUsage:off -- PAL-3999: Effect's OTLP exporter has no stable form yet
+          flushSpans = (yield* OtlpExporter.Flusher).flush;
+          return withCleanFailures(tracer);
+        })
+      ).pipe(
+        Layer.provide([
+          // @effect-diagnostics-next-line unstableApiUsage:off -- PAL-3999: Effect's OTLP exporter has no stable form yet
+          OtlpExporter.layerFlusher,
+          FetchHttpClient.layer,
+          // @effect-diagnostics-next-line unstableApiUsage:off -- PAL-3999: Effect's OTLP exporter has no stable form yet
+          OtlpSerialization.layerJson,
+        ]),
+        Layer.provideMerge(
+          Layer.succeed(UrlParams.CurrentRedactedNames, ALL_QUERY_PARAMETERS)
+        ),
+        Layer.provideMerge(
+          Layer.succeed(HttpMiddleware.TracerDisabledWhen, (request) =>
+            isHealthCheck(request.method, safeRequestPath(request.url))
+          )
+        )
+      );
 
 /** One background job's wide event, for code that settles the job itself. */
 export interface JobLog {
@@ -647,7 +817,7 @@ export const startJobLog = (
     },
     within: (effect) =>
       effect.pipe(
-        Effect.provideService(CurrentWideEvent, logger),
+        Effect.provideService(EvlogLogger, logger),
         Effect.provideService(References.CurrentLoggers, requestLoggers)
       ),
   };
@@ -656,14 +826,15 @@ export const startJobLog = (
 /**
  * Wraps background work, such as one audio download, in one wide event the way the
  * middleware wraps a request: Effect logs inside fold into it, with the same bounds
- * and redaction, and it emits once when the work settles.
+ * and redaction, and it emits once when the work settles. The work runs in a span
+ * named for its `job`, whose IDs the event carries.
  */
 export const withWideEvent =
   (context: Readonly<Record<string, string>>, options: LoggingOptions = {}) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
     Effect.suspend(() => {
       const job = startJobLog(context, options);
-      return job.within(effect).pipe(
+      return job.within(Effect.andThen(recordTrace, effect)).pipe(
         Effect.onExit((exit) =>
           Effect.sync(() => {
             if (Exit.isSuccess(exit)) {
@@ -674,7 +845,8 @@ export const withWideEvent =
               job.finish("failure", Cause.squash(exit.cause));
             }
           })
-        )
+        ),
+        Effect.withSpan(context.job ?? "job")
       );
     });
 

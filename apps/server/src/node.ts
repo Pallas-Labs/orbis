@@ -1,7 +1,11 @@
 import { readFileSync } from "node:fs";
 
 import { startAudioNode } from "./audio-node.js";
-import { configureLogging, flushLogs, otlpFromEnvironment } from "./logging.js";
+import {
+  configureLogging,
+  flushTelemetry,
+  otlpFromEnvironment,
+} from "./logging.js";
 import { makeNodeHttpHandler } from "./node-http.js";
 import { listen } from "./node-listener.js";
 
@@ -50,7 +54,7 @@ const node = await startAudioNode({
 const close = async () => {
   await node.close();
   await audio.stop();
-  await flushLogs();
+  await flushTelemetry();
   process.exit(0);
 };
 process.once("SIGINT", () => {

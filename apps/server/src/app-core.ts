@@ -21,6 +21,7 @@ import {
   finishRequestLog,
   loggingLayer,
   makeRequestLogMiddleware,
+  tracingLayer,
   safeRequestPath,
   startRequestLog,
 } from "./logging.js";
@@ -368,6 +369,8 @@ export const createPortableApp = (options: PortableAppOptions) => {
       Layer.provide(options.versos ?? Versos.unconfigured()),
       Layer.provide(database),
       Layer.provide(loggingLayer),
+      // Merged, not provided: the router reads the tracer from the context it serves with.
+      Layer.provideMerge(tracingLayer(options.logging?.otlp)),
       Layer.provide(
         Layer.succeed(
           DownloadMoveObserver,

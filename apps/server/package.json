@@ -28,7 +28,7 @@
     "@orbis/contracts": "workspace:*",
     "drizzle-orm": "1.0.0-rc.5",
     "effect": "4.1.2",
-    "evlog": "2.28.1",
+    "evlog": "2.40.1",
     "jpeg-js": "0.4.4"
   },
   "devDependencies": {
