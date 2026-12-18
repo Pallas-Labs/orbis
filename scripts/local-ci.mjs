@@ -28,7 +28,7 @@
 
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { findPackageJSON } from "node:module";
 import os from "node:os";
 import path from "node:path";
@@ -144,6 +144,15 @@ const kitTest = "swift test --package-path apps/apple/OrbisKit";
 // The browsers `playwright install chromium` fetches: Chromium, its headless shell and ffmpeg.
 const journeyBrowsers = ["chromium", "chromium-headless-shell", "ffmpeg"];
 
+// The real folder of package `name` as resolved from folder `from`. A package's own dependencies
+// sit beside its real folder, not beside the node_modules link to it.
+const packageFolder = (name, from) =>
+  realpathSync(
+    path.dirname(
+      findPackageJSON(name, pathToFileURL(path.join(from, "package.json")))
+    )
+  );
+
 /// True when each journey browser of the installed Playwright has the INSTALLATION_COMPLETE
 /// marker Playwright writes in its folder once an install finishes. `playwright install` takes
 /// seconds even when nothing is missing, so the lane skips it then. It reads the revisions from
@@ -151,19 +160,9 @@ const journeyBrowsers = ["chromium", "chromium-headless-shell", "ffmpeg"];
 /// platform revision override or PLAYWRIGHT_BROWSERS_PATH=0, answers false, and the lane installs.
 const journeyBrowsersInstalled = () => {
   try {
-    const playwright = path.dirname(
-      findPackageJSON(
-        "playwright",
-        pathToFileURL(path.join(root, "package.json"))
-      )
-    );
+    const playwright = packageFolder("playwright", root);
 
-    const core = path.dirname(
-      findPackageJSON(
-        "playwright-core",
-        pathToFileURL(path.join(playwright, "package.json"))
-      )
-    );
+    const core = packageFolder("playwright-core", playwright);
 
     const { browsers } = JSON.parse(
       readFileSync(path.join(core, "browsers.json"), "utf-8")
