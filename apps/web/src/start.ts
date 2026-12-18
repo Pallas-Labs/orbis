@@ -31,6 +31,7 @@ const securityHeaders = createMiddleware().server(async ({ next }) => {
       "X-Content-Type-Options": "nosniff",
     })
   );
+
   return await next({ context: { nonce } });
 });
 

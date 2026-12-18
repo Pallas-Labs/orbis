@@ -15,11 +15,13 @@ export class QueueSignals extends Context.Service<
         lookup: (_personId: string) =>
           Effect.acquireRelease(PubSub.sliding<boolean>(1), PubSub.shutdown),
       });
+
       return QueueSignals.of({
         publish: Effect.fn("QueueSignals.publish")(function* publishQueueChange(
           personId: string
         ) {
           const hub = yield* RcMap.getOption(hubs, personId);
+
           if (Option.isSome(hub)) {
             yield* PubSub.publish(hub.value, true);
           }
@@ -29,6 +31,7 @@ export class QueueSignals extends Context.Service<
             Effect.gen(function* subscribeQueueChanges() {
               const hub = yield* RcMap.get(hubs, personId);
               const subscription = yield* PubSub.subscribe(hub);
+
               return Stream.concat(
                 Stream.succeed(true),
                 Stream.fromSubscription(subscription)

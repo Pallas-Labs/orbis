@@ -3,9 +3,11 @@ import { Schema } from "effect";
 const SafeInteger = Schema.Int;
 const Sequence = SafeInteger.check(Schema.isGreaterThanOrEqualTo(0));
 const Finite = Schema.NullOr(Schema.Finite);
+
 const HttpStatus = SafeInteger.check(
   Schema.isBetween({ maximum: 599, minimum: 100 })
 );
+
 const State = Schema.Literals([
   "idle",
   "loading",
@@ -14,6 +16,7 @@ const State = Schema.Literals([
   "interrupted",
   "failed",
 ]);
+
 const WaitingReason = Schema.Literals([
   "none",
   "minimizingStalls",
@@ -22,6 +25,7 @@ const WaitingReason = Schema.Literals([
   "interstitial",
   "other",
 ]);
+
 const ErrorValue = Schema.Struct({
   code: SafeInteger,
   domain: Schema.Literals([
@@ -32,6 +36,7 @@ const ErrorValue = Schema.Struct({
     "other",
   ]),
 });
+
 const Access = Schema.Struct({
   bytesTransferred: SafeInteger,
   downloadedDuration: Finite,
@@ -40,6 +45,7 @@ const Access = Schema.Struct({
   stalls: SafeInteger,
   transferDuration: Finite,
 });
+
 const Snapshot = Schema.Struct({
   access: Schema.optionalKey(Access),
   actualTime: Finite,
@@ -62,7 +68,9 @@ const Snapshot = Schema.Struct({
   state: State,
   waitingReason: WaitingReason,
 });
+
 const Empty = Schema.Record(Schema.String, Schema.Never);
+
 const Event = Schema.Union([
   Schema.Struct({
     command: Schema.Struct({
@@ -277,7 +285,9 @@ const Event = Schema.Union([
     }),
   }),
 ]);
+
 const MetadataString = Schema.String.check(Schema.isMaxLength(64));
+
 /** A sequence range `(afterSequence, throughSequence]` that a run will never deliver. */
 const LostRange = Schema.Struct({
   afterSequence: Sequence,
@@ -285,6 +295,7 @@ const LostRange = Schema.Struct({
 }).check(
   Schema.makeFilter((range) => range.throughSequence > range.afterSequence)
 );
+
 export const PlaybackDiagnosticsBatch = Schema.Struct({
   afterSequence: Sequence,
   entries: Schema.Array(
@@ -324,7 +335,9 @@ export const PlaybackDiagnosticsBatch = Schema.Struct({
     ) {
       return false;
     }
+
     let previous = batch.afterSequence;
+
     for (const entry of batch.entries) {
       if (
         entry.sequence <= previous ||
@@ -332,11 +345,14 @@ export const PlaybackDiagnosticsBatch = Schema.Struct({
       ) {
         return false;
       }
+
       previous = entry.sequence;
     }
+
     return true;
   })
 );
+
 export type PlaybackDiagnosticsPayload = typeof PlaybackDiagnosticsBatch.Type;
 
 export type PlaybackLoss = typeof LostRange.Type;
@@ -349,6 +365,7 @@ export type PlaybackLoss = typeof LostRange.Type;
 export const playbackLosses = (
   batch: PlaybackDiagnosticsPayload
 ): readonly PlaybackLoss[] => batch.lost ?? [];
+
 export const PlaybackDiagnosticsReceipt = Schema.Struct({
   accepted: Sequence,
   rejected: Sequence,

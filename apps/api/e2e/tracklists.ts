@@ -11,6 +11,7 @@ import { workerModules } from "./worker-modules.js";
 // Versos answers a Tracklist request in seconds, long after the Group has answered the retry
 // that started it. A run that only lives as long as that request never stores its Cues.
 const READY_AFTER_MS = 3000;
+
 // The Group's SQLite binds at most 100 values in one statement. A real Set returned 43 Cues,
 // 301 values in a single insert.
 const CUES = Array.from({ length: 43 }, (_, position) => ({
@@ -21,6 +22,7 @@ const CUES = Array.from({ length: 43 }, (_, position) => ({
   startSeconds: position * 120,
   title: `Track ${position + 1}`,
 }));
+
 // A refresh asks Versos to scan again, and the new scan finds one more Cue.
 const REFRESHED_CUES = [
   ...CUES,
@@ -32,41 +34,53 @@ const artifact = path.resolve(
   "../../../.cache/api-tracklists",
   crypto.randomUUID()
 );
+
 await mkdir(artifact, { recursive: true });
+
 const TracklistRequest = Schema.Struct({
   force: Schema.optional(Schema.Literal(true)),
   url: Schema.String,
 });
+
 const decodeTracklistRequest = Schema.decodeUnknownSync(TracklistRequest);
 
 const Tracklist = Schema.Struct({
   cues: Schema.Array(Schema.Unknown),
   state: Schema.String,
 });
+
 const decodeTracklist = Schema.decodeUnknownSync(Tracklist);
 
 const requestedAt = new Map<string, number>();
 const forced = new Set<string>();
 const calls: string[] = [];
+
 const versos = Bun.serve({
   fetch: async (request) => {
     const url = new URL(request.url);
     calls.push(`${Date.now()} ${request.method} ${url.pathname}`);
+
     if (request.method === "POST" && url.pathname === "/orbis/tracklists") {
       const body = decodeTracklistRequest(await request.json());
       requestedAt.set(body.url, Date.now());
+
       if (body.force) {
         forced.add(body.url);
       }
+
       return Response.json({ requestId: body.url });
     }
+
     const requestId = decodeURIComponent(
       url.pathname.replace("/orbis/tracklists/", "")
     );
+
     const started = requestedAt.get(requestId);
+
     if (started === undefined) {
       return new Response("unknown request", { status: 404 });
     }
+
     return Response.json(
       Date.now() - started < READY_AFTER_MS
         ? { state: "pending" }
@@ -78,14 +92,19 @@ const versos = Bun.serve({
   },
   port: 0,
 });
+
 const bundle = await Bun.build({
   entrypoints: [path.join(import.meta.dir, "tracklist-worker.ts")],
   external: ["cloudflare:workers", "node:*"],
   target: "browser",
 });
+
 assert.equal(bundle.success, true, String(bundle.logs));
+
 const [output] = bundle.outputs;
+
 assert.ok(output !== undefined);
+
 const runtime = new Miniflare({
   bindings: {
     AUDIO_NODE_URL: "https://audio.example",
@@ -99,6 +118,7 @@ const runtime = new Miniflare({
   durableObjectsPersist: path.join(artifact, "storage"),
   modules: workerModules(await output.text()),
 });
+
 const call = async (route: string, method = "GET") => {
   const response = await runtime.dispatchFetch(`http://orbis/api${route}`, {
     headers: {
@@ -107,25 +127,32 @@ const call = async (route: string, method = "GET") => {
     },
     method,
   });
+
   return { status: response.status, text: await response.text() };
 };
+
 const waitForReady = (id: string) => {
   const deadline = Date.now() + READY_AFTER_MS + 20_000;
   let last = "";
+
   const ask = async () => {
     if (Date.now() >= deadline) {
       throw new Error(
         `${id} never became ready; last answer ${last}; Versos saw ${calls.join(", ")}`
       );
     }
+
     const tracklist = await call(`/sets/${id}/tracklist`);
     assert.equal(tracklist.status, 200, tracklist.text);
     last = tracklist.text;
     const answer = decodeTracklist(JSON.parse(last));
+
     return answer.state === "ready" ? answer : null;
   };
+
   return pollUntil(ask, { interval: 500 });
 };
+
 try {
   const seeded = await call("/__seed-tracklist");
   assert.equal(seeded.status, 200, seeded.text);

@@ -10,20 +10,27 @@ import { Miniflare } from "miniflare";
 import { workerModules } from "./worker-modules.js";
 
 const LEASE_MS = 30_000;
+
 const artifact = path.resolve(
   import.meta.dir,
   "../../../.cache/api-presence",
   crypto.randomUUID()
 );
+
 await mkdir(artifact, { recursive: true });
+
 const bundle = await Bun.build({
   entrypoints: [path.join(import.meta.dir, "presence-worker.ts")],
   external: ["cloudflare:workers", "node:*"],
   target: "browser",
 });
+
 assert.equal(bundle.success, true, String(bundle.logs));
+
 const [output] = bundle.outputs;
+
 assert.ok(output !== undefined);
+
 const options = {
   bindings: {
     AUDIO_NODE_URL: "https://audio.example",
@@ -35,8 +42,10 @@ const options = {
   durableObjectsPersist: path.join(artifact, "storage"),
   modules: workerModules(await output.text()),
 };
+
 let runtime = new Miniflare(options);
 const transcript: unknown[] = [];
+
 const Snapshot = Schema.Struct({
   alarm: Schema.NullOr(Schema.Number),
   sessions: Schema.Array(
@@ -51,9 +60,11 @@ const Snapshot = Schema.Struct({
     })
   ),
 });
+
 const decodeSnapshot = Schema.decodeUnknownSync(Snapshot);
 
 type Body = { setId: string } | PresenceAction;
+
 const call = async (route: string, method = "GET", body?: Body) => {
   const response = await runtime.dispatchFetch(`http://orbis/api${route}`, {
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -64,6 +75,7 @@ const call = async (route: string, method = "GET", body?: Body) => {
     },
     method,
   });
+
   const text = await response.text();
   transcript.push({
     at: new Date().toISOString(),
@@ -73,21 +85,28 @@ const call = async (route: string, method = "GET", body?: Body) => {
     route,
     status: response.status,
   });
+
   return { status: response.status, text };
 };
+
 const snapshot = async () => {
   const response = await call("/__presence");
   assert.equal(response.status, 200, response.text);
+
   return decodeSnapshot(JSON.parse(response.text));
 };
+
 try {
   const seeded = await call("/__seed-presence");
   assert.equal(seeded.status, 200);
+
   const activated = await call("/queue/active", "PUT", {
     setId: "presence-set",
   });
+
   assert.equal(activated.status, 200, activated.text);
   const playedAt = Date.now();
+
   const played = await call("/presence/actions", "POST", {
     actionId: "worker-play-1",
     actionNumber: 1,
@@ -95,15 +114,20 @@ try {
     sessionId: "worker-session",
     setId: "presence-set",
   });
+
   assert.equal(played.status, 200, played.text);
+
   const result = Schema.decodeUnknownSync(PresenceActionResultSchema)(
     JSON.parse(played.text)
   );
+
   assert.equal(result.outcome, "accepted");
   assert.equal(result.session.state, "playing");
+
   if (result.session.state !== "playing") {
     throw new Error("unreachable");
   }
+
   const deadline = Date.parse(result.session.leaseExpiresAt);
   assert.ok(deadline - playedAt > LEASE_MS - 2000);
   assert.ok(deadline - playedAt <= LEASE_MS + 2000);
@@ -144,8 +168,10 @@ try {
     ownerGeneration: result.session.ownerGeneration,
     sessionId: "worker-session",
   });
+
   assert.equal(renew.status, 409, renew.text);
   assert.equal(JSON.parse(renew.text).reason, "stale");
+
   const resumed = await call("/presence/actions", "POST", {
     actionId: "worker-play-3",
     actionNumber: 3,
@@ -153,13 +179,17 @@ try {
     sessionId: "worker-session",
     setId: "presence-set",
   });
+
   assert.equal(resumed.status, 200, resumed.text);
+
   const resumedResult = Schema.decodeUnknownSync(PresenceActionResultSchema)(
     JSON.parse(resumed.text)
   );
+
   assert.ok(
     resumedResult.session.ownerGeneration > result.session.ownerGeneration
   );
+
   const stopped = await call("/presence/actions", "POST", {
     actionId: "worker-stop-4",
     actionNumber: 4,
@@ -167,6 +197,7 @@ try {
     ownerGeneration: resumedResult.session.ownerGeneration,
     sessionId: "worker-session",
   });
+
   assert.equal(stopped.status, 200, stopped.text);
   const final = await snapshot();
   assert.equal(final.sessions[0]?.state, "stopped");

@@ -64,6 +64,7 @@ export const namespaces = {
   queue: "The caller's Listening Queue.",
   sets: "The caller's Sets: the library, one Set, its tracklist and its audio state.",
 } as const;
+
 export type Namespace = keyof typeof namespaces;
 
 /** What one client call can fail with: the service's refusal, the transport, or the answer's shape. */
@@ -86,18 +87,22 @@ const failureOf =
     if (isHostFailure(error)) {
       return error;
     }
+
     if (HttpClientError.isHttpClientError(error)) {
       const status = error.response?.status;
+
       return status === undefined
         ? Host.fail("Unreachable", `${path}: Orbis did not answer`)
         : Host.fail("RequestFailed", `${path}: Orbis answered ${status}`);
     }
+
     if (Schema.isSchemaError(error)) {
       return Host.fail(
         "InvalidAnswer",
         `${path}: the answer does not match the contract`
       );
     }
+
     return Host.fail("Refused", `${path}: ${error.message}`);
   };
 
@@ -115,6 +120,7 @@ const capability = <I, IE, O, OE>(spec: {
   const path = `${spec.namespace}.${spec.name}`;
   const decode = Schema.decodeUnknownEffect(spec.input);
   const encode = Schema.encodeEffect(Schema.toCodecJson(spec.output));
+
   return {
     call: (input) =>
       decode(input ?? {}).pipe(
@@ -124,6 +130,7 @@ const capability = <I, IE, O, OE>(spec: {
         Effect.flatMap((decoded) =>
           Effect.gen(function* callOrbis() {
             const client = yield* OrbisClient;
+
             return yield* spec
               .run(decoded, client)
               .pipe(Effect.mapError(failureOf(path)));
@@ -306,12 +313,15 @@ const listensQuery = (
   limit: number | undefined
 ): ListensQuery => {
   const query: ListensQuery = {};
+
   if (before !== undefined) {
     query.before = before;
   }
+
   if (limit !== undefined) {
     query.limit = limit;
   }
+
   return query;
 };
 
@@ -381,6 +391,7 @@ const ownPlaylist = Effect.fnUntraced(function* ownPlaylist(
   id: string
 ) {
   const { playlists } = yield* client.playlists.list();
+
   if (!playlists.some((playlist) => playlist.id === id)) {
     return yield* Effect.fail(
       Host.fail("Refused", `curate.setPlaylistSets: ${id} is not your Playlist`)

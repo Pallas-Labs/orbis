@@ -56,6 +56,7 @@ export interface PlaylistImporterOptions {
 
 /** Long enough for a page of saves, short enough that an evicted Group resumes soon. */
 const HEARTBEAT_MS = 30_000;
+
 /** Progress is sent at most this often; the end is always sent. */
 const PUBLISH_INTERVAL_MS = 1000;
 
@@ -84,6 +85,7 @@ type ImportState = Data.TaggedEnum<{
   Done: Record<never, never>;
   Failed: { readonly message: string };
 }>;
+
 const State = Data.taggedEnum<ImportState>();
 
 interface ImportJob {
@@ -106,9 +108,11 @@ const stateOf = (row: ImportRow): ImportState => {
         total: row.total,
       });
     }
+
     case "done": {
       return State.Done();
     }
+
     case "failed": {
       return State.Failed({ message: row.failure ?? "" });
     }
@@ -165,12 +169,14 @@ export const playlistImportRefusal = (error: MetadataError) => {
         statusCode: 404,
       });
     }
+
     case "not-configured": {
       return new LibraryError({
         message: "Playlist import is not set up on this server.",
         statusCode: 503,
       });
     }
+
     case "not-found":
     case "provider-unavailable":
     case "unexpected-response":
@@ -197,13 +203,16 @@ const freePlaylistName = (title: string, taken: ReadonlySet<string>) => {
   const trimmed = title.slice(0, 90).trim();
   const base = trimmed === "" ? "YouTube playlist" : trimmed;
   let name = base;
+
   for (let n = 2; taken.has(name.toLowerCase()); n += 1) {
     name = `${base} (${n})`;
   }
+
   return name;
 };
 
 const execute = asLibraryError("Could not complete the playlist import.");
+
 const write = (client: DatabaseClient, job: ImportJob, now: number) =>
   client
     .update(playlistImports)
@@ -226,6 +235,7 @@ const importStore = (db: DatabaseClient) => {
         .from(playlists)
         .where(eq(playlists.id, job.playlistId))
         .limit(1);
+
       return playlist ? { id: job.id, playlist, state: wireState(job) } : null;
     }
   );
@@ -250,14 +260,18 @@ const importStore = (db: DatabaseClient) => {
                 sql`${playlistImports.updatedAt} DESC`
               )
               .limit(1);
+
             if (latest?.state === "running") {
               return yield* withPlaylist(tx, jobOf(latest));
             }
+
             if (latest?.state !== "failed") {
               return null;
             }
+
             // Try Again after a failure continues the same Playlist from the page that failed.
             const job = jobOf(latest);
+
             const resumed = {
               ...job,
               state: State.Running({
@@ -266,11 +280,15 @@ const importStore = (db: DatabaseClient) => {
                 total: latest.total,
               }),
             };
+
             const shown = yield* withPlaylist(tx, resumed);
+
             if (!shown) {
               return null;
             }
+
             yield* write(tx, resumed, yield* Clock.currentTimeMillis);
+
             return shown;
           })
         )
@@ -299,17 +317,21 @@ const importStore = (db: DatabaseClient) => {
                 )
               )
               .limit(1);
+
             if (running) {
               const shown = yield* withPlaylist(tx, jobOf(running));
+
               if (shown) {
                 return shown;
               }
             }
+
             // bounded-read: a free name must miss every name the Person already uses.
             const taken = yield* tx
               .select({ name: playlists.name })
               .from(playlists)
               .where(eq(playlists.creatorId, input.personId));
+
             const playlist = {
               createdAt: DateTime.formatIso(yield* DateTime.now),
               id: crypto.randomUUID(),
@@ -318,10 +340,12 @@ const importStore = (db: DatabaseClient) => {
                 new Set(taken.map(({ name }) => name.toLowerCase()))
               ),
             };
+
             yield* tx
               .insert(playlists)
               .values({ ...playlist, creatorId: input.personId });
             const now = yield* Clock.currentTimeMillis;
+
             const [row] = yield* tx
               .insert(playlistImports)
               .values({
@@ -336,6 +360,7 @@ const importStore = (db: DatabaseClient) => {
                 updatedAt: now,
               })
               .returning();
+
             if (!row) {
               return yield* Effect.fail(
                 new LibraryError({
@@ -344,6 +369,7 @@ const importStore = (db: DatabaseClient) => {
                 })
               );
             }
+
             return {
               id: row.id,
               playlist: { ...playlist, setCount: 0 },
@@ -368,10 +394,13 @@ const importStore = (db: DatabaseClient) => {
               )
             )
             .limit(1);
+
           const shown = row ? yield* withPlaylist(db, jobOf(row)) : null;
+
           if (!shown) {
             return yield* Effect.fail(importNotFound());
           }
+
           return shown;
         })
       )
@@ -397,6 +426,7 @@ const importStore = (db: DatabaseClient) => {
           Effect.gen(function* failImport() {
             const failed = { ...job, state: State.Failed({ message }) };
             yield* write(tx, failed, yield* Clock.currentTimeMillis);
+
             return yield* withPlaylist(tx, failed);
           })
         )
@@ -415,19 +445,24 @@ const importStore = (db: DatabaseClient) => {
             if (job.state._tag !== "Running") {
               return null;
             }
+
             const [owned] = yield* tx
               .select({ id: playlists.id })
               .from(playlists)
               .where(eq(playlists.id, job.playlistId))
               .limit(1);
+
             if (!owned) {
               const failed = {
                 ...job,
                 state: State.Failed({ message: playlistRemoved }),
               };
+
               yield* write(tx, failed, yield* Clock.currentTimeMillis);
+
               return failed;
             }
+
             const members = yield* tx
               .select({
                 position: playlistSets.position,
@@ -436,19 +471,25 @@ const importStore = (db: DatabaseClient) => {
               .from(playlistSets)
               .where(eq(playlistSets.playlistId, job.playlistId))
               .limit(MAX_SETS_PER_PLAYLIST);
+
             const present = new Set(members.map((member) => member.setId));
+
             let position = Math.max(
               -1,
               ...members.map((member) => member.position)
             );
+
             let memberCount = members.length;
             const counts = { ...job.counts };
             const rows: (typeof playlistSets.$inferInsert)[] = [];
+
             for (const track of saved) {
               if (present.has(track.id)) {
                 continue;
               }
+
               present.add(track.id);
+
               const [memberships] = yield* tx
                 .select({ total: count() })
                 .from(playlistSets)
@@ -459,6 +500,7 @@ const importStore = (db: DatabaseClient) => {
                     eq(playlists.creatorId, job.personId)
                   )
                 );
+
               if (
                 memberCount >= MAX_SETS_PER_PLAYLIST ||
                 (memberships?.total ?? 0) >= MAX_PLAYLISTS_PER_SET
@@ -466,6 +508,7 @@ const importStore = (db: DatabaseClient) => {
                 counts.overLimit += 1;
                 continue;
               }
+
               memberCount += 1;
               position += 1;
               rows.push({
@@ -474,6 +517,7 @@ const importStore = (db: DatabaseClient) => {
                 setId: track.id,
               });
               counts.added += 1;
+
               if (
                 ["queued", "inProgress", "ready"].includes(
                   track.autoDownloadResult
@@ -484,18 +528,23 @@ const importStore = (db: DatabaseClient) => {
                 counts.waiting += 1;
               }
             }
+
             for (const batch of insertBatches(playlistSets, rows)) {
               yield* tx.insert(playlistSets).values(batch);
             }
+
             counts.unavailable += page.unavailable;
             const { total } = job.state;
             const processed = job.state.processed + page.entries;
             const full = memberCount >= MAX_SETS_PER_PLAYLIST;
+
             const more =
               page.nextPageToken !== undefined && page.nextPageToken !== "";
+
             if (more && full) {
               counts.overLimit += Math.max(0, (total ?? processed) - processed);
             }
+
             const committed: ImportJob = {
               ...job,
               counts,
@@ -508,7 +557,9 @@ const importStore = (db: DatabaseClient) => {
                     })
                   : State.Done(),
             };
+
             yield* write(tx, committed, yield* Clock.currentTimeMillis);
+
             return committed;
           })
         )
@@ -517,14 +568,18 @@ const importStore = (db: DatabaseClient) => {
 
   return { commitPage, create, fail, find, next, reopen, withPlaylist };
 };
+
 const failureMessage = (cause: Cause.Cause<unknown>) => {
   const error = Cause.squash(cause);
+
   if (error instanceof LibraryError) {
     return error.message;
   }
+
   if (error instanceof MetadataError) {
     return playlistImportRefusal(error).message;
   }
+
   return "The import stopped unexpectedly. Try it again.";
 };
 
@@ -566,9 +621,11 @@ export class PlaylistImporter extends Context.Service<
           running: boolean
         ) => {
           const slot = options.heartbeat;
+
           if (!slot) {
             return Effect.void;
           }
+
           return Clock.currentTimeMillis.pipe(
             Effect.flatMap((now) =>
               Effect.tryPromise({
@@ -597,18 +654,22 @@ export class PlaylistImporter extends Context.Service<
         ) {
           const now = yield* Clock.currentTimeMillis;
           const running = job.state._tag === "Running";
+
           if (
             running &&
             now - (publishedAt.get(job.id) ?? 0) < PUBLISH_INTERVAL_MS
           ) {
             return;
           }
+
           if (running) {
             publishedAt.set(job.id, now);
           } else {
             publishedAt.delete(job.id);
           }
+
           const shown = yield* store.withPlaylist(db, job);
+
           if (shown) {
             yield* options.publish(job.personId, shown);
           }
@@ -628,23 +689,30 @@ export class PlaylistImporter extends Context.Service<
           if (job.state._tag !== "Running") {
             return job;
           }
+
           const page = yield* readPage(job, job.state.pageToken);
           const saved: SavedTrack[] = [];
+
           for (const track of page.tracks) {
             saved.push(yield* options.saveTrack(job.personId, track));
           }
+
           return (yield* store.commitPage(job, page, saved)) ?? job;
         });
 
         const processNext = Effect.fn("PlaylistImporter.processNext")(
           function* processNext() {
             const job = yield* store.next();
+
             if (!job) {
               yield* heartbeat(false);
+
               return false;
             }
+
             yield* heartbeat(true);
             const outcome = yield* Effect.exit(runPage(job));
+
             if (Exit.isSuccess(outcome)) {
               yield* publish(outcome.value);
               yield* Effect.logInfo("playlist import page").pipe(
@@ -653,17 +721,21 @@ export class PlaylistImporter extends Context.Service<
                   state: outcome.value.state._tag,
                 })
               );
+
               return true;
             }
+
             if (Cause.hasInterruptsOnly(outcome.cause)) {
               return yield* Effect.interrupt;
             }
+
             const message = failureMessage(outcome.cause);
             yield* Effect.logError("playlist import failed").pipe(
               Effect.annotateLogs({ import: job.id, reason: message })
             );
             yield* store.fail(job, message);
             yield* publish({ ...job, state: State.Failed({ message }) });
+
             return true;
           },
           (effect) =>
@@ -682,6 +754,7 @@ export class PlaylistImporter extends Context.Service<
             // SQLite is authoritative; keep taking pages until no import runs.
           }
         });
+
         const wake = () => Queue.offer(wakeQueue, true);
 
         if (options.startWorker !== false) {
@@ -701,17 +774,22 @@ export class PlaylistImporter extends Context.Service<
               input.personId,
               input.sourcePlaylistId
             );
+
             if (open) {
               yield* wake();
+
               return open;
             }
+
             const { itemCount, title } = yield* metadata.playlist(
               input.sourcePlaylistId
             );
+
             const first = yield* metadata.playlistPage(
               input.sourcePlaylistId,
               null
             );
+
             if (
               first.tracks.length === 0 &&
               (first.nextPageToken === undefined || first.nextPageToken === "")
@@ -723,6 +801,7 @@ export class PlaylistImporter extends Context.Service<
                 })
               );
             }
+
             const created = yield* store.create({
               personId: input.personId,
               sourcePlaylistId: input.sourcePlaylistId,
@@ -730,7 +809,9 @@ export class PlaylistImporter extends Context.Service<
               title,
               total: itemCount,
             });
+
             yield* wake();
+
             return created;
           }
         );
@@ -739,6 +820,7 @@ export class PlaylistImporter extends Context.Service<
           const job = yield* store
             .next()
             .pipe(Effect.orElseSucceed(() => null));
+
           yield* heartbeat(job !== null);
           yield* wake();
         }).pipe(Effect.withSpan("PlaylistImporter.resume"));

@@ -22,6 +22,13 @@ export interface TitleReviserOptions {
   readonly model?: string | undefined;
 }
 
+/** The model packages, loaded on first use. */
+const loadTitleReviserModel = async () => {
+  const model = await import("./title-reviser-model.js");
+
+  return model;
+};
+
 const notConfigured = (message: string) =>
   new TitleReviserError({ message, reason: "not-configured" });
 
@@ -52,7 +59,7 @@ export class TitleReviser extends Context.Service<
       Effect.tryPromise({
         catch: (cause) =>
           notConfigured(`The title model could not load: ${String(cause)}`),
-        try: async () => await import("./title-reviser-model.js"),
+        try: loadTitleReviserModel,
       }).pipe(
         Effect.map(build),
         Effect.catchTag("TitleReviserError", (failure) =>
@@ -70,6 +77,7 @@ export class TitleReviser extends Context.Service<
   static layer(options: TitleReviserOptions = {}): Layer.Layer<TitleReviser> {
     const apiKey = options.apiKey?.trim();
     const model = options.model?.trim();
+
     if (
       apiKey === undefined ||
       apiKey === "" ||
@@ -78,6 +86,7 @@ export class TitleReviser extends Context.Service<
     ) {
       return TitleReviser.unconfigured();
     }
+
     return TitleReviser.withModel((loaded) =>
       loaded.openRouterLayer(Redacted.make(apiKey), model)
     );
@@ -93,6 +102,7 @@ export class TitleReviser extends Context.Service<
       Effect.logWarning(
         `${name} is not set, so automatic title revision is unavailable.`
       ).pipe(Effect.as(TitleReviser.unconfigured()));
+
     return Layer.unwrap(
       Effect.gen(function* layerConfig() {
         const settings = yield* Effect.gen(function* readSettings() {
@@ -115,14 +125,18 @@ export class TitleReviser extends Context.Service<
             )
           )
         );
+
         if (Option.isNone(settings.apiKey)) {
           return yield* missingVariable("ORBIS_OPENROUTER_API_KEY");
         }
+
         if (Option.isNone(settings.model)) {
           return yield* missingVariable("ORBIS_TITLE_MODEL");
         }
+
         const apiKey = settings.apiKey.value;
         const model = settings.model.value.trim();
+
         return TitleReviser.withModel((loaded) =>
           loaded.openRouterLayer(apiKey, model)
         );

@@ -17,13 +17,17 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 
+import { Order } from "effect";
+
 export const APP_DIR = "apps/apple/Orbis/";
 
 /** A glob as an anchored regular expression, the way `factory journeys` reads it. */
 export const globPattern = (glob) => {
   let source = "";
+
   for (let i = 0; i < glob.length; i += 1) {
     const char = glob[i];
+
     if (char === "*" && glob[i + 1] === "*") {
       if (glob[i + 2] === "/") {
         source += "(?:.*/)?";
@@ -40,6 +44,7 @@ export const globPattern = (glob) => {
       source += "\\^$.+(){}[]|".includes(char) ? `\\${char}` : char;
     }
   }
+
   return new RegExp(`^${source}$`, "u");
 };
 
@@ -54,12 +59,15 @@ export const rulesOf = (scope, path) => {
   const named = scope.rules.filter(
     (rule) => rule.fallback !== true && matches(rule, path)
   );
+
   const fallback = scope.rules.find(
     (rule) => rule.fallback === true && matches(rule, path)
   );
+
   const ignored = (scope.ignore ?? []).some((glob) =>
     globPattern(glob).test(path)
   );
+
   return named.length > 0 || ignored || fallback === undefined
     ? named
     : [fallback];
@@ -69,12 +77,14 @@ export const rulesOf = (scope, path) => {
 export const testsOf = (scope, path) => {
   const stem = (path.split("/").pop() ?? path).replace(/\.[^.]*$/u, "");
   const byPlatform = {};
+
   for (const rule of rulesOf(scope, path)) {
     const tests = rule.tests.map((test) => test.replaceAll("{stem}", stem));
     byPlatform[rule.platform] = [
       ...new Set([...(byPlatform[rule.platform] ?? []), ...tests]),
-    ].toSorted((a, b) => a.localeCompare(b));
+    ].toSorted(Order.String);
   }
+
   return byPlatform;
 };
 
@@ -93,11 +103,9 @@ const declaration =
 
 /** The top-level type names a Swift file declares that other files can use. */
 export const declaredTypes = (source) =>
-  [...source.matchAll(declaration)]
-    .filter(
-      ({ groups }) => !/\b(?:private|fileprivate)\b/u.test(groups.modifiers)
-    )
-    .map(({ groups }) => groups.name);
+  [...source.matchAll(declaration)].flatMap(({ groups }) =>
+    /\b(?:private|fileprivate)\b/u.test(groups.modifiers) ? [] : [groups.name]
+  );
 
 const withoutComments = (source) => source.replaceAll(/\/\/[^\n]*/gu, "");
 
@@ -123,21 +131,27 @@ export const scopeProblems = (scope, files) => {
           other.tests.every((test) => rule.tests.includes(test))
       )
   );
+
   const problems = [];
+
   for (const [path, source] of files) {
     const own = rulesOf(scope, path);
     const tests = own.flatMap((rule) => rule.tests);
     const names = declaredTypes(source);
     const missing = new Map();
+
     for (const [other, otherSource] of files) {
       const consumers = consumerRules.filter(
         (rule) => !own.includes(rule) && matches(rule, other)
       );
+
       if (other === path || consumers.length === 0) {
         continue;
       }
+
       const declaredThere = new Set(declaredTypes(otherSource));
       const text = withoutComments(otherSource);
+
       for (const name of names) {
         if (
           declaredThere.has(name) ||
@@ -145,6 +159,7 @@ export const scopeProblems = (scope, files) => {
         ) {
           continue;
         }
+
         for (const test of consumers.flatMap((rule) => rule.tests)) {
           if (!(covers(tests, test) || missing.has(test))) {
             missing.set(test, `${name} in ${other}`);
@@ -152,35 +167,43 @@ export const scopeProblems = (scope, files) => {
         }
       }
     }
+
     for (const [test, use] of missing) {
       problems.push(`${path} needs ${test}: ${use} uses a type it declares`);
     }
   }
+
   return problems;
 };
 
 const main = () => {
   const scope = JSON.parse(fs.readFileSync("simulator-scope.json", "utf-8"));
+
   const tracked = execFileSync("git", ["ls-files"], { encoding: "utf-8" })
     .split("\n")
     .filter((path) => path !== "");
+
   const files = new Map(
     tracked
       .filter((path) => path.startsWith(APP_DIR) && path.endsWith(".swift"))
       .map((path) => [path, fs.readFileSync(path, "utf-8")])
   );
+
   const problems = [
     ...deadGlobs(scope, tracked).map(
       (glob) => `${glob} matches no tracked file`
     ),
     ...scopeProblems(scope, files),
   ];
+
   for (const problem of problems) {
     console.error(`simulator-scope.json: ${problem}`);
   }
+
   if (problems.length > 0) {
     process.exit(1);
   }
+
   console.log(
     `simulator-scope.json: every glob matches a file and every rule names the tests its types reach (${files.size} files)`
   );

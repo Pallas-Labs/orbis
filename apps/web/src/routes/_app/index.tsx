@@ -64,9 +64,11 @@ const saveNotice = (result: AutoDownloadResult): string | null => {
     case "queueFull": {
       return "Saved. The Download queue is full; start the Download later.";
     }
+
     case "unavailable": {
       return "Saved. Downloads are unavailable right now.";
     }
+
     case "disabled":
     case "inProgress":
     case "queued":
@@ -85,25 +87,32 @@ const SaveSetForm = ({
   const router = useRouter();
   const [message, setMessage] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+
   const save = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = event.currentTarget;
     const url = formField(new FormData(form), "url");
+
     if (url === "") {
       setMessage("Paste a YouTube, SoundCloud, or Apple Music link.");
+
       return;
     }
+
     setPending(true);
     const saved = await saveSet(credentials, url);
     setPending(false);
+
     if (!saved.ok) {
       setMessage(
         saved.failure === "conflict"
           ? "This Set is already in your Library."
           : problemFor(saved)
       );
+
       return;
     }
+
     form.reset();
     // Orbis never keeps Apple Music audio, so Auto Download has nothing to say.
     setMessage(
@@ -113,6 +122,7 @@ const SaveSetForm = ({
     );
     await router.invalidate();
   };
+
   return (
     <form {...stylex.props(layout.stack2)} onSubmit={detach(save)}>
       <Label htmlFor="source-link">Source Link</Label>
@@ -146,25 +156,31 @@ const Filters = ({
 }) => {
   const navigate = useNavigate({ from: "/" });
   const typing = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const update = async (next: LibraryFilters) => {
     await navigate({ replace: true, search: next });
   };
+
   const search = (event: ChangeEvent<HTMLInputElement>) => {
     const q = event.target.value.trim();
+
     if (typing.current !== null) {
       clearTimeout(typing.current);
     }
+
     typing.current = setTimeout(() => {
       const { q: _previous, ...rest } = filters;
       void update(q === "" ? rest : { ...rest, q });
     }, SEARCH_DELAY_MS);
   };
+
   const choose =
     (name: "source" | "tag") => (event: ChangeEvent<HTMLSelectElement>) => {
       const { [name]: _previous, ...rest } = filters;
       const { value } = event.target;
       void update(value === "" ? rest : { ...rest, [name]: value });
     };
+
   return (
     <div {...stylex.props(styles.filters)}>
       <div {...stylex.props(layout.stack2)}>
@@ -215,17 +231,21 @@ const AutoDownloadSwitch = ({ session }: { readonly session: Session }) => {
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+
   const change = async (autoDownload: boolean) => {
     setPending(true);
     const result = await setAutoDownload(session, autoDownload);
+
     if (result.ok) {
       setProblem(null);
       await router.invalidate();
     } else {
       setProblem(FAILURE_MESSAGES[result.failure]);
     }
+
     setPending(false);
   };
+
   return (
     <div {...stylex.props(layout.stack2)}>
       <div {...stylex.props(layout.rowCenter3)}>
@@ -260,6 +280,7 @@ const Library = ({
 }) => {
   const progress = useDownloadProgress(credentials, sets);
   const filtered = Object.keys(filters).length > 0;
+
   return (
     <main {...stylex.props(layout.main, layout.stack6)}>
       <h1 {...stylex.props(type.title)}>Library</h1>
@@ -298,6 +319,7 @@ export const Route = createFileRoute("/_app/")({
   component: () => {
     const { session } = Route.useRouteContext();
     const { playlists, sets, tags } = Route.useLoaderData();
+
     return (
       <Library
         credentials={session}
@@ -315,9 +337,11 @@ export const Route = createFileRoute("/_app/")({
       listTags(context.session),
       listPlaylists(context.session),
     ]);
+
     if (!sets.ok) {
       throw new Error(FAILURE_MESSAGES[sets.failure]);
     }
+
     return {
       playlists: playlists.ok ? playlists.value.playlists : [],
       sets: sets.value.sets,

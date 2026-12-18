@@ -18,6 +18,7 @@ const TEST_CODE = /\.(?:test|spec)\.[cm]?[jt]sx?$|\/(?:e2e|evals)\//u;
 const args = process.argv.slice(2);
 const json = args.includes("--json");
 const rules = args.filter((arg) => arg !== "--json");
+
 if (rules.length === 0) {
   console.error("Name the rules to count, as <plugin>/<rule>.");
   process.exit(2);
@@ -25,6 +26,7 @@ if (rules.length === 0) {
 
 // The config sits in the repo root, so `ignorePatterns` resolve as they do in `oxlint.config.ts`.
 const file = path.join(root, `.trial-lint-rules-${process.pid}.json`);
+
 writeFileSync(
   file,
   JSON.stringify({
@@ -40,7 +42,9 @@ writeFileSync(
     rules: Object.fromEntries(rules.map((rule) => [rule, "error"])),
   })
 );
+
 let run;
+
 try {
   run = spawnSync(
     path.join(root, "node_modules/.bin/oxlint"),
@@ -50,14 +54,17 @@ try {
 } finally {
   rmSync(file, { force: true });
 }
+
 if (run.stdout.trim() === "") {
   throw new Error(`oxlint printed no report: ${run.stderr}`);
 }
+
 const hits = JSON.parse(run.stdout).diagnostics.map((diagnostic) => ({
   file: diagnostic.filename,
   line: diagnostic.labels[0]?.span.line ?? 0,
   rule: ruleId(diagnostic.code),
 }));
+
 if (json) {
   console.log(JSON.stringify(hits, null, 2));
 } else {

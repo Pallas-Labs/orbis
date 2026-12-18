@@ -45,26 +45,34 @@ export const SignInForm = ({
   const navigate = useNavigate();
   const { busy, problem, refuse, run } = useApiCall();
   const formRef = useRef<HTMLFormElement>(null);
+
   const submitWhenReady = () => {
     const form = formRef.current;
+
     if (form !== null && !busy && check(new FormData(form)) === null) {
       form.requestSubmit();
     }
   };
+
   const submit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const missing = check(form);
+
     if (missing !== null) {
       refuse(missing);
+
       return;
     }
+
     const signedIn = await run(async () => await call(form));
+
     if (signedIn !== null) {
       storeKey(signedIn.key);
       await navigate({ to: "/" });
     }
   };
+
   return (
     <form
       aria-label={title}

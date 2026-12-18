@@ -100,11 +100,15 @@ type Value<T> = Awaited<T> extends ApiResult<infer A> ? A : never;
 export type Playlist = Value<
   ReturnType<typeof listPlaylists>
 >["playlists"][number];
+
 export type SharedPlaylist = Value<
   ReturnType<typeof listSharedPlaylists>
 >["playlists"][number];
+
 export type PlaylistDetail = Value<ReturnType<typeof readPlaylist>>;
+
 export type Collaboration = Value<ReturnType<typeof readCollaboration>>;
+
 export type VisiblePerson = Value<
   ReturnType<typeof listPeople>
 >["people"][number];

@@ -18,6 +18,7 @@ import { isoOf } from "./wall-clock.js";
 
 const sizes = process.argv.slice(2).map(Number);
 const runs = 15;
+
 /** 2026-01-01T00:00:00Z: the first bench Set's moment. */
 const BENCH_START_MS = 1_767_225_600_000;
 const sizesToMeasure = sizes.length > 0 ? sizes : [50, 2000];
@@ -34,6 +35,7 @@ const timeRequests = async (
   if (runsLeft <= 0) {
     return;
   }
+
   const started = performance.now();
   await request(app, { method: "GET", url: "/sets" });
   times.push(performance.now() - started);
@@ -51,6 +53,7 @@ const isSetsBody = (
   if (typeof value !== "object" || value === null) {
     return false;
   }
+
   return "sets" in value && Array.isArray(value.sets);
 };
 
@@ -62,31 +65,38 @@ const measureSize = async (size: number): Promise<void> => {
   await migrate.dispose();
 
   const sqlite = new Sqlite(databasePath);
+
   const insertSet = sqlite.query(
     `INSERT INTO sets (id, url, title, source, tags, created_at, title_edited_by_user,
       metadata_state, source_tags, details_state)
      VALUES (?, ?, 'Named', 'youtube', '["house"]', ?, 0, 'enriched', '[]', 'filled')`
   );
+
   const insertEntry = sqlite.query(
     `INSERT INTO library_entries (person_id, set_id, saved_at, tags, title_override)
      VALUES ('host', ?, ?, '["techno"]', 'Renamed')`
   );
+
   const insertPosition = sqlite.query(
     "INSERT INTO playback_positions (person_id, set_id, seconds) VALUES ('host', ?, 90)"
   );
+
   const insertListen = sqlite.query(
     `INSERT INTO listens (person_id, set_id, started_at, start_known, finished_at)
      VALUES ('host', ?, '2026-02-01T00:00:00.000Z', 1, ?)`
   );
+
   sqlite.transaction(() => {
     for (let index = 0; index < size; index += 1) {
       const id = `set-${index}`;
       const at = isoOf(BENCH_START_MS + index * 60_000);
       insertSet.run(id, `https://www.youtube.com/watch?v=bench${index}`, at);
+
       if (index % 2 === 0) {
         insertEntry.run(id, at);
         insertPosition.run(id);
       }
+
       insertListen.run(id, null);
       insertListen.run(id, "2026-02-01T01:00:00.000Z");
     }
@@ -96,14 +106,17 @@ const measureSize = async (size: number): Promise<void> => {
   const app = createTestApp({ databasePath, logging: { silent: true } });
   const first = await request(app, { method: "GET", url: "/sets" });
   const body: unknown = first.json();
+
   if (!isSetsBody(body)) {
     throw new TypeError(
       `GET /sets did not answer a Set list: ${first.statusCode}`
     );
   }
+
   const sha256 = new Bun.CryptoHasher("sha256")
     .update(JSON.stringify(body))
     .digest("hex");
+
   const times: number[] = [];
   await timeRequests(app, times, runs);
   await app.dispose();
@@ -124,9 +137,11 @@ const measureSize = async (size: number): Promise<void> => {
 
 const measureAll = async (index: number): Promise<void> => {
   const size = sizesToMeasure[index];
+
   if (size === undefined) {
     return;
   }
+
   await measureSize(size);
   await measureAll(index + 1);
 };

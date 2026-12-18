@@ -6,6 +6,7 @@ export { default } from "../src/index.js";
 export class Group extends ProductionGroup {
   override async fetch(request: Request): Promise<Response> {
     const { pathname } = new URL(request.url);
+
     if (pathname === "/__seed-presence") {
       await super.fetch(new Request("http://localhost/health"));
       this.ctx.storage.sql.exec(
@@ -25,10 +26,13 @@ export class Group extends ProductionGroup {
         "INSERT OR IGNORE INTO library_entries (person_id, set_id, saved_at, tags) VALUES ('player', 'presence-set', ?, '[]')",
         new Date().toISOString()
       );
+
       return new Response("seeded");
     }
+
     if (pathname === "/__presence") {
       await super.fetch(new Request("http://localhost/health"));
+
       return Response.json({
         alarm: await this.ctx.storage.getAlarm(),
         sessions: this.ctx.storage.sql
@@ -38,6 +42,7 @@ export class Group extends ProductionGroup {
           .toArray(),
       });
     }
+
     return await super.fetch(request);
   }
 }

@@ -26,9 +26,11 @@ const answerPending = async (route) => {
 
 const root = path.resolve(import.meta.dirname, "../../..");
 const artifacts = path.join(root, ".cache/web-tracklist");
+
 const dataDirectory = await mkdtemp(
   path.join(tmpdir(), "orbis-tracklist-web-")
 );
+
 const ports = { device: await freePort(), web: await freePort() };
 const apiUrl = `http://127.0.0.1:${ports.device}`;
 const webUrl = `http://127.0.0.1:${ports.web}`;
@@ -38,13 +40,16 @@ const steps = [];
 const call = async (method, route, payload) => {
   const headers = { authorization: `Bearer ${key}` };
   const init = { headers, method };
+
   if (payload !== undefined) {
     headers["content-type"] = "application/json";
     init.body = JSON.stringify(payload);
   }
+
   const response = await fetch(`${apiUrl}${route}`, init);
   const body = await response.json();
   assert.ok(response.ok, `${method} ${route}: ${response.status}`);
+
   return body;
 };
 
@@ -74,18 +79,22 @@ const api = startApi({
   origin: webUrl,
   port: ports.device,
 });
+
 const web = startPreview({ apiUrl, port: ports.web });
 
 try {
   await Promise.all([waitFor(`${apiUrl}/health`, api), waitFor(webUrl, web)]);
   await mkdir(artifacts, { recursive: true });
+
   const saved = await call("POST", "/sets", {
     title: "Tracklist journey Set",
     url: "https://www.youtube.com/watch?v=abcdefghijk",
   });
+
   await call("POST", `/sets/${saved.id}/audio/download`);
   await waitUntil(async () => {
     const state = await call("GET", `/sets/${saved.id}/audio/state`);
+
     return state.state === "ready";
   }, "audio Download did not finish");
 
@@ -105,6 +114,7 @@ try {
   steps.push("a saved Set has playable audio and three persisted Cues");
 
   const browser = await chromium.launch({ headless: true });
+
   try {
     const context = await browser.newContext();
     const page = await context.newPage();
@@ -132,11 +142,14 @@ try {
       const response = await route.fetch();
       playResponses += 1;
       const responseNumber = playResponses;
+
       if (responseNumber === 1) {
         firstPlayObserved.resolve();
         await firstPlayHeld.promise;
       }
+
       await route.fulfill({ response });
+
       if (responseNumber === 1) {
         firstPlayDelivered.resolve();
       }
@@ -154,6 +167,7 @@ try {
       const element = document.querySelector(
         'audio[data-slot="audio-player-element"]'
       );
+
       return element && element.currentTime >= 12;
     });
     await page.waitForFunction(() =>
@@ -183,12 +197,14 @@ try {
     const opening = list.getByRole("button", {
       name: "Opening, First Artist, starts at 0:00",
     });
+
     await opening.focus();
     await page.keyboard.press("Enter");
     await page.waitForFunction(() => {
       const element = document.querySelector(
         'audio[data-slot="audio-player-element"]'
       );
+
       return element && element.currentTime < 2;
     });
     steps.push("a keyboard user can activate a Cue");
@@ -209,27 +225,33 @@ try {
     await page.setViewportSize({ height: 900, width: 1280 });
     // The Set page offers the refresh in its More menu: Refresh Tracklist with Cues, else Find.
     const more = page.getByRole("button", { name: "More" }).last();
+
     const menuItem = async (name) => {
       await more.click();
       const item = page.getByRole("menuitem", { name });
       await item.waitFor();
+
       return item;
     };
+
     const closeMenu = async (item) => {
       await page.keyboard.press("Escape");
       await item.waitFor({ state: "detached" });
     };
+
     await closeMenu(await menuItem("Refresh Tracklist"));
     // The journey's API has no Versos, so the refresh settles at once. Routed reads answer
     // pending until the page shows it, which is what a person sees while Versos scans. The page
     // and the player bar both read the Tracklist, so one routed read is not enough.
     const tracklistRoute = `**/sets/${saved.id}/tracklist`;
     await page.route(tracklistRoute, answerPending);
+
     const refreshed = page.waitForResponse(
       (response) =>
         response.url().endsWith(`/sets/${saved.id}/tracklist/retry`) &&
         response.request().method() === "POST"
     );
+
     const refreshItem = await menuItem("Refresh Tracklist");
     await refreshItem.click();
     const refreshResponse = await refreshed;
@@ -282,11 +304,13 @@ try {
     ]);
     await page.reload();
     await list.waitFor({ state: "detached" });
+
     const retried = page.waitForResponse(
       (response) =>
         response.url().endsWith(`/sets/${saved.id}/tracklist/retry`) &&
         response.request().method() === "POST"
     );
+
     const findItem = await menuItem("Find Tracklist");
     await findItem.click();
     const response = await retried;
@@ -304,6 +328,7 @@ try {
   } finally {
     await browser.close();
   }
+
   await writeFile(
     path.join(artifacts, "result.json"),
     JSON.stringify({ ok: true, steps }, null, 2)

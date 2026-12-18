@@ -19,25 +19,31 @@ import {
 import { makeAudioFaults } from "./lane-audio-faults.mjs";
 
 const [dataDirectory, fixture, port, serviceAddress] = process.argv.slice(2);
+
 if (!dataDirectory || !fixture || !port) {
   throw new Error("Expected a lane data directory, audio fixture, and port");
 }
 
 const db = new Database(path.join(dataDirectory, "library.sqlite"));
+
 // The lane service writes to the same file while journeys run in parallel. Without a wait, a seed
 // that meets one of its writes fails with SQLITE_BUSY and takes this server down with it.
 db.run("PRAGMA busy_timeout = 5000");
+
 const audioDirectory = path.join(dataDirectory, "audio");
+
 // A five-minute AAC Set for the paused-body fault. AVPlayer starts a short file on a slow path
 // only once the whole rest of it has arrived, so a stall needs a long one. `afconvert` ships
 // with macOS, where the lane runs; ffmpeg is not on every lane host.
 const LONG_SECONDS = 300;
 const LONG_SAMPLE_RATE = 44_100;
 let m4a;
+
 const longM4a = () => {
   if (m4a) {
     return m4a;
   }
+
   const samples = LONG_SECONDS * LONG_SAMPLE_RATE;
   const wav = Buffer.alloc(44 + samples * 2);
   wav.write("RIFF", 0);
@@ -52,10 +58,12 @@ const longM4a = () => {
   wav.writeUInt16LE(16, 34);
   wav.write("data", 36);
   wav.writeUInt32LE(samples * 2, 40);
+
   for (let index = 0; index < samples; index += 1) {
     const value = Math.sin((2 * Math.PI * 440 * index) / LONG_SAMPLE_RATE);
     wav.writeInt16LE(Math.round(value * 8000), 44 + index * 2);
   }
+
   const source = path.join(dataDirectory, "streaming-fixture.wav");
   const destination = path.join(dataDirectory, "streaming-fixture.m4a");
   writeFileSync(source, wav);
@@ -71,6 +79,7 @@ const longM4a = () => {
   ]);
   rmSync(source, { force: true });
   m4a = destination;
+
   return m4a;
 };
 
@@ -79,6 +88,7 @@ const audioFaults = makeAudioFaults({
   longAudio: longM4a,
   serviceAddress,
 });
+
 const slowSets = new Map();
 const downloads = new Map();
 const audio = readFileSync(fixture);
@@ -89,6 +99,7 @@ const longOgg = () => {
   if (ogg) {
     return ogg;
   }
+
   const destination = path.join(dataDirectory, "streaming-fixture.ogg");
   execFileSync("ffmpeg", [
     "-hide_banner",
@@ -110,6 +121,7 @@ const longOgg = () => {
     destination,
   ]);
   ogg = readFileSync(destination);
+
   return ogg;
 };
 
@@ -122,48 +134,63 @@ const streamState = (setId) => {
       waiting: new Set(),
     });
   }
+
   return streams.get(setId);
 };
 
 const streamAudio = (setId, request, response) => {
   const bytes = longOgg();
+
   const range = /^bytes=(?<start>\d*)-(?<end>\d*)$/u.exec(
     request.headers.range ?? ""
   )?.groups;
+
   if (request.headers.range && (!range || (!range.start && !range.end))) {
     response.writeHead(416, { "content-range": `bytes */${bytes.length}` });
+
     return response.end();
   }
+
   let start = 0;
+
   if (range) {
     start = range.start
       ? Number(range.start)
       : Math.max(0, bytes.length - Number(range.end));
   }
+
   const end =
     range?.start && range.end
       ? Math.min(Number(range.end), bytes.length - 1)
       : bytes.length - 1;
+
   if (start >= bytes.length || start > end) {
     response.writeHead(416, { "content-range": `bytes */${bytes.length}` });
+
     return response.end();
   }
+
   const headers = {
     "accept-ranges": "bytes",
     "cache-control": "no-store",
     "content-length": String(end - start + 1),
     "content-type": "audio/ogg",
   };
+
   if (range) {
     headers["content-range"] = `bytes ${start}-${end}/${bytes.length}`;
   }
+
   response.writeHead(range ? 206 : 200, headers);
   response.flushHeaders();
+
   if (request.method === "HEAD") {
     return response.end();
   }
+
   const state = streamState(setId);
   state.requests += 1;
+
   const chunks = async function* chunks() {
     for (let offset = start; offset <= end; offset += 4096) {
       while (state.held && !response.destroyed) {
@@ -176,9 +203,11 @@ const streamAudio = (setId, request, response) => {
         response.off("close", closed);
         state.waiting.delete(gate);
       }
+
       if (response.destroyed) {
         return;
       }
+
       const chunk = bytes.subarray(offset, Math.min(offset + 4096, end + 1));
       state.bytesSent += chunk.length;
       yield chunk;
@@ -186,6 +215,7 @@ const streamAudio = (setId, request, response) => {
       await Bun.sleep(50);
     }
   };
+
   Readable.from(chunks()).pipe(response);
 };
 
@@ -194,6 +224,7 @@ const slowAudio = (setId, response) => {
   downloads.set(setId, completion);
   const aborted = () => completion.resolve();
   response.once("close", aborted);
+
   const chunks = async function* chunks() {
     try {
       for (let offset = 0; offset < audio.length; offset += 4096) {
@@ -201,20 +232,25 @@ const slowAudio = (setId, response) => {
           // oxlint-disable-next-line no-await-in-loop -- Each attempt holds at partial progress until the journey releases it.
           await completion.promise;
         }
+
         // oxlint-disable-next-line no-await-in-loop -- Pace sequential audio chunks.
         await Bun.sleep(250);
+
         if (response.destroyed) {
           return;
         }
+
         yield audio.subarray(offset, offset + 4096);
       }
     } finally {
       response.off("close", aborted);
+
       if (downloads.get(setId) === completion) {
         downloads.delete(setId);
       }
     }
   };
+
   response.writeHead(200, {
     "content-length": String(audio.length),
     "content-type": "audio/mp4",
@@ -239,30 +275,39 @@ const handleStream = (route, request, response) => {
     /^\/ready-ogg(?<overstated>-overstated)?\/(?<setId>[a-zA-Z0-9-]+)$/u.exec(
       route
     );
+
   if (ready?.groups && request.method === "POST") {
     const { overstated, setId } = ready.groups;
+
     if (!db.query("SELECT id FROM sets WHERE id = ?").get(setId)) {
       respond(response, 404);
+
       return true;
     }
+
     mkdirSync(audioDirectory, { recursive: true });
     const audioBytes = longOgg();
+
     const bytes = overstated
       ? Buffer.concat([
           audioBytes,
           Buffer.alloc(Math.round(audioBytes.length * 0.03)),
         ])
       : audioBytes;
+
     writeFileSync(path.join(audioDirectory, `${setId}.ogg`), bytes);
     db.query(
       "UPDATE sets SET download_state = 'ready', retained_audio_format = ?, retained_audio_bytes = ?, duration_seconds = ? WHERE id = ?"
     ).run("ogg", bytes.length, overstated ? 607 : 600, setId);
     respond(response, 204);
+
     return true;
   }
+
   const stream = /^\/stream\/sets\/(?<setId>[a-zA-Z0-9-]+)\/audio$/u.exec(
     route
   );
+
   if (
     stream?.groups &&
     (request.method === "GET" || request.method === "HEAD")
@@ -270,20 +315,27 @@ const handleStream = (route, request, response) => {
     const set = db
       .query("SELECT retained_audio_format FROM sets WHERE id = ?")
       .get(stream.groups.setId);
+
     if (!set || set.retained_audio_format !== "ogg") {
       respond(response, 404);
+
       return true;
     }
+
     streamAudio(stream.groups.setId, request, response);
+
     return true;
   }
+
   const control =
     /^\/(?<action>hold-stream|release-stream|stream-state)\/(?<setId>[a-zA-Z0-9-]+)$/u.exec(
       route
     );
+
   if (control?.groups) {
     const { action, setId } = control.groups;
     const state = streamState(setId);
+
     if (action === "stream-state" && request.method === "GET") {
       respond(response, 200, {
         bytesSent: state.bytesSent,
@@ -291,21 +343,29 @@ const handleStream = (route, request, response) => {
         requests: state.requests,
         waiting: state.waiting.size,
       });
+
       return true;
     }
+
     if (request.method !== "POST") {
       respond(response, 404);
+
       return true;
     }
+
     state.held = action === "hold-stream";
+
     if (!state.held) {
       for (const gate of state.waiting) {
         gate.resolve();
       }
     }
+
     respond(response, 204);
+
     return true;
   }
+
   return false;
 };
 
@@ -326,6 +386,7 @@ const freshDiagnostics = (control = {}) => ({
   times: control.times ?? Number.POSITIVE_INFINITY,
   waiting: new Set(),
 });
+
 let diagnostics = freshDiagnostics();
 
 const keep = (state, body) => {
@@ -335,6 +396,7 @@ const keep = (state, body) => {
       sequence: entry.sequence,
     });
   }
+
   state.lost.push(...playbackLosses(body));
 };
 
@@ -347,74 +409,101 @@ const diagnosticsRequest = async (route, request, response) => {
       requests: diagnostics.requests,
       waiting: diagnostics.waiting.size,
     });
+
     return true;
   }
+
   if (route === "/diagnostics-control" && request.method === "POST") {
     const control = await new Response(Readable.toWeb(request)).json();
+
     for (const pending of diagnostics.waiting) {
       pending.end();
     }
+
     diagnostics = freshDiagnostics(control);
     respond(response, 204);
+
     return true;
   }
+
   if (route !== "/diagnostics/playback" || request.method !== "POST") {
     return false;
   }
+
   if (request.headers.authorization !== "Bearer native-probe-token") {
     respond(response, 401);
+
     return true;
   }
+
   const state = diagnostics;
   const faulted = state.requests < state.times;
+
   if (faulted && state.fault === "close-before-body") {
     state.requests += 1;
     request.socket.destroy();
+
     return true;
   }
+
   const body = decodePlaybackDiagnosticsBatch(
     await new Response(Readable.toWeb(request)).json()
   );
+
   state.requests += 1;
+
   if (state.bodies.length < 32) {
     state.bodies.push(body);
   }
+
   if (faulted && state.fault === "close-after-body") {
     keep(state, body);
     request.socket.destroy();
+
     return true;
   }
+
   if (faulted && state.held) {
     state.waiting.add(response);
     response.once("close", () => state.waiting.delete(response));
+
     return true;
   }
+
   const status = faulted ? state.status : 200;
+
   if (faulted && state.retryAfter) {
     response.setHeader("Retry-After", state.retryAfter);
   }
+
   if (status === 200) {
     keep(state, body);
   }
+
   respond(response, status, {
     accepted: Math.max(0, body.entries.length - 1),
     rejected: Math.min(1, body.entries.length),
   });
+
   return true;
 };
 
 const routeDiagnostics = async (route, request, response) => {
   if (route === "/health") {
     respond(response, 204);
+
     return true;
   }
+
   if (!route.startsWith("/diagnostics")) {
     return false;
   }
+
   try {
     return await diagnosticsRequest(route, request, response);
   } catch {
     respond(response, 400);
+
     return true;
   }
 };
@@ -425,26 +514,33 @@ const seedTracklist = (action, setId) => {
     db.query(
       "UPDATE sets SET tracklist_state = 'none', tracklist_run_id = NULL, tracklist_run_started_at = NULL WHERE id = ?"
     ).run(setId);
+
     return true;
   }
+
   if (action === "running-tracklist") {
     // A run that holds its lease, as one does while Versos scans, so a refresh starts
     // nothing and the Set stays pending with its Cues.
     db.query(
       "UPDATE sets SET tracklist_state = 'pending', tracklist_run_id = 'lane-run', tracklist_run_started_at = ? WHERE id = ?"
     ).run(new Date().toISOString(), setId);
+
     return true;
   }
+
   if (action !== "tracklist" && action !== "late-tracklist") {
     return false;
   }
+
   db.transaction(() => {
     db.query(
       "UPDATE sets SET tracklist_state = 'ready', tracklist_run_id = NULL, tracklist_run_started_at = NULL WHERE id = ?"
     ).run(setId);
+
     const insert = db.query(
       "INSERT INTO set_cues (set_id, position, start_seconds, artist, title, apple_music_id, artwork_url) VALUES (?, ?, ?, ?, ?, NULL, NULL)"
     );
+
     insert.run(setId, 0, 0, "First Artist", "First Cue");
     insert.run(
       setId,
@@ -455,6 +551,7 @@ const seedTracklist = (action, setId) => {
     );
     insert.run(setId, 2, null, "Untimed Artist", "Untimed Cue");
   })();
+
   return true;
 };
 
@@ -471,6 +568,7 @@ const laneSections = [
 
 const laneAnalysis = () => {
   const windows = Array.from({ length: 240 }, (_, i) => i * 30);
+
   return {
     bpmCurve: windows.map((seconds) => ({
       bpm: laneSections.findLast((s) => s.startSeconds <= seconds).bpm,
@@ -500,8 +598,10 @@ const routeCobalt = async (route, request, response) => {
   if (request.method !== "POST" || route !== "/cobalt") {
     return false;
   }
+
   const { url } = await new Response(Readable.toWeb(request)).json();
   const setId = slowSets.get(url);
+
   if (setId) {
     respond(response, 200, {
       status: "tunnel",
@@ -510,67 +610,89 @@ const routeCobalt = async (route, request, response) => {
   } else {
     respond(response, 404);
   }
+
   return true;
 };
 
 const handle = async (request, response) => {
   const route = new URL(request.url, `http://127.0.0.1:${port}`).pathname;
+
   if (await routeDiagnostics(route, request, response)) {
     return;
   }
+
   if (await audioFaults.route(route, request, response)) {
     return;
   }
+
   if (handleStream(route, request, response)) {
     return;
   }
+
   if (await routeCobalt(route, request, response)) {
     return;
   }
+
   const match =
     /^\/(?<action>ready-audio|unavailable-audio|slow-download|slow-audio|finish-download|tracklist|late-tracklist|running-tracklist|no-tracklist|analysis)\/(?<setId>[a-zA-Z0-9-]+)$/u.exec(
       route
     );
+
   if (!match?.groups) {
     respond(response, 404);
+
     return;
   }
+
   const { action, setId } = match.groups;
   const set = db.query("SELECT url FROM sets WHERE id = ?").get(setId);
+
   if (!set) {
     respond(response, 404);
+
     return;
   }
+
   if (request.method === "GET" && action === "slow-audio") {
     if (slowSets.get(set.url) === setId) {
       slowAudio(setId, response);
     } else {
       respond(response, 404);
     }
+
     return;
   }
+
   if (request.method !== "POST") {
     respond(response, 404);
+
     return;
   }
+
   switch (action) {
     case "unavailable-audio": {
       rmSync(path.join(audioDirectory, `${setId}.m4a`), { force: true });
       break;
     }
+
     case "slow-download": {
       slowSets.set(set.url, setId);
       break;
     }
+
     case "finish-download": {
       const download = downloads.get(setId);
+
       if (!download) {
         respond(response, 409);
+
         return;
       }
+
       download.resolve();
       break;
     }
+
     case "ready-audio": {
       mkdirSync(audioDirectory, { recursive: true });
       copyFileSync(fixture, path.join(audioDirectory, `${setId}.m4a`));
@@ -579,19 +701,24 @@ const handle = async (request, response) => {
       ).run(statSync(fixture).size, setId);
       break;
     }
+
     case "analysis": {
       seedAnalysis(setId);
       break;
     }
+
     default: {
       if (!seedTracklist(action, setId)) {
         respond(response, 404);
+
         return;
       }
     }
   }
+
   respond(response, 204);
 };
+
 createServer((request, response) => {
   void handle(request, response);
 }).listen(Number(port), "127.0.0.1");

@@ -2,15 +2,19 @@ import { hashToken } from "../../server/src/identity.js";
 import { Group as ProductionGroup } from "../src/group.js";
 
 export { default } from "../src/index.js";
+
 export class Group extends ProductionGroup {
   /** Preview image requests that reached the Group, past the Worker's cache. */
   private shareImageArrivals = 0;
   override async fetch(request: Request): Promise<Response> {
     const ready = await super.fetch(new Request("http://group/health"));
+
     if (!ready.ok) {
       return ready;
     }
+
     const { pathname } = new URL(request.url);
+
     if (pathname === "/__ready") {
       this.ctx.storage.sql.exec(
         "UPDATE sets SET download_state = 'ready', retained_audio_format = 'm4a', retained_audio_bytes = 1234"
@@ -23,8 +27,10 @@ export class Group extends ProductionGroup {
         hashToken("outsider-token"),
         new Date().toISOString()
       );
+
       return new Response("ready");
     }
+
     if (pathname === "/__seed") {
       this.ctx.storage.sql.exec(
         "INSERT INTO people (id, username, removed, social, auto_download, filters) VALUES ('host', 'host', 0, 0, 1, '[]')"
@@ -34,8 +40,10 @@ export class Group extends ProductionGroup {
         hashToken("smoke-token"),
         new Date().toISOString()
       );
+
       return new Response("seeded");
     }
+
     if (pathname === "/__share") {
       const query = new URL(request.url).searchParams;
       this.ctx.storage.sql.exec(
@@ -45,8 +53,10 @@ export class Group extends ProductionGroup {
         query.get("artwork"),
         query.get("artwork")
       );
+
       return new Response("shared");
     }
+
     if (pathname === "/__jobs") {
       return Response.json(
         this.ctx.storage.sql
@@ -56,6 +66,7 @@ export class Group extends ProductionGroup {
           .toArray()
       );
     }
+
     if (pathname === "/__schema") {
       return Response.json(
         this.ctx.storage.sql
@@ -65,6 +76,7 @@ export class Group extends ProductionGroup {
           .toArray()
       );
     }
+
     if (pathname === "/__write") {
       this.ctx.storage.sql.exec(
         "CREATE TABLE IF NOT EXISTS smoke_state (value TEXT NOT NULL)"
@@ -73,21 +85,27 @@ export class Group extends ProductionGroup {
         "INSERT INTO smoke_state VALUES (?)",
         "persisted"
       );
+
       return new Response("saved");
     }
+
     if (pathname === "/__read") {
       return Response.json(
         this.ctx.storage.sql.exec("SELECT value FROM smoke_state").toArray()
       );
     }
+
     if (pathname === "/__share-image-arrivals") {
       return Response.json(this.shareImageArrivals);
     }
+
     if (pathname.endsWith("/image.png")) {
       this.shareImageArrivals += 1;
     }
+
     const response = await super.fetch(request);
     response.headers.set("x-smoke-group", this.ctx.id.toString());
+
     return response;
   }
 }

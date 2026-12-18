@@ -16,6 +16,7 @@ export const releaseAudio = Effect.fn("AudioRelease.release")(
       Effect.void
   ) {
     const db = yield* Database;
+
     const released = yield* db.transaction((tx) =>
       Effect.gen(function* releaseUnreferencedAudio() {
         const [reference] = yield* tx.all<{ readonly present: number }>(sql`
@@ -24,9 +25,11 @@ export const releaseAudio = Effect.fn("AudioRelease.release")(
           UNION ALL SELECT 1 AS present FROM queue_entries WHERE set_id = ${id}
           LIMIT 1
         `);
+
         if (reference) {
           return;
         }
+
         yield* moveDownload(tx, DownloadMoves.release, eq(sets.id, id), {
           tracklistRunId: null,
           tracklistRunStartedAt: null,
@@ -34,9 +37,11 @@ export const releaseAudio = Effect.fn("AudioRelease.release")(
         });
         yield* tx.delete(downloadJobs).where(eq(downloadJobs.setId, id));
         yield* tx.delete(setCues).where(eq(setCues.setId, id));
+
         return true;
       })
     );
+
     if (released) {
       yield* removeFiles(id);
       yield* afterRelease(id);

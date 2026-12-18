@@ -17,6 +17,7 @@ export const appleMusicGroup = ({ metadata }: RouteDeps) =>
       withFailureResponse(
         Effect.gen(function* searchAppleMusic() {
           const words = query.q.trim().replaceAll(/\s+/gu, " ");
+
           if (words === "") {
             return yield* Effect.fail(
               new LibraryError({
@@ -25,6 +26,7 @@ export const appleMusicGroup = ({ metadata }: RouteDeps) =>
               })
             );
           }
+
           const found = yield* metadata
             .searchAppleMusic(words)
             .pipe(
@@ -32,15 +34,19 @@ export const appleMusicGroup = ({ metadata }: RouteDeps) =>
                 Effect.fail(appleMusicSearchRefusal(error))
               )
             );
+
           const answer = appleMusicSearchAnswer(words, found, {
             creator: query.creator,
             label: query.label,
             series: query.series,
           });
+
           const personal = yield* Library;
+
           const saved = yield* personal.savedUrls(
             answer.albums.map((album) => album.url)
           );
+
           return {
             ...answer,
             albums: answer.albums.map((album) => ({

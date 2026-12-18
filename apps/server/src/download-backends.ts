@@ -44,13 +44,17 @@ export class DownloadBackends extends Context.Service<
       const cobalt = yield* Cobalt;
       const media = yield* MediaStore;
       const ytdlp = yield* Ytdlp;
+
       const configured = (name: BackendName) =>
         name === "ytdlp" ? ytdlp.isConfigured : cobalt.isConfigured;
+
       const forSource = (source: SavedSet["source"]) =>
         backendOrder(source).filter(configured);
+
       // A source with one backend has no safety net, so say so before a download fails.
       for (const source of ["youtube", "soundcloud"] as const) {
         const [only, second] = forSource(source);
+
         if (second === undefined) {
           yield* Effect.logWarning(
             only === undefined
@@ -65,6 +69,7 @@ export class DownloadBackends extends Context.Service<
           );
         }
       }
+
       const viaCobalt = Effect.fn("DownloadBackends.viaCobalt")(
         function* viaCobalt(
           url: string,
@@ -86,6 +91,7 @@ export class DownloadBackends extends Context.Service<
             onProgress,
             signal
           );
+
           // Cobalt can answer a YouTube tunnel with 200 and no bytes.
           if (Bun.file(destination).size === 0) {
             return yield* Effect.fail(
@@ -97,6 +103,7 @@ export class DownloadBackends extends Context.Service<
           }
         }
       );
+
       return DownloadBackends.of({
         fetch: (backend, url, destination, onProgress, signal) =>
           backend === "ytdlp"

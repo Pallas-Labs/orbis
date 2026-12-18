@@ -12,9 +12,11 @@ export const boundBatches = <Value>(
 ): Value[][] => {
   const size = Math.floor((MAX_BOUND_VALUES - binds.fixed) / binds.perValue);
   const batches: Value[][] = [];
+
   for (let at = 0; at < values.length; at += size) {
     batches.push(values.slice(at, at + size));
   }
+
   return batches;
 };
 

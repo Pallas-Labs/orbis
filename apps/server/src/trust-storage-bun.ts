@@ -12,6 +12,7 @@ const parseFilters = Schema.decodeSync(Schema.fromJsonString(Schema.Unknown));
 
 // oxlint-disable-next-line orbis/no-module-level-mutable-state -- a process setting: createApp turns waiting off once for the disposable test and fixture service.
 let busyTimeout = 5000;
+
 export const useNonblockingTrustStorage = (): void => {
   busyTimeout = 0;
 };
@@ -23,9 +24,11 @@ const databasePath = (target: string) =>
 
 const withDatabase = <T>(target: string, action: (db: Database) => T): T => {
   const db = new Database(databasePath(target), { create: true });
+
   try {
     db.run(`PRAGMA busy_timeout = ${busyTimeout}`);
     db.run("PRAGMA foreign_keys = ON");
+
     return action(db);
   } finally {
     db.close();
@@ -36,9 +39,11 @@ const writeStore = (db: Database, store: TrustStore): void => {
   db.run("DELETE FROM sign_in_codes");
   db.run("DELETE FROM api_keys");
   db.run("DELETE FROM people");
+
   const person = db.query(
     "INSERT INTO people (id, username, removed, social, auto_download, filters) VALUES (?, ?, ?, ?, ?, ?)"
   );
+
   for (const record of store.people) {
     person.run(
       record.id,
@@ -49,9 +54,11 @@ const writeStore = (db: Database, store: TrustStore): void => {
       JSON.stringify(record.filters ?? [])
     );
   }
+
   const key = db.query(
     "INSERT INTO api_keys (id, digest, label, scope, person_id, added_at, last_used_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
   );
+
   for (const record of store.keys) {
     key.run(
       record.id,
@@ -63,12 +70,15 @@ const writeStore = (db: Database, store: TrustStore): void => {
       record.lastUsedAt
     );
   }
+
   const code = db.query(
     "INSERT INTO sign_in_codes (code, person_id, expires_at) VALUES (?, ?, ?)"
   );
+
   for (const record of store.signInCodes ?? []) {
     code.run(record.code, record.personId, record.expiresAt);
   }
+
   db.query(
     "INSERT OR REPLACE INTO group_settings (id, passcode) VALUES (1, ?)"
   ).run(store.passcode ?? null);
@@ -77,6 +87,7 @@ const writeStore = (db: Database, store: TrustStore): void => {
 const GROUP_SETTINGS = `CREATE TABLE IF NOT EXISTS group_settings (
   id INTEGER PRIMARY KEY NOT NULL CHECK (id = 1), passcode TEXT
 )`;
+
 const SIGN_IN_CODES = `CREATE TABLE IF NOT EXISTS sign_in_codes (
   code TEXT PRIMARY KEY NOT NULL, person_id TEXT NOT NULL REFERENCES people(id),
   expires_at TEXT NOT NULL
@@ -95,6 +106,7 @@ const upgradeTrustTables = (db: Database): void => {
       "SELECT sql FROM sqlite_master WHERE name = 'api_keys' LIMIT 1"
     )
     .get();
+
   if (definition && !definition.sql.includes("'node'")) {
     db.transaction(() => {
       db.run(`CREATE TABLE api_keys_node_scope (
@@ -107,6 +119,7 @@ const upgradeTrustTables = (db: Database): void => {
       db.run("ALTER TABLE api_keys_node_scope RENAME TO api_keys");
     }).immediate();
   }
+
   if (!hasTable(db, "sign_in_codes")) {
     db.transaction(() => {
       db.run("DROP TABLE IF EXISTS invites");
@@ -129,10 +142,13 @@ export const initializeTrustDatabase = (input: {
   const legacyPath =
     input.legacyPath ??
     path.join(path.dirname(databasePath(input.target)), "devices.json");
+
   const file = databasePath(input.target);
+
   if (initialized.has(file)) {
     return;
   }
+
   withDatabase(input.target, (db) => {
     if (
       hasTable(db, "trust_migrations") &&
@@ -140,8 +156,10 @@ export const initializeTrustDatabase = (input: {
         null
     ) {
       upgradeTrustTables(db);
+
       return;
     }
+
     db.run(`CREATE TABLE IF NOT EXISTS people (
       id TEXT PRIMARY KEY NOT NULL, username TEXT NOT NULL, removed INTEGER NOT NULL,
       social INTEGER NOT NULL DEFAULT 0, auto_download INTEGER NOT NULL DEFAULT 1,
@@ -165,26 +183,27 @@ export const initializeTrustDatabase = (input: {
       ) {
         return;
       }
+
       const store = existsSync(legacyPath)
         ? input.decode(JSON.parse(readFileSync(legacyPath, "utf-8")))
         : input.empty();
+
       writeStore(db, store);
       db.run("INSERT INTO trust_migrations (id) VALUES (1)");
     }).immediate();
   });
   initialized.add(file);
+
   if (existsSync(legacyPath) && !existsSync(`${legacyPath}.migrated`)) {
     try {
       renameSync(legacyPath, `${legacyPath}.migrated`);
     } catch (error) {
-      if (
-        !(
-          error instanceof Error &&
-          "code" in error &&
-          error.code === "ENOENT" &&
-          existsSync(`${legacyPath}.migrated`)
-        )
-      ) {
+      if (!(
+        error instanceof Error &&
+        "code" in error &&
+        error.code === "ENOENT" &&
+        existsSync(`${legacyPath}.migrated`)
+      )) {
         throw error;
       }
     }
@@ -215,23 +234,27 @@ const readStore = (db: Database, decode: typeof decodeTrust): TrustStore => {
       removed: Boolean(record.removed),
       social: Boolean(record.social),
     }));
+
   const keys = db
     .query(
       // bounded-read: the trust snapshot holds every API key, a few for each Person.
       "SELECT id, digest AS tokenHash, label, scope, person_id AS personId, added_at AS addedAt, last_used_at AS lastUsedAt FROM api_keys ORDER BY rowid"
     )
     .all();
+
   const settings = db
     .query<{ passcode: string | null }, []>(
       "SELECT passcode FROM group_settings WHERE id = 1 LIMIT 1"
     )
     .get();
+
   const signInCodes = db
     .query(
       // bounded-read: the trust snapshot holds every sign-in code; each lasts minutes, one at a time for each Person.
       "SELECT code, person_id AS personId, expires_at AS expiresAt FROM sign_in_codes ORDER BY rowid"
     )
     .all();
+
   return decode({
     keys,
     passcode: settings?.passcode ?? null,
@@ -259,9 +282,11 @@ export const mutateTrustDatabase = <T>(
     db
       .transaction(() => {
         const result = change(readStore(db, decode));
+
         if (result.store) {
           writeStore(db, result.store);
         }
+
         return result.value;
       })
       .immediate()

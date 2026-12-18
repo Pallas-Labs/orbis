@@ -35,6 +35,7 @@ test("PAL-2103: a Set played through is credited every whole second its position
         let at = startedAt;
         let position = Math.floor(at);
         let credited = 0;
+
         for (const { roundTrip, tick } of saves) {
           const elapsed = tick + roundTrip;
           at += elapsed;
@@ -42,6 +43,7 @@ test("PAL-2103: a Set played through is credited every whole second its position
           credited += listenedBetween(position, next, elapsed);
           position = next;
         }
+
         expect(credited).toBe(position - Math.floor(startedAt));
       }
     ),

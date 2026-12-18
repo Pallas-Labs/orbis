@@ -11,6 +11,7 @@ import {
 installRaycastApi();
 
 const realFetch = globalThis.fetch;
+
 afterAll(() => {
   globalThis.fetch = realFetch;
 });

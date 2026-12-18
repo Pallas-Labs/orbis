@@ -3,6 +3,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { wallClockMillis } from "./wall-clock.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
 const signature = (
   secret: Buffer,
   setId: string,
@@ -20,6 +21,7 @@ export const issueStreamGrant = (
   now: number = wallClockMillis()
 ): string => {
   const expiry = now + DAY_MS;
+
   return `${expiry}.${personId}.${signature(secret, setId, personId, expiry)}`;
 };
 
@@ -49,14 +51,18 @@ export const checkStreamGrant = (
   if (grant === null || grant === "") {
     return { kind: "missing" };
   }
+
   const match =
     /^(?<expiry>\d{13})\.(?<personId>[a-zA-Z0-9_-]+)\.(?<mac>[a-f0-9]{64})$/u.exec(
       grant
     );
+
   if (!match?.groups) {
     return { kind: "malformed" };
   }
+
   const { expiry: expiryText, personId, mac } = match.groups;
+
   if (
     expiryText === undefined ||
     expiryText === "" ||
@@ -67,19 +73,25 @@ export const checkStreamGrant = (
   ) {
     return { kind: "malformed" };
   }
+
   const expiry = Number(expiryText);
+
   const expected = Buffer.from(
     signature(secret, setId, personId, expiry),
     "hex"
   );
+
   if (!timingSafeEqual(expected, Buffer.from(mac, "hex"))) {
     return { kind: "bad-signature" };
   }
+
   if (expiry <= now) {
     return { kind: "expired" };
   }
+
   if (expiry > now + DAY_MS) {
     return { kind: "future-expiry" };
   }
+
   return { kind: "valid", personId };
 };

@@ -16,30 +16,42 @@ import {
 } from "../../server/src/identity.js";
 
 const [sourceDirectory] = process.argv.slice(2);
+
 assert.ok(
   sourceDirectory !== undefined && sourceDirectory !== "",
   "Usage: bun apps/api/e2e/transfer-verify.ts <source data directory>"
 );
+
 const artifact = path.resolve(
   `.cache/transfer-verification/${crypto.randomUUID()}`
 );
+
 await mkdir(artifact, { mode: 0o700, recursive: true });
+
 const privateDirectory = path.join(artifact, "source");
+
 await mkdir(privateDirectory, { mode: 0o700 });
+
 const databasePath = path.join(privateDirectory, "library.sqlite");
+
 const live = new Database(path.join(sourceDirectory, "library.sqlite"), {
   readonly: true,
 });
+
 try {
   live.run("VACUUM INTO ?", [databasePath]);
 } finally {
   live.close();
 }
+
 await chmod(databasePath, 0o600);
+
 const legacy = path.join(sourceDirectory, "devices.json");
+
 if ((await Bun.file(legacy).exists()) === true) {
   await copyFile(legacy, path.join(privateDirectory, "devices.json"));
 }
+
 await Effect.runPromise(
   Effect.scoped(
     Layer.build(
@@ -50,12 +62,14 @@ await Effect.runPromise(
     )
   )
 );
+
 if (
   (await Bun.file(path.join(privateDirectory, "devices.json")).exists()) ===
   true
 ) {
   migrateTrustStore(path.join(privateDirectory, "devices.json"), databasePath);
 }
+
 const mint = (scope: "node" | "daily") => {
   const token = randomBytes(32).toString("base64url");
   mutateTrustStore(
@@ -80,10 +94,13 @@ const mint = (scope: "node" | "daily") => {
       value: undefined,
     })
   );
+
   return token;
 };
+
 const node = mint("node");
 const host = mint("daily");
+
 const run = async (source: string) => {
   const child = Bun.spawn(
     [process.execPath, path.join(import.meta.dir, "transfer-group.ts")],
@@ -98,22 +115,28 @@ const run = async (source: string) => {
       stdout: "pipe",
     }
   );
+
   const output = await new Response(child.stdout).text();
   const errors = await new Response(child.stderr).text();
   assert.equal(await child.exited, 0, errors);
   const result = output.trim().split("\n").at(-1);
   assert.ok(result !== undefined && result !== "");
+
   return result;
 };
+
 const liveResult = await run(databasePath);
 const richPath = path.join(artifact, "rich.sqlite");
 const source = new Database(databasePath, { readonly: true });
+
 try {
   source.run("VACUUM INTO ?", [richPath]);
 } finally {
   source.close();
 }
+
 const rich = new Database(richPath);
+
 try {
   const entries = Schema.decodeUnknownSync(
     Schema.Array(Schema.Struct({ set_id: Schema.String }))
@@ -124,6 +147,7 @@ try {
       )
       .all()
   );
+
   const [first, second] = entries;
   assert.ok(first !== undefined);
   assert.ok(second !== undefined);
@@ -163,9 +187,12 @@ try {
 } finally {
   rich.close();
 }
+
 await chmod(richPath, 0o600);
+
 const richResult = await run(richPath);
 const result = path.join(artifact, "result.json");
+
 await writeFile(
   result,
   JSON.stringify(
@@ -178,4 +205,5 @@ await writeFile(
     2
   )
 );
+
 console.log(result);

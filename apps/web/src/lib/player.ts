@@ -57,10 +57,13 @@ const completeAfter = async (
 ): Promise<Awaited<ReturnType<typeof completeOnce>>> => {
   const completed = await completeOnce(credentials, setId);
   const [wait, ...later] = waits;
+
   if (!mayOutlast(completed) || wait === undefined) {
     return completed;
   }
+
   await Effect.runPromise(Effect.sleep(Duration.millis(wait)));
+
   return await completeAfter(credentials, setId, later);
 };
 
@@ -84,17 +87,22 @@ export const sendPresence = async (
       case "play": {
         return client.presence.act({ payload: action });
       }
+
       case "pause": {
         return client.presence.act({ payload: action });
       }
+
       case "stop": {
         return client.presence.act({ payload: action });
       }
+
       case "renew": {
         return client.presence.act({ payload: action });
       }
+
       default: {
         const exhaustive: never = action;
+
         return exhaustive;
       }
     }
@@ -128,16 +136,20 @@ export const streamUrl = async (
   const grant = await callOrbis(credentials, (client) =>
     client.sets.audioGrant({ params: { id: setId } })
   );
+
   if (!grant.ok) {
     return grant;
   }
+
   const granted = new URL(grant.value.url, "http://grant.invalid");
+
   if (
     granted.origin !== "http://grant.invalid" ||
     granted.pathname !== `/sets/${encodeURIComponent(setId)}/audio`
   ) {
     return { failure: "failed", ok: false, status: undefined };
   }
+
   return {
     ok: true,
     value: `${credentials.apiUrl}${granted.pathname}${granted.search}`,

@@ -25,7 +25,9 @@ const artifactDirectory = path.resolve(
   import.meta.dir,
   "../../../.cache/everystate"
 );
+
 const youTubeUrl = "https://www.youtube.com/watch?v=aqzKEbpKQAA";
+
 /** One model position is one report interval. */
 const interval = 10;
 
@@ -54,17 +56,20 @@ const decodePosition = Schema.decodeUnknownSync(
 const positionIn = (response: TestResponse) => {
   const seconds = decodePosition(response.json()).playbackPositionSeconds;
   expect(seconds % interval).toBe(0);
+
   return seconds / interval;
 };
 
 test("two devices' saves conform to PlaybackPosition.tla", async () => {
   const app = createApp({ logging: { silent: true } });
+
   try {
     const saved = await request(app, {
       method: "POST",
       payload: { tags: [], title: "Traced set", url: youTubeUrl },
       url: "/sets",
     });
+
     const id = idIn(saved);
 
     // Each device as the clients keep it: the player, the report in flight, the answer on its
@@ -73,9 +78,11 @@ test("two devices' saves conform to PlaybackPosition.tla", async () => {
       mac: { known: 0, local: 0, outbox: 0, reply: 0 },
       phone: { known: 0, local: 0, outbox: 0, reply: 0 },
     };
+
     const observations: Observation[] = [
       { state: { server: 0, writer: "nobody" } },
     ];
+
     const log = (
       action: string,
       device: Device,
@@ -92,13 +99,16 @@ test("two devices' saves conform to PlaybackPosition.tla", async () => {
       devices[device].local += 1;
       log("Listen", device);
     };
+
     const pause = (device: Device) => {
       log("Pause", device);
     };
+
     const report = (device: Device) => {
       devices[device].outbox = devices[device].local;
       log("Report", device);
     };
+
     // Library.setPlaybackPosition stores the report and answers with what it stored.
     const save = async (device: Device) => {
       const response = await request(app, {
@@ -106,30 +116,36 @@ test("two devices' saves conform to PlaybackPosition.tla", async () => {
         payload: { seconds: devices[device].outbox * interval },
         url: `/sets/${id}/position`,
       });
+
       expect(response.statusCode).toBe(200);
       const server = positionIn(response);
       devices[device].reply = server;
       log("Save", device, { server, writer: device });
     };
+
     const answer = (device: Device) => {
       devices[device].known = devices[device].reply;
       log("Answer", device, {
         known: { "...": 0, [device]: devices[device].known },
       });
     };
+
     // newerSavedPosition: move to the stored position only when it differs from the known one.
     const resume = async (device: Device) => {
       const response = await request(app, {
         method: "GET",
         url: `/sets/${id}`,
       });
+
       expect(response.statusCode).toBe(200);
       const server = positionIn(response);
       const state = devices[device];
+
       if (server !== state.known) {
         state.local = server;
         state.known = server;
       }
+
       log("Resume", device, {
         local: { "...": 0, [device]: state.local },
         server,
@@ -186,12 +202,14 @@ test("two devices' saves conform to PlaybackPosition.tla", async () => {
     ]);
 
     await mkdir(artifactDirectory, { recursive: true });
+
     const conform = async (name: string, lines: readonly Observation[]) => {
       const trace = path.join(artifactDirectory, `${name}.jsonl`);
       await writeFile(
         trace,
         `${lines.map((each) => JSON.stringify(each)).join("\n")}\n`
       );
+
       // Every step is logged, so no step may go unlogged (no -hidden).
       const run = everystate([
         "conform",
@@ -201,10 +219,12 @@ test("two devices' saves conform to PlaybackPosition.tla", async () => {
         trace,
         "PlaybackPosition.tla",
       ]);
+
       await writeFile(
         path.join(artifactDirectory, `${name}.conform.txt`),
         run.output
       );
+
       return run;
     };
 
@@ -218,6 +238,7 @@ test("two devices' saves conform to PlaybackPosition.tla", async () => {
       (each, index) =>
         each.action === "Save" && observations[index - 2]?.action === "Pause"
     );
+
     expect(observations[pauseSave]).toEqual({
       action: "Save",
       params: ["mac"],
@@ -230,6 +251,7 @@ test("two devices' saves conform to PlaybackPosition.tla", async () => {
       "playback-position-tampered",
       observations.filter((_each, index) => index !== pauseSave)
     );
+
     expect(tampered.exitCode).toBe(20);
 
     // A server that kept the largest save would answer 2 there. The spec refuses that run too,
@@ -242,6 +264,7 @@ test("two devices' saves conform to PlaybackPosition.tla", async () => {
           : each
       )
     );
+
     expect(largest.exitCode).toBe(20);
   } finally {
     await app.dispose();

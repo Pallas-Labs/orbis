@@ -78,6 +78,7 @@ type Div = Omit<ComponentProps<"div">, "className" | "style">;
 
 /** A card's width; its look stays the card's. */
 type CardSize = Overrides<"maxWidth" | "width">;
+
 /** How a card part lays out what it holds. */
 type CardLayout = Overrides<"display" | "flexDirection" | "gap">;
 

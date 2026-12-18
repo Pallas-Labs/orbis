@@ -20,19 +20,23 @@ export const libraryGroup = ({ announceForCaller, presence }: RouteDeps) =>
           Effect.gen(function* setPlaybackPosition() {
             const input =
               yield* HttpServerRequest.schemaBodyJson(PositionPayload);
+
             const caller = yield* SetCaller;
             const personal = yield* Library;
+
             const saved = yield* personal.setPlaybackPosition(
               params.id,
               input.seconds,
               input.timeZone
             );
+
             if (caller.keyId !== null) {
               yield* presence.recordLegacyReport(
                 { keyId: caller.keyId, personId: caller.person.id },
                 params.id
               );
             }
+
             return saved;
           })
         )
@@ -41,6 +45,7 @@ export const libraryGroup = ({ announceForCaller, presence }: RouteDeps) =>
         withFailureResponse(
           Effect.gen(function* listPersonalTags() {
             const personal = yield* Library;
+
             return { tags: yield* personal.tags };
           })
         )
@@ -49,6 +54,7 @@ export const libraryGroup = ({ announceForCaller, presence }: RouteDeps) =>
         withFailureResponse(
           Effect.gen(function* listHeavyRotation() {
             const personal = yield* Library;
+
             return {
               sets: yield* personal.heavyRotation(query.range ?? "month"),
             };
@@ -59,6 +65,7 @@ export const libraryGroup = ({ announceForCaller, presence }: RouteDeps) =>
         withFailureResponse(
           Effect.gen(function* listCollections() {
             const personal = yield* Library;
+
             return { collections: yield* personal.collections };
           })
         )
@@ -67,6 +74,7 @@ export const libraryGroup = ({ announceForCaller, presence }: RouteDeps) =>
         withFailureResponse(
           Effect.gen(function* createCollection() {
             const personal = yield* Library;
+
             return yield* personal.createCollection(payload);
           })
         )
@@ -75,6 +83,7 @@ export const libraryGroup = ({ announceForCaller, presence }: RouteDeps) =>
         withFailureResponse(
           Effect.gen(function* updateCollection() {
             const personal = yield* Library;
+
             return yield* personal.updateCollection(params.id, payload);
           })
         )
@@ -83,6 +92,7 @@ export const libraryGroup = ({ announceForCaller, presence }: RouteDeps) =>
         withFailureResponse(
           Effect.gen(function* removeCollection() {
             const personal = yield* Library;
+
             return yield* personal.removeCollection(params.id);
           })
         )
@@ -91,6 +101,7 @@ export const libraryGroup = ({ announceForCaller, presence }: RouteDeps) =>
         withFailureResponse(
           Effect.gen(function* listCollectionSets() {
             const personal = yield* Library;
+
             return { sets: yield* personal.collectionSets(params.id) };
           })
         )
@@ -100,6 +111,7 @@ export const libraryGroup = ({ announceForCaller, presence }: RouteDeps) =>
           Effect.gen(function* updateTags() {
             const input = yield* HttpServerRequest.schemaBodyJson(TagsPayload);
             const personal = yield* Library;
+
             return yield* personal.updateTags(params.id, input.tags);
           }).pipe(Effect.tap(() => announceForCaller("library", ownDevices)))
         )

@@ -1,6 +1,7 @@
-import { DateTime } from "effect";
+import { DateTime, Order } from "effect";
 
 import { epochMillisOf } from "./wall-clock.js";
+
 /** The seconds of one Set one Person heard on one day in their time zone. */
 export interface ListeningDay {
   readonly setId: string;
@@ -54,6 +55,7 @@ export const isTimeZone = (name: string): boolean => {
   try {
     // The constructor throws a RangeError for a name it does not know.
     const known = new Intl.DateTimeFormat("en-US", { timeZone: name });
+
     return known.resolvedOptions().timeZone !== "";
   } catch {
     return false;
@@ -68,14 +70,17 @@ export const dayIn = (atMs: number, timeZone: string | null): string => {
   if (timeZone === null) {
     return DateTime.formatIsoDateUtc(DateTime.makeUnsafe(atMs));
   }
+
   const parts = new Intl.DateTimeFormat("en-US", {
     day: "2-digit",
     month: "2-digit",
     timeZone,
     year: "numeric",
   }).formatToParts(atMs);
+
   const part = (type: Intl.DateTimeFormatPartTypes) =>
     parts.find((entry) => entry.type === type)?.value ?? "";
+
   return `${part("year")}-${part("month")}-${part("day")}`;
 };
 
@@ -97,6 +102,7 @@ export const listenedBetween = (
   elapsedSeconds: number | null
 ): number => {
   const step = to - from;
+
   if (
     elapsedSeconds === null ||
     step <= 0 ||
@@ -105,6 +111,7 @@ export const listenedBetween = (
   ) {
     return 0;
   }
+
   return Math.min(step, Math.ceil(elapsedSeconds) + 1);
 };
 
@@ -138,12 +145,15 @@ export const heavyRotation = (
 ): string[] => {
   const { minimumSeconds = 0, minimumSets = HEAVY_ROTATION.minimumSets } =
     options;
+
   const { days: windowDays, oldestWeight } = LISTENING_RANGES[range];
   const todayAt = epochMillisOf(today);
   const scores = new Map<string, number>();
   const heard = new Map<string, number>();
+
   for (const entry of days) {
     const age = Math.round((todayAt - epochMillisOf(entry.day)) / DAY_MS);
+
     if (
       age < 0 ||
       age >= windowDays ||
@@ -151,6 +161,7 @@ export const heavyRotation = (
     ) {
       continue;
     }
+
     const weight = 1 - ((1 - oldestWeight) * age) / (windowDays - 1);
     scores.set(
       entry.setId,
@@ -158,12 +169,16 @@ export const heavyRotation = (
     );
     heard.set(entry.setId, (heard.get(entry.setId) ?? 0) + entry.seconds);
   }
+
   const ranked = [...scores].filter(
     ([setId]) => (heard.get(setId) ?? 0) >= minimumSeconds
   );
+
   if (ranked.length < minimumSets) {
     return [];
   }
-  ranked.sort(([a, left], [b, right]) => right - left || a.localeCompare(b));
+
+  ranked.sort(([a, left], [b, right]) => right - left || Order.String(a, b));
+
   return ranked.slice(0, HEAVY_ROTATION.limit).map(([setId]) => setId);
 };

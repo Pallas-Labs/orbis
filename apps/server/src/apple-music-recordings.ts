@@ -8,12 +8,14 @@ export const appleMusicRecordings = async <
   Recording extends { readonly url: string },
 >(): Promise<Map<string, Recording>> => {
   const names = await readdir(RECORDINGS);
+
   // oxlint-disable-next-line orbis/bounded-concurrency -- reads the recorded fixture files in this repository, a few small files.
   const recordings: Recording[] = await Promise.all(
     names.map(async (name) =>
       JSON.parse(await readFile(new URL(name, RECORDINGS), "utf-8"))
     )
   );
+
   return new Map(recordings.map((recording) => [recording.url, recording]));
 };
 
@@ -37,31 +39,40 @@ interface ReplayedRecording {
  */
 export const appleMusicReplay = async () => {
   const recordings = await appleMusicRecordings<ReplayedRecording>();
+
   const albums = new Map(
     [...recordings.values()].flatMap((recording) =>
       (recording.body.data ?? []).map((album) => [album.id, album] as const)
     )
   );
+
   const key = await crypto.subtle.generateKey(
     { name: "ECDSA", namedCurve: "P-256" },
     true,
     ["sign"]
   );
+
   const answer = (url: string): Response => {
     const recording = recordings.get(url);
+
     if (recording) {
       return Response.json(recording.body, { status: recording.status });
     }
+
     if (new URL(url).pathname.endsWith("/search")) {
       return Response.json({ results: {} });
     }
+
     const albumId = /\/albums\/(?<id>\d+)\?include=tracks$/u.exec(url)?.groups
       ?.id;
+
     const album = albumId === undefined ? undefined : albums.get(albumId);
+
     return album
       ? Response.json({ data: [album] })
       : Response.json({ errors: [] }, { status: 404 });
   };
+
   return {
     answer,
     credentials: {

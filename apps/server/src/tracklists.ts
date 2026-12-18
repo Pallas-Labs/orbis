@@ -22,6 +22,7 @@ const pollSchedule = Schedule.exponential("250 millis").pipe(
   ),
   Schedule.upTo({ times: 8 })
 );
+
 /**
  * How long a run's claim holds. `tracklist_state` alone does not say where a Tracklist stands:
  * `pending` covers three states, which the run columns tell apart.
@@ -60,16 +61,19 @@ const hasCues = (db: typeof Database.Service, id: string) =>
 export const readTracklist = Effect.fn("Tracklists.read")((id: string) =>
   Effect.gen(function* readTracklistEffect() {
     const db = yield* Database;
+
     const [set] = yield* db
       .select({ state: sets.tracklistState })
       .from(sets)
       .where(eq(sets.id, id))
       .limit(1);
+
     if (!set) {
       return yield* Effect.fail(
         new LibraryError({ message: "Set not found.", statusCode: 404 })
       );
     }
+
     // bounded-read: one row for each cue of one Set (primary key Set and position).
     const cues = yield* db
       .select({
@@ -83,6 +87,7 @@ export const readTracklist = Effect.fn("Tracklists.read")((id: string) =>
       .from(setCues)
       .where(eq(setCues.setId, id))
       .orderBy(asc(setCues.position));
+
     return { cues, state: set.state } satisfies Tracklist;
   })
 );
@@ -95,6 +100,7 @@ export const claimTracklist = Effect.fn("Tracklists.claim")(
       const now = yield* Clock.currentTimeMillis;
       const startedAt = isoOf(now);
       const expiredAt = isoOf(now - RUN_LEASE_MS);
+
       const [claimed] = yield* db
         .update(sets)
         .set({
@@ -125,6 +131,7 @@ export const claimTracklist = Effect.fn("Tracklists.claim")(
           source: sets.source,
           url: sets.url,
         });
+
       return claimed ? ({ ...claimed, token } satisfies TracklistClaim) : null;
     })
 );
@@ -135,6 +142,7 @@ const finishTracklist = Effect.fn("Tracklists.finishTracklist")(
     result: { state: "none" } | { state: "ready"; cues: readonly Cue[] }
   ) {
     const db = yield* Database;
+
     return yield* db.transaction((tx) =>
       Effect.gen(function* finish() {
         // Only an answer with Cues replaces a Set's Cues, so a refresh that finds nothing
@@ -142,6 +150,7 @@ const finishTracklist = Effect.fn("Tracklists.finishTracklist")(
         const kept =
           (result.state === "none" || result.cues.length === 0) &&
           Boolean(yield* hasCues(tx, claim.id));
+
         const [owned] = yield* tx
           .update(sets)
           .set({
@@ -153,27 +162,35 @@ const finishTracklist = Effect.fn("Tracklists.finishTracklist")(
             and(eq(sets.id, claim.id), eq(sets.tracklistRunId, claim.token))
           )
           .returning({ id: sets.id });
+
         if (!owned) {
           return false;
         }
+
         if (!(yield* hasReference(tx, claim.id))) {
           yield* tx
             .update(sets)
             .set({ tracklistState: "pending" })
             .where(eq(sets.id, claim.id));
           yield* tx.delete(setCues).where(eq(setCues.setId, claim.id));
+
           return false;
         }
+
         if (kept) {
           return true;
         }
+
         yield* tx.delete(setCues).where(eq(setCues.setId, claim.id));
+
         if (result.state === "ready") {
           const rows = result.cues.map((cue) => ({ ...cue, setId: claim.id }));
+
           for (const batch of insertBatches(setCues, rows)) {
             yield* tx.insert(setCues).values(batch);
           }
         }
+
         return true;
       })
     );
@@ -210,11 +227,13 @@ export const runClaimedTracklist = Effect.fn("Tracklists.runClaimed")(
     Effect.gen(function* runClaimedTracklistEffect() {
       const versos = yield* Versos;
       const description = reread ? yield* reread : claim.description;
+
       if (description === null || description.trim() === "") {
         return (yield* finishTracklist(claim, { state: "none" }))
           ? "none"
           : "pending";
       }
+
       const requested = yield* Effect.result(
         versos.request({
           description,
@@ -223,14 +242,17 @@ export const runClaimedTracklist = Effect.fn("Tracklists.runClaimed")(
           url: claim.url,
         })
       );
+
       if (requested._tag === "Failure") {
         if (requested.failure.reason === "not-configured") {
           yield* releaseClaim(claim, "pending");
           yield* Effect.logWarning(
             "set Tracklist skipped: Versos is not configured"
           ).pipe(Effect.annotateLogs({ set: claim.id }));
+
           return "pending" as const;
         }
+
         yield* releaseClaim(claim, "failed");
         yield* Effect.logWarning("set Tracklist request failed").pipe(
           Effect.annotateLogs({
@@ -238,8 +260,10 @@ export const runClaimedTracklist = Effect.fn("Tracklists.runClaimed")(
             set: claim.id,
           })
         );
+
         return "failed" as const;
       }
+
       const answer = yield* Effect.result(
         Effect.suspend(() => versos.poll(requested.success.requestId)).pipe(
           Effect.repeat({
@@ -248,6 +272,7 @@ export const runClaimedTracklist = Effect.fn("Tracklists.runClaimed")(
           })
         )
       );
+
       if (answer._tag === "Failure") {
         yield* releaseClaim(claim, "failed");
         yield* Effect.logWarning("set Tracklist poll failed").pipe(
@@ -256,17 +281,21 @@ export const runClaimedTracklist = Effect.fn("Tracklists.runClaimed")(
             set: claim.id,
           })
         );
+
         return "failed" as const;
       }
+
       if (answer.success.state !== "pending") {
         return (yield* finishTracklist(claim, answer.success))
           ? answer.success.state
           : "pending";
       }
+
       yield* releaseClaim(claim, "failed");
       yield* Effect.logWarning("set Tracklist poll timed out").pipe(
         Effect.annotateLogs({ set: claim.id })
       );
+
       return "failed" as const;
     }).pipe(Effect.onInterrupt(() => releaseClaim(claim, "pending")))
 );
@@ -275,6 +304,7 @@ export const runTracklist = Effect.fn("Tracklists.run")((id: string) =>
   Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* runTracklistEffect() {
       const claim = yield* claimTracklist(id);
+
       return claim ? yield* restore(runClaimedTracklist(claim)) : "pending";
     })
   )

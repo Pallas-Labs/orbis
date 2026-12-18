@@ -21,6 +21,7 @@ import {
 
 const root = path.resolve(import.meta.dirname, "../../..");
 const artifacts = path.join(root, ".cache/web-set-page-v2");
+
 await mkdir(artifacts, { recursive: true });
 
 const dataDirectory = await mkdtemp(path.join(tmpdir(), "orbis-set-v2-web-"));
@@ -33,13 +34,16 @@ const steps = [];
 const call = async (method, route, payload) => {
   const headers = { authorization: `Bearer ${key}` };
   const init = { headers, method };
+
   if (payload !== undefined) {
     headers["content-type"] = "application/json";
     init.body = JSON.stringify(payload);
   }
+
   const response = await fetch(`${apiUrl}${route}`, init);
   const body = await response.json();
   assert.ok(response.ok, `${method} ${route}: ${response.status}`);
+
   return body;
 };
 
@@ -65,6 +69,7 @@ const drawArtwork = async (page, hues) => {
       linear-gradient(#1a1030,#0b0914)"></div></body>`
   );
   const png = await page.locator("div").screenshot({ type: "jpeg" });
+
   return `data:image/jpeg;base64,${png.toString("base64")}`;
 };
 
@@ -90,6 +95,7 @@ const web = startPreview({ apiUrl, port: ports.web });
 
 try {
   await Promise.all([waitFor(`${apiUrl}/health`, api), waitFor(webUrl, web)]);
+
   const saved = await Promise.all(
     [
       ["Live at Printworks", "aaaaaaaaaaa"],
@@ -103,10 +109,12 @@ try {
       })
     )
   );
+
   const [main, played] = saved;
   await call("POST", `/sets/${main.id}/audio/download`);
   await waitUntil(async () => {
     const audio = await call("GET", `/sets/${main.id}/audio/state`);
+
     return audio.state === "ready";
   }, "audio Download did not finish");
   await call("PATCH", `/sets/${main.id}/tags`, {
@@ -114,8 +122,10 @@ try {
   });
 
   const browser = await chromium.launch({ headless: true });
+
   try {
     const drawing = await browser.newPage();
+
     const artwork = await Promise.all(
       [
         [330, 210, 30],
@@ -124,6 +134,7 @@ try {
         [270, 320, 240],
       ].map((hues) => drawArtwork(drawing, hues))
     );
+
     await drawing.close();
 
     sql(
@@ -163,6 +174,7 @@ try {
     const context = await browser.newContext({
       viewport: { height: 900, width: 1440 },
     });
+
     const page = await context.newPage();
     await signInWithKey(page, webUrl, key);
     await page.goto(`${webUrl}/sets/${main.id}`);
@@ -336,6 +348,7 @@ try {
   } finally {
     await browser.close();
   }
+
   await writeFile(
     path.join(artifacts, "result.json"),
     JSON.stringify({ ok: true, steps }, null, 2)

@@ -23,9 +23,11 @@ import {
 
 const root = path.resolve(import.meta.dirname, "../../..");
 const artifacts = path.join(root, ".cache/web-apple-music");
+
 const dataDirectory = await mkdtemp(
   path.join(tmpdir(), "orbis-apple-music-web-")
 );
+
 const ports = { device: await freePort(), web: await freePort() };
 const apiUrl = `http://127.0.0.1:${ports.device}`;
 const webUrl = `http://127.0.0.1:${ports.web}`;
@@ -37,9 +39,12 @@ const step = (name, detail = {}) => steps.push({ name, ...detail });
 // This album's own read is recorded in full, so its Cues carry their artists.
 const PASTED_LINK =
   "https://music.apple.com/gb/album/dj-kicks-dj-mix/1046502556?i=1046502558";
+
 const PASTED_TITLE = "DJ-Kicks (DJ Mix)";
+
 const ARTWORK =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1" fill="#c2410c"/></svg>';
+
 // Recorded as missing from the US catalog.
 const NOT_IN_US_LINK = "https://music.apple.com/us/album/missing/1016775152";
 
@@ -59,6 +64,7 @@ const api = startApi({
   origin: webUrl,
   port: ports.device,
 });
+
 const web = startPreview({ apiUrl, port: ports.web });
 
 const shot = async (page, name) => {
@@ -72,6 +78,7 @@ try {
   await Promise.all([waitFor(`${apiUrl}/health`, api), waitFor(webUrl, web)]);
   await mkdir(artifacts, { recursive: true });
   const browser = await chromium.launch({ headless: true });
+
   try {
     const page = await browser.newPage();
     // Recorded Artwork points at Apple's image servers; a local square stands in, so the
@@ -84,9 +91,11 @@ try {
 
     const search = page.getByRole("search");
     await search.getByLabel("Find on Apple Music").fill("Seth Troxler");
+
     const searched = page.waitForResponse(
       (response) => new URL(response.url()).pathname === "/apple-music/search"
     );
+
     await search.getByRole("button", { name: "Find" }).click();
     const searchAnswer = await searched;
     const found = await searchAnswer.json();
@@ -117,11 +126,13 @@ try {
     await page.getByRole("switch", { name: "All Albums" }).click();
 
     const [chosen] = mixes;
+
     const searchSave = page.waitForResponse(
       (response) =>
         new URL(response.url()).pathname === "/sets" &&
         response.request().method() === "POST"
     );
+
     await results
       .getByRole("button", { exact: true, name: `Add ${chosen.title}` })
       .click();
@@ -131,9 +142,11 @@ try {
     const saved = await searchSaved.json();
     assert.equal(saved.source, "apple-music");
     assert.equal(saved.downloadState, "none");
+
     const chosenRow = results
       .getByRole("listitem")
       .filter({ hasText: chosen.title });
+
     await chosenRow.getByText("In Library").waitFor();
     step("adding a search result saves its Source Link", {
       title: saved.title,
@@ -170,9 +183,11 @@ try {
     const saveForm = page
       .locator("form")
       .filter({ has: page.getByLabel("Source Link") });
+
     const pasted = await submitForm(saveForm, "/sets", {
       "Source Link": PASTED_LINK,
     });
+
     assert.equal(pasted.status, 201);
     assert.equal(
       pasted.body.url,
@@ -196,14 +211,17 @@ try {
     const notInUs = await submitForm(saveForm, "/sets", {
       "Source Link": NOT_IN_US_LINK,
     });
+
     assert.equal(notInUs.status, 400);
     await page
       .getByRole("status")
       .filter({ hasText: "This album is not in the US Apple Music catalog." })
       .waitFor();
+
     const playlist = await submitForm(saveForm, "/sets", {
       "Source Link": "https://music.apple.com/us/playlist/house/pl.123",
     });
+
     assert.equal(playlist.status, 400);
     await page
       .getByRole("status")
@@ -222,9 +240,11 @@ try {
       await page.getByRole("button", { name: /Download|Keep audio/u }).count(),
       0
     );
+
     const pageDetails = await textOf(
       page.locator("header p span", { hasText: "Apple Music · " })
     );
+
     assert.match(pageDetails, /^Apple Music · (?:\d+h )?\d+m(?: · \d{4})?$/u);
     assert.equal(
       await page.locator("header img").getAttribute("src"),
@@ -264,6 +284,7 @@ try {
   } finally {
     await browser.close();
   }
+
   await writeFile(
     path.join(artifacts, "result.json"),
     JSON.stringify({ ok: true, steps }, null, 2)

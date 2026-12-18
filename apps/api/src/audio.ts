@@ -16,6 +16,7 @@ export const makeAudioLayer = (node?: GroupAudioNode) =>
     audioFile: Effect.fn("Audio.audioFile")(function* audioFile(id: string) {
       const library = yield* Library;
       const set = yield* library.find(id);
+
       if (
         set.downloadState !== "ready" ||
         set.retainedAudioFormat === null ||
@@ -26,6 +27,7 @@ export const makeAudioLayer = (node?: GroupAudioNode) =>
           statusCode: 404,
         });
       }
+
       return {
         bytes: set.retainedAudioBytes ?? 0,
         contentType: "application/octet-stream",
@@ -36,6 +38,7 @@ export const makeAudioLayer = (node?: GroupAudioNode) =>
       const library = yield* Library;
       const set = yield* library.find(id);
       const live = node?.progressFor(id);
+
       return {
         bytesReceived: live?.received ?? set.retainedAudioBytes ?? 0,
         bytesTotal: live?.total ?? set.retainedAudioBytes,
@@ -48,6 +51,7 @@ export const makeAudioLayer = (node?: GroupAudioNode) =>
     ) {
       const library = yield* Library;
       const set = yield* library.cancelDownload(id);
+
       if (node) {
         yield* Effect.tryPromise({
           catch: () => nodeUnreachable(),
@@ -56,6 +60,7 @@ export const makeAudioLayer = (node?: GroupAudioNode) =>
           },
         });
       }
+
       return set;
     }),
     isConfigured: true,
@@ -65,10 +70,13 @@ export const makeAudioLayer = (node?: GroupAudioNode) =>
     ) {
       const library = yield* Library;
       const current = yield* library.find(id);
+
       if (!["none", "failed", "canceled"].includes(current.downloadState)) {
         return { accepted: false, set: current };
       }
+
       const set = yield* library.queueDownload(id);
+
       if (node) {
         yield* Effect.tryPromise({
           catch: () => nodeUnreachable(),
@@ -77,6 +85,7 @@ export const makeAudioLayer = (node?: GroupAudioNode) =>
           },
         });
       }
+
       return { accepted: true, set };
     }),
   });

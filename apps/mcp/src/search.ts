@@ -43,11 +43,14 @@ const scalars = new Map([
 /** A TypeScript type for one JSON Schema. */
 export const typeOf = (schema: JsonSchema, depth = 0): string => {
   const inner = (child: JsonSchema) => typeOf(child, depth + 1);
+
   const objectType = () => {
     const properties = isSchema(schema.properties) ? schema.properties : {};
+
     const required = new Set(
       Array.isArray(schema.required) ? schema.required : []
     );
+
     const fields = Object.entries(properties).flatMap(([name, value]) =>
       isSchema(value)
         ? [
@@ -55,35 +58,47 @@ export const typeOf = (schema: JsonSchema, depth = 0): string => {
           ]
         : []
     );
+
     if (fields.length === 0 && isSchema(schema.additionalProperties)) {
       return `Record<string, ${inner(schema.additionalProperties)}>`;
     }
+
     return fields.length === 0 ? "{}" : `{ ${fields.join("; ")} }`;
   };
+
   const arrayType = () => {
     const items = isSchema(schema.items) ? inner(schema.items) : "Json";
+
     return items.includes(" ") ? `Array<${items}>` : `${items}[]`;
   };
+
   const union = schema.anyOf ?? schema.oneOf;
   const variants = Array.isArray(union) ? union.filter(isSchema) : [];
+
   if (depth > maxDepth) {
     return "Json";
   }
+
   if (Array.isArray(schema.enum)) {
     return schema.enum.map((each) => JSON.stringify(each)).join(" | ");
   }
+
   if ("const" in schema) {
     return JSON.stringify(schema.const);
   }
+
   if (variants.length > 0) {
     return [...new Set(withoutNumberForms(variants).map(inner))].join(" | ");
   }
+
   if (schema.type === "array") {
     return arrayType();
   }
+
   if (schema.type === "object") {
     return objectType();
   }
+
   return scalars.get(String(schema.type)) ?? "Json";
 };
 
@@ -93,12 +108,16 @@ const jsonSchemaOf = (schema: Schema.Top) =>
 /** One capability's declaration: its doc comment and its signature. */
 export const declarationOf = (capability: Capability): string => {
   const input = jsonSchemaOf(capability.input);
+
   const fields = isSchema(input.properties)
     ? Object.keys(input.properties)
     : [];
+
   const required = Array.isArray(input.required) && input.required.length > 0;
+
   const parameter =
     fields.length === 0 ? "" : `input${required ? "" : "?"}: ${typeOf(input)}`;
+
   return `/** ${capability.description} */\nfunction ${capability.name}(${parameter}): Promise<${typeOf(jsonSchemaOf(capability.output))}>;`;
 };
 
@@ -111,6 +130,7 @@ export const declarations = (): string =>
         .filter((each) => each.namespace === namespace)
         .map((each) => declarationOf(each).replaceAll(/^/gmu, "  "))
         .join("\n");
+
       return `/** ${description} */\ndeclare namespace ${namespace} {\n${body}\n}`;
     }),
   ].join("\n\n");
@@ -140,6 +160,7 @@ export interface SearchResult {
 /** How many of the query's words a capability's path and description hold; 0 drops it. */
 const score = (capability: Capability, words: readonly string[]) => {
   const text = `${capability.path} ${capability.description}`.toLowerCase();
+
   return (
     words.filter((word) => text.includes(word)).length +
     (words.some((word) => capability.path.toLowerCase().includes(word)) ? 1 : 0)
@@ -153,10 +174,12 @@ const score = (capability: Capability, words: readonly string[]) => {
 export const search = (query: SearchQuery = {}): SearchResult => {
   const limit = Math.min(100, Math.max(1, Math.floor(query.limit ?? 20)));
   const offset = Math.max(0, Math.floor(query.offset ?? 0));
+
   const words = (query.query ?? "")
     .toLowerCase()
     .split(/[\s.,]+/u)
     .filter((word) => word.length > 0);
+
   const matches = catalog
     .filter(
       (each) =>
@@ -168,6 +191,7 @@ export const search = (query: SearchQuery = {}): SearchResult => {
     }))
     .filter(({ score: points }) => points > 0)
     .toSorted((a, b) => b.score - a.score);
+
   return {
     limit,
     namespaces,

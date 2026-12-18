@@ -7,6 +7,7 @@ export const DEFAULT_API_URL = "https://orbis.p11a.xyz/api";
 
 const recoveryUrl = (base: string): URL => {
   const url = new URL(`${base.replace(/\/$/u, "")}/recovery`);
+
   if (
     url.protocol !== "https:" &&
     !(
@@ -16,6 +17,7 @@ const recoveryUrl = (base: string): URL => {
   ) {
     throw new Error("Recovery requires HTTPS.");
   }
+
   if (
     url.username !== "" ||
     url.password !== "" ||
@@ -24,6 +26,7 @@ const recoveryUrl = (base: string): URL => {
   ) {
     throw new Error("Use an API URL without credentials, query, or fragment.");
   }
+
   return url;
 };
 
@@ -38,11 +41,13 @@ export const recoverHost = async (input: {
     redirect: "error",
     signal: AbortSignal.timeout(15_000),
   });
+
   if (!response.ok) {
     throw new Error(
       `Recovery failed (${response.status}). Check ORBIS_NODE_KEY and the API URL.`
     );
   }
+
   const issued = decodeSignInCode(await response.json());
   console.log(`Sign-in Code for the Host: ${issued.code}`);
   console.log(`Expires at ${issued.expiresAt}.`);

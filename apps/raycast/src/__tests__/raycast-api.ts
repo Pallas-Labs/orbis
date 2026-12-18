@@ -80,6 +80,7 @@ class RecordedToast {
 
   set message(value: string | undefined) {
     this.#message = value;
+
     if (this.#resendsOnMessage) {
       this.#record();
     }
@@ -138,6 +139,7 @@ export const installRaycastApi = () => {
       getItem: (key: string) => Promise.resolve(raycast.storage.get(key)),
       setItem: (key: string, value: string) => {
         raycast.storage.set(key, value);
+
         return Promise.resolve();
       },
     },
@@ -148,6 +150,7 @@ export const installRaycastApi = () => {
     getPreferenceValues: () => raycast.preferences,
     showHUD: (title: string) => {
       raycast.huds.push(title);
+
       return Promise.resolve();
     },
     showToast: (options: ToastSnapshot) => Promise.resolve(trackToast(options)),

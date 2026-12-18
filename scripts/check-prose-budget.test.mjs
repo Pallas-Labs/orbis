@@ -21,12 +21,15 @@ const repoWith = (files) => {
   const root = mkdtempSync(path.join(tmpdir(), "prose-budget-"));
   repos.push(root);
   execFileSync("git", ["init", "-q"], { cwd: root });
+
   for (const [name, text] of Object.entries(files)) {
     const file = path.join(root, name);
     mkdirSync(path.dirname(file), { recursive: true });
     writeFileSync(file, text);
   }
+
   execFileSync("git", ["add", "."], { cwd: root });
+
   return root;
 };
 
@@ -46,6 +49,7 @@ describe("prose budget", () => {
       "AGENTS.md": "Möte\n",
       "docs/AGENTS.md": "x".repeat(99),
     });
+
     writeFileSync(path.join(root, ".agents/skills/b.md"), "untracked");
     assert.deepEqual(proseSizes(root), {
       ".agents/skills/a/SKILL.md": 10,
@@ -92,10 +96,12 @@ describe("prose budget", () => {
 
   test("--update-baseline lowers the budget but refuses to raise it", () => {
     const baseline = "scripts/prose-budget.baseline.json";
+
     const root = repoWith({
       "AGENTS.md": "x".repeat(10),
       [baseline]: JSON.stringify({ "AGENTS.md": 50 }),
     });
+
     assert.equal(run(root, ["--update-baseline"]), 0);
     assert.deepEqual(
       JSON.parse(readFileSync(path.join(root, baseline), "utf-8")),

@@ -41,24 +41,30 @@ const useChange = () => {
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+
   const change = async (run: () => Promise<ApiResult<unknown>>) => {
     setPending(true);
     const result = await run();
     setPending(false);
+
     if (!result.ok) {
       setProblem(FAILURE_MESSAGES[result.failure]);
+
       return;
     }
+
     setProblem(null);
     // Re-runs the shell's `/me` too, so the Social switch shows the saved value.
     await router.invalidate();
   };
+
   return { change, pending, problem };
 };
 
 const SocialSwitch = ({ session }: { readonly session: Session }) => {
   const labelId = useId();
   const { change, pending, problem } = useChange();
+
   return (
     <div {...stylex.props(layout.stack2)}>
       <div {...stylex.props(styles.between)}>
@@ -120,6 +126,7 @@ const PersonRow = ({
   const { presence } = useLiveEvents();
   const { change, pending, problem } = useChange();
   const listening = presence.find((entry) => entry.personId === person.id);
+
   return (
     <li {...stylex.props(layout.stack3, styles.row, layout.divided)}>
       <div {...stylex.props(styles.top)}>
@@ -193,6 +200,7 @@ const People = ({
         </p>
       );
     }
+
     if (people.length === 0) {
       return (
         <p {...stylex.props(type.muted, type.sm)}>
@@ -200,6 +208,7 @@ const People = ({
         </p>
       );
     }
+
     return (
       <ul aria-label="People">
         {people.map((person) => (
@@ -208,6 +217,7 @@ const People = ({
       </ul>
     );
   };
+
   return (
     <main {...stylex.props(layout.main)}>
       <Card>
@@ -239,9 +249,11 @@ export const Route = createFileRoute("/_app/people/")({
   errorComponent: RouteProblem,
   loader: async ({ context }) => {
     const people = await listPeopleFilters(context.session);
+
     if (!people.ok) {
       throw new Error(FAILURE_MESSAGES[people.failure]);
     }
+
     return people.value.people;
   },
 });

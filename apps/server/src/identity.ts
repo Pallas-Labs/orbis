@@ -6,12 +6,14 @@ import { trustStorage, isTrustBusy } from "./trust-storage.js";
 import { epochMillisOf, isoOf, wallClockMillis } from "./wall-clock.js";
 
 const TokenHash = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u));
+
 const LegacyDevice = Schema.Struct({
   addedAt: Schema.String,
   id: Schema.String,
   label: Schema.String,
   tokenHash: TokenHash,
 });
+
 const Person = Schema.Struct({
   autoDownload: Schema.optionalKey(Schema.Boolean),
   filters: Schema.optionalKey(
@@ -28,6 +30,7 @@ const Person = Schema.Struct({
   social: Schema.optionalKey(Schema.Boolean),
   username: Schema.String,
 });
+
 const Key = Schema.Struct({
   addedAt: Schema.String,
   id: Schema.String,
@@ -37,15 +40,18 @@ const Key = Schema.Struct({
   scope: Schema.Literals(["daily", "admin", "node"]),
   tokenHash: TokenHash,
 });
+
 const SignInCode = Schema.Struct({
   code: Schema.String,
   expiresAt: Schema.String,
   personId: Schema.String,
 });
+
 const LegacyTrustFile = Schema.Struct({
   devices: Schema.Array(LegacyDevice),
   version: Schema.Literal(1),
 });
+
 const TrustFile = Schema.Struct({
   keys: Schema.Array(Key),
   /** Plain text so the Host can read it back (ADR 0020). Absent or null closes joining. */
@@ -54,27 +60,34 @@ const TrustFile = Schema.Struct({
   signInCodes: Schema.optionalKey(Schema.Array(SignInCode)),
   version: Schema.Literal(2),
 });
+
 const decodeStoredTrustFile = Schema.decodeUnknownSync(
   Schema.Union([LegacyTrustFile, TrustFile])
 );
 
 export type PersonRecord = typeof Person.Type;
+
 export type SignInCodeRecord = typeof SignInCode.Type;
+
 /** A stored `admin` key decodes as `daily`: one kind of Person key (ADR 0020). */
 export type KeyRecord = Omit<typeof Key.Type, "scope"> & {
   readonly scope: "daily" | "node";
 };
+
 export type TrustStore = Omit<typeof TrustFile.Type, "keys"> & {
   readonly keys: readonly KeyRecord[];
 };
+
 export type AccessMode = "device";
 
 export const HOST_PERSON_ID = "host";
+
 export const HOST_PERSON: PersonRecord = {
   id: HOST_PERSON_ID,
   removed: false,
   username: "host",
 };
+
 export const emptyTrustStore = (): TrustStore => ({
   keys: [],
   people: [HOST_PERSON],
@@ -114,9 +127,11 @@ const fromLegacy = (legacy: typeof LegacyTrustFile.Type): TrustStore => ({
 
 export const decodeTrust = (raw: typeof Schema.Unknown.Type): TrustStore => {
   const parsed = decodeStoredTrustFile(raw);
+
   if (parsed.version === 1) {
     return fromLegacy(parsed);
   }
+
   return {
     ...parsed,
     keys: parsed.keys.map((key) => ({
@@ -140,6 +155,7 @@ export const migrateTrustStore = (
 
 export const readTrustStrict = (storePath: string): TrustStore => {
   migrateTrustStore(storePath);
+
   return trustStorage().read(storePath, decodeTrust);
 };
 
@@ -152,6 +168,7 @@ export const mutateTrustStore = <T>(
   }
 ): T => {
   migrateTrustStore(storePath);
+
   return trustStorage().mutate(storePath, decodeTrust, change);
 };
 
@@ -166,6 +183,7 @@ export const readTrustRegistry = (
   if (storePath === undefined || storePath === "") {
     return { store: emptyTrustStore() };
   }
+
   try {
     return { store: readTrustStrict(storePath) };
   } catch {
@@ -179,6 +197,7 @@ export const matchesTokenHash = (
 ): boolean => {
   const stored = Buffer.from(storedHash, "hex");
   const digest = Buffer.from(hashToken(presented), "hex");
+
   return stored.length === digest.length && timingSafeEqual(stored, digest);
 };
 
@@ -199,17 +218,21 @@ const authenticate = (input: {
   if (input.hasOrigin) {
     return rejected(LOCAL_ONLY, 403);
   }
+
   if (input.authorization !== null) {
     const token = BEARER.exec(input.authorization)?.groups?.token;
+
     const key =
       token === undefined
         ? undefined
         : input.store.keys.find((candidate) =>
             matchesTokenHash(candidate.tokenHash, token)
           );
+
     const person = input.store.people.find(
       (candidate) => candidate.id === key?.personId && !candidate.removed
     );
+
     if (
       key &&
       (input.requiredScope === "node"
@@ -218,10 +241,12 @@ const authenticate = (input: {
     ) {
       return rejected("This key cannot access this route.", 403);
     }
+
     return key && person
       ? { keyId: key.id, kind: "accepted", person }
       : rejected(NOT_PAIRED, 401);
   }
+
   return rejected(LOCAL_ONLY, 403);
 };
 
@@ -245,6 +270,7 @@ export const markKeyUsed = (
   ) {
     return;
   }
+
   try {
     mutateTrustStore(
       storePath,
@@ -252,6 +278,7 @@ export const markKeyUsed = (
       (store) => {
         const key = store.keys.find((record) => record.id === keyId);
         const now = wallClockMillis();
+
         if (
           !key ||
           (key.lastUsedAt !== null &&
@@ -260,6 +287,7 @@ export const markKeyUsed = (
         ) {
           return { value: undefined };
         }
+
         return {
           store: {
             ...store,
@@ -300,6 +328,7 @@ export const updatePerson = (
   input: PersonUpdate
 ): UpdatePersonResult => {
   const name = input.username?.trim();
+
   if (
     (name !== undefined && (name === "" || name.length > 40)) ||
     (name === undefined &&
@@ -308,9 +337,11 @@ export const updatePerson = (
   ) {
     return { kind: "invalid" };
   }
+
   if (storePath === undefined || storePath === "") {
     return { kind: "unavailable" };
   }
+
   try {
     return mutateTrustStore<UpdatePersonResult>(
       storePath,
@@ -327,18 +358,22 @@ export const updatePerson = (
         ) {
           return { value: { kind: "conflict" as const } };
         }
+
         const person = store.people.find(
           (record) => record.id === personId && !record.removed
         );
+
         if (!person) {
           return { value: { kind: "unavailable" as const } };
         }
+
         const updated = {
           ...person,
           autoDownload: input.autoDownload ?? person.autoDownload ?? true,
           social: input.social ?? person.social ?? false,
           username: name ?? person.username,
         };
+
         return {
           store: {
             ...store,
@@ -354,6 +389,7 @@ export const updatePerson = (
     if (error instanceof Error && isTrustBusy(error)) {
       throw error;
     }
+
     return { kind: "unavailable" };
   }
 };
@@ -375,9 +411,11 @@ export const updatePersonFilters = (
   if (input.see === undefined && input.appear === undefined) {
     return { kind: "invalid" };
   }
+
   if (storePath === undefined || storePath === "") {
     return { kind: "unavailable" };
   }
+
   try {
     return mutateTrustStore<FilterUpdateResult>(
       storePath,
@@ -386,20 +424,25 @@ export const updatePersonFilters = (
         const owner = store.people.find(
           (person) => person.id === ownerId && !person.removed
         );
+
         const target = store.people.find(
           (person) => person.id === targetId && !person.removed
         );
+
         if (!owner || !target || ownerId === targetId) {
           return { value: { kind: "missing" as const } };
         }
+
         const previous = owner.filters?.find(
           (filter) => filter.personId === targetId
         );
+
         const filter = {
           appear: input.appear ?? previous?.appear ?? true,
           personId: targetId,
           see: input.see ?? previous?.see ?? true,
         };
+
         return {
           store: {
             ...store,
@@ -429,6 +472,7 @@ export const updatePersonFilters = (
     if (error instanceof Error && isTrustBusy(error)) {
       throw error;
     }
+
     return { kind: "unavailable" };
   }
 };

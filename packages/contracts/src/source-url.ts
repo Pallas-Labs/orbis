@@ -1,3 +1,5 @@
+import { Data } from "effect";
+
 import type { SavedSet } from "./index.js";
 
 /**
@@ -8,15 +10,16 @@ export const SOURCE_URL_MESSAGE =
   "Use a direct YouTube video, SoundCloud track, or Apple Music album URL.";
 
 /**
- * A value that is not a supported Source Link. It stays a plain Error so a client
- * without the server's Effect error types can still tell a rejection from a bug.
+ * A value that is not a supported Source Link. It is still an Error, so a client
+ * without the server's Effect error types can tell a rejection from a bug.
  */
-export class UnsupportedSourceUrlError extends Error {
+export class UnsupportedSourceUrlError extends Data.TaggedError(
+  "UnsupportedSourceUrlError"
+)<{ readonly message: string }> {
   readonly statusCode = 400;
 
   constructor() {
-    super(SOURCE_URL_MESSAGE);
-    this.name = "UnsupportedSourceUrlError";
+    super({ message: SOURCE_URL_MESSAGE });
   }
 }
 
@@ -25,11 +28,14 @@ const invalid = () => new UnsupportedSourceUrlError();
 const videoIdFrom = (url: URL): string | null => {
   if (url.hostname === "youtu.be") {
     const id = url.pathname.slice(1);
+
     return id === "" ? null : id;
   }
+
   if (url.pathname === "/watch") {
     return url.searchParams.get("v");
   }
+
   return (
     /^\/(?:shorts|live|embed)\/(?<id>[\w-]{11})\/?$/u.exec(url.pathname)?.groups
       ?.id ?? null
@@ -58,12 +64,15 @@ const appleMusicAlbumId = (url: URL): string | null =>
  */
 export const youTubeVideoId = (value: string): string | null => {
   let url: URL;
+
   try {
     url = new URL(value);
   } catch {
     return null;
   }
+
   const id = videoIdFrom(url);
+
   return id !== null && /^[\w-]{11}$/u.test(id) ? id : null;
 };
 
@@ -81,18 +90,22 @@ const YOUTUBE_HOSTS = new Set([
  */
 export const youTubePlaylistId = (value: string): string | null => {
   let url: URL;
+
   try {
     url = new URL(value);
   } catch {
     return null;
   }
+
   const id = url.searchParams.get("list");
+
   if (
     !["http:", "https:"].includes(url.protocol) ||
     !YOUTUBE_HOSTS.has(url.hostname)
   ) {
     return null;
   }
+
   return id !== null && /^[\w-]{2,64}$/u.test(id) ? id : null;
 };
 
@@ -105,11 +118,13 @@ export const normalizeSourceUrl = (
   value: string
 ): Pick<SavedSet, "url" | "source"> => {
   let url: URL;
+
   try {
     url = new URL(value);
   } catch {
     throw invalid();
   }
+
   if (
     !["http:", "https:"].includes(url.protocol) ||
     url.username !== "" ||
@@ -118,20 +133,26 @@ export const normalizeSourceUrl = (
   ) {
     throw invalid();
   }
+
   const host = url.hostname;
+
   if (YOUTUBE_HOSTS.has(host)) {
     const id = youTubeVideoId(value);
+
     if (id === null) {
       throw invalid();
     }
+
     return { source: "youtube", url: youTubeWatchUrl(id) };
   }
+
   if (
     ["soundcloud.com", "www.soundcloud.com", "m.soundcloud.com"].includes(host)
   ) {
     const match = /^\/(?<artist>[\w-]+)\/(?<track>[\w-]+)\/?$/u.exec(
       url.pathname
     )?.groups;
+
     if (
       match?.artist === undefined ||
       match.track === undefined ||
@@ -139,20 +160,25 @@ export const normalizeSourceUrl = (
     ) {
       throw invalid();
     }
+
     return {
       source: "soundcloud",
       url: `https://soundcloud.com/${match.artist}/${match.track}`,
     };
   }
+
   if (host === "music.apple.com") {
     const id = appleMusicAlbumId(url);
+
     if (id === null) {
       throw invalid();
     }
+
     return {
       source: "apple-music",
       url: appleMusicAlbumUrl(id),
     };
   }
+
   throw invalid();
 };

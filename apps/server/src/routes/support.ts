@@ -8,8 +8,10 @@ export const ownDevices = (personId: string) => (viewerId: string) =>
   Effect.succeed(viewerId === personId);
 
 export const TOO_MANY_ATTEMPTS = "Too many invalid keys.";
+
 export const tooManyAttemptsFailure = () =>
   new LibraryError({ message: TOO_MANY_ATTEMPTS, statusCode: 429 });
+
 /**
  * A failed library call is the one server-side failure the response status does not
  * explain on its own, so it is logged with the status the client receives. A rejected
@@ -19,8 +21,10 @@ export const logLibraryFailure = <E>(error: E) => {
   if (!(error instanceof LibraryError)) {
     return Effect.void;
   }
+
   const logFailure =
     error.statusCode >= 500 ? Effect.logError : Effect.logWarning;
+
   return logFailure("library request failed").pipe(
     Effect.annotateLogs({ errorTag: error._tag, status: error.statusCode })
   );
@@ -33,6 +37,7 @@ export const failureResponse = <E>(error: E) => {
       { status: error.statusCode }
     );
   }
+
   return HttpServerResponse.jsonUnsafe(
     { message: "Check your request fields and send valid JSON." },
     { status: 400 }

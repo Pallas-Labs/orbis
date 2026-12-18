@@ -45,6 +45,7 @@ const api = startApi({
   origin: webUrl,
   port: ports.device,
 });
+
 const web = startPreview({ apiUrl, port: ports.web });
 
 try {
@@ -55,6 +56,7 @@ try {
     `${webUrl}/.well-known/apple-app-site-association`,
     { redirect: "manual" }
   );
+
   const associationBody = await association.text();
   assert.equal(association.status, 200);
   assert.ok(
@@ -81,6 +83,7 @@ try {
     },
     method: "POST",
   }).then((response) => response.json());
+
   assert.ok(saved.id, `save answered ${JSON.stringify(saved)}`);
 
   const link = await fetch(`${webUrl}/s/${saved.id}`, { redirect: "manual" });
@@ -95,10 +98,12 @@ try {
   });
 
   const browser = await chromium.launch({ headless: true });
+
   try {
     const context = await browser.newContext({
       permissions: ["clipboard-read", "clipboard-write"],
     });
+
     const page = await context.newPage();
     const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
     await signInWithKey(page, webUrl, key);
@@ -140,6 +145,7 @@ try {
   } finally {
     await browser.close();
   }
+
   await writeFile(
     path.join(artifacts, "result.json"),
     JSON.stringify({ ok: true, steps }, null, 2)

@@ -50,14 +50,18 @@ const DeviceRow = ({
 }) => {
   const router = useRouter();
   const navigate = useNavigate();
+
   const revoked = async () => {
     if (device.current) {
       forgetKey();
       await navigate({ to: "/sign-in" });
+
       return;
     }
+
     await router.invalidate();
   };
+
   return (
     <li {...stylex.props(styles.row, layout.divided)}>
       <div {...stylex.props(layout.stack1, layout.fill)}>
@@ -92,12 +96,15 @@ const DeviceRow = ({
 const SignInAnotherDevice = ({ session }: { readonly session: Session }) => {
   const [code, setCode] = useState<IssuedSignInCode | null>(null);
   const { busy, problem, run } = useApiCall();
+
   const request = async () => {
     const issued = await run(async () => await requestSignInCode(session));
+
     if (issued !== null) {
       setCode(issued);
     }
   };
+
   return (
     <div {...stylex.props(layout.stack4)}>
       {code === null ? null : (

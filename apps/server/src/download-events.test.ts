@@ -22,6 +22,7 @@ const waitForJob = (events: readonly WideEvent[]) =>
 test("a failed download emits one event that names each backend's cause", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "orbis-events-"));
   const events: WideEvent[] = [];
+
   const app = createApp({
     audio: {
       audioDir: path.join(root, "audio"),
@@ -56,12 +57,14 @@ test("a failed download emits one event that names each backend's cause", async 
       silent: true,
     },
   });
+
   try {
     const saved = await request(app, {
       method: "POST",
       payload: { tags: [], title: "Seeded set", url: youTubeUrl },
       url: "/sets",
     });
+
     // The save route returns the stored set including its id; idIn checks it.
     const id = idIn(saved);
     await request(app, { method: "POST", url: `/sets/${id}/audio/download` });
@@ -83,10 +86,12 @@ test("a failed download emits one event that names each backend's cause", async 
     expect(logs).toContain('"stderrHead"');
     expect(logs).toContain('"message":"cobalt tunnel opened"');
     expect(logs).toContain('"backend":"cobalt","bytes":0');
+
     const state = await request(app, {
       method: "GET",
       url: `/sets/${id}/audio/state`,
     });
+
     expect(state.json().state).toBe("failed");
   } finally {
     await app.dispose();
@@ -169,6 +174,7 @@ test.each(cobaltFailures)(
   async (scenario) => {
     const root = await mkdtemp(path.join(tmpdir(), "orbis-cobalt-errors-"));
     const events: WideEvent[] = [];
+
     const app = createApp({
       audio: {
         audioDir: path.join(root, "audio"),
@@ -185,12 +191,14 @@ test.each(cobaltFailures)(
         silent: true,
       },
     });
+
     try {
       const saved = await request(app, {
         method: "POST",
         payload: { tags: [], title: "Seeded set", url: youTubeUrl },
         url: "/sets",
       });
+
       expect(saved.statusCode).toBe(201);
       // The successful save route returns the stored Set's id; idIn checks it.
       const id = idIn(saved);

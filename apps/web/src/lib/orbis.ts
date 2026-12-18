@@ -77,6 +77,7 @@ const makeClient = (
         HttpClient.timeout(RESPONSE_TIMEOUT)
       ),
   });
+
 type OrbisClient = Success<ReturnType<typeof makeClient>>;
 
 /** The API address and key every call from a signed-in page carries. */
@@ -97,9 +98,11 @@ const run = async <A, E>(
 ): Promise<ApiResult<A>> => {
   let status: number | undefined;
   let message: string | undefined;
+
   // The body is cached on the response, so the API client can still decode it.
   const record = (response: HttpClientResponse.HttpClientResponse) => {
     ({ status } = response);
+
     return response.status < 400
       ? Effect.void
       : Effect.gen(function* readMessage() {
@@ -110,10 +113,12 @@ const run = async <A, E>(
           )?.message;
         });
   };
+
   try {
     const value = await Effect.runPromise(
       Effect.gen(function* request() {
         const client = yield* makeClient(apiUrl, key, record);
+
         return yield* operation(client);
       }).pipe(
         Effect.provide(FetchHttpClient.layer),
@@ -122,6 +127,7 @@ const run = async <A, E>(
       ),
       signal === undefined ? undefined : { signal }
     );
+
     return { ok: true, value };
   } catch {
     return { failure: failureFor(status), message, ok: false, status };

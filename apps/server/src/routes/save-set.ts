@@ -38,6 +38,7 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
     const titleReviser = yield* TitleReviser;
     const versos = yield* Versos;
     const scope = yield* Scope.Scope;
+
     // A refresh reads the source again, since its description may have gained a tracklist
     // after the save. A failed read keeps the stored description for Versos to scan again.
     const rereadDescription = (claim: TracklistClaim) => {
@@ -46,6 +47,7 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
           Effect.annotateLogs({ reason, set: claim.id }),
           Effect.as(claim.description)
         );
+
       return metadata.details({ source: claim.source, url: claim.url }).pipe(
         Effect.tap((details) => library.recordDetails(claim.id, details)),
         Effect.map((details) => details.description),
@@ -55,22 +57,27 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
         })
       );
     };
+
     const runningTracklists = new Set<string>();
+
     const startTracklist = Effect.fn("SaveSet.startTracklist")(
       (id: string, start: "first" | "retry" | "refresh" = "first") =>
         Effect.gen(function* startSavedSetTracklist() {
           if (runningTracklists.has(id)) {
             return;
           }
+
           runningTracklists.add(id);
           let handedOff = false;
           yield* Effect.gen(function* launchTracklist() {
             const claim = yield* claimTracklist(id, start !== "first").pipe(
               Effect.provideService(Database, db)
             );
+
             if (!claim) {
               return;
             }
+
             yield* runClaimedTracklist(
               claim,
               start === "refresh" ? rereadDescription(claim) : undefined
@@ -99,6 +106,7 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
           );
         })
     );
+
     /** The Set's details state. A Tracklist run needs the details: Versos scans the description. */
     const detailsState = Effect.fn("SaveSet.detailsState")(
       function* readDetailsState(id: string) {
@@ -107,9 +115,11 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
           .from(setRows)
           .where(eq(setRows.id, id))
           .limit(1);
+
         return set?.detailsState;
       }
     );
+
     const reviseTitle = Effect.fn("SaveSet.reviseTitle")((
       set: SavedSet,
       enriched: EnrichedMetadata
@@ -119,6 +129,7 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
           Effect.annotateLogs({ reason: error.reason, set: set.id }),
           Effect.as(enriched)
         );
+
       return titleReviser
         .revise({
           creator: enriched.creator,
@@ -132,6 +143,7 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
           Effect.catchTag("TitleReviserError", keepProviderTitle)
         );
     });
+
     const readDetails = (set: SavedSet) =>
       metadata.details({ source: set.source, url: set.url }).pipe(
         Effect.flatMap((details) => library.recordDetails(set.id, details)),
@@ -154,7 +166,9 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
         }),
         withWideEvent({ job: "set-details", set: set.id }, options.logging)
       );
+
     const runningDetails = new Set<string>();
+
     // The slow yt-dlp read runs after the response, tied to the app so `dispose` stops it. A
     // failure is logged and marks the Set's details failed; the save itself is unaffected.
     // One read per Set at a time: a read while one runs starts nothing.
@@ -163,7 +177,9 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
         if (runningDetails.has(set.id)) {
           return Effect.void;
         }
+
         runningDetails.add(set.id);
+
         return readDetails(set).pipe(
           Effect.interruptible,
           Effect.ensuring(
@@ -176,6 +192,7 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
         );
       }).pipe(Effect.uninterruptible)
     );
+
     // A pending Tracklist with no run finding it is stalled: a restart stopped its run or its
     // details read, or the worker that claimed it died. Every client shows a pending Tracklist
     // as being found and offers no retry, so a read starts the stalled step again: the run when
@@ -193,7 +210,9 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
         ) {
           return;
         }
+
         const details = yield* detailsState(set.id);
+
         if (details === "filled") {
           yield* startTracklist(set.id);
         } else if (details === "pending") {
@@ -201,6 +220,7 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
         }
       }
     );
+
     // Stores provider metadata, then reads details unless the yt-dlp fallback already did.
     const recordMetadata = (
       set: SavedSet,
@@ -212,10 +232,12 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
           if (enriched.songs) {
             return Effect.void;
           }
+
           return enriched.extras ? startTracklist(set.id) : fillDetails(set);
         }),
         Effect.flatMap(() => personal.find(set.id))
       );
+
     // Enrichment failure is swallowed so the save still succeeds, so it is the
     // one outcome a client cannot see. The log records which set and which reason.
     const enrichSavedSet = Effect.fn("SaveSet.enrich")((
@@ -236,6 +258,7 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
           ),
           Effect.flatMap(() => personal.find(set.id))
         );
+
       return read.pipe(
         // Apple names its albums cleanly; there is no upload title to tidy.
         Effect.flatMap((enriched) =>
@@ -247,6 +270,7 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
         Effect.catchTag("MetadataError", onMetadataFailure)
       );
     });
+
     // The one read that can refuse a save (ADR 0021): an album missing from the US catalog
     // makes no Set, so a link no Set holds yet is read before the Set exists.
     const readAlbumBeforeSave = Effect.fn("SaveSet.readAlbum")(
@@ -254,18 +278,23 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
         const link = Option.getOrUndefined(
           Option.liftThrowable(normalizeSourceUrl)(input)
         );
+
         if (link?.source !== "apple-music") {
           return null;
         }
+
         const [existing] = yield* db
           .select({ id: setRows.id })
           .from(setRows)
           .where(eq(setRows.url, link.url))
           .limit(1);
+
         if (existing) {
           return null;
         }
+
         const read = yield* Effect.result(metadata.enrich(link));
+
         if (Result.isFailure(read) && read.failure.reason === "not-found") {
           return yield* Effect.fail(
             new LibraryError({
@@ -274,35 +303,43 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
             })
           );
         }
+
         // The read's own failure waits until the Set exists, so the caller
         // turns this Result into an Effect that enrichSavedSet replays.
         return read;
       }
     );
+
     const autoDownloadSaved = Effect.fn("AutoDownload.onSave")(
       function* autoDownloadSaved(saved: SavedSet, person: PersonRecord) {
         const result = (
           autoDownloadResult: (typeof SaveSetResultSchema.Type)["autoDownloadResult"],
           set?: SavedSet
         ) => ({ ...(set ?? saved), autoDownloadResult });
+
         if (saved.source === "apple-music") {
           return result("unavailable");
         }
+
         if (person.autoDownload === false) {
           return result("disabled");
         }
+
         if (saved.downloadState === "ready") {
           return result("ready");
         }
+
         if (
           saved.downloadState === "queued" ||
           saved.downloadState === "downloading"
         ) {
           return result("inProgress");
         }
+
         if (!audio.isConfigured) {
           return result("unavailable");
         }
+
         return yield* audio.requestDownload(saved.id).pipe(
           Effect.map(({ set, accepted }) =>
             result(accepted ? "queued" : "inProgress", set)
@@ -315,6 +352,7 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
         );
       }
     );
+
     return {
       autoDownloadSaved,
       detailsState,

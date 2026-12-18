@@ -3,9 +3,11 @@
 /** Edit distance between `a` and `b`, by one row of the Levenshtein table. */
 const distance = (a: string, b: string): number => {
   const row = Array.from({ length: b.length + 1 }, (_, index) => index);
+
   for (let i = 1; i <= a.length; i += 1) {
     let previous = row[0] ?? 0;
     row[0] = i;
+
     for (let j = 1; j <= b.length; j += 1) {
       const above = row[j] ?? 0;
       row[j] = Math.min(
@@ -16,6 +18,7 @@ const distance = (a: string, b: string): number => {
       previous = above;
     }
   }
+
   return row[b.length] ?? 0;
 };
 
@@ -30,14 +33,18 @@ export const suggest = (
 ): string[] => {
   const lower = word.toLowerCase();
   const budget = Math.max(2, Math.floor(lower.length / 3));
+
   return [...new Set(candidates)]
-    .map((candidate) => {
+    .flatMap((candidate) => {
       const other = candidate.toLowerCase();
+
       const near =
         lower.length > 0 && (other.includes(lower) || lower.includes(other));
-      return { candidate, cost: near ? 0 : distance(lower, other) };
+
+      const cost = near ? 0 : distance(lower, other);
+
+      return cost <= budget ? [{ candidate, cost }] : [];
     })
-    .filter(({ cost }) => cost <= budget)
     .toSorted((a, b) => a.cost - b.cost)
     .slice(0, max)
     .map(({ candidate }) => candidate);

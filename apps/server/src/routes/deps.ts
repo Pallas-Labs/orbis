@@ -116,34 +116,42 @@ export const makeRouteDeps = Effect.fn("App.routeDeps")(
       signInCodeNow,
       trustPath,
     } = config;
+
     const seesPerson = (personId: string) => (viewerId: string) =>
       Effect.sync(() => {
         if (viewerId === personId) {
           return true;
         }
+
         try {
           resolveVisiblePerson(
             readTrustRegistry(trustPath).store.people,
             viewerId,
             personId
           );
+
           return true;
         } catch {
           return false;
         }
       });
+
     const personSummary = (id: string) => {
       const { people } = readTrustRegistry(trustPath).store;
       const person = people.find((candidate) => candidate.id === id);
+
       return { id, username: person?.username ?? id };
     };
+
     const trustCall = <A>(action: (storePath: string) => A) =>
       trustOperation(() => {
         if (trustPath === undefined || trustPath === "") {
           throw new AdminError(500, "The trust store is unavailable.");
         }
+
         return action(trustPath);
       }).pipe(Effect.mapError(({ cause }) => fromAdminError(cause)));
+
     const issueCodeFor = (personId: string) =>
       Effect.map(
         trustCall((storePath) =>
@@ -151,12 +159,14 @@ export const makeRouteDeps = Effect.fn("App.routeDeps")(
         ),
         (issued) => HttpServerResponse.jsonUnsafe(issued, { status: 201 })
       );
+
     // An unknown code or secret counts as a failed sign-in attempt, and the
     // attempt that takes a client over the limit already answers 429.
     const failedApproval = (client: string, message: string) =>
       attempts.signInAttempt(client)
         ? tooManyAttemptsFailure()
         : new LibraryError({ message, statusCode: 404 });
+
     const library = yield* Library;
     const db = yield* Database;
     const presence = yield* Presence;
@@ -164,6 +174,7 @@ export const makeRouteDeps = Effect.fn("App.routeDeps")(
     const metadata = yield* Metadata;
     const scope = yield* Scope.Scope;
     const signals = yield* QueueSignals;
+
     // Every open `/events` stream reads this hub. A `changed` entry decides its own
     // recipients when delivered; `access` makes each stream recheck its key.
     const changes = yield* PubSub.unbounded<
@@ -179,11 +190,14 @@ export const makeRouteDeps = Effect.fn("App.routeDeps")(
         }
       | { readonly kind: "access" }
     >();
+
     const announce = (
       topic: ChangeTopic,
       reaches: (viewerId: string) => Effect.Effect<boolean>
     ) => PubSub.publish(changes, { kind: "changed", reaches, topic });
+
     const recheckAccess = () => PubSub.publish(changes, { kind: "access" });
+
     const readsSet = (setId: string) => (viewerId: string) =>
       resolveVisibleSet({
         id: setId,
@@ -194,6 +208,7 @@ export const makeRouteDeps = Effect.fn("App.routeDeps")(
         Effect.as(true),
         Effect.orElseSucceed(() => false)
       );
+
     const recordAnalysis = (setId: string, analysis: SetAnalysis) =>
       storeSetAnalysis(setId, analysis).pipe(
         Effect.provideService(Database, db),
@@ -202,6 +217,7 @@ export const makeRouteDeps = Effect.fn("App.routeDeps")(
         ),
         Effect.orDie
       );
+
     const announceForCaller = Effect.fn("App.announceForCaller")(
       function* announceCallerChange(
         topic: ChangeTopic,
@@ -213,25 +229,30 @@ export const makeRouteDeps = Effect.fn("App.routeDeps")(
         yield* announce(topic, reaches(caller.person.id));
       }
     );
+
     const saveSet = yield* makeSaveSet(options);
     const { recordMetadata, autoDownloadSaved } = saveSet;
+
     // A request that reads a Person's Library builds that Person's service for itself.
     const libraryOf = (personId: string, settings?: typeof libraryOptions) =>
       Library.forPerson(personId, settings).pipe(
         Effect.provideService(Database, db)
       );
+
     const withLibraryOf =
       (personId: string, settings?: typeof libraryOptions) =>
       <A, E, R>(effect: Effect.Effect<A, E, R>) =>
         Effect.flatMap(libraryOf(personId, settings), (personal) =>
           Effect.provideService(effect, Library, personal)
         );
+
     // Titles skip revision here: it is one model call per track.
     const importTrack = Effect.fn("PlaylistImport.saveTrack")(
       function* importTrack(personId: string, track: PlaylistTrack) {
         const person = readTrustRegistry(trustPath).store.people.find(
           (candidate) => candidate.id === personId && !candidate.removed
         );
+
         if (!person) {
           return yield* Effect.fail(
             new LibraryError({
@@ -240,7 +261,9 @@ export const makeRouteDeps = Effect.fn("App.routeDeps")(
             })
           );
         }
+
         const personal = yield* Library;
+
         const saved = yield* personal
           .save({ tags: [], title: "", url: track.url })
           .pipe(
@@ -249,8 +272,10 @@ export const makeRouteDeps = Effect.fn("App.routeDeps")(
               () => personal.findByUrl(track.url)
             )
           );
+
         const known =
           saved.titleEditedByUser || saved.metadataState === "enriched";
+
         return yield* autoDownloadSaved(
           known
             ? saved
@@ -264,6 +289,7 @@ export const makeRouteDeps = Effect.fn("App.routeDeps")(
           asLibraryError("Could not save a track of the playlist.")
         )
     );
+
     const importer = Context.get(
       yield* Layer.buildWithScope(
         PlaylistImporter.layer({
@@ -284,10 +310,12 @@ export const makeRouteDeps = Effect.fn("App.routeDeps")(
       ),
       PlaylistImporter
     );
+
     const visibleFriend = Effect.fn("App.visibleFriend")(
       function* resolveFriend(id: string) {
         const caller = yield* SetCaller;
         const { people } = readTrustRegistry(trustPath).store;
+
         return yield* Effect.try({
           catch: (error) =>
             error instanceof LibraryError
@@ -300,6 +328,7 @@ export const makeRouteDeps = Effect.fn("App.routeDeps")(
         });
       }
     );
+
     const mutuallyVisibleFriend = Effect.fn("App.mutuallyVisibleFriend")(
       function* resolveMutualVisibility(id: string) {
         const caller = yield* SetCaller;
@@ -310,9 +339,11 @@ export const makeRouteDeps = Effect.fn("App.routeDeps")(
             error instanceof LibraryError ? error : missingPlaylist(),
           try: () => resolveVisiblePerson(people, target.id, caller.person.id),
         });
+
         return target;
       }
     );
+
     const editablePlaylistOwner = Effect.fn("App.editablePlaylistOwner")(
       function* resolveEditablePlaylist(id: string, personId: string) {
         const [owned] = yield* db
@@ -320,9 +351,11 @@ export const makeRouteDeps = Effect.fn("App.routeDeps")(
           .from(playlists)
           .where(and(eq(playlists.id, id), eq(playlists.creatorId, personId)))
           .limit(1);
+
         if (owned) {
           return personId;
         }
+
         const [editor] = yield* db
           .select({ creatorId: playlistEditors.creatorId })
           .from(playlistEditors)
@@ -333,10 +366,13 @@ export const makeRouteDeps = Effect.fn("App.routeDeps")(
             )
           )
           .limit(1);
+
         if (!editor) {
           return yield* Effect.fail(missingPlaylist());
         }
+
         yield* mutuallyVisibleFriend(editor.creatorId);
+
         const [playlist] = yield* db
           .select({ collaborative: playlists.collaborative })
           .from(playlists)
@@ -344,18 +380,22 @@ export const makeRouteDeps = Effect.fn("App.routeDeps")(
             and(eq(playlists.id, id), eq(playlists.creatorId, editor.creatorId))
           )
           .limit(1);
+
         if (playlist?.collaborative !== true) {
           return yield* Effect.fail(missingPlaylist());
         }
+
         return editor.creatorId;
       }
     );
+
     const presenceFor = Effect.fn("App.presenceFor")(function* readPresence(
       viewerId: string
     ) {
       const { people } = readTrustRegistry(trustPath).store;
       const now = presenceNow();
       const found = [];
+
       for (const person of people) {
         const target = Option.getOrUndefined(
           Option.liftThrowable(resolveVisiblePerson)(
@@ -364,22 +404,28 @@ export const makeRouteDeps = Effect.fn("App.routeDeps")(
             person.id
           )
         );
+
         if (target === undefined) {
           continue;
         }
+
         const setId = yield* presence
           .currentSetFor(target.id, now)
           .pipe(Effect.orElseSucceed(() => null));
+
         if (setId === null) {
           continue;
         }
+
         const [set] = yield* Effect.gen(function* hydratePresence() {
           const personal = yield* Library;
+
           return yield* personal.byIds([setId]);
         }).pipe(
           withLibraryOf(target.id),
           Effect.orElseSucceed(() => [])
         );
+
         if (set) {
           found.push({
             personId: target.id,
@@ -388,8 +434,10 @@ export const makeRouteDeps = Effect.fn("App.routeDeps")(
           });
         }
       }
+
       return found;
     });
+
     // The key is already gone, so a failed clear is logged: the next settle sweeps the
     // rows and the lease bounds how long the stale Presence can show.
     const clearRevokedPresence = (keyId: string) =>
@@ -401,6 +449,7 @@ export const makeRouteDeps = Effect.fn("App.routeDeps")(
         ),
         Effect.andThen(recheckAccess())
       );
+
     return {
       ...config,
       ...saveSet,

@@ -73,9 +73,11 @@ const TurnEndSchema = Schema.Struct({
 const decodeTurnEnd = Schema.decodeUnknownOption(
   Schema.fromJsonString(TurnEndSchema)
 );
+
 const decodeTracklist = Schema.decodeUnknownOption(
   Schema.fromJsonString(TracklistAnswerSchema)
 );
+
 const decodeSoundCloud = Schema.decodeUnknownOption(
   Schema.fromJsonString(SoundCloudReadSchema)
 );
@@ -139,11 +141,13 @@ const make = (options: { readonly model: string }): PageModelService => ({
           stdin: new Blob([`Page title: ${input.title}\n\n${input.text}`]),
           stdout: "pipe",
         });
+
         const [stdout] = await Promise.all([
           new Response(proc.stdout).text(),
           new Response(proc.stderr).text(),
           proc.exited,
         ]);
+
         return stdout;
       },
     }).pipe(
@@ -152,25 +156,32 @@ const make = (options: { readonly model: string }): PageModelService => ({
         orElse: () => Effect.fail(new ModelError({ detail: "timed out" })),
       })
     );
+
     const turn = out
       .split("\n")
       .filter((line) => line.includes('"turn_end"'))
       .flatMap((line) => Option.toArray(decodeTurnEnd(line)))
       .at(-1);
+
     if (turn === undefined) {
       return yield* new ModelError({ detail: "pi printed no turn" });
     }
+
     const { message } = turn;
+
     if (message.errorMessage !== undefined) {
       return yield* new ModelError({
         detail: message.errorMessage.slice(0, 200),
       });
     }
+
     const content = message.content.map((part) => part.text ?? "").join("");
     const read = toRead(input.kind, stripFence(content));
+
     if (Option.isNone(read)) {
       return yield* new ModelError({ detail: "the answer is not a PageRead" });
     }
+
     return {
       read: read.value,
       usage: {

@@ -6,7 +6,9 @@ const VersosReason = Schema.Literals([
   "rejected",
   "unexpected-response",
 ]);
+
 const { TaggedError: taggedFailure } = Schema;
+
 export class VersosError extends taggedFailure<VersosError>()("VersosError", {
   reason: VersosReason,
 }) {}

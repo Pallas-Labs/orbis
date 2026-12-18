@@ -26,10 +26,12 @@ const devicePort = await freePort();
 const webPort = await freePort();
 const apiUrl = `http://127.0.0.1:${devicePort}`;
 const webUrl = `http://127.0.0.1:${webPort}`;
+
 const tokens = {
   alice: randomBytes(24).toString("base64url"),
   bob: randomBytes(24).toString("base64url"),
 };
+
 const bobsSetLink = "https://www.youtube.com/watch?v=abcdefghijk";
 const bobsOtherLink = "https://soundcloud.com/artist/track";
 
@@ -47,23 +49,28 @@ const keyRecord = (personId, token) => ({
 const callAs = async (person, method, route, payload) => {
   const headers = { authorization: `Bearer ${tokens[person]}` };
   const init = { headers, method };
+
   if (payload !== undefined) {
     headers["content-type"] = "application/json";
     init.body = JSON.stringify(payload);
   }
+
   const response = await fetch(`${apiUrl}${route}`, init);
   const body = await response.json();
   assert.ok(
     response.ok,
     `${method} ${route} answered ${response.status}: ${JSON.stringify(body)}`
   );
+
   return body;
 };
 
 const shot = (page, name) =>
   page.screenshot({ fullPage: true, path: path.join(artifacts, name) });
+
 const socialSwitch = (page) =>
   page.getByRole("switch", { exact: true, name: "Social" });
+
 const openPeople = async (page) => {
   await page
     .getByRole("navigation", { name: "Main" })
@@ -71,6 +78,7 @@ const openPeople = async (page) => {
     .click();
   await page.getByRole("heading", { name: "People" }).waitFor();
 };
+
 const turnSocial = async (page, on) => {
   await socialSwitch(page).click();
   await page
@@ -80,6 +88,7 @@ const turnSocial = async (page, on) => {
 };
 
 const dataDirectory = await mkdtemp(path.join(tmpdir(), "orbis-social-"));
+
 await writeFile(
   path.join(dataDirectory, "devices.json"),
   JSON.stringify({
@@ -94,21 +103,26 @@ await writeFile(
     version: 2,
   })
 );
+
 const api = startApi({
   dataDirectory,
   origin: webUrl,
   port: devicePort,
 });
+
 const web = startPreview({ apiUrl, port: webPort });
 
 const steps = [];
 const step = (name, detail = {}) => steps.push({ name, ...detail });
+
 try {
   await Promise.all([waitFor(`${apiUrl}/health`, api), waitFor(webUrl, web)]);
   await mkdir(artifacts, { recursive: true });
   const browser = await chromium.launch({ headless: true });
+
   try {
     const violations = [];
+
     const signIn = async (person) => {
       const context = await browser.newContext();
       const page = await context.newPage();
@@ -124,8 +138,10 @@ try {
       });
       await signInWithKey(page, webUrl, tokens[person]);
       await page.getByRole("heading", { name: "Library" }).waitFor();
+
       return page;
     };
+
     const alice = await signIn("alice");
     const bob = await signIn("bob");
     step("alice and bob sign in, each in their own browser");
@@ -146,10 +162,12 @@ try {
     await turnSocial(bob, true);
     await bob.getByRole("heading", { name: "alice" }).waitFor();
     await alice.reload();
+
     const bobRow = alice
       .getByRole("list", { name: "People" })
       .getByRole("listitem")
       .filter({ has: alice.getByRole("heading", { name: "bob" }) });
+
     await bobRow.getByText("Not listening right now").waitFor();
     await shot(alice, "people.png");
     step("once both turn Social on, alice sees bob in People");
@@ -158,17 +176,21 @@ try {
       title: "Bob's set",
       url: bobsSetLink,
     });
+
     const bobsOther = await callAs("bob", "POST", "/sets", {
       title: "Bob's other set",
       url: bobsOtherLink,
     });
+
     assert.equal(bobsOther.downloadState, "none");
     await callAs("bob", "PATCH", `/sets/${bobsSet.id}/tags`, {
       tags: ["bob-tag"],
     });
+
     const playlist = await callAs("bob", "POST", "/playlists", {
       name: "Late night",
     });
+
     await callAs("bob", "PUT", `/playlists/${playlist.id}/sets`, {
       setIds: [bobsSet.id, bobsOther.id],
     });
@@ -180,6 +202,7 @@ try {
         "GET",
         `/sets/${bobsSet.id}/audio/state`
       );
+
       return audio.state === "ready";
     }, "bob's Download did not finish");
     await callAs("bob", "PUT", "/queue/active", { setId: bobsSet.id });
@@ -197,10 +220,12 @@ try {
     await alice.waitForURL(`${webUrl}/people/bob`);
     await alice.getByRole("heading", { name: "bob’s Library" }).waitFor();
     const bobsSets = alice.getByRole("list", { name: "bob’s Sets" });
+
     const setRow = (title) =>
       bobsSets
         .getByRole("listitem")
         .filter({ has: alice.getByRole("heading", { name: title }) });
+
     await setRow("Bob's set").waitFor();
     await setRow("Bob's other set").waitFor();
     const lateNight = alice.getByRole("region", { name: "Late night" });
@@ -229,11 +254,14 @@ try {
       .click();
     await alice.waitForFunction(() => {
       const audio = document.querySelector("audio");
+
       return audio && !audio.paused && audio.currentTime > 0.1;
     });
+
     const callerPosition = await alice
       .locator("audio")
       .evaluate((audio) => audio.currentTime);
+
     assert.ok(
       callerPosition < 5,
       `Played bob's position instead of alice's: ${callerPosition}`
@@ -305,6 +333,7 @@ try {
       .getByRole("list", { name: "People" })
       .getByRole("listitem")
       .filter({ has: bob.getByRole("heading", { name: "alice" }) });
+
     await aliceRow.getByRole("switch", { name: "Appear to alice" }).click();
     await aliceRow.locator('[role="switch"][aria-checked="false"]').waitFor();
     await alice.reload();
@@ -335,6 +364,7 @@ try {
   } finally {
     await browser.close();
   }
+
   await writeFile(
     path.join(artifacts, "result.json"),
     `${JSON.stringify({ apiUrl, steps, webUrl }, null, 2)}\n`

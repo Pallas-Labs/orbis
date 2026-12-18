@@ -25,6 +25,7 @@ export const queueGroup = ({
         withFailureResponse(
           Effect.gen(function* readPersonalQueue() {
             const queue = yield* Queue;
+
             return { queue: yield* queue.read };
           })
         )
@@ -34,7 +35,9 @@ export const queueGroup = ({
           Effect.gen(function* setActiveQueueEntry() {
             const input =
               yield* HttpServerRequest.schemaBodyJson(QueueSetPayload);
+
             const queue = yield* Queue;
+
             return { queue: yield* queue.play(input.setId) };
           }).pipe(
             Effect.tap(() => announceForCaller("listen-history", seesPerson))
@@ -47,7 +50,9 @@ export const queueGroup = ({
             Effect.gen(function* addQueueEntry() {
               const input =
                 yield* HttpServerRequest.schemaBodyJson(QueueEntryPayload);
+
               const queue = yield* Queue;
+
               return {
                 queue: yield* queue.insert(input.setId, input.placement),
               };
@@ -64,12 +69,16 @@ export const queueGroup = ({
           Effect.gen(function* replaceQueueFromPlaylist() {
             const input =
               yield* HttpServerRequest.schemaBodyJson(QueuePlaylistPayload);
+
             const caller = yield* SetCaller;
+
             const creatorId = yield* editablePlaylistOwner(
               input.playlistId,
               caller.person.id
             );
+
             const queue = yield* Queue;
+
             return {
               queue: yield* queue.replaceWithPlaylist(
                 input.playlistId,
@@ -86,6 +95,7 @@ export const queueGroup = ({
         withFailureResponse(
           Effect.gen(function* replaceQueueFromCollection() {
             const queue = yield* Queue;
+
             return {
               queue: yield* queue.replaceWithCollection(
                 payload.collectionId,
@@ -103,7 +113,9 @@ export const queueGroup = ({
             const input = yield* HttpServerRequest.schemaBodyJson(
               QueueHeavyRotationPayload
             );
+
             const queue = yield* Queue;
+
             return {
               queue: yield* queue.replaceWithHeavyRotation(
                 input.range,
@@ -120,7 +132,9 @@ export const queueGroup = ({
           Effect.gen(function* completeQueueEntry() {
             const input =
               yield* HttpServerRequest.schemaBodyJson(QueueSetPayload);
+
             const queue = yield* Queue;
+
             return { queue: yield* queue.complete(input.setId) };
           }).pipe(
             Effect.tap(() => announceForCaller("listen-history", seesPerson))

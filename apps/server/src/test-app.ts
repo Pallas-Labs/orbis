@@ -29,6 +29,7 @@ export const storedKey = (
 });
 
 const token = "orbis-disposable-test-key";
+
 const fixtureKey = storedKey(
   "fixture-admin",
   "host",
@@ -44,13 +45,17 @@ export const createTestApp = (
     options.databasePath !== undefined && options.databasePath !== ""
       ? undefined
       : mkdtempSync(path.join(tmpdir(), "orbis-test-app-"));
+
   const databasePath =
     options.databasePath ?? path.join(temporary ?? "", "library.sqlite");
+
   const devicesPath =
     options.devicesPath ??
     path.join(path.dirname(databasePath), "devices.json");
+
   if (existsSync(devicesPath)) {
     const trust = JSON.parse(readFileSync(devicesPath, "utf-8"));
+
     if (trust.version === 1) {
       trust.devices.push({
         addedAt: fixtureKey.addedAt,
@@ -61,6 +66,7 @@ export const createTestApp = (
     } else {
       trust.keys.push(fixtureKey);
     }
+
     writeFileSync(devicesPath, JSON.stringify(trust));
   } else {
     writeFileSync(
@@ -72,17 +78,21 @@ export const createTestApp = (
       })
     );
   }
+
   const app = createApp({ ...options, databasePath, devicesPath });
+
   return {
     ...app,
     dispose: async () => {
       await app.dispose();
+
       if (temporary !== undefined) {
         rmSync(temporary, { force: true, recursive: true });
       }
     },
     handler: async (request, _mode, clientAddress) => {
       const headers = new Headers(request.headers);
+
       if (
         headers.get("x-orbis-test-auth") === "fixture" &&
         !headers.has("authorization")
@@ -90,6 +100,7 @@ export const createTestApp = (
         headers.delete("x-orbis-test-auth");
         headers.set("authorization", `Bearer ${token}`);
       }
+
       return await app.handler(
         new Request(request, { headers }),
         "device",

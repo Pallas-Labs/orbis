@@ -56,6 +56,7 @@ describe("configFindings", () => {
         { files: ["apps/legacy/**"], rules: { curly: "off" } },
       ],
     };
+
     assert.deepEqual(messages(configFindings(base, head)), [
       "no-console drops from 2 to 1 in root extends[0]",
       'orbis/x is gone from root override {"excludeFiles":[],"files":["apps/**"]}',
@@ -69,6 +70,7 @@ describe("configFindings", () => {
       ignorePatterns: ["dist/**", "apps/**"],
       jsPlugins: [],
     };
+
     assert.deepEqual(messages(configFindings(base, head)), [
       "ignorePatterns adds apps/**",
       "the JS plugin orbis is gone",
@@ -83,6 +85,7 @@ describe("baselineFindings", () => {
       { "a/new": ["y.ts"], "a/old": ["x.ts", "z.ts"] },
       new Set(["a/old"])
     );
+
     assert.deepEqual(messages(findings), [
       "z.ts joins the baseline of a/old, which already ran; fix the hit instead",
     ]);
@@ -133,6 +136,7 @@ describe("scriptFindings", () => {
         lint: "oxlint .",
       },
     };
+
     assert.deepEqual(messages(scriptFindings(base, head)), [
       "check no longer runs `e2e`",
       "the script typecheck is gone",
@@ -232,6 +236,7 @@ describe("addedLines", () => {
       "-old",
       "+new",
     ].join("\n");
+
     assert.deepEqual(addedLines(diff), [
       { file: "a.ts", line: 2, text: "one" },
       { file: "a.ts", line: 3, text: "two" },
@@ -277,6 +282,7 @@ describe("Lint-weakened trailers", () => {
   const script = path.join(import.meta.dirname, "check-lint-integrity.mjs");
   // The copy runs from the scripts folder of the temporary repository, as this one does here.
   const copied = path.join("scripts", path.basename(script));
+
   // The `commit-msg` hook runs this test with Git's own variables set; the repository must not
   // see them, nor the hook's message file.
   const env = Object.fromEntries(
@@ -290,6 +296,7 @@ describe("Lint-weakened trailers", () => {
 
   const repo = () => {
     const dir = mkdtempSync(path.join(tmpdir(), "lint-integrity-"));
+
     const git = (...args) => {
       const result = spawnSync(
         "git",
@@ -306,31 +313,38 @@ describe("Lint-weakened trailers", () => {
         ],
         { cwd: dir, encoding: "utf-8", env }
       );
+
       assert.equal(result.status, 0, result.stderr);
     };
+
     const write = (file, text) => {
       mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
       writeFileSync(path.join(dir, file), text);
     };
+
     const commit = (message, files) => {
       for (const [file, text] of Object.entries(files)) {
         write(file, text);
       }
+
       git("add", "-A");
       git("commit", "-q", "-m", message);
     };
+
     git("init", "-q", "-b", "main");
     write(copied, readFileSync(script, "utf-8"));
     commit("base", {
       "oxlint.config.ts": config({ curly: "error", eqeqeq: "error" }),
     });
     git("switch", "-q", "-c", "branch");
+
     const run = (extraEnv = {}) =>
       spawnSync("bun", [copied], {
         cwd: dir,
         encoding: "utf-8",
         env: { ...env, ORBIS_INTEGRITY_BASE: "main", ...extraEnv },
       });
+
     return { commit, dir, run, write };
   };
 
@@ -338,6 +352,7 @@ describe("Lint-weakened trailers", () => {
 
   test("fails a finding added after the commit that carries the trailer", () => {
     const { commit, dir, run } = repo();
+
     try {
       commit("vendor\n\nLint-weakened: vendored code", {
         "oxlint.config.ts": config({ curly: "error", eqeqeq: "error" }, [
@@ -360,6 +375,7 @@ describe("Lint-weakened trailers", () => {
 
   test("passes when a trailer comes on or after each finding", () => {
     const { commit, dir, run } = repo();
+
     try {
       commit("vendor", {
         "oxlint.config.ts": config({ curly: "error", eqeqeq: "error" }, [
@@ -380,6 +396,7 @@ describe("Lint-weakened trailers", () => {
 
   test("keeps an accepted suppression accepted when later lines move it", () => {
     const { commit, dir, run } = repo();
+
     try {
       commit("suppress\n\nLint-weakened: generated code", {
         "a.ts": suppression,
@@ -397,6 +414,7 @@ describe("Lint-weakened trailers", () => {
 
   test("passes the findings of the working tree when the commit being made carries a trailer", () => {
     const { commit, dir, run, write } = repo();
+
     try {
       commit("vendor\n\nLint-weakened: vendored code", {
         "oxlint.config.ts": config({ curly: "error", eqeqeq: "error" }, [
@@ -409,9 +427,11 @@ describe("Lint-weakened trailers", () => {
       );
       assert.equal(run().status, 1);
       write("message", "relax\n\nLint-weakened: legacy module\n");
+
       const result = run({
         ORBIS_COMMIT_MSG_FILE: path.join(dir, "message"),
       });
+
       assert.equal(result.status, 0, result.stdout + result.stderr);
     } finally {
       rmSync(dir, { force: true, recursive: true });

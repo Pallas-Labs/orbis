@@ -25,18 +25,31 @@ import type {
 } from "./http-api.js";
 
 export type { SetId } from "./http-api.js";
+
 export { SetIdSchema } from "./http-api.js";
+
 export type HealthResponse = typeof HealthResponseSchema.Type;
+
 export type AppleMusicAlbum = typeof AppleMusicAlbumSchema.Type;
+
 export type AudioState = typeof AudioStateSchema.Type;
+
 export type SavedSet = typeof SavedSetSchema.Type;
+
 export type SharedSet = typeof SharedSetSchema.Type;
+
 export type SetPage = typeof SetPageSchema.Type;
+
 export type { SetAnalysis } from "./set-analysis.js";
+
 export type Tracklist = typeof TracklistSchema.Type;
+
 export type Cue = Tracklist["cues"][number];
+
 export type SetSource = SavedSet["source"];
+
 export type MetadataState = SavedSet["metadataState"];
+
 export type DownloadState = SavedSet["downloadState"];
 
 /**
@@ -65,18 +78,28 @@ export type LibraryFilters = {
 export type LibraryResponse = typeof LibraryResponseSchema.Type;
 
 export type Collection = typeof CollectionSchema.Type;
+
 export type CollectionInput = typeof CollectionPayload.Type;
+
 export type Playlist = typeof PlaylistSchema.Type;
+
 export type PlaylistImport = typeof PlaylistImportSchema.Type;
+
 export type Presence = typeof PresenceSchema.Type;
+
 export type PresenceAction = typeof PresenceActionPayload.Type;
+
 export type PresenceSession = typeof PresenceSessionSchema.Type;
+
 export type PresenceActionResult = typeof PresenceActionResultSchema.Type;
+
 export type PresenceConflict = typeof PresenceConflictSchema.Type;
+
 export type ListeningQueue = typeof ListeningQueueSchema.Type;
 
 /** Where a queued Set goes. `next` starts after the active Set; `end` goes last. */
 export type QueuePlacement = (typeof QueueEntryPayload.Type)["placement"];
+
 export type PlaylistOrder = NonNullable<
   (typeof QueuePlaylistPayload.Type)["order"]
 >;
@@ -90,6 +113,7 @@ export {
   appleMusicAlbumUrl,
   youTubeWatchUrl,
 } from "./source-url.js";
+
 export {
   codeFromText,
   GROUP_PASSCODE,
@@ -97,6 +121,7 @@ export {
   SIGN_IN_CODE,
   SIGN_IN_CODE_ALPHABET,
 } from "./sign-in-code.js";
+
 export type { CodeFormat } from "./sign-in-code.js";
 
 /**

@@ -47,6 +47,7 @@ const TIMEOUT = "15 seconds";
 
 const NullableString = Schema.optionalKey(Schema.NullOr(Schema.String));
 const NullableNumber = Schema.optionalKey(Schema.NullOr(Schema.Number));
+
 const StringList = Schema.optionalKey(
   Schema.NullOr(Schema.Array(Schema.String))
 );
@@ -77,6 +78,7 @@ const DumpedJson = Schema.Struct({
   uploader_id: NullableString,
   uploader_url: NullableString,
 });
+
 const decodeDumpedJsonOption = Schema.decodeUnknownOption(DumpedJson);
 const parseJson = Schema.decodeSync(Schema.fromJsonString(Schema.Unknown));
 
@@ -113,10 +115,12 @@ export const decodeHtmlEntities = (value: string): string =>
         if (name !== undefined && name !== "") {
           return NAMED_ENTITIES.get(name) ?? whole;
         }
+
         const code =
           dec === undefined || dec === ""
             ? Number.parseInt(hex ?? "", 16)
             : Number(dec);
+
         return isCodePoint(code) ? String.fromCodePoint(code) : whole;
       }
     )
@@ -124,6 +128,7 @@ export const decodeHtmlEntities = (value: string): string =>
 
 const text = (value: string | null | undefined): string | null => {
   const trimmed = value?.trim() ?? "";
+
   return trimmed === "" ? null : trimmed;
 };
 
@@ -134,16 +139,20 @@ const words = (values: readonly string[] | null | undefined) => [
 /** yt-dlp gives a Unix time when the provider does, and `YYYYMMDD` when it gives only a day. */
 const releasedAt = (dumped: Dumped): string | null => {
   const seconds = Option.fromNullishOr(dumped.timestamp);
+
   if (Option.isSome(seconds)) {
     return isoOf(seconds.value * 1000);
   }
+
   const day = UPLOAD_DATE.exec(dumped.upload_date ?? "")?.groups;
+
   return day ? `${day.year}-${day.month}-${day.day}T00:00:00.000Z` : null;
 };
 
 export const sourceDetailsFrom = (dumped: Dumped): SourceDetails => ({
   chapters: (dumped.chapters ?? []).flatMap((chapter) => {
     const title = chapter.title.trim();
+
     return title === "" ? [] : [{ startSeconds: chapter.start_time, title }];
   }),
   creator: text(dumped.channel) ?? text(dumped.uploader),
@@ -166,10 +175,12 @@ const bunRun: RunYtDlp = async (binPath, args, signal) => {
     stderr: "ignore",
     stdout: "pipe",
   });
+
   const [output, code] = await Promise.all([
     new Response(proc.stdout).text(),
     proc.exited,
   ]);
+
   return code === 0 ? output : null;
 };
 
@@ -183,6 +194,7 @@ export const ytDlpMetadata = (
 ): YtDlpMetadataService => {
   const run = options.run ?? bunRun;
   const slots = Semaphore.makeUnsafe(Math.max(1, options.maxConcurrent ?? 2));
+
   const read = Effect.fn("YtDlpMetadata.read")(function* read(url: string) {
     // `--` ends option parsing so a URL can never be read as a flag. No shell is involved.
     // `--ignore-config` keeps a config file on the host from adding flags such as `--exec`.
@@ -195,6 +207,7 @@ export const ytDlpMetadata = (
       "--",
       url,
     ];
+
     const output = yield* Effect.tryPromise({
       catch: () => failure("yt-dlp could not be run."),
       try: async (signal) => await run(options.binPath, args, signal),
@@ -206,21 +219,27 @@ export const ytDlpMetadata = (
       // The permit wraps the timeout, so the 15 seconds count from the start of the run.
       slots.withPermits(1)
     );
+
     if (output === null) {
       return yield* Effect.fail(failure("yt-dlp could not read this link."));
     }
+
     const body: unknown = yield* Effect.try({
       catch: () =>
         failure("yt-dlp did not answer with JSON.", "unexpected-response"),
       try: () => parseJson(output),
     });
+
     const decoded = decodeDumpedJsonOption(body);
+
     if (Option.isNone(decoded)) {
       return yield* Effect.fail(
         failure("yt-dlp omitted the fields Orbis reads.", "unexpected-response")
       );
     }
+
     const details = sourceDetailsFrom(decoded.value);
+
     if (details.title === "") {
       return yield* Effect.fail(
         failure(
@@ -229,7 +248,9 @@ export const ytDlpMetadata = (
         )
       );
     }
+
     return details;
   });
+
   return { read };
 };

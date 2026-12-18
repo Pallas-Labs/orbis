@@ -23,13 +23,19 @@ import { PageJobSchema } from "./contract.js";
 import { DEFAULT_MODEL, PageModel } from "./model.js";
 
 const PathSchema = Schema.Literals(["vanta", "browserbase"]);
+
 type Path = typeof PathSchema.Type;
+
 const decodeRoutes = Schema.decodeUnknownSync(Schema.Array(PathSchema));
 
 const dir =
   process.env.ORBIS_READER_DIR ??
   path.join(homedir(), ".local", "share", "orbis-reader");
+
 const bbKey = process.env.BROWSERBASE_API_KEY ?? "";
+
+// Headless Chrome draws 1001Tracklists' captcha; Xvfb gives Vanta a display.
+const forceHeadless = process.env.ORBIS_READER_HEADLESS === "1";
 
 const normal = (text: string | null | undefined) =>
   (text ?? "").toLowerCase().replaceAll(/\s+/gu, " ").trim();
@@ -41,19 +47,25 @@ const gradeTracklist = (
   if (evidence.trackRows === 0) {
     return "the page showed no track rows";
   }
+
   if (
     Math.abs(cues.length - evidence.trackRows) >
     Math.max(1, evidence.trackRows * 0.1)
   ) {
     return `cues ${cues.length} vs rows ${evidence.trackRows}`;
   }
+
   const named = cues.map((cue) => normal(`${cue.artist} - ${cue.title}`));
+
   const found = (track: string | null) =>
     named.some((cue) => cue.includes(normal(track).slice(0, 25)));
+
   if (!(found(evidence.firstTrack) && found(evidence.lastTrack))) {
     return "first or last track missing";
   }
+
   const timed = cues.filter((cue) => cue.startSeconds !== null).length;
+
   return timed < Math.floor(evidence.timedRows * 0.9)
     ? `cue times ${timed} of ${evidence.timedRows}`
     : null;
@@ -62,12 +74,15 @@ const gradeTracklist = (
 /** Same page, two readers: does the model agree with the fixed selectors? */
 const grade = (page: LoadedPage, read: PageRead): string | null => {
   const { evidence } = page;
+
   if (read.kind === "tracklist") {
     return gradeTracklist(evidence, read.cues);
   }
+
   if (evidence.description === null) {
     return "the page had no track data";
   }
+
   if (
     !normal(read.description).startsWith(
       normal(evidence.description).slice(0, 80)
@@ -75,6 +90,7 @@ const grade = (page: LoadedPage, read: PageRead): string | null => {
   ) {
     return "description differs";
   }
+
   return read.comments.length < Math.ceil(evidence.commentCount * 0.8)
     ? `comments ${read.comments.length} of ${evidence.commentCount}`
     : null;
@@ -85,6 +101,7 @@ const decodeSession = Schema.decodeOption(
     Schema.Struct({ connectUrl: Schema.String, id: Schema.String })
   )
 );
+
 const decodeJobs = Schema.decodeSync(
   Schema.fromJsonString(Schema.Array(PageJobSchema))
 );
@@ -109,6 +126,7 @@ const browserbaseSession = Effect.acquireRelease(
     try: async () => {
       // The same options Versos sends: no proxy, no stealth, no cookie.
       const response = await browserbase("", { timeout: 120 });
+
       return await response.text();
     },
   }).pipe(Effect.flatMap((text) => Effect.fromOption(decodeSession(text)))),
@@ -130,28 +148,35 @@ const readOnce = Effect.fn("Bench.readOnce")(function* readOnce(
   route: Path
 ) {
   const started = performance.now();
+
   const egress: Egress =
     route === "vanta"
       ? { kind: "local", profile: path.join(dir, "profiles", "vanta") }
       : { connectUrl: (yield* browserbaseSession).connectUrl, kind: "cdp" };
+
   const browser = yield* makeBrowser({
     egress,
-    // Headless Chrome draws 1001Tracklists' captcha; Xvfb gives Vanta a display.
-    headed: route === "vanta" && process.env.ORBIS_READER_HEADLESS !== "1",
+    headed: route === "vanta" && !forceHeadless,
     session: `orbis-bench-${route}`,
   });
+
   const page = yield* browser.load(job.url, job.kind);
   const loadSeconds = (performance.now() - started) / 1000;
+
   if (page.evidence.challenge) {
     return { challenge: true, loadSeconds, ok: false, reason: "challenge" };
   }
+
   const model = yield* PageModel;
+
   const answer = yield* model.read({
     kind: job.kind,
     text: page.text,
     title: page.title,
   });
+
   const reason = grade(page, answer.read);
+
   return {
     challenge: false,
     costUsd: answer.usage.costUsd,
@@ -176,9 +201,11 @@ const program = Effect.fn("Bench.run")(function* bench(
   routes: readonly Path[]
 ) {
   const streaks = yield* Ref.make(new Map<string, number>());
+
   const one = Effect.fn("Bench.one")(function* one(job: PageJob, route: Path) {
     const key = `${route}:${new URL(job.url).hostname}`;
     const streak = (yield* Ref.get(streaks)).get(key) ?? 0;
+
     if (route === "vanta" && streak >= 2) {
       yield* Console.log(
         JSON.stringify({
@@ -188,9 +215,12 @@ const program = Effect.fn("Bench.run")(function* bench(
           url: job.url,
         })
       );
+
       return;
     }
+
     const outcome = yield* Effect.result(Effect.scoped(readOnce(job, route)));
+
     const result = Result.isSuccess(outcome)
       ? outcome.success
       : {
@@ -202,6 +232,7 @@ const program = Effect.fn("Bench.run")(function* bench(
               200
             ),
         };
+
     yield* Ref.update(streaks, (map) =>
       new Map(map).set(key, result.challenge ? streak + 1 : 0)
     );
@@ -217,6 +248,7 @@ const program = Effect.fn("Bench.run")(function* bench(
     );
     yield* Effect.sleep("8 seconds");
   });
+
   yield* Effect.forEach(
     jobs,
     (job) =>
@@ -232,9 +264,11 @@ const main = async () => {
   const routes = decodeRoutes(
     (process.argv[3] ?? "vanta,browserbase").split(",")
   );
+
   const jobs = decodeJobs(
     readFileSync(process.argv[2] ?? "urls.json", "utf-8")
   );
+
   await Effect.runPromise(
     program(jobs, routes).pipe(
       Effect.provide(
@@ -244,6 +278,7 @@ const main = async () => {
       )
     )
   );
+
   return 0;
 };
 

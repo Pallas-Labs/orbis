@@ -16,8 +16,10 @@ import {
 } from "./test-http.js";
 
 const youTubeUrl = "https://www.youtube.com/watch?v=aqzKEbpKQAA";
+
 const haveFfmpeg =
   Bun.which("ffmpeg") !== null && Bun.which("ffprobe") !== null;
+
 const testFfmpeg = test.skipIf(!haveFfmpeg);
 
 // The stub only routes on the URL; Cobalt's full request shape is asserted by the
@@ -25,7 +27,9 @@ const testFfmpeg = test.skipIf(!haveFfmpeg);
 const CobaltProbeBodySchema = Schema.Struct({
   url: Schema.optionalKey(Schema.String),
 });
+
 type CobaltProbeBody = typeof CobaltProbeBodySchema.Type;
+
 const decodeCobaltProbeBody = Schema.decodeUnknownSync(CobaltProbeBodySchema);
 
 interface StubHandlers {
@@ -47,6 +51,7 @@ const stubFetch =
   (handlers: StubHandlers) =>
   (url: string | URL, init?: RequestInit): Promise<Response> => {
     const target = String(url);
+
     if (target.startsWith("http://cobalt.test/")) {
       // The stub only reads url for routing; the worker Schema-decodes the rest.
       return Promise.resolve(
@@ -57,8 +62,10 @@ const stubFetch =
         )
       );
     }
+
     // Route handlers always pass a signal; the stub forwards it to paced tunnels.
     const signal = init?.signal ?? new AbortController().signal;
+
     return Promise.resolve(handlers.tunnel(target, signal));
   };
 
@@ -77,6 +84,7 @@ const setUp = async (
       version: 2,
     })
   );
+
   const app = createApp({
     audio: {
       audioDir: path.join(root, "audio"),
@@ -88,6 +96,7 @@ const setUp = async (
     },
     databasePath: path.join(root, "library.sqlite"),
   });
+
   return {
     app,
     cleanup: async () => {
@@ -107,7 +116,9 @@ const seedSet = async (
     payload: { tags: [], title: "Seeded set", url },
     url: "/sets",
   });
+
   expect(saved.statusCode).toBe(201);
+
   // The save route returns the stored set including its id; idIn checks it.
   return idIn(saved);
 };
@@ -123,6 +134,7 @@ const rawRequest = (
   if (authenticated) {
     headers["x-orbis-test-auth"] = "fixture";
   }
+
   return app.handler(
     new Request(`http://127.0.0.1:4310${url}`, { headers, method }),
     accessMode
@@ -141,8 +153,10 @@ const waitForState = (
         method: "GET",
         url: `/sets/${id}/audio/state`,
       });
+
       expect(state.statusCode).toBe(200);
       const body: AudioStateResponse = state.json();
+
       return wanted.includes(body.state) ? body : null;
     },
     { message: `state never reached ${wanted.join("/")}` }
@@ -152,12 +166,14 @@ const waitForState = (
 const responseBytes = (bytes: Uint8Array) => {
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
+
   return new Response(copy.buffer);
 };
 
 const tunnelOk = (bytes: Uint8Array) => (_url: string) => {
   const body = responseBytes(bytes);
   body.headers.set("content-length", String(bytes.length));
+
   return body;
 };
 
@@ -177,21 +193,26 @@ const makeSineMp3 = (fixture: string) => {
     "128k",
     fixture,
   ]);
+
   expect(proc.exitCode).toBe(0);
 };
 
 test("requesting audio without cobalt configured is a 503", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "orbis-audio-"));
+
   const app = createApp({
     audio: { audioDir: path.join(root, "audio") },
     databasePath: path.join(root, "library.sqlite"),
   });
+
   try {
     const id = await seedSet(app);
+
     const response = await request(app, {
       method: "POST",
       url: `/sets/${id}/audio/download`,
     });
+
     expect(response.statusCode).toBe(503);
   } finally {
     await app.dispose();
@@ -204,18 +225,23 @@ test("a download request queues and re-requesting answers the current state", as
     cobalt: () => new Response("{}", { status: 500 }),
     tunnel: defaultTunnel,
   });
+
   try {
     const id = await seedSet(app);
+
     const first = await request(app, {
       method: "POST",
       url: `/sets/${id}/audio/download`,
     });
+
     expect(first.statusCode).toBe(202);
     expect(first.json().downloadState).toBe("queued");
+
     const second = await request(app, {
       method: "POST",
       url: `/sets/${id}/audio/download`,
     });
+
     expect(second.statusCode).toBe(200);
     expect(
       ["queued", "downloading"].includes(second.json().downloadState)
@@ -232,13 +258,16 @@ test("a stored mp3 downloads to ready and streams with ranges", async () => {
   if (!haveFfmpeg) {
     return;
   }
+
   const fixture = path.join(tmpdir(), `orbis-mp3-${crypto.randomUUID()}.mp3`);
   makeSineMp3(fixture);
   const bytes = new Uint8Array(await Bun.file(fixture).arrayBuffer());
+
   const { app, cleanup, root } = await setUp({
     cobalt: () => Response.json({ status: "tunnel", url: "http://cdn.test/a" }),
     tunnel: tunnelOk(bytes),
   });
+
   try {
     const id = await seedSet(app);
     await request(app, { method: "POST", url: `/sets/${id}/audio/download` });
@@ -251,9 +280,11 @@ test("a stored mp3 downloads to ready and streams with ranges", async () => {
     expect(file.headers.get("accept-ranges")).toBe("bytes");
     const full = await file.arrayBuffer();
     expect(full.byteLength).toBe(bytes.length);
+
     const part = await rawRequest(app, "GET", `/sets/${id}/audio`, {
       range: "bytes=0-99",
     });
+
     expect(part.status).toBe(206);
     expect(part.headers.get("content-range")).toBe(
       `bytes 0-99/${bytes.length}`
@@ -265,6 +296,7 @@ test("a stored mp3 downloads to ready and streams with ranges", async () => {
         const tail = await rawRequest(app, "GET", `/sets/${id}/audio`, {
           range: `bytes=-${suffix}`,
         });
+
         const offset = Math.max(0, bytes.length - suffix);
         expect(tail.status).toBe(206);
         expect(tail.headers.get("content-range")).toBe(
@@ -275,17 +307,23 @@ test("a stored mp3 downloads to ready and streams with ranges", async () => {
         );
       })
     );
+
     const reversed = await rawRequest(app, "GET", `/sets/${id}/audio`, {
       range: "bytes=99-16",
     });
+
     expect(reversed.status).toBe(416);
+
     const bad = await rawRequest(app, "GET", `/sets/${id}/audio`, {
       range: `bytes=${bytes.length}-`,
     });
+
     expect(bad.status).toBe(416);
+
     const audioFiles = await Array.fromAsync(
       new Bun.Glob("*.mp3").scan(path.join(root, "audio"))
     );
+
     expect(audioFiles.length).toBe(1);
   } finally {
     await cleanup();
@@ -295,6 +333,7 @@ test("a stored mp3 downloads to ready and streams with ranges", async () => {
 
 testFfmpeg("a webm delivery remuxes to ogg without re-encoding", async () => {
   const fixture = path.join(tmpdir(), `orbis-webm-${crypto.randomUUID()}.webm`);
+
   const proc = Bun.spawnSync([
     "ffmpeg",
     "-y",
@@ -308,12 +347,15 @@ testFfmpeg("a webm delivery remuxes to ogg without re-encoding", async () => {
     "libopus",
     fixture,
   ]);
+
   expect(proc.exitCode).toBe(0);
   const bytes = new Uint8Array(await Bun.file(fixture).arrayBuffer());
+
   const { app, cleanup, root } = await setUp({
     cobalt: () => Response.json({ status: "tunnel", url: "http://cdn.test/a" }),
     tunnel: tunnelOk(bytes),
   });
+
   try {
     const id = await seedSet(app);
     await request(app, { method: "POST", url: `/sets/${id}/audio/download` });
@@ -321,6 +363,7 @@ testFfmpeg("a webm delivery remuxes to ogg without re-encoding", async () => {
     expect(done.format).toBe("ogg");
     const stored = Bun.file(path.join(root, "audio", `${id}.ogg`));
     expect(await stored.exists()).toBe(true);
+
     const probe = Bun.spawnSync([
       "ffprobe",
       "-v",
@@ -331,6 +374,7 @@ testFfmpeg("a webm delivery remuxes to ogg without re-encoding", async () => {
       "csv=p=0",
       path.join(root, "audio", `${id}.ogg`),
     ]);
+
     expect(probe.stdout.toString().trim()).toBe("ogg");
     const file = await rawRequest(app, "GET", `/sets/${id}/audio`);
     expect(file.headers.get("content-type")).toBe("audio/ogg");
@@ -346,13 +390,16 @@ test("a cobalt error lands the set in failed with no partial file", async () => 
       Response.json({ error: { code: "link.unsupported" }, status: "error" }),
     tunnel: defaultTunnel,
   });
+
   try {
     const id = await seedSet(app);
     await request(app, { method: "POST", url: `/sets/${id}/audio/download` });
     await waitForState(app, id, ["failed"]);
+
     const leftovers = await Array.fromAsync(
       new Bun.Glob("*").scan(path.join(root, "audio"))
     );
+
     expect(leftovers.length).toBe(0);
     const missing = await rawRequest(app, "GET", `/sets/${id}/audio`);
     expect(missing.status).toBe(404);
@@ -374,19 +421,24 @@ test("canceling mid-flight returns to none with no files", async () => {
         })
       ),
   });
+
   try {
     const id = await seedSet(app);
     await request(app, { method: "POST", url: `/sets/${id}/audio/download` });
     await waitForState(app, id, ["downloading"]);
+
     const canceled = await request(app, {
       method: "DELETE",
       url: `/sets/${id}/audio/download`,
     });
+
     expect(canceled.statusCode).toBe(200);
     expect(canceled.json().downloadState).toBe("none");
+
     const leftovers = await Array.fromAsync(
       new Bun.Glob("*").scan(path.join(root, "audio"))
     );
+
     expect(leftovers.length).toBe(0);
   } finally {
     await cleanup();
@@ -395,13 +447,16 @@ test("canceling mid-flight returns to none with no files", async () => {
 
 test("a download requested again after a cancel is still worked on", async () => {
   let attempts = 0;
+
   const { app, cleanup } = await setUp({
     cobalt: () => Response.json({ status: "tunnel", url: "http://cdn.test/a" }),
     tunnel: (_url, signal) => {
       attempts += 1;
+
       if (attempts > 1) {
         return new Response("gone", { status: 500 });
       }
+
       // One chunk, then the tunnel stays open until the cancel aborts it.
       const stream = new ReadableStream({
         start(controller) {
@@ -411,18 +466,22 @@ test("a download requested again after a cancel is still worked on", async () =>
           controller.enqueue(new Uint8Array(1024));
         },
       });
+
       return new Response(stream);
     },
   });
+
   try {
     const id = await seedSet(app);
     await request(app, { method: "POST", url: `/sets/${id}/audio/download` });
     await waitForState(app, id, ["downloading"]);
     await request(app, { method: "DELETE", url: `/sets/${id}/audio/download` });
+
     const again = await request(app, {
       method: "POST",
       url: `/sets/${id}/audio/download`,
     });
+
     expect(again.json().downloadState).toBe("queued");
     const settled = await waitForState(app, id, ["failed", "ready"]);
     expect(settled.state).toBe("failed");
@@ -457,6 +516,7 @@ test("a cancel after the file is stored leaves the Set at none with no file", as
     ].join("\n"),
     { mode: 0o755 }
   );
+
   const { app, cleanup, root } = await setUp(
     {
       cobalt: () =>
@@ -465,35 +525,43 @@ test("a cancel after the file is stored leaves the Set at none with no file", as
     },
     { ffmpegPath, ffprobePath }
   );
+
   const fileStored = () =>
     waitUntil(() => Bun.file(stored).exists(), {
       message: "the worker never stored the file",
     });
+
   try {
     const id = await seedSet(app);
     await request(app, { method: "POST", url: `/sets/${id}/audio/download` });
     await fileStored();
+
     const canceled = await request(app, {
       method: "DELETE",
       url: `/sets/${id}/audio/download`,
     });
+
     expect(canceled.json().downloadState).toBe("none");
     await writeFile(go, "");
+
     // The worker runs one download at a time, so a second Set that settles
     // proves the worker is done with the first.
     const other = await seedSet(
       app,
       "https://www.youtube.com/watch?v=bqzKEbpKQAA"
     );
+
     await request(app, {
       method: "POST",
       url: `/sets/${other}/audio/download`,
     });
     await waitForState(app, other, ["ready", "failed"]);
+
     const settled = await request(app, {
       method: "GET",
       url: `/sets/${id}/audio/state`,
     });
+
     expect(settled.json().state).toBe("none");
     expect(await Bun.file(path.join(root, "audio", `${id}.ogg`)).exists()).toBe(
       false
@@ -508,21 +576,26 @@ test("deleting a ready download is a conflict", async () => {
   if (!haveFfmpeg) {
     return;
   }
+
   const fixture = path.join(tmpdir(), `orbis-mp3-${crypto.randomUUID()}.mp3`);
   makeSineMp3(fixture);
   const bytes = new Uint8Array(await Bun.file(fixture).arrayBuffer());
+
   const { app, cleanup } = await setUp({
     cobalt: () => Response.json({ status: "tunnel", url: "http://cdn.test/a" }),
     tunnel: tunnelOk(bytes),
   });
+
   try {
     const id = await seedSet(app);
     await request(app, { method: "POST", url: `/sets/${id}/audio/download` });
     await waitForState(app, id, ["ready"]);
+
     const kept = await request(app, {
       method: "DELETE",
       url: `/sets/${id}/audio/download`,
     });
+
     expect(kept.statusCode).toBe(400);
   } finally {
     await cleanup();
@@ -534,11 +607,13 @@ test("a restart re-queues a download stuck mid-flight", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "orbis-audio-"));
   const databasePath = path.join(root, "library.sqlite");
   const boot = createApp({ databasePath });
+
   const saved = await request(boot, {
     method: "POST",
     payload: { tags: [], title: "Seeded set", url: youTubeUrl },
     url: "/sets",
   });
+
   await boot.dispose();
   const { Database } = await import("bun:sqlite");
   const database = new Database(databasePath);
@@ -548,15 +623,18 @@ test("a restart re-queues a download stuck mid-flight", async () => {
     .query("UPDATE sets SET download_state = 'downloading' WHERE id = ?")
     .run(savedId);
   database.close();
+
   const app = createApp({
     audio: { audioDir: path.join(root, "audio"), startWorker: false },
     databasePath,
   });
+
   try {
     const state = await request(app, {
       method: "GET",
       url: `/sets/${savedId}/audio/state`,
     });
+
     expect(state.json().state).toBe("queued");
   } finally {
     await app.dispose();
@@ -569,6 +647,7 @@ test("a restart releases a ready Set nobody keeps, left by a crash before its re
   const databasePath = path.join(root, "library.sqlite");
   const audioDir = path.join(root, "audio");
   const boot = createApp({ databasePath });
+
   const save = async (url: string) =>
     idIn(
       await request(boot, {
@@ -577,12 +656,15 @@ test("a restart releases a ready Set nobody keeps, left by a crash before its re
         url: "/sets",
       })
     );
+
   const kept = await save(youTubeUrl);
   const unkept = await save("https://www.youtube.com/watch?v=bqzKEbpKQAA");
+
   const removed = await request(boot, {
     method: "DELETE",
     url: `/sets/${unkept}`,
   });
+
   expect(removed.statusCode).toBe(200);
   await boot.dispose();
   // The process died after finishDownload and before the release: both rows
@@ -591,6 +673,7 @@ test("a restart releases a ready Set nobody keeps, left by a crash before its re
   const { Database } = await import("bun:sqlite");
   const database = new Database(databasePath);
   const finished = [kept, unkept];
+
   for (const id of finished) {
     database
       .query(
@@ -598,27 +681,33 @@ test("a restart releases a ready Set nobody keeps, left by a crash before its re
       )
       .run(id);
   }
+
   database.close();
   await Promise.all(
     finished.map((id) => writeFile(path.join(audioDir, `${id}.ogg`), "stored"))
   );
+
   const app = createApp({
     audio: { audioDir, startWorker: false },
     databasePath,
   });
+
   try {
     const keptState = await request(app, {
       method: "GET",
       url: `/sets/${kept}/audio/state`,
     });
+
     expect(keptState.json().state).toBe("ready");
     // Nobody keeps the other Set, so no route shows it; its row tells.
     const reopened = new Database(databasePath, { readonly: true });
+
     const row = reopened
       .query(
         "SELECT download_state, retained_audio_format FROM sets WHERE id = ?"
       )
       .get(unkept);
+
     reopened.close();
     expect(row).toEqual({
       download_state: "none",
@@ -638,14 +727,17 @@ test("device ingress without a token is rejected on every audio route", async ()
     cobalt: () => new Response("{}", { status: 500 }),
     tunnel: defaultTunnel,
   });
+
   try {
     const id = await seedSet(app);
+
     const routes = [
       ["POST", `/sets/${id}/audio/download`],
       ["GET", `/sets/${id}/audio/state`],
       ["GET", `/sets/${id}/audio`],
       ["DELETE", `/sets/${id}/audio/download`],
     ] as const;
+
     await runInOrder(routes, async ([method, url]) => {
       const response = await rawRequest(app, method, url, {}, "device", false);
       expect(response.status).toBe(403);
@@ -657,26 +749,33 @@ test("device ingress without a token is rejected on every audio route", async ()
 
 test("retrying a failed download queues it again", async () => {
   let attempts = 0;
+
   const { app, cleanup } = await setUp({
     cobalt: () => {
       attempts += 1;
+
       if (attempts === 1) {
         return Response.json({ error: "fetch.fail", status: "error" });
       }
+
       return Response.json({ status: "tunnel", url: "http://cdn.test/a" });
     },
     tunnel: tunnelOk(new Uint8Array([1, 2, 3, 4])),
   });
+
   try {
     const id = await seedSet(app);
     await request(app, { method: "POST", url: `/sets/${id}/audio/download` });
     await waitForState(app, id, ["failed"]);
+
     const retry = await request(app, {
       method: "POST",
       url: `/sets/${id}/audio/download`,
     });
+
     expect(retry.statusCode).toBe(202);
     expect(retry.json().downloadState).toBe("queued");
+
     if (haveFfmpeg) {
       // Without ffmpeg the fixture may fail again after remux; the queue step is the
       // contract under test here.
@@ -692,14 +791,17 @@ test("audio for a set that never downloaded is a 404", async () => {
     cobalt: () => new Response("{}", { status: 500 }),
     tunnel: defaultTunnel,
   });
+
   try {
     const id = await seedSet(app);
     const missing = await rawRequest(app, "GET", `/sets/${id}/audio`);
     expect(missing.status).toBe(404);
+
     const state = await request(app, {
       method: "GET",
       url: "/sets/nope/audio/state",
     });
+
     expect(state.statusCode).toBe(404);
   } finally {
     await cleanup();
@@ -725,6 +827,7 @@ test("only the Person who asked for a Download, or the Host, can cancel it", asy
       version: 2,
     })
   );
+
   // The worker stays off, so the Download sits in the queue for the whole test.
   const app = createApp({
     audio: {
@@ -735,7 +838,9 @@ test("only the Person who asked for a Download, or the Host, can cancel it", asy
     },
     databasePath: path.join(root, "library.sqlite"),
   });
+
   const shared = { tags: [], title: "Shared set", url: youTubeUrl };
+
   const as = (key: string | undefined, method: string, url: string) =>
     request(app, {
       headers: key === undefined ? {} : { authorization: `Bearer ${key}` },
@@ -743,6 +848,7 @@ test("only the Person who asked for a Download, or the Host, can cancel it", asy
       payload: method === "POST" && url === "/sets" ? shared : undefined,
       url,
     });
+
   try {
     const saved = await as("ann-key", "POST", "/sets");
     expect(saved.statusCode).toBe(201);
@@ -771,6 +877,7 @@ test("only the Person who asked for a Download, or the Host, can cancel it", asy
       "POST",
       `/sets/${id}/audio/download`
     );
+
     expect(askedAgain.statusCode).toBe(202);
     const host = await as(undefined, "DELETE", `/sets/${id}/audio/download`);
     expect(host.statusCode).toBe(200);

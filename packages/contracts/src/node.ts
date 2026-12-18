@@ -6,14 +6,17 @@ import { SetAnalysisSchema } from "./set-analysis.js";
 const SetId = Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9_-]+$/u)).pipe(
   Schema.brand("SetId")
 );
+
 const Identity = { requestId: Schema.String, setId: SetId };
 const Format = Schema.Literals(["mp3", "ogg", "m4a"]);
 const NonNegative = Schema.Number.check(Schema.isGreaterThanOrEqualTo(0));
+
 const Audio = {
   bytes: NonNegative,
   durationSeconds: NonNegative,
   format: Format,
 };
+
 export const SourceDetails = Schema.Struct({
   chapters: Schema.Array(
     Schema.Struct({ startSeconds: NonNegative, title: Schema.String })
@@ -29,6 +32,7 @@ export const SourceDetails = Schema.Struct({
   thumbnailUrl: Schema.NullOr(Schema.String),
   title: Schema.String,
 });
+
 export const NodeCommandSchema = Schema.Union([
   Schema.Struct({
     ...Identity,
@@ -44,7 +48,9 @@ export const NodeCommandSchema = Schema.Union([
   }),
   Schema.Struct({ ...Identity, kind: Schema.Literal("release") }),
 ]);
+
 export type NodeCommand = typeof NodeCommandSchema.Type;
+
 export const NodeMessageSchema = Schema.Union([
   Schema.Struct({
     ...Identity,
@@ -75,4 +81,5 @@ export const NodeMessageSchema = Schema.Union([
     setId: SetId,
   }),
 ]);
+
 export type NodeMessage = typeof NodeMessageSchema.Type;

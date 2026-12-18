@@ -28,9 +28,11 @@ const webPort = await freePort();
 const apiUrl = `http://127.0.0.1:${devicePort}`;
 const webUrl = `http://127.0.0.1:${webPort}`;
 const key = randomBytes(24).toString("base64url");
+
 // The fixture audio is 30 s. The Set plays to here, seeks ahead to there, and plays out.
 const seekFrom = 8;
 const seekTo = 15;
+
 // As the service's own slack (`HEAVY_ROTATION.slackSeconds`).
 const slackSeconds = 3;
 
@@ -42,16 +44,20 @@ const api = async (method, route, body) => {
     },
     method,
   };
+
   if (body !== undefined) {
     init.body = JSON.stringify(body);
   }
+
   const response = await fetch(`${apiUrl}${route}`, init);
   assert.ok(response.ok, `${method} ${route} answered ${response.status}`);
+
   return response.status === 204 ? null : await response.json();
 };
 
 const dataDirectory = await mkdtemp(path.join(tmpdir(), "orbis-listening-"));
 const databasePath = path.join(dataDirectory, "library.sqlite");
+
 await writeFile(
   path.join(dataDirectory, "devices.json"),
   JSON.stringify({
@@ -72,6 +78,7 @@ await writeFile(
     version: 2,
   })
 );
+
 const server = startApi({ dataDirectory, origin: webUrl, port: devicePort });
 const web = startPreview({ apiUrl, port: webPort });
 
@@ -94,6 +101,7 @@ const creditedSeconds = (setId) =>
 
 const steps = [];
 const step = (name, detail = {}) => steps.push({ name, ...detail });
+
 try {
   await Promise.all([
     waitFor(`${apiUrl}/health`, server),
@@ -104,10 +112,12 @@ try {
   const saved = await api("POST", "/sets", {
     url: "https://www.youtube.com/watch?v=lllllllllll",
   });
+
   await api("PATCH", `/sets/${saved.id}/title`, { title: "Long set" });
   await api("POST", `/sets/${saved.id}/audio/download`);
   await waitUntil(async () => {
     const state = await api("GET", `/sets/${saved.id}/audio/state`);
+
     return state.state === "ready";
   }, "the Download did not finish");
   step("a Set with kept audio is in the Library");
@@ -117,6 +127,7 @@ try {
     args: ["--autoplay-policy=no-user-gesture-required"],
     headless: true,
   });
+
   try {
     const page = await browser.newPage();
     const started = Date.now();
@@ -124,6 +135,7 @@ try {
     const writes = [];
     page.on("request", (request) => {
       const url = new URL(request.url());
+
       if (url.pathname === `/sets/${saved.id}/position`) {
         const { seconds } = request.postDataJSON();
         saves.push({ atMs: Date.now() - started, seconds });
@@ -132,12 +144,14 @@ try {
         writes.push("completion");
       }
     });
+
     const completed = page.waitForResponse(
       (response) =>
         new URL(response.url()).pathname === "/queue/completion" &&
         response.ok(),
       { timeout: 60_000 }
     );
+
     await signInWithKey(page, webUrl, key);
     await page.getByRole("heading", { name: "Library" }).waitFor();
 
@@ -147,16 +161,21 @@ try {
     // The element goes with the Set when it ends, so it keeps what it played on the page.
     await page.waitForFunction(() => {
       const audio = document.querySelector("audio");
+
       if (audio === null || audio.paused || audio.currentTime <= 0) {
         return false;
       }
+
       audio.addEventListener("ended", () => {
         let played = 0;
+
         for (let i = 0; i < audio.played.length; i += 1) {
           played += audio.played.end(i) - audio.played.start(i);
         }
+
         window.playedSeconds = played;
       });
+
       return true;
     });
     step("the Set plays from the start");
@@ -168,6 +187,7 @@ try {
     );
     await page.evaluate((to) => {
       const audio = document.querySelector("audio");
+
       if (audio !== null) {
         audio.currentTime = to;
       }
@@ -180,6 +200,7 @@ try {
     step("it plays out, and Orbis hears the completion");
 
     const credited = creditedSeconds(saved.id);
+
     const result = {
       credited,
       playedSeconds,
@@ -189,14 +210,17 @@ try {
       slackSeconds,
       writes,
     };
+
     await writeFile(
       path.join(artifacts, "listening.json"),
       `${JSON.stringify(result, null, 2)}\n`
     );
+
     // The save of the place left goes before the save of the new place.
     const before = saves.findIndex(
       (save) => save.seconds >= seekFrom - 1 && save.seconds < seekTo
     );
+
     const after = saves.findIndex((save) => save.seconds >= seekTo);
     assert.ok(
       before !== -1,
@@ -223,6 +247,7 @@ try {
   } finally {
     await browser.close();
   }
+
   await writeFile(
     path.join(artifacts, "result.json"),
     `${JSON.stringify({ apiUrl, steps, webUrl }, null, 2)}\n`

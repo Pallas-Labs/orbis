@@ -17,6 +17,7 @@ export const sharedSet = Effect.fn("Share.sharedSet")(function* readSharedSet(
   id: string
 ) {
   const db = yield* Database;
+
   const [row] = yield* db
     .select({
       artworkLargeUrl: sets.artworkLargeUrl,
@@ -31,12 +32,14 @@ export const sharedSet = Effect.fn("Share.sharedSet")(function* readSharedSet(
     .where(eq(sets.id, id))
     .limit(1)
     .pipe(asLibraryError("Could not read the Set."));
+
   if (!row) {
     return yield* new LibraryError({
       message: "Set not found.",
       statusCode: 404,
     });
   }
+
   const set: SharedSet = {
     artworkUrl: row.artworkLargeUrl ?? row.artworkUrl,
     creator: row.creator,
@@ -45,8 +48,10 @@ export const sharedSet = Effect.fn("Share.sharedSet")(function* readSharedSet(
     title: row.title,
     url: row.url,
   };
+
   /** Where the preview image reads Artwork from, sharpest first. */
   const artwork = [row.artworkLargeUrl, row.artworkUrl];
+
   /** A short digest of everything the preview image draws, so a new one gets a new address. */
   const version = hashToken(
     JSON.stringify([
@@ -57,5 +62,6 @@ export const sharedSet = Effect.fn("Share.sharedSet")(function* readSharedSet(
       ...artwork,
     ])
   ).slice(0, 16);
+
   return { artwork, set, version };
 });

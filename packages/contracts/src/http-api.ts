@@ -16,12 +16,14 @@ import { SetAnalysisSchema } from "./set-analysis.js";
 import type { SetCaller } from "./set-caller.js";
 
 export type { SetAnalysis } from "./set-analysis.js";
+
 export { SetAnalysisSchema, SetSectionSchema } from "./set-analysis.js";
 
 export type {
   PlaybackDiagnosticsPayload,
   PlaybackLoss,
 } from "./playback-diagnostics.js";
+
 export {
   decodePlaybackDiagnosticsBatch,
   PlaybackDiagnosticsBatch,
@@ -49,7 +51,9 @@ export class SetAccess extends HttpApiMiddleware.Service<
  * where a Set's belongs.
  */
 export const SetIdSchema = Schema.String.pipe(Schema.brand("SetId"));
+
 export type SetId = typeof SetIdSchema.Type;
+
 /** A Set's id in a request body, where the service caps its length. */
 const RequestSetId = Schema.String.check(Schema.isMaxLength(100)).pipe(
   Schema.brand("SetId")
@@ -87,6 +91,7 @@ export const SavedSetSchema = Schema.Struct({
   tracklistState: Schema.Literals(["pending", "ready", "none", "failed"]),
   url: Schema.String,
 });
+
 export const CueSchema = Schema.Struct({
   appleMusicId: Schema.NullOr(Schema.String),
   artist: Schema.String,
@@ -95,21 +100,25 @@ export const CueSchema = Schema.Struct({
   startSeconds: Schema.NullOr(Schema.Number),
   title: Schema.String,
 });
+
 export const TracklistSchema = Schema.Struct({
   cues: Schema.Array(CueSchema),
   state: SavedSetSchema.fields.tracklistState,
 });
+
 /** One Set as the caller sees it, with its tempo and loudness: `analysis` is null until the node has measured it. */
 export const SetPageSchema = Schema.Struct({
   ...SavedSetSchema.fields,
   analysis: Schema.NullOr(SetAnalysisSchema),
 });
+
 /** A song on a found album, starting where the lengths before it add up to, as its Cue will. */
 export const AppleMusicSongSchema = Schema.Struct({
   artist: Schema.String,
   startSeconds: CueSchema.fields.startSeconds,
   title: Schema.String,
 });
+
 /** An album an Apple Music search found, ready to save by its Source Link (ADR 0021). */
 export const AppleMusicAlbumSchema = Schema.Struct({
   artworkUrl: Schema.NullOr(Schema.String),
@@ -128,6 +137,7 @@ export const AppleMusicAlbumSchema = Schema.Struct({
   title: Schema.String,
   url: Schema.String,
 });
+
 /** A mix series, DJ, or label among the found DJ mixes. */
 export const AppleMusicGroupSchema = Schema.Struct({
   albumCount: Schema.Number,
@@ -135,7 +145,9 @@ export const AppleMusicGroupSchema = Schema.Struct({
   artworkUrl: Schema.NullOr(Schema.String),
   name: Schema.String,
 });
+
 export const AppleMusicGroupKind = Schema.Literals(["series", "dj", "label"]);
+
 /**
  * DJ mixes first, then other albums, each in Apple's order. A search narrowed to one group answers
  * only that group's DJ mixes, newest first. `groups` and `top` always describe the whole search:
@@ -153,6 +165,7 @@ export const AppleMusicSearchSchema = Schema.Struct({
     Schema.Struct({ kind: AppleMusicGroupKind, name: Schema.String })
   ),
 });
+
 /**
  * What anyone holding an Orbis Link sees: the Set's shared facts only (ADR 0023).
  * `title` is the provider title, `artworkUrl` the largest Artwork, `url` the Source Link.
@@ -165,9 +178,11 @@ export const SharedSetSchema = Schema.Struct({
   title: Schema.String,
   url: Schema.String,
 });
+
 export const LibraryResponseSchema = Schema.Struct({
   sets: Schema.Array(SavedSetSchema).pipe(Schema.mutable),
 });
+
 export const HealthResponseSchema = Schema.Struct({
   /** The git commit the server was built from, or `unknown`. */
   commit: Schema.NonEmptyString,
@@ -175,6 +190,7 @@ export const HealthResponseSchema = Schema.Struct({
   /** The server package's version. */
   version: Schema.NonEmptyString,
 });
+
 export const LibraryFiltersSchema = Schema.Struct({
   creatorId: Schema.optionalKey(Schema.String),
   playlistId: Schema.optionalKey(Schema.String),
@@ -186,6 +202,7 @@ export const LibraryFiltersSchema = Schema.Struct({
 });
 
 const SetIdParams = { id: SetIdSchema };
+
 /** The id of a Playlist, Collection, Person, key or device in a path. */
 const IdParams = { id: Schema.String };
 const BadRequest = ErrorBody.pipe(HttpApiSchema.status(400));
@@ -197,16 +214,21 @@ const InternalError = ErrorBody.pipe(HttpApiSchema.status(500));
 const TooManyRequests = ErrorBody.pipe(HttpApiSchema.status(429));
 const ServiceUnavailable = ErrorBody.pipe(HttpApiSchema.status(503));
 const SearchValue = Schema.Union([Schema.String, Schema.Array(Schema.String)]);
+
 const Tags = Schema.Array(Schema.String.check(Schema.isMaxLength(40))).check(
   Schema.isMaxLength(20)
 );
+
 const Title = Schema.String.check(Schema.isMaxLength(200));
+
 export const SaveSetPayload = Schema.Struct({
   tags: Schema.optionalKey(Tags),
   title: Schema.optionalKey(Title),
   url: Schema.String.check(Schema.isMaxLength(2048)),
 });
+
 export const UpdateTitlePayload = Schema.Struct({ title: Title });
+
 export const AudioStateSchema = Schema.Struct({
   bytesReceived: Schema.Number,
   bytesTotal: Schema.NullOr(Schema.Number),
@@ -230,45 +252,57 @@ export const PlaylistSchema = Schema.Struct({
   name: Schema.String,
   setCount: Schema.Number,
 });
+
 export const FriendPlaylistSchema = Schema.Struct({
   ...PlaylistSchema.fields,
   sets: Schema.Array(SavedSetSchema),
 });
+
 export const ListenSchema = Schema.Struct({
   finishedAt: Schema.NullOr(Schema.String),
   set: SavedSetSchema,
   startedAt: Schema.String,
 });
+
 /** The most Listens one answer of `GET /people/:id/listens` holds, and its default. */
 export const MAX_FRIEND_LISTENS = 200;
+
 /** A page of a friend's Listen History; `nextCursor` reads the older page, and is `null` at the end. */
 export const FriendListensSchema = Schema.Struct({
   listens: Schema.Array(ListenSchema),
   nextCursor: Schema.NullOr(Schema.String),
 });
+
 const ListensCursor = Schema.String.check(Schema.isMaxLength(200));
+
 const ListensLimit = Schema.NumberFromString.check(
   Schema.isInt(),
   Schema.isBetween({ maximum: MAX_FRIEND_LISTENS, minimum: 1 })
 );
+
 const PlaylistName = Schema.String.check(Schema.isMaxLength(100));
 const MembershipId = Schema.String.check(Schema.isMaxLength(100));
 export const PlaylistNamePayload = Schema.Struct({ name: PlaylistName });
+
 export const PlaylistMembersPayload = Schema.Struct({
   setIds: Schema.Array(RequestSetId).check(
     Schema.isMaxLength(MAX_SETS_PER_PLAYLIST)
   ),
 });
+
 export const CollaborationPayload = Schema.Struct({
   collaborative: Schema.Boolean,
 });
+
 export const PlaylistEditorsPayload = Schema.Struct({
   editorIds: Schema.Array(MembershipId),
 });
+
 export const CollaborationSchema = Schema.Struct({
   collaborative: Schema.Boolean,
   editorIds: Schema.Array(Schema.String),
 });
+
 export const SetPlaylistsPayload = Schema.Struct({
   playlistIds: Schema.Array(MembershipId).check(
     Schema.isMaxLength(MAX_PLAYLISTS_PER_SET)
@@ -279,13 +313,16 @@ export const ListeningQueueSchema = Schema.Struct({
   activeSetId: Schema.NullOr(SetIdSchema),
   entries: Schema.Array(SavedSetSchema).pipe(Schema.mutable),
 });
+
 const QueueResponse = Schema.Struct({ queue: ListeningQueueSchema });
 const RequestId = Schema.String.check(Schema.isMaxLength(100));
 export const QueueSetPayload = Schema.Struct({ setId: RequestSetId });
+
 export const QueueEntryPayload = Schema.Struct({
   placement: Schema.Literals(["next", "end"]),
   setId: RequestSetId,
 });
+
 /**
  * `shuffled` puts the playable members in a random order; without it they keep Playlist order.
  */
@@ -293,16 +330,19 @@ export const QueuePlaylistPayload = Schema.Struct({
   order: Schema.optionalKey(Schema.Literals(["playlist", "shuffled"])),
   playlistId: RequestId,
 });
+
 /** The ranges Heavy Rotation covers: the last 30 days, 3 months, or year, today included. */
 export const ListeningRangeSchema = Schema.Literals([
   "month",
   "quarter",
   "year",
 ]);
+
 export const QueueHeavyRotationPayload = Schema.Struct({
   order: Schema.optionalKey(Schema.Literals(["ranked", "shuffled"])),
   range: ListeningRangeSchema,
 });
+
 /**
  * A Collection: a saved filter over one Person's Listening Time, ranked as Heavy Rotation is.
  * A null filter admits every Set. `creator` is the name the creator filter was saved with.
@@ -319,6 +359,7 @@ export const CollectionSchema = Schema.Struct({
   tag: Schema.NullOr(Schema.String),
   updatedAt: Schema.String,
 });
+
 export const CollectionPayload = Schema.Struct({
   creatorId: Schema.NullOr(Schema.String.check(Schema.isMaxLength(200))),
   minimumMinutes: Schema.Int.check(
@@ -330,10 +371,12 @@ export const CollectionPayload = Schema.Struct({
   source: Schema.NullOr(SavedSetSchema.fields.source),
   tag: Schema.NullOr(Schema.String.check(Schema.isMaxLength(100))),
 });
+
 export const QueueCollectionPayload = Schema.Struct({
   collectionId: RequestId,
   order: Schema.optionalKey(Schema.Literals(["ranked", "shuffled"])),
 });
+
 export const PositionPayload = Schema.Struct({
   seconds: Schema.Number.check(
     Schema.isGreaterThanOrEqualTo(0),
@@ -345,20 +388,26 @@ export const PositionPayload = Schema.Struct({
    */
   timeZone: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(64))),
 });
+
 export const TagsPayload = Schema.Struct({ tags: Tags });
+
 export const PresenceSchema = Schema.Struct({
   personId: Schema.String,
   set: SavedSetSchema,
   username: Schema.String,
 });
+
 export const ChangeTopicSchema = Schema.Literals([
   "library",
   "playlist",
   "listen-history",
   "set",
 ]);
+
 export type ChangeTopic = typeof ChangeTopicSchema.Type;
+
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+
 /**
  * Where a playlist import stands. `processed` counts the playlist's entries read so far, out of
  * `total` when YouTube reported it. When it is done, `unavailable` counts tracks YouTube no longer
@@ -381,12 +430,14 @@ export const PlaylistImportStateSchema = Schema.Union([
   }),
   Schema.Struct({ kind: Schema.Literal("failed"), message: Schema.String }),
 ]);
+
 /** A YouTube or YouTube Music playlist being read into a new Playlist in the background. */
 export const PlaylistImportSchema = Schema.Struct({
   id: Schema.String,
   playlist: PlaylistSchema,
   state: PlaylistImportStateSchema,
 });
+
 export const QueueEventSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("queue"), queue: ListeningQueueSchema }),
   Schema.Struct({
@@ -408,16 +459,20 @@ const PresenceId = Schema.String.check(
   Schema.isMaxLength(100),
   Schema.isPattern(/^[A-Za-z0-9._:-]+$/u)
 );
+
 const Counter = Schema.Int.check(
   Schema.isGreaterThanOrEqualTo(0),
   Schema.isLessThanOrEqualTo(Number.MAX_SAFE_INTEGER)
 );
+
 const ActionFields = {
   actionId: PresenceId,
   actionNumber: Counter,
   sessionId: PresenceId,
 };
+
 const OwnedActionFields = { ...ActionFields, ownerGeneration: Counter };
+
 export const PresenceActionPayload = Schema.Union([
   Schema.Struct({
     ...ActionFields,
@@ -428,12 +483,14 @@ export const PresenceActionPayload = Schema.Union([
   Schema.Struct({ ...OwnedActionFields, kind: Schema.Literal("stop") }),
   Schema.Struct({ ...OwnedActionFields, kind: Schema.Literal("renew") }),
 ]);
+
 const SessionFields = {
   actionNumber: Counter,
   ownerGeneration: Counter,
   sessionId: Schema.String,
   setId: SetIdSchema,
 };
+
 export const PresenceSessionSchema = Schema.Union([
   Schema.Struct({
     ...SessionFields,
@@ -445,10 +502,12 @@ export const PresenceSessionSchema = Schema.Union([
     state: Schema.Literals(["paused", "stopped", "superseded"]),
   }),
 ]);
+
 export const PresenceActionResultSchema = Schema.Struct({
   outcome: Schema.Literals(["accepted", "duplicate"]),
   session: PresenceSessionSchema,
 });
+
 /** A refused action that changed nothing. `stale` covers a wrong generation or an old action number. */
 export const PresenceConflictSchema = Schema.Struct({
   message: Schema.String,
@@ -468,28 +527,34 @@ export const MeSchema = Schema.Struct({
   social: Schema.Boolean,
   username: Schema.String,
 });
+
 export const UpdateMePayload = Schema.Struct({
   autoDownload: Schema.optionalKey(Schema.Boolean),
   social: Schema.optionalKey(Schema.Boolean),
   username: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(40))),
 });
+
 export const SocialFiltersPayload = Schema.Struct({
   appear: Schema.optionalKey(Schema.Boolean),
   see: Schema.optionalKey(Schema.Boolean),
 });
+
 const SocialFilters = Schema.Struct({
   appear: Schema.Boolean,
   see: Schema.Boolean,
 });
+
 const VisiblePerson = Schema.Struct({
   id: Schema.String,
   username: Schema.String,
 });
+
 /** A Collaborative Playlist the caller may edit, with the Person who created it. */
 export const SharedPlaylistSchema = Schema.Struct({
   ...PlaylistSchema.fields,
   creator: VisiblePerson,
 });
+
 /**
  * One Playlist as its creator or an editor sees it (ADR 0010). `role` says which
  * controls apply: only the creator renames, deletes, or manages editors.
@@ -499,6 +564,7 @@ export const PlaylistDetailSchema = Schema.Struct({
   role: Schema.Literals(["creator", "editor"]),
   sets: Schema.Array(SavedSetSchema),
 });
+
 /**
  * A Person the caller would see if their own See filter allowed it, with the
  * caller's See and Appear filters for them (ADR 0009).
@@ -519,19 +585,24 @@ export const SaveSetResultSchema = Schema.Struct({
     "unavailable",
   ]),
 });
+
 export const ImportPlaylistPayload = Schema.Struct({
   url: Schema.String.check(Schema.isMaxLength(2048)),
 });
+
 export const AdminPersonPayload = Schema.Struct({
   username: Schema.String.check(Schema.isMaxLength(40)),
 });
+
 export const AdminKeyPayload = Schema.Struct({
   label: Schema.String.check(Schema.isMaxLength(100)),
 });
+
 const AdminPerson = Schema.Struct({
   id: Schema.String,
   username: Schema.String,
 });
+
 const AdminKey = Schema.Struct({
   addedAt: Schema.String,
   id: Schema.String,
@@ -548,32 +619,39 @@ export const DeviceSchema = Schema.Struct({
   label: Schema.String,
   lastUsedAt: Schema.NullOr(Schema.String),
 });
+
 /** A Sign-in Code (ADR 0020): shown on a signed-in device, typed on a new one. */
 export const SignInCodeSchema = Schema.Struct({
   code: Schema.String,
   expiresAt: Schema.String,
 });
+
 export const RedeemSignInCodePayload = Schema.Struct({
   code: Schema.String.check(Schema.isMaxLength(20)),
   label: Schema.String.check(Schema.isMaxLength(100)),
 });
+
 /** Joining the Group with the Group Passcode (ADR 0020). */
 export const JoinPayload = Schema.Struct({
   label: Schema.String.check(Schema.isMaxLength(100)),
   passcode: Schema.String.check(Schema.isMaxLength(100)),
   username: Schema.String.check(Schema.isMaxLength(40)),
 });
+
 /** The new device's key, returned once, and the Person it signs in as. */
 export const SignedInSchema = Schema.Struct({
   key: Schema.String,
   person: VisiblePerson,
 });
+
 const ApprovalPlatform = Schema.Literals(["tvOS", "iOS", "macOS", "web"]);
+
 /** A signed-out device asks a signed-in Person to approve it. */
 export const StartApprovalRequestPayload = Schema.Struct({
   label: Schema.String.check(Schema.isMaxLength(100)),
   platform: ApprovalPlatform,
 });
+
 /**
  * The Approval Code the device shows, and the secret only the device holds.
  * The secret collects the key once the request is approved.
@@ -583,9 +661,11 @@ export const StartedApprovalRequestSchema = Schema.Struct({
   expiresAt: Schema.String,
   secret: Schema.String,
 });
+
 export const WaitApprovalRequestPayload = Schema.Struct({
   secret: Schema.String.check(Schema.isMaxLength(100)),
 });
+
 /** `approved` comes once: the request is gone after it answers. */
 export const ApprovalWaitSchema = Schema.Union([
   Schema.Struct({ status: Schema.Literal("pending") }),
@@ -594,10 +674,12 @@ export const ApprovalWaitSchema = Schema.Union([
     ...SignedInSchema.fields,
   }),
 ]);
+
 /** The server ignores every character but the digits, so `482 719` finds `482719`. */
 export const ApprovalCodePayload = Schema.Struct({
   code: Schema.String.check(Schema.isMaxLength(20)),
 });
+
 /** A pending Approval Request as the approving Person sees it. */
 export const ApprovalRequestSchema = Schema.Struct({
   code: Schema.String,
@@ -605,6 +687,7 @@ export const ApprovalRequestSchema = Schema.Struct({
   platform: ApprovalPlatform,
   requestedAt: Schema.String,
 });
+
 /** `null` while joining is closed. */
 export const GroupPasscodeSchema = Schema.Struct({
   passcode: Schema.NullOr(Schema.String),
@@ -706,6 +789,7 @@ export const SetsApi = HttpApi.make("orbis").add(
 );
 
 const AppleMusicWords = Schema.String.check(Schema.isMaxLength(200));
+
 const AppleMusicApi = SetsApi.add(
   HttpApiGroup.make("appleMusic")
     .add(

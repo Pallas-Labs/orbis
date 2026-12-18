@@ -28,12 +28,14 @@ const LoadedPageSchema = Schema.Struct({
   title: Schema.String,
   url: Schema.String,
 });
+
 export type LoadedPage = typeof LoadedPageSchema.Type;
 
 /** `agent-browser --json` prints one reply object per command. */
 const Done = Schema.fromJsonString(
   Schema.Struct({ success: Schema.Literal(true) })
 );
+
 const Evaluated = Schema.fromJsonString(
   Schema.Struct({
     data: Schema.Struct({ result: Schema.fromJsonString(LoadedPageSchema) }),
@@ -104,6 +106,7 @@ export const makeBrowser = Effect.fn("Browser.make")(function* makeBrowser(
   options: BrowserOptions
 ) {
   const { egress, session } = options;
+
   const base = [
     "--json",
     "--session",
@@ -111,10 +114,12 @@ export const makeBrowser = Effect.fn("Browser.make")(function* makeBrowser(
     ...(egress.kind === "cdp" ? [] : ["--profile", egress.profile]),
     ...(options.headed === true ? ["--headed"] : []),
   ];
+
   const env =
     egress.kind === "cdp"
       ? { ...process.env, AGENT_BROWSER_CDP: egress.connectUrl }
       : process.env;
+
   const argv = (args: readonly string[]) =>
     egress.kind === "ssh"
       ? [
@@ -144,11 +149,13 @@ export const makeBrowser = Effect.fn("Browser.make")(function* makeBrowser(
           stdin: stdin === undefined ? "ignore" : new Blob([stdin]),
           stdout: "pipe",
         });
+
         const [out, err] = await Promise.all([
           new Response(proc.stdout).text(),
           new Response(proc.stderr).text(),
           proc.exited,
         ]);
+
         return { err, out: out.trim().split("\n").at(-1) ?? "" };
       },
     }).pipe(
@@ -202,6 +209,7 @@ export const makeBrowser = Effect.fn("Browser.make")(function* makeBrowser(
       yield* run("open", ["open", url], Done);
       yield* wait(2500);
     }
+
     if (kind === "soundcloud") {
       // Comments load as the page scrolls.
       yield* Effect.forEach(
@@ -213,12 +221,14 @@ export const makeBrowser = Effect.fn("Browser.make")(function* makeBrowser(
         { concurrency: 1, discard: true }
       );
     }
+
     const evaluated = yield* run(
       "read",
       ["eval", "--stdin"],
       Evaluated,
       pageScript
     );
+
     return evaluated.data.result;
   });
 

@@ -56,29 +56,37 @@ const CreatePlaylistForm = ({
   const navigate = useNavigate();
   const [problem, setProblem] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+
   const create = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     const name = formField(new FormData(event.currentTarget), "name");
+
     if (name === "") {
       setProblem("Enter a Playlist name.");
+
       return;
     }
+
     setPending(true);
     const created = await createPlaylist(credentials, name);
     setPending(false);
+
     if (!created.ok) {
       setProblem(
         created.failure === "conflict"
           ? "You already have a Playlist with this name."
           : FAILURE_MESSAGES[created.failure]
       );
+
       return;
     }
+
     await navigate({
       params: { id: created.value.id },
       to: "/playlists/$id",
     });
   };
+
   return (
     <form {...stylex.props(layout.stack2)} onSubmit={detach(create)}>
       <Label htmlFor="playlist-name">Playlist name</Label>
@@ -187,6 +195,7 @@ export const Route = createFileRoute("/_app/playlists/")({
   component: () => {
     const { session } = Route.useRouteContext();
     const { owned, shared } = Route.useLoaderData();
+
     return <Playlists credentials={session} owned={owned} shared={shared} />;
   },
   errorComponent: RouteProblem,
@@ -195,12 +204,15 @@ export const Route = createFileRoute("/_app/playlists/")({
       listPlaylists(context.session),
       listSharedPlaylists(context.session),
     ]);
+
     if (!owned.ok) {
       throw new Error(FAILURE_MESSAGES[owned.failure]);
     }
+
     if (!shared.ok) {
       throw new Error(FAILURE_MESSAGES[shared.failure]);
     }
+
     return {
       owned: owned.value.playlists,
       shared: shared.value.playlists,

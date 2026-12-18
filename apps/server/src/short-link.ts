@@ -41,11 +41,14 @@ export const expandShortLink = Effect.fn("ShortLink.expand")(
     if (!isShortLink(value.trim())) {
       return value;
     }
+
     const response = yield* Effect.tryPromise({
       catch: unresolved,
       try: async (signal) => await request(value.trim(), signal),
     });
+
     const location = response.headers.get("location");
+
     if (
       response.status < 300 ||
       response.status >= 400 ||
@@ -54,6 +57,7 @@ export const expandShortLink = Effect.fn("ShortLink.expand")(
     ) {
       return yield* Effect.fail(unresolved());
     }
+
     return yield* Effect.try({
       catch: unresolved,
       try: () => new URL(location, value.trim()).toString(),

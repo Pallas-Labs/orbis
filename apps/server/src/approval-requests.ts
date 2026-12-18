@@ -46,32 +46,41 @@ export const makeApprovalRequests = (
   lifetimeMs = 2 * 60 * 1000
 ) => {
   const requests = new Map<string, ApprovalRequest>();
+
   const live = () => {
     const time = now();
+
     for (const [code, request] of requests) {
       if (request.expiresAt <= time) {
         requests.delete(code);
       }
     }
+
     return [...requests.values()];
   };
+
   const pending = (code: string) =>
     live().find(
       (request) =>
         request.approvedBy === null &&
         request.code === code.replaceAll(/\D/gu, "")
     );
+
   const bySecret = (secret: string) =>
     live().find((request) => matchesTokenHash(request.secretDigest, secret));
+
   return {
     /** Approves a live pending request once; null for any other code. */
     approve: (code: string, personId: string) => {
       const request = pending(code);
+
       if (!request) {
         return null;
       }
+
       request.approvedBy = personId;
       Deferred.doneUnsafe(request.approved, Effect.void);
+
       return view(request);
     },
     /**
@@ -80,13 +89,17 @@ export const makeApprovalRequests = (
      */
     collect: (secret: string) => {
       const request = bySecret(secret);
+
       if (!request) {
         return null;
       }
+
       if (request.approvedBy === null) {
         return { status: "pending" as const };
       }
+
       requests.delete(request.code);
+
       return {
         label: request.label,
         personId: request.approvedBy,
@@ -96,6 +109,7 @@ export const makeApprovalRequests = (
     /** A live pending request; null for any other code. */
     find: (code: string) => {
       const request = pending(code);
+
       return request ? view(request) : null;
     },
     /** Throws a 400 for a bad label and a 429 over a live limit. */
@@ -106,6 +120,7 @@ export const makeApprovalRequests = (
       const label = validLabel(input.label);
       const client = clientBucket(address);
       const current = live();
+
       if (
         current.length >= GROUP_LIVE_LIMIT ||
         current.filter((request) => request.client === client).length >=
@@ -116,10 +131,13 @@ export const makeApprovalRequests = (
           "Too many devices are waiting to sign in. Try again in two minutes."
         );
       }
+
       let code = newCode();
+
       while (requests.has(code)) {
         code = newCode();
       }
+
       const secret = Buffer.from(randomBytes(32)).toString("base64url");
       const requestedAt = now();
       const expiresAt = requestedAt + lifetimeMs;
@@ -134,6 +152,7 @@ export const makeApprovalRequests = (
         requestedAt,
         secretDigest: hashToken(secret),
       });
+
       return {
         code,
         expiresAt: isoOf(expiresAt),
@@ -143,6 +162,7 @@ export const makeApprovalRequests = (
     /** What a wait holds open on; null for an unknown or expired secret. */
     watch: (secret: string) => {
       const request = bySecret(secret);
+
       return request
         ? {
             approved: request.approved,

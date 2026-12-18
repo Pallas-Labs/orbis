@@ -32,6 +32,7 @@ export class Group extends DurableObject<Environment> {
     if (this.core === undefined) {
       throw new Error("The Group has not started.");
     }
+
     return this.core;
   }
 

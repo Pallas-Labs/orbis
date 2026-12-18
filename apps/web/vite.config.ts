@@ -19,23 +19,31 @@ const stylexRenamedCss = (): Plugin => ({
     const chunks = Object.values(bundle).filter(
       (file) => file.type === "chunk"
     );
+
     const code = chunks.map((chunk) => chunk.code).join("\n");
+
     for (const chunk of chunks) {
       const assets = chunk.viteMetadata?.importedAssets;
+
       if (assets === undefined) {
         continue;
       }
+
       for (const name of assets) {
         if (!name.endsWith(".css") || code.includes(name)) {
           continue;
         }
+
         const prefix = RegExp.escape(name.slice(0, -"XXXXXXXX.css".length));
+
         const renamed = new RegExp(`${prefix}[\\w-]{8}\\.css`, "u").exec(
           code
         )?.[0];
+
         if (renamed === undefined) {
           continue;
         }
+
         assets.delete(name);
         assets.add(renamed);
       }

@@ -41,12 +41,14 @@ export const nodeKeyId = (
     mode: "device",
     store: readTrustRegistry(trustPath).store,
   });
+
   if (decision.kind === "rejected") {
     return Response.json(
       { message: decision.message },
       { status: decision.statusCode }
     );
   }
+
   return decision.keyId ?? new Response("Node key required", { status: 403 });
 };
 
@@ -68,9 +70,11 @@ const AttachmentSchema = Schema.Struct({
   ),
   ready: Schema.Boolean,
 });
+
 const decodeAttachment = Schema.decodeUnknownSync(AttachmentSchema);
 
 type Attachment = typeof AttachmentSchema.Type;
+
 type Details = typeof SourceDetails.Type;
 
 const ACCEPTED_AT_KEY = "orbis:node-accepted-at";
@@ -118,10 +122,13 @@ export class GroupAudioNode {
 
   private async serial<T>(operation: () => Promise<T>): Promise<T> {
     const previous = this.tail;
+
     const next = (async () => {
       await previous;
+
       return await operation();
     })();
+
     this.tail = (async () => {
       try {
         await next;
@@ -129,6 +136,7 @@ export class GroupAudioNode {
         // The caller receives the error; later messages still run.
       }
     })();
+
     return await next;
   }
 
@@ -140,15 +148,19 @@ export class GroupAudioNode {
     const socket = this.ctx
       .getWebSockets("node")
       .find((candidate) => candidate.readyState === WebSocket.OPEN);
+
     if (!socket || socket.readyState !== WebSocket.OPEN) {
       return;
     }
+
     const attached = GroupAudioNode.attachment(socket);
     const { store } = readTrustRegistry(this.trustPath);
+
     const key = store.keys.find(
       (candidate) =>
         candidate.id === attached.keyId && candidate.scope === "node"
     );
+
     if (
       !key ||
       !store.people.some(
@@ -156,20 +168,26 @@ export class GroupAudioNode {
       )
     ) {
       socket.close(1008, "Node key revoked");
+
       return;
     }
+
     return socket;
   }
 
   accept(request: Request): Response {
     const keyId = nodeKeyId(request, this.trustPath);
+
     if (keyId instanceof Response) {
       return keyId;
     }
+
     if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
       return new Response("WebSocket required", { status: 426 });
     }
+
     const previous = this.ctx.getWebSockets("node");
+
     for (const replaced of previous) {
       // The node reconnects only after it loses its link. A link still open
       // here was lost before its close reached the Group, which can take minutes.
@@ -187,12 +205,15 @@ export class GroupAudioNode {
           this.logging
         );
       }
+
       replaced.close(1000, "Node replaced");
     }
+
     const acceptedAt = Math.max(
       wallClockMillis(),
       (this.ctx.storage.kv.get<number>(ACCEPTED_AT_KEY) ?? 0) + 1
     );
+
     this.ctx.storage.kv.put(ACCEPTED_AT_KEY, acceptedAt);
     const pair = new WebSocketPair();
     const { 0: client, 1: server } = pair;
@@ -210,15 +231,19 @@ export class GroupAudioNode {
       { event: "group-node-accepted", replaced: previous.length },
       this.logging
     );
+
     return new Response(null, { status: 101, webSocket: client });
   }
 
   progressFor(id: string) {
     const socket = this.socket();
+
     if (!socket) {
       return null;
     }
+
     const attached = GroupAudioNode.attachment(socket);
+
     return attached.active?.setId === id ? attached.progress : null;
   }
 
@@ -242,9 +267,11 @@ export class GroupAudioNode {
         "SELECT COUNT(*) AS queued, MIN(download_jobs.queued_at) AS oldest FROM download_jobs JOIN sets ON sets.id = download_jobs.set_id WHERE sets.download_state = 'queued'"
       )
       .toArray();
+
     if (waiting === undefined || waiting.queued === 0) {
       return;
     }
+
     logEvent(
       "warn",
       {
@@ -262,25 +289,34 @@ export class GroupAudioNode {
 
   private async schedule() {
     const socket = this.socket();
+
     if (!socket) {
       this.warnIfWaiting("missing");
+
       return;
     }
+
     const attached = GroupAudioNode.attachment(socket);
+
     if (!attached.ready) {
       this.warnIfWaiting("connecting");
+
       return;
     }
+
     if (attached.active) {
       return;
     }
+
     const next = await this.runtime.runPromise(
       Library.pipe(Effect.flatMap((library) => library.claimDownload))
     );
+
     // An Apple Music Set is never queued (ADR 0021), so this only narrows the source.
     if (!next || next.source === "apple-music") {
       return;
     }
+
     const requestId = crypto.randomUUID();
     socket.serializeAttachment({
       ...GroupAudioNode.attachment(socket),
@@ -309,10 +345,13 @@ export class GroupAudioNode {
   cancel = async (id: string) => {
     await this.serial(async () => {
       const socket = this.socket();
+
       if (!socket) {
         return;
       }
+
       const attached = GroupAudioNode.attachment(socket);
+
       if (attached.active?.setId === id) {
         GroupAudioNode.send(socket, {
           kind: "cancel",
@@ -325,21 +364,25 @@ export class GroupAudioNode {
           progress: null,
         } satisfies Attachment);
       }
+
       await this.schedule();
     });
   };
 
   release(id: string) {
     const socket = this.socket();
+
     if (!socket) {
       return;
     }
+
     const attached = GroupAudioNode.attachment(socket);
     GroupAudioNode.send(socket, {
       kind: "release",
       requestId: crypto.randomUUID(),
       setId: SetIdSchema.make(id),
     });
+
     if (attached.active?.setId === id) {
       socket.serializeAttachment({
         ...GroupAudioNode.attachment(socket),
@@ -347,6 +390,7 @@ export class GroupAudioNode {
         progress: null,
       } satisfies Attachment);
     }
+
     this.ctx.waitUntil(this.wake());
   }
 
@@ -364,32 +408,42 @@ export class GroupAudioNode {
         // The reply arrives through a later WebSocket event.
         const { promise, reject, resolve } = Promise.withResolvers<Details>();
         const socket = this.socket();
+
         const [set] = this.ctx.storage.sql
           .exec<{ id: SetId }>("SELECT id FROM sets WHERE url = ? LIMIT 1", url)
           .toArray();
+
         if (!socket || !GroupAudioNode.attachment(socket).ready || !set) {
           reject(new Error("Audio node is unavailable."));
+
           return await promise;
         }
+
         if (GroupAudioNode.attachment(socket).detailRequests.length >= 8) {
           reject(new Error("Audio node details are busy."));
+
           return await promise;
         }
+
         const requestId = crypto.randomUUID();
+
         const command = {
           kind: "read-details",
           requestId,
           setId: set.id,
           url,
         } as const;
+
         const cleanup = () => {
           this.details.delete(requestId);
+
           // A reconnect moves the request to the newer socket.
           for (const carrier of this.ctx.getWebSockets("node")) {
             const current =
               carrier.readyState === WebSocket.OPEN
                 ? GroupAudioNode.attachment(carrier)
                 : undefined;
+
             if (
               current?.detailRequests.some(
                 (request) => request.requestId === requestId
@@ -404,6 +458,7 @@ export class GroupAudioNode {
             }
           }
         };
+
         signal.addEventListener(
           "abort",
           () => {
@@ -432,6 +487,7 @@ export class GroupAudioNode {
           },
         });
         GroupAudioNode.send(socket, command);
+
         return await promise;
       },
     }).pipe(
@@ -460,6 +516,7 @@ export class GroupAudioNode {
           request.requestId === message.requestId &&
           request.setId === message.setId
       );
+
       if (requested) {
         socket.serializeAttachment({
           ...GroupAudioNode.attachment(socket),
@@ -468,6 +525,7 @@ export class GroupAudioNode {
           ),
         } satisfies Attachment);
         const pending = this.details.get(message.requestId);
+
         if (message.kind === "details") {
           await this.runtime.runPromise(
             Library.pipe(
@@ -487,9 +545,11 @@ export class GroupAudioNode {
           );
           pending?.reject(new Error(message.reason));
         }
+
         return true;
       }
     }
+
     return false;
   }
 
@@ -502,6 +562,7 @@ export class GroupAudioNode {
     socket.close([1005, 1006, 1015].includes(code) ? 1011 : code);
     const { acceptedAt } = GroupAudioNode.attachment(socket);
     const ageMs = wallClockMillis() - acceptedAt;
+
     // A replaced socket's close can arrive many minutes after its replacement,
     // which `accept` already counted as lost if it was still open.
     if (acceptedAt !== this.ctx.storage.kv.get<number>(ACCEPTED_AT_KEY)) {
@@ -510,8 +571,10 @@ export class GroupAudioNode {
         { ageMs, code, event: "group-node-replaced-closed", reason },
         this.logging
       );
+
       return;
     }
+
     logEvent(
       code === 1000 ? "info" : "warn",
       { ageMs, code, current: true, event: "group-node-disconnected", reason },
@@ -524,7 +587,9 @@ export class GroupAudioNode {
       if (socket !== this.socket()) {
         return;
       }
+
       let message: NodeMessage;
+
       try {
         message = decodeNodeMessage(
           JSON.parse(
@@ -533,17 +598,23 @@ export class GroupAudioNode {
         );
       } catch {
         socket.close(1008, "Invalid node message");
+
         return;
       }
+
       const attached = GroupAudioNode.attachment(socket);
+
       if (message.kind === "inventory") {
         if (attached.ready) {
           return;
         }
+
         await this.reconcile(socket, message.files);
+
         const resent = [...this.details.values()].map(
           (pending) => pending.command
         );
+
         socket.serializeAttachment({
           ...GroupAudioNode.attachment(socket),
           active: null,
@@ -554,56 +625,72 @@ export class GroupAudioNode {
           progress: null,
           ready: true,
         } satisfies Attachment);
+
         for (const command of resent) {
           GroupAudioNode.send(socket, command);
         }
+
         await this.schedule();
+
         return;
       }
+
       if (!attached.ready) {
         socket.close(1008, "Inventory required");
+
         return;
       }
+
       if (await this.acceptDetails(socket, attached, message)) {
         return;
       }
+
       if (message.kind === "analysis") {
         const outcome = await this.recordAnalysis(
           message.setId,
           message.analysis
         );
+
         logEvent(
           "info",
           { event: "group-analysis-received", outcome, set: message.setId },
           this.logging
         );
+
         return;
       }
+
       if (message.kind === "details" || message.kind === "released") {
         return;
       }
+
       if (
         attached.active?.requestId !== message.requestId ||
         attached.active.setId !== message.setId
       ) {
         return;
       }
+
       const [current] = this.ctx.storage.sql
         .exec<{ state: string }>(
           "SELECT download_state AS state FROM sets WHERE id = ? LIMIT 1",
           message.setId
         )
         .toArray();
+
       if (current?.state !== "downloading") {
         return;
       }
+
       if (message.kind === "progress") {
         socket.serializeAttachment({
           ...GroupAudioNode.attachment(socket),
           progress: { received: message.received, total: message.total },
         } satisfies Attachment);
+
         return;
       }
+
       await this.runtime.runPromise(
         Effect.gen(function* completeCurrentRun() {
           const library = yield* Library;
@@ -654,19 +741,23 @@ export class GroupAudioNode {
         )
       )
     );
+
     // Reconciliation finishes each database change before dispatching the next
     // command, so each file is settled before the next is looked at.
     const reconcileFile = async (rest: typeof files): Promise<void> => {
       const [file, ...remaining] = rest;
+
       if (file === undefined) {
         return;
       }
+
       const [state] = this.ctx.storage.sql
         .exec<{ state: string; referenced: number }>(
           `SELECT download_state AS state, EXISTS(SELECT 1 FROM library_entries WHERE set_id = sets.id UNION ALL SELECT 1 FROM playlist_sets WHERE set_id = sets.id UNION ALL SELECT 1 FROM queue_entries WHERE set_id = sets.id) AS referenced FROM sets WHERE id = ? LIMIT 1`,
           file.setId
         )
         .toArray();
+
       if (state?.state === "ready" && state.referenced === 0) {
         // A finish or a removal whose release has not run. The release moves the row to
         // `none` and then sends `release`, so the row never reads ready without its file.
@@ -690,8 +781,10 @@ export class GroupAudioNode {
           )
         );
       }
+
       await reconcileFile(remaining);
     };
+
     await reconcileFile(files);
     await this.runtime.runPromise(
       Library.pipe(Effect.flatMap((library) => library.resetStuckDownloads))

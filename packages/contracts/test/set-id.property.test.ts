@@ -103,6 +103,7 @@ test("the audio node's Set id keeps its pattern", () => {
         requestId: "r1",
         setId: raw,
       });
+
       expect(decoded._tag).toBe(
         /^[a-zA-Z0-9_-]+$/u.test(raw) ? "Some" : "None"
       );

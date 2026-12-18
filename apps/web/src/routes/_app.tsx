@@ -64,10 +64,12 @@ export interface Session extends Credentials {
 
 const AppShell = ({ session }: { readonly session: Session }) => {
   const navigate = useNavigate();
+
   const signOut = async () => {
     forgetKey();
     await navigate({ to: "/sign-in" });
   };
+
   return (
     <div {...stylex.props(styles.shell)}>
       <header {...stylex.props(styles.header)}>
@@ -115,16 +117,21 @@ let shown: Session | undefined;
 export const Route = createFileRoute("/_app")({
   beforeLoad: async ({ cause, context }) => {
     const key = readKey();
+
     if (key === null) {
       throw redirect({ to: "/sign-in" });
     }
+
     const credentials = { apiUrl: context.apiUrl, key };
     const me = await fetchMe(credentials);
+
     if (me.ok) {
       const session: Session = { ...credentials, person: me.value };
       shown = session;
+
       return { session };
     }
+
     if (
       me.failure === "unreachable" &&
       cause === "stay" &&
@@ -132,10 +139,12 @@ export const Route = createFileRoute("/_app")({
     ) {
       return { session: shown };
     }
+
     if (me.failure === "rejected") {
       forgetKey();
       throw redirect({ search: { notice: "expired" }, to: "/sign-in" });
     }
+
     throw new Error(FAILURE_MESSAGES[me.failure]);
   },
   // The route hands its own context down, which keeps the context's type exact.

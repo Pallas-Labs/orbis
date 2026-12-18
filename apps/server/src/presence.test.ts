@@ -19,6 +19,7 @@ const decodeIdOnly = Schema.decodeUnknownSync(
 const decode = Schema.decodeUnknownSync(
   Schema.fromJsonString(QueueEventSchema)
 );
+
 type PresenceEntry = Extract<
   ReturnType<typeof decode>,
   { kind: "presence" }
@@ -26,13 +27,17 @@ type PresenceEntry = Extract<
 
 const stream = (response: Response) => {
   const frames = eventStream(response);
+
   const read = async () => {
     const raw = await frames.next();
+
     if (raw === null) {
       throw new Error("The event stream closed");
     }
+
     return decode(raw);
   };
+
   return {
     close: () => frames.close(),
     /** Reads frames until a presence event satisfies `accept`; the test's time limit bounds it. */
@@ -41,14 +46,18 @@ const stream = (response: Response) => {
     ): Promise<readonly PresenceEntry[]> => {
       const attempt = async (): Promise<readonly PresenceEntry[]> => {
         const event = await read();
+
         if (event.kind === "presence") {
           const names = event.presence.map((entry) => entry.username);
+
           if (accept(names)) {
             return event.presence;
           }
         }
+
         return await attempt();
       };
+
       return attempt();
     },
   };
@@ -79,6 +88,7 @@ test("Presence reaches only viewers who pass the gate and lapses when reports st
       version: 2,
     })
   );
+
   const listeners = startFixtureServer({
     app: createApp({
       databasePath,
@@ -88,7 +98,9 @@ test("Presence reaches only viewers who pass the gate and lapses when reports st
     port: 0,
     token: "seeded-test-fixture",
   });
+
   const address = listeners.url;
+
   const call = (
     key: string,
     route: string,
@@ -106,16 +118,22 @@ test("Presence reaches only viewers who pass the gate and lapses when reports st
       },
       method,
     };
+
     if (payload !== undefined) {
       init.body = JSON.stringify(payload);
     }
+
     return fetch(new URL(route, address), init);
   };
+
   const statusOf = async (...args: Parameters<typeof call>) => {
     const response = await call(...args);
+
     return response.status;
   };
+
   const opened: ReturnType<typeof stream>[] = [];
+
   try {
     const viewerA = stream(await call("a", "/events"));
     const viewerC = stream(await call("c", "/events"));
@@ -132,6 +150,7 @@ test("Presence reaches only viewers who pass the gate and lapses when reports st
         title: "Presence Set",
         url: `https://www.youtube.com/watch?v=${video}`,
       });
+
       const set = decodeIdOnly(await saved.json());
       const sqlite = new Database(databasePath);
       sqlite.run("UPDATE sets SET download_state = 'ready' WHERE id = ?", [
@@ -144,8 +163,10 @@ test("Presence reaches only viewers who pass the gate and lapses when reports st
       expect(
         await statusOf(key, `/sets/${set.id}/position`, "PUT", { seconds: 5 })
       ).toBe(200);
+
       return set;
     };
+
     const set = await listen("b", "abcdefghijk");
 
     const seen = await viewerA.presence((names) => names.includes("b"));
@@ -156,6 +177,7 @@ test("Presence reaches only viewers who pass the gate and lapses when reports st
     const heard: string[][] = [];
     await viewerC.presence((names) => {
       heard.push(names);
+
       return names.includes("a");
     });
     expect(heard.filter((names) => names.includes("b"))).toEqual([]);

@@ -19,12 +19,14 @@ interface ListenBody {
   readonly set: { readonly id: string };
   readonly startedAt: string;
 }
+
 interface PageBody {
   readonly listens: readonly ListenBody[];
   readonly nextCursor: string | null;
 }
 
 const SEEDED = 250;
+
 const minute = (index: number) =>
   new Date(Date.UTC(2026, 0, 1) + index * 60_000).toISOString();
 
@@ -58,10 +60,12 @@ test("A friend's Listen History reads in pages of 200, newest first, to the end"
       version: 2,
     })
   );
+
   const app = createApp({
     databasePath: path.join(directory, "library.sqlite"),
     devicesPath,
   });
+
   const call = (
     who: "a" | "b",
     method: string,
@@ -76,18 +80,22 @@ test("A friend's Listen History reads in pages of 200, newest first, to the end"
       payload,
       url,
     });
+
   const log = transcript();
+
   try {
     const early = idIn(
       await call("b", "POST", "/sets", {
         url: "https://www.youtube.com/watch?v=abcdefghijk",
       })
     );
+
     const late = idIn(
       await call("b", "POST", "/sets", {
         url: "https://www.youtube.com/watch?v=lmnopqrstuv",
       })
     );
+
     // `<Set 1>` is `early`, `<Set 2>` is `late`.
     const setName = (id: string) => log.name("Set", id);
     setName(early);
@@ -97,9 +105,11 @@ test("A friend's Listen History reads in pages of 200, newest first, to the end"
     // first, Listen 51 is the 200th and Listen 50 the 201st, so the tie sits
     // on the page edge and only `id` orders it.
     const sqlite = new SqliteDatabase(path.join(directory, "library.sqlite"));
+
     const insertListen = sqlite.query(
       "INSERT INTO listens (person_id, set_id, started_at, finished_at) VALUES ('b', ?, ?, ?)"
     );
+
     const newestFirst: { set: string; startedAt: string }[] = [];
     sqlite.transaction(() => {
       for (let index = 1; index <= SEEDED; index += 1) {
@@ -124,15 +134,19 @@ test("A friend's Listen History reads in pages of 200, newest first, to the end"
       if (response.statusCode !== 200) {
         return statusLine(response);
       }
+
       const page: PageBody = response.json();
       const first = page.listens.at(0);
       const last = page.listens.at(-1);
+
       const range =
         first === undefined || last === undefined
           ? "none"
           : `${first.startedAt} (${setName(first.set.id)}) .. ${last.startedAt} (${setName(last.set.id)})`;
+
       const cursor =
         page.nextCursor === null ? "null" : log.name("cursor", page.nextCursor);
+
       return `200, ${page.listens.length} Listens, ${range}, nextCursor ${cursor}`;
     };
 
@@ -140,19 +154,23 @@ test("A friend's Listen History reads in pages of 200, newest first, to the end"
     log.step("GET /people/b/listens", describePage(firstPage));
     const firstBody: PageBody = firstPage.json();
     const cursor = firstBody.nextCursor ?? "";
+
     const secondPage = await call(
       "a",
       "GET",
       `${listensOfB}?before=${encodeURIComponent(cursor)}`
     );
+
     log.step(
       `GET /people/b/listens?before=${log.name("cursor", cursor)}`,
       describePage(secondPage)
     );
     const secondBody: PageBody = secondPage.json();
+
     const joined = [...firstBody.listens, ...secondBody.listens].map(
       (listen) => ({ set: listen.set.id, startedAt: listen.startedAt })
     );
+
     log.step(
       "both pages joined, against the 250 seeded Listens newest first",
       Bun.deepEquals(joined, newestFirst)
@@ -177,6 +195,7 @@ test("A friend's Listen History reads in pages of 200, newest first, to the end"
     const forged = Buffer.from('["2026-01-01T00:00:00.000Z","x"]').toString(
       "base64url"
     );
+
     await runInOrder(
       [
         ["before=not-a-cursor", "before=not-a-cursor"],

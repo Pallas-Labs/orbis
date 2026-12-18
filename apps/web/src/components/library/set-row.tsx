@@ -93,11 +93,14 @@ export const duration = (seconds: number | null): string | null => {
   if (seconds === null) {
     return null;
   }
+
   if (seconds < 60) {
     return `${Math.round(seconds)}s`;
   }
+
   const hours = Math.floor(seconds / 3600);
   const minutes = Math.floor((seconds % 3600) / 60);
+
   return hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
 };
 
@@ -127,9 +130,11 @@ export const DownloadBadge = ({
     case "ready": {
       return <Badge variant="secondary">Audio kept</Badge>;
     }
+
     case "queued": {
       return <Badge variant="outline">Waiting to download</Badge>;
     }
+
     case "downloading": {
       return (
         <Badge variant="outline">
@@ -139,9 +144,11 @@ export const DownloadBadge = ({
         </Badge>
       );
     }
+
     case "failed": {
       return <Badge variant="destructive">Download failed</Badge>;
     }
+
     case "canceled":
     case "none": {
       return null;
@@ -165,19 +172,26 @@ export const TextDialog = ({
 }) => {
   const [problem, setProblem] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+
   const save = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     setPending(true);
+
     const result = await onSave(
       formText(new FormData(event.currentTarget), "value")
     );
+
     setPending(false);
+
     if (result.ok) {
       onClose();
+
       return;
     }
+
     setProblem(FAILURE_MESSAGES[result.failure]);
   };
+
   return (
     <Dialog
       onOpenChange={(open) => {
@@ -223,24 +237,30 @@ export const SetRow = ({
   const player = usePlayer();
   const [dialog, setDialog] = useState<Dialogs | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+
   const settle = async (result: ApiResult<unknown>, limited?: string) => {
     if (result.ok) {
       setProblem(null);
       await router.invalidate();
+
       return;
     }
+
     setProblem(
       result.failure === "limited" && limited !== undefined
         ? limited
         : FAILURE_MESSAGES[result.failure]
     );
   };
+
   const close = async () => {
     setDialog(null);
     await router.invalidate();
   };
+
   const downloadable = canDownload(set);
   const inFlight = isDownloadInFlight(set.downloadState);
+
   return (
     <li {...stylex.props(styles.row)}>
       {set.artworkUrl === null ? (

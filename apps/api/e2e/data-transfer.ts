@@ -20,13 +20,18 @@ const artifact = path.resolve(
   process.env.ORBIS_TRANSFER_ARTIFACT ??
     `.cache/data-transfer/${crypto.randomUUID()}`
 );
+
 await mkdir(artifact, { mode: 0o700, recursive: true });
+
 const sourcePath = process.env.ORBIS_TRANSFER_SOURCE;
+
 assert.ok(
   sourcePath !== undefined && sourcePath !== "",
   "Set ORBIS_TRANSFER_SOURCE to a private migrated SQLite copy."
 );
+
 const source = new Database(sourcePath, { readonly: true });
+
 const adapter = (db: Database) => ({
   execute: (
     sql: string,
@@ -37,6 +42,7 @@ const adapter = (db: Database) => ({
   query: (sql: string, bindings: readonly (string | number | null)[] = []) =>
     db.query(sql).all(...bindings),
 });
+
 try {
   const dump = exportDatabase(adapter(source));
   await writeFile(path.join(artifact, "source.sql"), dump, { mode: 0o600 });
@@ -45,6 +51,7 @@ try {
   assert.ok(manifest.tables.some((t) => t.name === "__drizzle_migrations"));
   const restoredPath = path.join(artifact, "library.sqlite");
   const restored = new Database(restoredPath, { create: true });
+
   try {
     restored.exec(dump);
     assert.ok(
@@ -60,18 +67,21 @@ try {
   } finally {
     restored.close();
   }
+
   const app = createApp({
     database: layer({
       databasePath: restoredPath,
       migrationsFolder: path.resolve("apps/server/drizzle"),
     }),
   });
+
   try {
     const response = await app.handler(new Request("http://localhost/sets"));
     assert.equal(response.status, 200, await response.clone().text());
   } finally {
     await app.dispose();
   }
+
   await Effect.runPromise(
     Effect.scoped(
       Layer.build(

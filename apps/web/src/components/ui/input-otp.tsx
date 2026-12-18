@@ -135,6 +135,7 @@ const InputOTPSlot = ({
 }) => {
   const { char, hasFakeCaret, isActive } =
     useContext(OTPInputContext)?.slots[index] ?? {};
+
   return (
     <div
       data-active={isActive}

@@ -32,6 +32,7 @@ export const backfillArtwork = Effect.gen(function* backfillArtworkEffect() {
           source: row.source,
           url: row.url,
         });
+
         yield* db
           .update(sets)
           .set({

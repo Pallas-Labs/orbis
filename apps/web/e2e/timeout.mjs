@@ -46,6 +46,7 @@ const UNREACHABLE =
 // answers the request itself. It records each held request and whether the
 // browser closed it.
 const held = [];
+
 const silentApi = createServer((request, response) => {
   if (request.method === "OPTIONS") {
     response.writeHead(204, {
@@ -54,19 +55,25 @@ const silentApi = createServer((request, response) => {
       "access-control-allow-origin": silentWebUrl,
     });
     response.end();
+
     return;
   }
+
   const entry = { closed: false, method: request.method, url: request.url };
   held.push(entry);
   response.on("close", () => {
     entry.closed = true;
   });
 });
+
 silentApi.listen(0, "127.0.0.1");
+
 await once(silentApi, "listening");
+
 const silentApiUrl = `http://127.0.0.1:${silentApi.address().port}`;
 
 const dataDirectory = await mkdtemp(path.join(tmpdir(), "orbis-timeout-"));
+
 await writeFile(
   path.join(dataDirectory, "devices.json"),
   JSON.stringify({
@@ -75,12 +82,14 @@ await writeFile(
     version: 2,
   })
 );
+
 const api = startApi({ dataDirectory, origin: webUrl, port: devicePort });
 const silentWeb = startPreview({ apiUrl: silentApiUrl, port: silentWebPort });
 const web = startPreview({ apiUrl, port: webPort });
 
 const steps = [];
 const step = (name, detail = {}) => steps.push({ name, ...detail });
+
 try {
   await Promise.all([
     waitFor(`${apiUrl}/health`, api),
@@ -90,14 +99,17 @@ try {
   await rm(artifacts, { force: true, recursive: true });
   await mkdir(artifacts, { recursive: true });
   const browser = await chromium.launch({ headless: true });
+
   try {
     // 1. A request the API never answers ends as unreachable.
     const page = await browser.newPage();
     await page.clock.install();
     await page.goto(`${silentWebUrl}/sign-in`);
+
     const form = page.getByRole("form", {
       name: "Sign in with a Sign-in Code",
     });
+
     await form.getByLabel("Sign-in Code").pressSequentially("ABCDEFGH");
     await waitUntil(
       () => held.some((entry) => entry.url === "/sign-in/code"),
@@ -148,11 +160,13 @@ try {
     app.on("requestfailed", (sent) => {
       failed.push(`${sent.url()} ${sent.failure()?.errorText}`);
     });
+
     // The timeout covers the wait for the stream's response, so time moves only
     // once the response has arrived.
     const streaming = app.waitForResponse(
       (answer) => new URL(answer.url()).pathname === "/events"
     );
+
     await signInWithKey(app, webUrl, hostKey);
     await app.getByText("Signed in as host").waitFor();
     const stream = await streaming;
@@ -185,6 +199,7 @@ try {
   } finally {
     await browser.close();
   }
+
   await writeFile(
     path.join(artifacts, "timeout.json"),
     `${JSON.stringify({ apiUrl, silentApiUrl, steps }, null, 2)}\n`

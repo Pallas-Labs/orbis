@@ -41,6 +41,7 @@ export interface VersosService {
 type RequestFetch = (url: URL, init: RequestInit) => Promise<Response>;
 
 const RequestResponse = Schema.Struct({ requestId: Schema.String });
+
 const PollResponse = Schema.Union([
   Schema.Struct({ state: Schema.Literal("pending") }),
   Schema.Struct({ state: Schema.Literal("none") }),
@@ -77,6 +78,7 @@ export class Versos extends Context.Service<Versos, VersosService>()(
   }): Layer.Layer<Versos> {
     const base = new URL(options.url);
     const requestFetch = options.fetch ?? fetch;
+
     const read = Effect.fn("Versos.read")(
       function* readVersos<S extends Schema.ConstraintDecoder<unknown>>(
         endpoint: URL,
@@ -88,6 +90,7 @@ export class Versos extends Context.Service<Versos, VersosService>()(
           try: async (signal) =>
             await requestFetch(endpoint, { ...init, signal }),
         });
+
         if (!response.ok) {
           return yield* Effect.fail(
             new VersosError({
@@ -95,19 +98,24 @@ export class Versos extends Context.Service<Versos, VersosService>()(
             })
           );
         }
+
         const body: unknown = yield* Effect.tryPromise({
           catch: () => new VersosError({ reason: "unexpected-response" }),
           try: async () => {
             const json: unknown = await response.json();
+
             return json;
           },
         });
+
         const parsed = Schema.decodeUnknownOption(schema)(body);
+
         if (Option.isNone(parsed)) {
           return yield* Effect.fail(
             new VersosError({ reason: "unexpected-response" })
           );
         }
+
         return parsed.value;
       },
       Effect.timeoutOrElse({
@@ -115,10 +123,12 @@ export class Versos extends Context.Service<Versos, VersosService>()(
         orElse: () => Effect.fail(new VersosError({ reason: "unavailable" })),
       })
     );
+
     const headers = {
       authorization: `Bearer ${Redacted.value(options.key)}`,
       "content-type": "application/json",
     };
+
     return Versos.layerOf({
       poll: Effect.fn("Versos.poll")((requestId: string) =>
         read(
@@ -142,6 +152,7 @@ export class Versos extends Context.Service<Versos, VersosService>()(
       Effect.gen(function* readVersosConfig() {
         const url = yield* Config.option(Config.URL("VERSOS_URL"));
         const key = yield* Config.option(Config.Redacted("VERSOS_API_KEY"));
+
         return Option.isSome(url) && Option.isSome(key)
           ? Versos.layer({ key: key.value, url: url.value.toString() })
           : Versos.unconfigured();

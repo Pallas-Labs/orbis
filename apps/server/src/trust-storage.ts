@@ -31,6 +31,7 @@ export const trustStorage = (): TrustStorage => {
   if (!storage) {
     throw new Error("Trust storage has not been configured.");
   }
+
   return storage;
 };
 

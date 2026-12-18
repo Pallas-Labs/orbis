@@ -23,29 +23,37 @@ import { workerModules } from "./worker-modules.js";
 const sourcePath = process.env.ORBIS_TRANSFER_SOURCE;
 const token = process.env.ORBIS_NODE_KEY;
 const hostToken = process.env.ORBIS_TRANSFER_HOST_KEY;
+
 assert.ok(
   sourcePath !== undefined && sourcePath !== "",
   "Set ORBIS_TRANSFER_SOURCE to a private migrated copy."
 );
+
 assert.ok(
   token !== undefined && token !== "",
   "Set ORBIS_NODE_KEY to a key minted in the private copy."
 );
+
 assert.ok(
   hostToken !== undefined && hostToken !== "",
   "Set ORBIS_TRANSFER_HOST_KEY to a Host key minted in the private copy."
 );
+
 const artifact = path.resolve(`.cache/transfer-group/${crypto.randomUUID()}`);
+
 await mkdir(artifact, { mode: 0o700, recursive: true });
+
 const adapter = (db: Database) => ({
   execute: (sql: string) => {
     db.run(sql);
   },
   query: (sql: string) => db.query(sql).all(),
 });
+
 const source = new Database(sourcePath, { readonly: true });
 const dump = source.transaction(() => exportDatabase(adapter(source)))();
 const IdRows = Schema.Array(Schema.Struct({ id: Schema.String }));
+
 const setIds = Schema.decodeUnknownSync(IdRows)(
   source
     .query(
@@ -53,18 +61,25 @@ const setIds = Schema.decodeUnknownSync(IdRows)(
     )
     .all()
 );
+
 const playlistIds = Schema.decodeUnknownSync(IdRows)(
   source.query("SELECT id FROM playlists ORDER BY id").all()
 );
+
 source.close();
+
 const bundle = await Bun.build({
   entrypoints: [path.join(import.meta.dir, "transfer-worker.ts")],
   external: ["cloudflare:workers", "node:*"],
   target: "browser",
 });
+
 assert.equal(bundle.success, true, String(bundle.logs));
+
 const [output] = bundle.outputs;
+
 assert.ok(output !== undefined);
+
 const options = {
   bindings: {
     AUDIO_NODE_URL: "https://audio.example",
@@ -77,17 +92,22 @@ const options = {
   durableObjectsPersist: path.join(artifact, "storage"),
   modules: workerModules(await output.text()),
 };
+
 let runtime = new Miniflare(options);
+
 const send = (route: string, body?: string, key = token) => {
   const init: RequestInit = {
     headers: { authorization: `Bearer ${key}` },
     method: body === undefined ? "GET" : "POST",
   };
+
   if (body !== undefined) {
     init.body = body;
   }
+
   return runtime.dispatchFetch(`http://orbis/api/${route}`, init);
 };
+
 const runCli = async (arguments_: readonly string[], expectedExit = 0) => {
   const child = Bun.spawn(
     [process.execPath, path.resolve("scripts/data-transfer.ts"), ...arguments_],
@@ -97,11 +117,14 @@ const runCli = async (arguments_: readonly string[], expectedExit = 0) => {
       stdout: "pipe",
     }
   );
+
   const cliOutput = await new Response(child.stdout).text();
   const errors = await new Response(child.stderr).text();
   assert.equal(await child.exited, expectedExit, errors);
+
   return cliOutput;
 };
+
 const localApp = (databasePath: string) =>
   createPortableApp({
     audio: audioLayer,
@@ -113,6 +136,7 @@ const localApp = (databasePath: string) =>
     streamSecret: Buffer.from("11".repeat(32), "hex"),
     trustPath: databasePath,
   });
+
 try {
   const deniedExport = await send("export");
   assert.equal(deniedExport.status, 401);
@@ -127,6 +151,7 @@ try {
     "CLI export differs from source."
   );
   const manifest = parseDump(dump);
+
   const invalid = {
     ...manifest,
     tables: manifest.tables.map((table) =>
@@ -135,6 +160,7 @@ try {
         : table
     ),
   };
+
   const constraintFailure = await send("import", renderDump(invalid));
   assert.equal(constraintFailure.status, 400);
   const imported = await send("import", dump);
@@ -155,21 +181,26 @@ try {
   const runtimeUrl = await runtime.ready;
   const apiUrl = `${runtimeUrl.origin}/api`;
   await runCli(["import", cliSource, apiUrl], 1);
+
   const cliRuntime = new Miniflare({
     ...options,
     durableObjectsPersist: path.join(artifact, "cli-storage"),
   });
+
   try {
     const cliUrl = await cliRuntime.ready;
+
     const confirmation = await runCli([
       "import",
       cliSource,
       `${cliUrl.origin}/api`,
     ]);
+
     assert.ok(confirmation.includes("Every table count and checksum matches."));
   } finally {
     await cliRuntime.dispose();
   }
+
   const backups = path.join(artifact, "backups");
   await runCli(["backup", apiUrl, backups]);
   const backedUp = await Array.fromAsync(new Bun.Glob("*.sql").scan(backups));
@@ -180,6 +211,7 @@ try {
     "CLI backup differs from Group export."
   );
   const restored = new Database(restoredPath, { readonly: true });
+
   try {
     assert.deepEqual(
       await tableChecksums(parseDump(exportDatabase(adapter(restored)))),
@@ -188,6 +220,7 @@ try {
   } finally {
     restored.close();
   }
+
   await runtime.dispose();
   runtime = new Miniflare({
     ...options,
@@ -204,6 +237,7 @@ try {
   );
   const sourceApp = localApp(sourcePath);
   const restoredApp = localApp(restoredPath);
+
   const routes = [
     "/sets",
     "/playlists",
@@ -211,6 +245,7 @@ try {
     ...setIds.map(({ id }) => `/sets/${id}/tracklist`),
     ...playlistIds.map(({ id }) => `/playlists/${id}`),
   ];
+
   try {
     await runInOrder(routes, async (route) => {
       const original = await sourceApp.handler(
@@ -219,13 +254,16 @@ try {
         }),
         "device"
       );
+
       const group = await send(route.slice(1), undefined, hostToken);
+
       const bun = await restoredApp.handler(
         new Request(`http://localhost${route}`, {
           headers: { authorization: `Bearer ${hostToken}` },
         }),
         "device"
       );
+
       assert.equal(original.status, 200, `Source ${route}`);
       assert.equal(group.status, 200, `Group ${route}`);
       assert.equal(bun.status, 200, `Restored ${route}`);
@@ -243,6 +281,7 @@ try {
     await sourceApp.dispose();
     await restoredApp.dispose();
   }
+
   const ordinary = await send("sets");
   assert.equal(ordinary.status, 403);
   const dailyExport = await send("export", undefined, hostToken);

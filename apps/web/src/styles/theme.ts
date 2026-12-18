@@ -44,4 +44,5 @@ export const darkTheme = stylex.createTheme(colors, {
  * default (light) values of `tokens.stylex.ts`.
  */
 export const schemes = { dark: darkTheme, light: null } as const;
+
 export type ColorScheme = keyof typeof schemes;

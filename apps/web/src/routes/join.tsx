@@ -26,6 +26,7 @@ import { type } from "@/styles/type";
 const SITE = "https://orbis.p11a.xyz";
 const TITLE = "Join the Orbis Group";
 const DESCRIPTION = "Install Orbis from TestFlight, then join with this link.";
+
 // A picture with no words, as Apple's TN3156 advises, 1200x630 so Messages
 // shows a large card.
 const IMAGE = `${SITE}/join-preview.png`;
@@ -37,6 +38,7 @@ const GONE = "This invite link no longer works. Ask your Host for a new one.";
  */
 const takePasscode = (): string | null => {
   const passcode = codeFromText(GROUP_PASSCODE, takeFragment());
+
   return passcode.length === GROUP_PASSCODE.length ? passcode : null;
 };
 
@@ -54,18 +56,24 @@ type Visit =
 const visit = async (apiUrl: string): Promise<Visit> => {
   const passcode = takePasscode();
   const key = readKey();
+
   if (key === null) {
     return { kind: "join", passcode };
   }
+
   const me = await fetchMe({ apiUrl, key });
+
   if (me.ok) {
     return { kind: "signed-in", username: me.value.username };
   }
+
   // A rejected key signs no one in, so joining replaces nothing.
   if (me.failure === "rejected") {
     forgetKey();
+
     return { kind: "join", passcode };
   }
+
   return { kind: "failed", message: problemFor(me) };
 };
 
@@ -101,11 +109,13 @@ const JoinForm = ({
   <SignInForm
     call={async (form) => {
       const passcode = formField(form, "passcode");
+
       const result = await joinGroup(
         apiUrl,
         formField(form, "username"),
         passcode
       );
+
       // Only the link's own passcode is the link's fault.
       return !result.ok && result.status === 403 && passcode === linked
         ? { ...result, message: GONE }
@@ -132,17 +142,22 @@ const Join = () => {
   useEffect(() => {
     let current = true;
     reading.current ??= visit(apiUrl);
+
     const settle = async (pending: Promise<Visit>) => {
       const next = await pending;
+
       if (current) {
         setRead(next);
       }
     };
+
     void settle(reading.current);
+
     return () => {
       current = false;
     };
   }, [apiUrl]);
+
   if (read?.kind === "signed-in") {
     return (
       <JoinCard description={`You are already signed in as ${read.username}.`}>
@@ -152,6 +167,7 @@ const Join = () => {
       </JoinCard>
     );
   }
+
   return (
     <JoinCard description="Your friend invited you to their Orbis Group.">
       <section {...stylex.props(layout.stack1)} aria-label="Install Orbis">

@@ -21,21 +21,25 @@ export const useDownloadProgress = (
   sets: readonly SavedSet[]
 ): ReadonlyMap<string, number> => {
   const router = useRouter();
+
   const [progress, setProgress] = useState<ReadonlyMap<string, number>>(
     new Map()
   );
+
   const watched = sets
-    .filter((set) => isDownloadInFlight(set.downloadState))
-    .map((set) => set.id)
+    .flatMap((set) => (isDownloadInFlight(set.downloadState) ? [set.id] : []))
     .join(",");
+
   useEffect(() => {
     if (watched === "") {
       return;
     }
+
     // The watched ids came from the Sets this page decoded, so they are Set ids.
     const ids = watched.split(",").map((id) => SetIdSchema.make(id));
     let stopped = false;
     let polling = false;
+
     const poll = async () => {
       // oxlint-disable-next-line orbis/bounded-concurrency -- one small read for each Download in flight on this page, and the next poll waits for this one.
       const states = await Promise.all(
@@ -44,46 +48,59 @@ export const useDownloadProgress = (
           result: await audioState({ apiUrl, key }, id),
         }))
       );
+
       if (stopped) {
         return;
       }
+
       const next = new Map<string, number>();
       let settled = false;
+
       for (const { id, result } of states) {
         if (!result.ok) {
           continue;
         }
+
         const { bytesReceived, bytesTotal, state } = result.value;
+
         if (isDownloadSettled(state)) {
           settled = true;
         } else if (bytesTotal !== null && bytesTotal > 0) {
           next.set(id, bytesReceived / bytesTotal);
         }
       }
+
       setProgress(next);
+
       if (settled) {
         await router.invalidate();
       }
     };
+
     // A tick while a poll still waits for its answers does nothing, so polls never stack.
     const tick = async () => {
       if (polling) {
         return;
       }
+
       polling = true;
+
       try {
         await poll();
       } finally {
         polling = false;
       }
     };
+
     const timer = setInterval(() => {
       void tick();
     }, POLL_MS);
+
     return () => {
       stopped = true;
       clearInterval(timer);
     };
   }, [apiUrl, key, router, watched]);
+
   return progress;
 };

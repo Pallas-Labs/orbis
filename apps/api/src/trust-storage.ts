@@ -8,11 +8,14 @@ const parseFilters = Schema.decodeSync(Schema.fromJsonString(Schema.Unknown));
 
 // oxlint-disable-next-line orbis/no-shared-pending-cache -- maps a Group name to its Durable Object storage, registered once by the Group's constructor; it holds no pending work.
 const stores = new Map<string, DurableObjectStorage>();
+
 const storageFor = (target: string) => {
   const storage = stores.get(target);
+
   if (!storage) {
     throw new Error("Group trust storage is unavailable.");
   }
+
   return storage;
 };
 
@@ -40,23 +43,27 @@ const readStore = (
       removed: Boolean(person.removed),
       social: Boolean(person.social),
     }));
+
   const keys = storage.sql
     .exec(
       // bounded-read: the trust snapshot holds every API key, a few for each Person.
       "SELECT id, digest AS tokenHash, label, scope, person_id AS personId, added_at AS addedAt, last_used_at AS lastUsedAt FROM api_keys ORDER BY rowid"
     )
     .toArray();
+
   const [settings] = storage.sql
     .exec<{ passcode: string | null }>(
       "SELECT passcode FROM group_settings WHERE id = 1 LIMIT 1"
     )
     .toArray();
+
   const signInCodes = storage.sql
     .exec(
       // bounded-read: the trust snapshot holds every sign-in code; each lasts minutes, one at a time for each Person.
       "SELECT code, person_id AS personId, expires_at AS expiresAt FROM sign_in_codes ORDER BY rowid"
     )
     .toArray();
+
   return decode({
     keys,
     passcode: settings?.passcode ?? null,
@@ -65,10 +72,12 @@ const readStore = (
     version: 2,
   });
 };
+
 const writeStore = (storage: DurableObjectStorage, store: TrustStore) => {
   storage.sql.exec("DELETE FROM sign_in_codes");
   storage.sql.exec("DELETE FROM api_keys");
   storage.sql.exec("DELETE FROM people");
+
   for (const person of store.people) {
     storage.sql.exec(
       "INSERT INTO people (id, username, removed, social, auto_download, filters) VALUES (?, ?, ?, ?, ?, ?)",
@@ -80,6 +89,7 @@ const writeStore = (storage: DurableObjectStorage, store: TrustStore) => {
       JSON.stringify(person.filters ?? [])
     );
   }
+
   for (const key of store.keys) {
     storage.sql.exec(
       "INSERT INTO api_keys (id, digest, label, scope, person_id, added_at, last_used_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -92,6 +102,7 @@ const writeStore = (storage: DurableObjectStorage, store: TrustStore) => {
       key.lastUsedAt
     );
   }
+
   for (const code of store.signInCodes ?? []) {
     storage.sql.exec(
       "INSERT INTO sign_in_codes (code, person_id, expires_at) VALUES (?, ?, ?)",
@@ -100,6 +111,7 @@ const writeStore = (storage: DurableObjectStorage, store: TrustStore) => {
       code.expiresAt
     );
   }
+
   storage.sql.exec(
     "INSERT OR REPLACE INTO group_settings (id, passcode) VALUES (1, ?)",
     store.passcode ?? null
@@ -117,11 +129,14 @@ export const registerTrustStorage = (
     },
     mutate: (name, decode, change) => {
       const selected = storageFor(name);
+
       return selected.transactionSync(() => {
         const result = change(readStore(selected, decode));
+
         if (result.store) {
           writeStore(selected, result.store);
         }
+
         return result.value;
       });
     },

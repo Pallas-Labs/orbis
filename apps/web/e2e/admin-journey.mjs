@@ -40,21 +40,26 @@ const callApi = async (pathname, key) => {
   const response = await fetch(`${apiUrl}${pathname}`, {
     headers: { authorization: `Bearer ${key}` },
   });
+
   return { body: await response.json(), status: response.status };
 };
 
 // The username first, so the full passcode submits the form by itself.
 const tryJoin = async (page, username, enterPasscode) => {
   const form = page.getByRole("form", { name: "Join with the Group Passcode" });
+
   const answer = await answerTo(page, "/sign-in/join", async () => {
     await form.getByLabel("Username").fill(username);
     await enterPasscode(form.getByLabel("Group Passcode"));
   });
+
   return { ...answer, form };
 };
+
 const typed = (passcode) => (field) => field.pressSequentially(passcode);
 
 const dataDirectory = await mkdtemp(path.join(tmpdir(), "orbis-admin-"));
+
 await writeFile(
   path.join(dataDirectory, "devices.json"),
   JSON.stringify({
@@ -76,21 +81,26 @@ await writeFile(
     version: 2,
   })
 );
+
 const api = startApi({
   dataDirectory,
   origin: webUrl,
   port: devicePort,
 });
+
 const web = startPreview({ apiUrl, port: webPort });
 
 const steps = [];
 const step = (name, detail = {}) => steps.push({ name, ...detail });
+
 try {
   await Promise.all([waitFor(`${apiUrl}/health`, api), waitFor(webUrl, web)]);
   await mkdir(artifacts, { recursive: true });
   const browser = await chromium.launch({ headless: true });
+
   try {
     const violations = [];
+
     const openContext = async (options = {}) => {
       const context = await browser.newContext(options);
       await context.exposeFunction("reportViolation", (text) =>
@@ -103,15 +113,19 @@ try {
           );
         });
       });
+
       return context;
     };
+
     const clipboard = { permissions: ["clipboard-read", "clipboard-write"] };
+
     // A browser with no key, at the sign-in page.
     const freshBrowser = async () => {
       const context = await openContext(clipboard);
       const page = await context.newPage();
       await page.goto(webUrl);
       await page.getByRole("heading", { name: "Sign in to Orbis" }).waitFor();
+
       return { context, page };
     };
 
@@ -138,8 +152,10 @@ try {
 
     const host = await openContext(clipboard);
     const page = await host.newPage();
+
     const shot = (name) =>
       page.screenshot({ path: path.join(artifacts, `${name}.png`) });
+
     await signInWithKey(page, webUrl, hostKey);
     await page.getByText("Signed in as host").waitFor();
     await page
@@ -148,9 +164,11 @@ try {
       .click();
     await page.getByRole("heading", { name: "Admin" }).waitFor();
     assert.equal(new URL(page.url()).pathname, "/admin");
+
     const passcodeSection = page.getByRole("region", {
       name: "Group Passcode",
     });
+
     await passcodeSection.getByText("Joining is closed.").waitFor();
     await shot("closed");
     step(
@@ -178,9 +196,11 @@ try {
     );
 
     const carol = await freshBrowser();
+
     const joined = await tryJoin(carol.page, "carol", (field) =>
       paste(field, copied)
     );
+
     assert.equal(joined.status, 201);
     await carol.page.getByText("Signed in as carol").waitFor();
     await carol.context.close();
@@ -228,27 +248,33 @@ try {
     );
 
     const reloads = [];
+
     const watchReload = (request) => {
       if (new URL(request.url()).pathname === "/admin/people") {
         reloads.push(request.url());
       }
     };
+
     page.on("request", watchReload);
     await page
       .getByRole("button", { name: "Show Sign-in Code for alice" })
       .click();
+
     const aliceCode = page.getByRole("status", {
       name: "Sign-in Code for alice",
     });
+
     await aliceCode.waitFor();
     page.off("request", watchReload);
     assert.deepEqual(reloads, []);
     const code = await boxedCode(aliceCode);
     assert.match(code, VALID_SIGN_IN_CODE);
     assert.equal(await boxGroups(aliceCode), 2);
+
     const aliceRow = page
       .getByRole("listitem")
       .filter({ has: page.getByRole("heading", { name: "alice" }) });
+
     await aliceRow.getByRole("button", { name: "Copy code" }).click();
     await aliceRow.getByRole("button", { name: "Copied" }).waitFor();
     assert.equal(
@@ -257,12 +283,15 @@ try {
     );
     await shot("people");
     const recovered = await freshBrowser();
+
     const codeForm = recovered.page.getByRole("form", {
       name: "Sign in with a Sign-in Code",
     });
+
     const redeemed = await answerTo(recovered.page, "/sign-in/code", () =>
       codeForm.getByLabel("Sign-in Code").pressSequentially(code.toLowerCase())
     );
+
     assert.equal(redeemed.status, 200);
     await recovered.page.getByText("Signed in as alice").waitFor();
     await recovered.context.close();
@@ -284,9 +313,11 @@ try {
       .selectOption({ label: "alice" });
     await page.getByLabel("Key label").fill("Raycast");
     await page.getByRole("button", { name: "Create key" }).click();
+
     const issued = page.getByRole("status").filter({
       hasText: "Orbis will not show it again.",
     });
+
     const token = await textOf(issued.locator("code"));
     assert.ok(token.length >= 32);
     await issued.getByRole("button", { name: "Copy key" }).click();
@@ -355,6 +386,7 @@ try {
   } finally {
     await browser.close();
   }
+
   await writeFile(
     path.join(artifacts, "result.json"),
     `${JSON.stringify({ apiUrl, steps, webUrl }, null, 2)}\n`

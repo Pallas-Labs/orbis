@@ -19,6 +19,7 @@ import { PageModel } from "./model.js";
 
 /** Attempts for transient faults only (a crash, a timeout, an unreadable answer). */
 export const MAX_ATTEMPTS = 3;
+
 /** 1001Tracklists asks crawlers to wait 8 seconds; the worker never reads faster. */
 export const PAGE_SPACING = "8 seconds";
 
@@ -89,6 +90,7 @@ export const offer = Effect.fn("PageQueue.offer")(function* offerJob(
   const queue = yield* queueFor("vanta");
   const queued = { ...job, jobId: jobId(job.url) };
   yield* record({ attempts: 0, host: "vanta", job: queued, state: "pending" });
+
   return yield* queue.offer(queued, { id: `vanta:${queued.jobId}` });
 });
 
@@ -100,19 +102,23 @@ export const workOne = Effect.fn("PageQueue.workOne")(function* workOne(
   const anvil = yield* queueFor("anvil");
   const browser = yield* Browser;
   const model = yield* PageModel;
+
   return yield* queue.take((job, meta) =>
     Effect.gen(function* handle() {
       const started = performance.now();
       const page = yield* browser.load(job.url, job.kind);
+
       if (page.evidence.challenge) {
         // Vanta hands a challenge to Anvil, where Parth can see it; Anvil stops.
         const outcome: PageOutcome =
           host === "vanta"
             ? { host, state: "handed-off", to: "anvil" }
             : { host, state: "needs-human" };
+
         if (outcome.state === "handed-off") {
           yield* anvil.offer(job, { id: `anvil:${job.jobId}` });
         }
+
         yield* record({
           attempts: meta.attempts,
           host,
@@ -120,13 +126,16 @@ export const workOne = Effect.fn("PageQueue.workOne")(function* workOne(
           outcome,
           state: outcome.state,
         });
+
         return outcome;
       }
+
       const { read, usage } = yield* model.read({
         kind: job.kind,
         text: page.text,
         title: page.title,
       });
+
       const outcome: PageOutcome = { host, read, state: "read" };
       yield* record({
         attempts: meta.attempts,
@@ -137,6 +146,7 @@ export const workOne = Effect.fn("PageQueue.workOne")(function* workOne(
         state: "read",
         usage,
       });
+
       return outcome;
     }).pipe(
       Effect.tapError((error) =>

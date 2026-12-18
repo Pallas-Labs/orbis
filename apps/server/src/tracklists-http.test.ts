@@ -58,6 +58,7 @@ const start = async (
 ) => {
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-tracklists-"));
   const databasePath = path.join(directory, "library.sqlite");
+
   const app = createApp({
     databasePath,
     logging: { onEvent: (event) => onEvent?.(event), silent: true },
@@ -67,6 +68,7 @@ const start = async (
     }),
     versos,
   });
+
   return {
     app,
     databasePath,
@@ -100,16 +102,19 @@ const waitForState = (
 ) =>
   eventually(async () => {
     const result = await read(app, id);
+
     return result.json().state === state ? result : null;
   });
 
 test("save reads details, requests and polls Versos, then serves Cues including one with no start time", async () => {
   const asked: unknown[] = [];
   let polls = 0;
+
   const server = await start(
     Versos.layerOf({
       poll: () => {
         polls += 1;
+
         return Effect.succeed(
           polls === 1
             ? { state: "pending" as const }
@@ -118,10 +123,12 @@ test("save reads details, requests and polls Versos, then serves Cues including 
       },
       request: (input) => {
         asked.push(input);
+
         return Effect.succeed({ requestId: "job-1" });
       },
     })
   );
+
   try {
     const saved = await save(server.app);
     expect(saved.statusCode).toBe(201);
@@ -138,12 +145,15 @@ test("save reads details, requests and polls Versos, then serves Cues including 
     expect(polls).toBe(2);
     const library = await request(server.app, { method: "GET", url: "/sets" });
     expect(library.json().sets[0].tracklistState).toBe("ready");
+
     const removed = await request(server.app, {
       method: "DELETE",
       url: `/sets/${id}`,
     });
+
     expect(removed.statusCode).toBe(200);
     const db = new Sqlite(server.databasePath);
+
     try {
       expect(
         db.query("SELECT * FROM set_cues WHERE set_id = ?").all(id)
@@ -160,6 +170,7 @@ test("metadata enrichment that already contains details still starts the Trackli
   const directory = await mkdtemp(
     path.join(tmpdir(), "orbis-tracklists-enrichment-")
   );
+
   const app = createApp({
     databasePath: path.join(directory, "library.sqlite"),
     metadata: Metadata.layerOf({
@@ -179,12 +190,14 @@ test("metadata enrichment that already contains details still starts the Trackli
       request: () => Effect.succeed({ requestId: "enriched-job" }),
     }),
   });
+
   try {
     const saved = await request(app, {
       method: "POST",
       payload: { url: "https://www.youtube.com/watch?v=abcdefghijk" },
       url: "/sets",
     });
+
     expect(saved.statusCode).toBe(201);
     const ready = await waitForState(app, String(saved.json().id), "ready");
     expect(ready.json()).toEqual({ cues: CUES, state: "ready" });
@@ -196,6 +209,7 @@ test("metadata enrichment that already contains details still starts the Trackli
 
 test("provider failure preserves the Set and retry replaces failure with Cues", async () => {
   let fail = true;
+
   const server = await start(
     Versos.layerOf({
       poll: () => Effect.succeed({ cues: CUES, state: "ready" }),
@@ -205,6 +219,7 @@ test("provider failure preserves the Set and retry replaces failure with Cues", 
           : Effect.succeed({ requestId: "job-2" }),
     })
   );
+
   try {
     const saved = await save(server.app);
     expect(saved.statusCode).toBe(201);
@@ -215,10 +230,12 @@ test("provider failure preserves the Set and retry replaces failure with Cues", 
       state: "failed",
     });
     fail = false;
+
     const retried = await request(server.app, {
       method: "POST",
       url: `/sets/${id}/tracklist/retry`,
     });
+
     expect(retried.statusCode).toBe(200);
     const ready = await waitForState(server.app, id, "ready");
     expect(ready.json()).toEqual({
@@ -234,27 +251,32 @@ test("a refresh reads the source again and asks Versos to scan the new descripti
   const asked: unknown[] = [];
   let answer: TracklistPoll = { state: "none" };
   let details = DETAILS;
+
   const server = await start(
     Versos.layerOf({
       poll: () => Effect.succeed(answer),
       request: (input) => {
         asked.push(input);
+
         return Effect.succeed({ requestId: `job-${asked.length}` });
       },
     }),
     undefined,
     () => details
   );
+
   try {
     const saved = await save(server.app);
     const id = String(saved.json().id);
     await waitForState(server.app, id, "none");
     details = { ...DETAILS, description: "Tracklist\n00:00 New song" };
     answer = { cues: CUES, state: "ready" };
+
     const refreshed = await request(server.app, {
       method: "POST",
       url: `/sets/${id}/tracklist/retry`,
     });
+
     expect(refreshed.statusCode).toBe(200);
     const ready = await waitForState(server.app, id, "ready");
     expect(ready.json()).toEqual({ cues: CUES, state: "ready" });
@@ -280,6 +302,7 @@ test("a refresh that finds no Cues or fails keeps the Set's Tracklist", async ()
   let requests = 0;
   let runs = 0;
   let refresh: "none" | "fail" | null = null;
+
   const server = await start(
     Versos.layerOf({
       poll: () =>
@@ -290,6 +313,7 @@ test("a refresh that finds no Cues or fails keeps the Set's Tracklist", async ()
         ),
       request: () => {
         requests += 1;
+
         return refresh === "fail"
           ? Effect.fail(new VersosError({ reason: "unavailable" }))
           : Effect.succeed({ requestId: `job-${requests}` });
@@ -301,22 +325,27 @@ test("a refresh that finds no Cues or fails keeps the Set's Tracklist", async ()
       }
     }
   );
+
   try {
     const saved = await save(server.app);
     const id = String(saved.json().id);
     await waitForState(server.app, id, "ready");
     await eventually(() => Promise.resolve(runs === 1 ? true : null));
+
     const refreshTo = async (outcome: "none" | "fail", runsAfter: number) => {
       refresh = outcome;
+
       const refreshed = await request(server.app, {
         method: "POST",
         url: `/sets/${id}/tracklist/retry`,
       });
+
       expect(refreshed.statusCode).toBe(200);
       await eventually(() => Promise.resolve(runs === runsAfter ? true : null));
       const kept = await read(server.app, id);
       expect(kept.json()).toEqual({ cues: CUES, state: "ready" });
     };
+
     await refreshTo("none", 2);
     await refreshTo("fail", 3);
     expect(requests).toBe(3);
@@ -329,32 +358,39 @@ test("a refresh while one is pending starts no second Versos request", async () 
   let requests = 0;
   let blocked = Promise.withResolvers<null>();
   blocked.resolve(null);
+
   const server = await start(
     Versos.layerOf({
       poll: () => Effect.succeed({ cues: CUES, state: "ready" }),
       request: () => {
         requests += 1;
+
         return Effect.promise(() => blocked.promise).pipe(
           Effect.as({ requestId: `job-${requests}` })
         );
       },
     })
   );
+
   try {
     const saved = await save(server.app);
     const id = String(saved.json().id);
     await waitForState(server.app, id, "ready");
     blocked = Promise.withResolvers<null>();
+
     const first = await request(server.app, {
       method: "POST",
       url: `/sets/${id}/tracklist/retry`,
     });
+
     expect(first.json().state).toBe("pending");
     await eventually(() => Promise.resolve(requests === 2 ? true : null));
+
     const second = await request(server.app, {
       method: "POST",
       url: `/sets/${id}/tracklist/retry`,
     });
+
     expect(second.statusCode).toBe(200);
     expect(second.json()).toEqual({ cues: CUES, state: "pending" });
     blocked.resolve(null);
@@ -371,13 +407,16 @@ test("a refresh while one is pending starts no second Versos request", async () 
 test("a Versos 401 leaves the Set saved and a retry succeeds after credentials recover", async () => {
   let refuse = true;
   const headers: string[] = [];
+
   const server = await start(
     Versos.layer({
       fetch: (_url, init) => {
         headers.push(new Headers(init?.headers).get("authorization") ?? "");
+
         if (refuse) {
           return Promise.resolve(new Response(null, { status: 401 }));
         }
+
         return Promise.resolve(
           init?.method === "POST"
             ? Response.json({ requestId: "job-recovered" })
@@ -388,6 +427,7 @@ test("a Versos 401 leaves the Set saved and a retry succeeds after credentials r
       url: "https://versos.example.test",
     })
   );
+
   try {
     const saved = await save(server.app);
     expect(saved.statusCode).toBe(201);
@@ -395,10 +435,12 @@ test("a Versos 401 leaves the Set saved and a retry succeeds after credentials r
     const failed = await waitForState(server.app, id, "failed");
     expect(failed.json().cues).toEqual([]);
     refuse = false;
+
     const retry = await request(server.app, {
       method: "POST",
       url: `/sets/${id}/tracklist/retry`,
     });
+
     expect(retry.statusCode).toBe(200);
     const ready = await waitForState(server.app, id, "ready");
     expect(ready.json().cues).toEqual(CUES);
@@ -420,6 +462,7 @@ test("a Versos timeout marks the Set failed without blocking the save", async ()
         init?.signal?.addEventListener("abort", () => {
           pending.reject(new Error("aborted"));
         });
+
         return pending.promise;
       },
       key: Redacted.make("private-key"),
@@ -427,14 +470,17 @@ test("a Versos timeout marks the Set failed without blocking the save", async ()
       url: "https://versos.example.test",
     })
   );
+
   try {
     const saved = await save(server.app);
     expect(saved.statusCode).toBe(201);
+
     const failed = await waitForState(
       server.app,
       String(saved.json().id),
       "failed"
     );
+
     expect(failed.json()).toEqual({
       cues: [],
       state: "failed",
@@ -447,25 +493,30 @@ test("a Versos timeout marks the Set failed without blocking the save", async ()
 test("none stores no Cues and a concurrent retry does not start another run", async () => {
   let requests = 0;
   const blocked = Promise.withResolvers<null>();
+
   const server = await start(
     Versos.layerOf({
       poll: () => Effect.succeed({ state: "none" }),
       request: () => {
         requests += 1;
+
         return Effect.promise(() => blocked.promise).pipe(
           Effect.as({ requestId: "job-3" })
         );
       },
     })
   );
+
   try {
     const saved = await save(server.app);
     const id = String(saved.json().id);
     await eventually(() => Promise.resolve(requests > 0 ? true : null));
+
     const retried = await request(server.app, {
       method: "POST",
       url: `/sets/${id}/tracklist/retry`,
     });
+
     expect(retried.statusCode).toBe(200);
     expect(requests).toBe(1);
     blocked.resolve(null);
@@ -485,30 +536,37 @@ test.each(["request", "poll"] as const)(
   async (stage) => {
     let requests = 0;
     let polls = 0;
+
     const server = await start(
       Versos.layerOf({
         poll: () => {
           polls += 1;
+
           return Effect.never;
         },
         request: () => {
           requests += 1;
+
           return stage === "request"
             ? Effect.never
             : Effect.succeed({ requestId: "interrupted-job" });
         },
       })
     );
+
     try {
       const saved = await save(server.app);
       expect(saved.statusCode).toBe(201);
       const id = String(saved.json().id);
       await eventually(() => Promise.resolve(requests === 1 ? true : null));
+
       if (stage === "poll") {
         await eventually(() => Promise.resolve(polls === 1 ? true : null));
       }
+
       await server.app.dispose();
       const db = new Sqlite(server.databasePath);
+
       try {
         expect(
           db
@@ -524,20 +582,24 @@ test.each(["request", "poll"] as const)(
       } finally {
         db.close();
       }
+
       let retryRequests = 0;
       const blocked = Promise.withResolvers<null>();
+
       const reloaded = createApp({
         databasePath: server.databasePath,
         versos: Versos.layerOf({
           poll: () => Effect.succeed({ cues: CUES, state: "ready" }),
           request: () => {
             retryRequests += 1;
+
             return Effect.promise(() => blocked.promise).pipe(
               Effect.as({ requestId: "restart-job" })
             );
           },
         }),
       });
+
       try {
         const retries = await Promise.all([
           request(reloaded, {
@@ -549,6 +611,7 @@ test.each(["request", "poll"] as const)(
             url: `/sets/${id}/tracklist/retry`,
           }),
         ]);
+
         expect(retries.map((retry) => retry.statusCode)).toEqual([200, 200]);
         await eventually(() =>
           Promise.resolve(retryRequests === 1 ? true : null)
@@ -572,15 +635,18 @@ test.each(["request", "poll"] as const)(
 
 test("shutting down a stale HTTP worker preserves a newer active claim and its Cues", async () => {
   let staleRequests = 0;
+
   const server = await start(
     Versos.layerOf({
       poll: () => Effect.die("stale request never completes"),
       request: () => {
         staleRequests += 1;
+
         return Effect.never;
       },
     })
   );
+
   const blocked = Promise.withResolvers<null>();
   let newerRequests = 0;
   const newerCues = CUES.map((cue) => ({ ...cue, artist: "Newer Artist" }));
@@ -588,23 +654,27 @@ test("shutting down a stale HTTP worker preserves a newer active claim and its C
   expect(saved.statusCode).toBe(201);
   const id = String(saved.json().id);
   await eventually(() => Promise.resolve(staleRequests === 1 ? true : null));
+
   const newer = createApp({
     databasePath: server.databasePath,
     versos: Versos.layerOf({
       poll: () => Effect.succeed({ cues: newerCues, state: "ready" }),
       request: () => {
         newerRequests += 1;
+
         return Effect.promise(() => blocked.promise).pipe(
           Effect.as({ requestId: "newer-active-job" })
         );
       },
     }),
   });
+
   try {
     // Finish the second app's migrations before holding a SQLite inspection connection.
     const initial = await read(newer, id);
     expect(initial.statusCode).toBe(200);
     const db = new Sqlite(server.databasePath);
+
     try {
       const claim = () =>
         db
@@ -619,16 +689,19 @@ test("shutting down a stale HTTP worker preserves a newer active claim and its C
             "SELECT tracklist_run_id, tracklist_run_started_at, tracklist_state FROM sets WHERE id = ?"
           )
           .get(id);
+
       const staleClaim = claim();
       expect(staleClaim?.tracklist_run_id).toBeString();
       db.query("UPDATE sets SET tracklist_run_started_at = ? WHERE id = ?").run(
         "2000-01-01T00:00:00.000Z",
         id
       );
+
       const retry = await request(newer, {
         method: "POST",
         url: `/sets/${id}/tracklist/retry`,
       });
+
       expect(retry.statusCode).toBe(200);
       await eventually(() =>
         Promise.resolve(newerRequests === 1 ? true : null)
@@ -640,10 +713,12 @@ test("shutting down a stale HTTP worker preserves a newer active claim and its C
       );
       await server.app.dispose();
       expect(claim()).toEqual(newerClaim);
+
       const duplicate = await request(newer, {
         method: "POST",
         url: `/sets/${id}/tracklist/retry`,
       });
+
       expect(duplicate.statusCode).toBe(200);
       expect(newerRequests).toBe(1);
       blocked.resolve(null);
@@ -668,7 +743,9 @@ test("two HTTP retries arriving together start only one Versos run", async () =>
   const directory = await mkdtemp(
     path.join(tmpdir(), "orbis-tracklists-race-")
   );
+
   const databasePath = path.join(directory, "library.sqlite");
+
   const seedApp = createApp({
     databasePath,
     metadata: Metadata.layerOf({
@@ -676,9 +753,11 @@ test("two HTTP retries arriving together start only one Versos run", async () =>
       enrich: () => Effect.die("title supplied by caller"),
     }),
   });
+
   const saved = await save(seedApp);
   const id = String(saved.json().id);
   const seedDb = new Sqlite(databasePath);
+
   try {
     await eventually(() => {
       const row = seedDb
@@ -686,31 +765,37 @@ test("two HTTP retries arriving together start only one Versos run", async () =>
           "SELECT details_state FROM sets WHERE id = ?"
         )
         .get(id);
+
       return Promise.resolve(row?.details_state === "filled" ? true : null);
     });
   } finally {
     seedDb.close();
     await seedApp.dispose();
   }
+
   const blocked = Promise.withResolvers<null>();
   let requests = 0;
+
   const app = createApp({
     databasePath,
     versos: Versos.layerOf({
       poll: () => Effect.succeed({ state: "none" }),
       request: () => {
         requests += 1;
+
         return Effect.promise(() => blocked.promise).pipe(
           Effect.as({ requestId: "race-job" })
         );
       },
     }),
   });
+
   try {
     const responses = await Promise.all([
       request(app, { method: "POST", url: `/sets/${id}/tracklist/retry` }),
       request(app, { method: "POST", url: `/sets/${id}/tracklist/retry` }),
     ]);
+
     expect(responses.map((response) => response.statusCode)).toEqual([
       200, 200,
     ]);
@@ -731,7 +816,9 @@ test("backfill skips a live HTTP run and an expired run cannot replace newer Cue
   const directory = await mkdtemp(
     path.join(tmpdir(), "orbis-tracklists-lease-")
   );
+
   const databasePath = path.join(directory, "library.sqlite");
+
   const seedApp = createApp({
     databasePath,
     metadata: Metadata.layerOf({
@@ -739,9 +826,11 @@ test("backfill skips a live HTTP run and an expired run cannot replace newer Cue
       enrich: () => Effect.die("title supplied by caller"),
     }),
   });
+
   const saved = await save(seedApp);
   const id = String(saved.json().id);
   const seedDb = new Sqlite(databasePath);
+
   try {
     await eventually(() => {
       const row = seedDb
@@ -749,6 +838,7 @@ test("backfill skips a live HTTP run and an expired run cannot replace newer Cue
           "SELECT details_state FROM sets WHERE id = ?"
         )
         .get(id);
+
       return Promise.resolve(row?.details_state === "filled" ? true : null);
     });
   } finally {
@@ -758,12 +848,14 @@ test("backfill skips a live HTTP run and an expired run cannot replace newer Cue
 
   const blocked = Promise.withResolvers<null>();
   let liveRequests = 0;
+
   const app = createApp({
     databasePath,
     versos: Versos.layerOf({
       poll: () => Effect.die("the first request fails before polling"),
       request: () => {
         liveRequests += 1;
+
         return Effect.promise(() => blocked.promise).pipe(
           Effect.flatMap(() =>
             Effect.fail(new VersosError({ reason: "unavailable" }))
@@ -772,8 +864,10 @@ test("backfill skips a live HTTP run and an expired run cannot replace newer Cue
       },
     }),
   });
+
   const newerCues = CUES.map((cue) => ({ ...cue, artist: "Newer Artist" }));
   let backfillRequests = 0;
+
   const layers = Layer.mergeAll(
     databaseLayer({
       databasePath,
@@ -783,32 +877,38 @@ test("backfill skips a live HTTP run and an expired run cannot replace newer Cue
       poll: () => Effect.succeed({ cues: newerCues, state: "ready" }),
       request: () => {
         backfillRequests += 1;
+
         return Effect.succeed({ requestId: "newer-run" });
       },
     })
   );
+
   try {
     const retry = await request(app, {
       method: "POST",
       url: `/sets/${id}/tracklist/retry`,
     });
+
     expect(retry.statusCode).toBe(200);
     await eventually(() => Promise.resolve(liveRequests === 1 ? true : null));
 
     const whileLive = await Effect.runPromise(
       backfillTracklists({ delayMillis: 0 }).pipe(Effect.provide(layers))
     );
+
     expect(whileLive).toEqual({ attempted: 1, completed: 0 });
     expect(backfillRequests).toBe(0);
 
     let staleToken: string;
     const db = new Sqlite(databasePath);
+
     try {
       const row = db
         .query<{ tracklist_run_id: string | null }, [string]>(
           "SELECT tracklist_run_id FROM sets WHERE id = ?"
         )
         .get(id);
+
       if (
         row === null ||
         row.tracklist_run_id === null ||
@@ -816,6 +916,7 @@ test("backfill skips a live HTTP run and an expired run cannot replace newer Cue
       ) {
         throw new Error("The live run did not claim the Set.");
       }
+
       staleToken = row.tracklist_run_id;
       db.query("UPDATE sets SET tracklist_run_started_at = ? WHERE id = ?").run(
         "2000-01-01T00:00:00.000Z",
@@ -824,9 +925,11 @@ test("backfill skips a live HTTP run and an expired run cannot replace newer Cue
     } finally {
       db.close();
     }
+
     const afterExpiry = await Effect.runPromise(
       backfillTracklists({ delayMillis: 0 }).pipe(Effect.provide(layers))
     );
+
     expect(afterExpiry).toEqual({ attempted: 1, completed: 1 });
     expect(backfillRequests).toBe(1);
 
@@ -837,10 +940,12 @@ test("backfill skips a live HTTP run and an expired run cannot replace newer Cue
       token: staleToken,
       url: "https://www.youtube.com/watch?v=abcdefghijk",
     };
+
     const database = databaseLayer({
       databasePath,
       migrationsFolder: path.resolve(import.meta.dir, "../drizzle"),
     });
+
     const staleReady = await Effect.runPromise(
       runClaimedTracklist(staleClaim).pipe(
         Effect.provide(
@@ -854,6 +959,7 @@ test("backfill skips a live HTTP run and an expired run cannot replace newer Cue
         )
       )
     );
+
     expect(staleReady).toBe("pending");
     const afterStaleReady = await read(app, id);
     expect(afterStaleReady.json()).toEqual({ cues: newerCues, state: "ready" });
@@ -888,11 +994,13 @@ test("a Set removed during a Versos run gets no Cues, and hidden Sets deny Track
   const blocked = Promise.withResolvers<null>();
   const requested = Promise.withResolvers<null>();
   const settled = Promise.withResolvers<null>();
+
   const server = await start(
     Versos.layerOf({
       poll: () => Effect.succeed({ cues: CUES, state: "ready" }),
       request: () => {
         requested.resolve(null);
+
         return Effect.promise(() => blocked.promise).pipe(
           Effect.as({ requestId: "job-4" })
         );
@@ -904,20 +1012,24 @@ test("a Set removed during a Versos run gets no Cues, and hidden Sets deny Track
       }
     }
   );
+
   try {
     const saved = await save(server.app);
     const id = String(saved.json().id);
     await requested.promise;
+
     const removed = await request(server.app, {
       method: "DELETE",
       url: `/sets/${id}`,
     });
+
     expect(removed.statusCode).toBe(200);
     blocked.resolve(null);
     await settled.promise;
     const hidden = await read(server.app, id);
     expect(hidden.statusCode).toBe(404);
     const db = new Sqlite(server.databasePath);
+
     try {
       expect(
         db.query("SELECT * FROM set_cues WHERE set_id = ?").all(id)
@@ -935,7 +1047,9 @@ test("backfill requests an existing pending Set and skips the ready result on th
   const directory = await mkdtemp(
     path.join(tmpdir(), "orbis-tracklists-backfill-")
   );
+
   const databasePath = path.join(directory, "library.sqlite");
+
   const app = createApp({
     databasePath,
     metadata: Metadata.layerOf({
@@ -943,11 +1057,13 @@ test("backfill requests an existing pending Set and skips the ready result on th
       enrich: () => Effect.die("title supplied by caller"),
     }),
   });
+
   try {
     const saved = await save(app);
     expect(saved.statusCode).toBe(201);
     const id = String(saved.json().id);
     const db = new Sqlite(databasePath);
+
     try {
       await eventually(() => {
         const row = db
@@ -955,13 +1071,16 @@ test("backfill requests an existing pending Set and skips the ready result on th
             "SELECT details_state FROM sets WHERE id = ?"
           )
           .get(id);
+
         return Promise.resolve(row?.details_state === "filled" ? true : null);
       });
     } finally {
       db.close();
     }
+
     await app.dispose();
     let requests = 0;
+
     const layers = Layer.mergeAll(
       databaseLayer({
         databasePath,
@@ -971,20 +1090,25 @@ test("backfill requests an existing pending Set and skips the ready result on th
         poll: () => Effect.succeed({ cues: CUES, state: "ready" }),
         request: () => {
           requests += 1;
+
           return Effect.succeed({ requestId: "backfill-job" });
         },
       })
     );
+
     const first = await Effect.runPromise(
       backfillTracklists({ delayMillis: 0 }).pipe(Effect.provide(layers))
     );
+
     const second = await Effect.runPromise(
       backfillTracklists({ delayMillis: 0 }).pipe(Effect.provide(layers))
     );
+
     expect(first).toEqual({ attempted: 1, completed: 1 });
     expect(second).toEqual({ attempted: 0, completed: 0 });
     expect(requests).toBe(1);
     const reloaded = createApp({ databasePath });
+
     try {
       const tracklist = await read(reloaded, id);
       expect(tracklist.json()).toEqual({
@@ -1003,6 +1127,7 @@ test("backfill requests an existing pending Set and skips the ready result on th
 test("a Versos failure after the save response is logged in its own event", async () => {
   const events: WideEvent[] = [];
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-tracklists-log-"));
+
   const app = createApp({
     databasePath: path.join(directory, "library.sqlite"),
     logging: {
@@ -1020,14 +1145,17 @@ test("a Versos failure after the save response is logged in its own event", asyn
       request: () => Effect.fail(new VersosError({ reason: "rejected" })),
     }),
   });
+
   try {
     const saved = await save(app);
     expect(saved.statusCode).toBe(201);
     const id = String(saved.json().id);
     await waitForState(app, id, "failed");
+
     const run = await eventually(() =>
       Promise.resolve(events.find((event) => event.job === "tracklist") ?? null)
     );
+
     expect(run.set).toBe(id);
     expect(run.logs).toEqual([
       expect.objectContaining({
@@ -1047,7 +1175,9 @@ test("an unconfigured Versos leaves the Set pending and says why", async () => {
   const directory = await mkdtemp(
     path.join(tmpdir(), "orbis-tracklists-unconfigured-")
   );
+
   const databasePath = path.join(directory, "library.sqlite");
+
   const app = createApp({
     databasePath,
     metadata: Metadata.layerOf({
@@ -1055,11 +1185,13 @@ test("an unconfigured Versos leaves the Set pending and says why", async () => {
       enrich: () => Effect.die("title supplied by caller"),
     }),
   });
+
   try {
     const saved = await save(app);
     expect(saved.statusCode).toBe(201);
     const id = String(saved.json().id);
     const db = new Sqlite(databasePath);
+
     try {
       await eventually(() => {
         const row = db
@@ -1067,13 +1199,16 @@ test("an unconfigured Versos leaves the Set pending and says why", async () => {
             "SELECT details_state FROM sets WHERE id = ?"
           )
           .get(id);
+
         return Promise.resolve(row?.details_state === "filled" ? true : null);
       });
     } finally {
       db.close();
     }
+
     await app.dispose();
     const warnings: { message: unknown; set: unknown }[] = [];
+
     const capture = Logger.make((options) => {
       if (options.logLevel === "Warn") {
         warnings.push({
@@ -1082,6 +1217,7 @@ test("an unconfigured Versos leaves the Set pending and says why", async () => {
         });
       }
     });
+
     const layers = Layer.mergeAll(
       databaseLayer({
         databasePath,
@@ -1090,14 +1226,17 @@ test("an unconfigured Versos leaves the Set pending and says why", async () => {
       Versos.unconfigured(),
       Logger.layer([capture])
     );
+
     const result = await Effect.runPromise(
       backfillTracklists({ delayMillis: 0 }).pipe(Effect.provide(layers))
     );
+
     expect(result).toEqual({ attempted: 1, completed: 0 });
     expect(warnings).toEqual([
       { message: ["set Tracklist skipped: Versos is not configured"], set: id },
     ]);
     const reloaded = createApp({ databasePath });
+
     try {
       const tracklist = await read(reloaded, id);
       expect(tracklist.json()).toEqual({ cues: [], state: "pending" });
@@ -1120,17 +1259,21 @@ test("an unconfigured Versos leaves the Set pending and says why", async () => {
 // - A read starts a run before the Set's details are read, or for a Set with no Versos.
 test("transcript: a pending Tracklist whose run was lost is found again when someone reads it", async () => {
   let requests = 0;
+
   const stopped = await start(
     Versos.layerOf({
       poll: () => Effect.never,
       request: () => {
         requests += 1;
+
         return Effect.never;
       },
     })
   );
+
   const row = (id: string) => {
     const db = new Sqlite(stopped.databasePath);
+
     try {
       const found = db
         .query<
@@ -1140,13 +1283,16 @@ test("transcript: a pending Tracklist whose run was lost is found again when som
           "SELECT tracklist_state AS state, tracklist_run_id AS run, (SELECT count(*) FROM set_cues WHERE set_id = ?) AS cues FROM sets WHERE id = ?"
         )
         .get(id, id);
+
       return `${found?.state}, ${found?.run === null ? "no run" : "a run"}, ${found?.cues} Cues, ${requests} Versos requests`;
     } finally {
       db.close();
     }
   };
+
   const claim = (id: string, startedAt: string) => {
     const db = new Sqlite(stopped.databasePath);
+
     try {
       db.query(
         "UPDATE sets SET tracklist_state = 'pending', tracklist_run_id = 'another-worker', tracklist_run_started_at = ? WHERE id = ?"
@@ -1156,6 +1302,7 @@ test("transcript: a pending Tracklist whose run was lost is found again when som
       db.close();
     }
   };
+
   try {
     const t = transcript();
     const saved = await save(stopped.app);
@@ -1170,33 +1317,40 @@ test("transcript: a pending Tracklist whose run was lost is found again when som
         poll: () => Effect.succeed({ cues: CUES, state: "ready" }),
         request: () => {
           requests += 1;
+
           return Effect.succeed({ requestId: `job-${requests}` });
         },
       }),
     });
+
     try {
       /** The run this service claimed, if any: not none and not the other worker's. */
       const ownRun = () => {
         const db = new Sqlite(stopped.databasePath);
+
         try {
           const run = db
             .query<{ run: string | null }, [string]>(
               "SELECT tracklist_run_id AS run FROM sets WHERE id = ?"
             )
             .get(id)?.run;
+
           return run !== null && run !== undefined && run !== "another-worker";
         } finally {
           db.close();
         }
       };
+
       // A read claims a run before it answers, so once no run of this service holds the
       // Set, the run the read started, if any, has settled.
       const settled = async () => {
         await read(restarted, id);
         await waitUntil(() => !ownRun());
         const answer = await read(restarted, id);
+
         return `${answer.json().state} | ${row(id)}`;
       };
+
       t.step("restart, read the Tracklist twice", await settled());
 
       // A claim holds for five minutes from its start: one dated 2100 is live whenever this
@@ -1234,12 +1388,14 @@ test("transcript: a Set whose details read failed shows a failed Tracklist, and 
   const databasePath = path.join(directory, "library.sqlite");
   let down = true;
   let detailsReads = 0;
+
   const app = createApp({
     databasePath,
     logging: { silent: true },
     metadata: Metadata.layerOf({
       details: () => {
         detailsReads += 1;
+
         return down
           ? Effect.fail(
               new MetadataError({
@@ -1256,8 +1412,10 @@ test("transcript: a Set whose details read failed shows a failed Tracklist, and 
       request: () => Effect.succeed({ requestId: "job-1" }),
     }),
   });
+
   const detailsState = (id: string) => {
     const db = new Sqlite(databasePath);
+
     try {
       return db
         .query<{ details_state: string }, [string]>(
@@ -1268,12 +1426,16 @@ test("transcript: a Set whose details read failed shows a failed Tracklist, and 
       db.close();
     }
   };
+
   try {
     const t = transcript();
+
     const line = async (id: string) => {
       const answer = await read(app, id);
+
       return `${answer.json().state}, ${answer.json().cues.length} Cues | details ${detailsState(id)}, ${detailsReads} reads`;
     };
+
     const saved = await save(app);
     const id = String(saved.json().id);
     await eventually(() =>
@@ -1282,10 +1444,12 @@ test("transcript: a Set whose details read failed shows a failed Tracklist, and 
     t.step("save a Set while its source cannot be read", await line(id));
 
     down = false;
+
     const retried = await request(app, {
       method: "POST",
       url: `/sets/${id}/tracklist/retry`,
     });
+
     await waitForState(app, id, "ready");
     t.step(
       `the source answers again, Try again (${retried.statusCode})`,
@@ -1315,27 +1479,34 @@ test("transcript: a Set whose details read failed shows a failed Tracklist, and 
 test("transcript: a Set whose details read was lost to a restart reads its details again when someone reads its Tracklist", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-tracklists-"));
   const databasePath = path.join(directory, "library.sqlite");
+
   const urls = {
     answers: "https://www.youtube.com/watch?v=answersaaaa",
     fails: "https://www.youtube.com/watch?v=failsbbbbbb",
     held: "https://www.youtube.com/watch?v=heldccccccc",
   };
+
   const kinds = ["answers", "fails", "held"] as const;
   const reads = { answers: 0, fails: 0, held: 0 };
+
   const kindOf = (url: string) =>
     kinds.find((kind) => urls[kind] === url) ?? "answers";
+
   const versos = Versos.layerOf({
     poll: () => Effect.succeed({ cues: CUES, state: "ready" }),
     request: () => Effect.succeed({ requestId: "job-1" }),
   });
+
   const row = (id: string) => {
     const db = new Sqlite(databasePath);
+
     try {
       const found = db
         .query<{ details: string; tracklist: string }, [string]>(
           "SELECT details_state AS details, tracklist_state AS tracklist FROM sets WHERE id = ?"
         )
         .get(id);
+
       return `details ${found?.details}, Tracklist ${found?.tracklist}`;
     } finally {
       db.close();
@@ -1351,6 +1522,7 @@ test("transcript: a Set whose details read was lost to a restart reads its detai
     }),
     versos,
   });
+
   const [answersSet, failsSet, heldSet] = await Promise.all(
     kinds.map((kind) =>
       request(stopped, {
@@ -1360,17 +1532,20 @@ test("transcript: a Set whose details read was lost to a restart reads its detai
       })
     )
   );
+
   const ids = {
     answers: String(answersSet?.json().id),
     fails: String(failsSet?.json().id),
     held: String(heldSet?.json().id),
   };
+
   await stopped.dispose();
 
   const answers = {
     answers: Promise.withResolvers<null>(),
     held: Promise.withResolvers<null>(),
   };
+
   const app = createApp({
     databasePath,
     logging: { silent: true },
@@ -1378,6 +1553,7 @@ test("transcript: a Set whose details read was lost to a restart reads its detai
       details: ({ url }) => {
         const kind = kindOf(url);
         reads[kind] += 1;
+
         if (kind === "fails") {
           return Effect.fail(
             new MetadataError({
@@ -1386,6 +1562,7 @@ test("transcript: a Set whose details read was lost to a restart reads its detai
             })
           );
         }
+
         return Effect.promise(() => answers[kind].promise).pipe(
           Effect.as(DETAILS)
         );
@@ -1394,14 +1571,18 @@ test("transcript: a Set whose details read was lost to a restart reads its detai
     }),
     versos,
   });
+
   try {
     const t = transcript();
+
     // Each read waits for the first details read to start, so the count it shows is settled.
     const line = async (kind: keyof typeof urls) => {
       const answer = await read(app, ids[kind]);
       await eventually(() => Promise.resolve(reads[kind] > 0 ? true : null));
+
       return `${answer.json().state} | ${row(ids[kind])}, ${reads[kind]} reads`;
     };
+
     t.step(
       "save three Sets, stop the service during their details reads",
       kinds.map((kind) => row(ids[kind])).join(" | ")
@@ -1414,10 +1595,12 @@ test("transcript: a Set whose details read was lost to a restart reads its detai
 
     t.step("read a Set whose source holds the read open", await line("held"));
     t.step("read again", await line("held"));
+
     const retried = await request(app, {
       method: "POST",
       url: `/sets/${ids.held}/tracklist/retry`,
     });
+
     t.step(`Try again (${retried.statusCode}), read again`, await line("held"));
     answers.held.resolve(null);
     await waitForState(app, ids.held, "ready");

@@ -25,6 +25,7 @@ export const normalizeSourceUrl = (value: string) => {
         statusCode: error.statusCode,
       });
     }
+
     throw error;
   }
 };

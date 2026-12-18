@@ -22,6 +22,7 @@ const slotGroups = (format: CodeFormat) =>
     const start = format.groups
       .slice(0, group)
       .reduce((sum, each) => sum + each, 0);
+
     return Array.from({ length: size }, (_, offset) => start + offset);
   });
 
@@ -74,20 +75,25 @@ export const CodeField = ({
   // input-otp pastes at the selection, which is the last slot of a full field,
   // so a whole pasted code is kept here and replaces the field.
   const pastedCode = useRef<string | null>(null);
+
   const change = (text: string) => {
     const next = pastedCode.current ?? codeFromText(format, text);
     pastedCode.current = null;
+
     if (next === code) {
       return;
     }
+
     // The form reads the hidden input, so it must hold the code before submit.
     flushSync(() => {
       setCode(next);
     });
+
     if (next.length === format.length) {
       onComplete();
     }
   };
+
   return (
     <InputOTP
       aria-label={label}
@@ -100,6 +106,7 @@ export const CodeField = ({
       pasteTransformer={(text) => {
         const pasted = codeFromText(format, text);
         pastedCode.current = pasted.length === format.length ? pasted : null;
+
         return pasted;
       }}
       pattern={`^[${format.alphabet}${format.alphabet.toLowerCase()}]*$`}
@@ -127,9 +134,11 @@ export const ShownCode = ({
 }) => {
   const { copy, copyText } = useCopy(code);
   const characters = code.split("");
+
   const spoken = slotGroups(format)
     .map((indexes) => indexes.map((index) => characters[index]).join(" "))
     .join(", ");
+
   return (
     <div {...stylex.props(layout.stack3, styles.shown)}>
       <div aria-label={label} role="status">

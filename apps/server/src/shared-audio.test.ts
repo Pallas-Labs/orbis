@@ -66,6 +66,7 @@ test("visible Sets share audio and storage releases only the last reference over
     })
   );
   let jobs = 0;
+
   const backend = Bun.serve({
     fetch(request) {
       if (new URL(request.url).pathname === "/audio") {
@@ -78,7 +79,9 @@ test("visible Sets share audio and storage releases only the last reference over
           )
         );
       }
+
       jobs += 1;
+
       return Response.json({
         status: "tunnel",
         url: new URL("/audio", request.url).href,
@@ -87,6 +90,7 @@ test("visible Sets share audio and storage releases only the last reference over
     hostname: "127.0.0.1",
     port: 0,
   });
+
   const listeners = startFixtureServer({
     app: createApp({
       audio: {
@@ -101,7 +105,9 @@ test("visible Sets share audio and storage releases only the last reference over
     port: 0,
     token: "seeded-test-fixture",
   });
+
   const db = new Database(databasePath);
+
   const send = (
     key: string,
     route: string,
@@ -115,29 +121,37 @@ test("visible Sets share audio and storage releases only the last reference over
       },
       method,
     };
+
     if (payload !== undefined) {
       init.body = JSON.stringify(payload);
     }
+
     return fetch(new URL(route, listeners.url), init);
   };
+
   const status = async (...args: Parameters<typeof send>) => {
     const response = await send(...args);
+
     return response.status;
   };
+
   const save = async (key: string, suffix: string) => {
     const response = await send(key, "/sets", "POST", {
       tags: ["private"],
       title: "B's private title",
       url: `https://www.youtube.com/watch?v=${suffix}`,
     });
+
     expect(response.status).toBe(201);
     const body: unknown = await response.json();
     const set = decodeSavedSet(body);
     db.query(
       "UPDATE sets SET title = 'Provider title', metadata_state = 'enriched' WHERE id = ?"
     ).run(set.id);
+
     return set;
   };
+
   const download = async (key: string, id: string) => {
     expect(await status(key, `/sets/${id}/audio/download`, "POST")).toBe(202);
     await waitUntil(
@@ -145,19 +159,24 @@ test("visible Sets share audio and storage releases only the last reference over
         const response = await send(key, `/sets/${id}/audio/state`);
         expect(response.status).toBe(200);
         const body: unknown = await response.json();
+
         return decodeAudio(body).state === "ready";
       },
       { attempts: 500, interval: 20, message: "Shared Download did not finish" }
     );
   };
+
   const retained = (id: string) =>
     Bun.file(path.join(audioDir, `${id}.m4a`)).exists();
+
   const playlist = async (name: string) => {
     const response = await send("a", "/playlists", "POST", { name });
     expect(response.status).toBe(201);
     const body: unknown = await response.json();
+
     return decodeId(body).id;
   };
+
   try {
     const set = await save("b", "shared00001");
     await download("a", set.id);
@@ -230,6 +249,7 @@ test("visible Sets share audio and storage releases only the last reference over
         "b",
         mode === "delete" ? "shared00002" : "shared00003"
       );
+
       await download("a", other.id);
       const id = await playlist(mode);
       expect(
@@ -286,10 +306,12 @@ test("visible Sets share audio and storage releases only the last reference over
     evidence.push(
       "playing another Set drops the unfinished one from the Queue and releases its bytes"
     );
+
     const output = path.resolve(
       import.meta.dir,
       "../../../.cache/shared-audio"
     );
+
     await mkdir(output, { recursive: true });
     await writeFile(
       path.join(output, "http.json"),

@@ -36,11 +36,13 @@ import {
 } from "./check-swift-concurrency.mjs";
 
 const repoRoot = path.resolve(import.meta.dirname, "..");
+
 const baselinePath = path.join(
   repoRoot,
   "scripts",
   "fixed-waits.baseline.json"
 );
+
 const RULE = "fixed-wait";
 
 export const MESSAGE =
@@ -60,6 +62,7 @@ const timerAliases = (source) =>
     match.groups.names.split(",").flatMap((part) => {
       const alias =
         /^\s*(?:setTimeout|scheduler)\s+as\s+(?<alias>[\w$]+)\s*$/u.exec(part);
+
       return alias ? [alias.groups.alias] : [];
     })
   );
@@ -67,17 +70,20 @@ const timerAliases = (source) =>
 /** Where the string or template that opens at `start` closes, or the source's end. */
 const stringEnd = (source, start) => {
   const quote = source[start];
+
   for (let j = start + 1; j < source.length; j += source[j] === "\\" ? 2 : 1) {
     if (source[j] === quote || (quote !== "`" && source[j] === "\n")) {
       return j;
     }
   }
+
   return source.length;
 };
 
 /** The source with comments and string contents blanked to spaces; newlines kept. */
 export const blankNonCode = (source) => {
   const out = [...source];
+
   const blank = (from, to) => {
     for (let j = from; j < to; j += 1) {
       if (out[j] !== "\n") {
@@ -85,9 +91,12 @@ export const blankNonCode = (source) => {
       }
     }
   };
+
   let i = 0;
+
   while (i < source.length) {
     const two = source.slice(i, i + 2);
+
     if (two === "//") {
       const end = source.indexOf("\n", i);
       const stop = end === -1 ? source.length : end;
@@ -107,6 +116,7 @@ export const blankNonCode = (source) => {
       i += 1;
     }
   }
+
   return out.join("");
 };
 
@@ -115,6 +125,7 @@ export const scanSource = (source, file) => {
   const code = blankNonCode(source);
   const lines = source.split("\n");
   const aliases = timerAliases(source);
+
   const aliased =
     aliases.length === 0
       ? []
@@ -126,14 +137,17 @@ export const scanSource = (source, file) => {
             )
           ),
         ];
+
   return [...code.matchAll(PATTERN), ...aliased]
     .toSorted((a, b) => a.index - b.index)
     .flatMap((match) => {
       const line = code.slice(0, match.index).split("\n").length;
       const text = lines[line - 1];
+
       if (EXEMPT.test(text) || EXEMPT.test(lines[line - 2] ?? "")) {
         return [];
       }
+
       return [{ file, line, message: MESSAGE, rule: RULE, text: text.trim() }];
     });
 };
@@ -167,6 +181,7 @@ export const scanRepo = (root = repoRoot) =>
 const main = () => {
   const findings = scanRepo();
   const update = process.argv.includes("--update-baseline");
+
   if (update && !existsSync(baselinePath)) {
     writeFileSync(
       baselinePath,
@@ -175,45 +190,58 @@ const main = () => {
     console.log(
       `fixed waits: first baseline written with ${findings.length} finding(s)`
     );
+
     return;
   }
+
   const baseline = existsSync(baselinePath)
     ? JSON.parse(readFileSync(baselinePath, "utf-8"))
     : {};
+
   const offenders = newFindings(findings, baseline);
+
   if (offenders.length > 0) {
     for (const finding of offenders) {
       console.error(
         `${finding.file}:${finding.line} ${finding.rule}: ${finding.message}\n  ${finding.text}`
       );
     }
+
     console.error(
       `\nfixed waits: ${offenders.length} new finding(s) beyond scripts/fixed-waits.baseline.json`
     );
     process.exitCode = 1;
+
     return;
   }
+
   const stale = staleFindings(findings, baseline);
+
   if (update) {
     const next = baselineOf(findings);
     writeFileSync(baselinePath, `${JSON.stringify(next, null, 2)}\n`);
     console.log(
       `fixed waits: baseline written, ${stale.length} finding(s) dropped, ${findings.length} left in ${Object.keys(next).length} files`
     );
+
     return;
   }
+
   if (stale.length > 0) {
     for (const { file, text } of stale) {
       console.error(
         `${file}: the baseline lists a fixed wait that is gone\n  ${text}`
       );
     }
+
     console.error(
       "\nfixed waits: the baseline only shrinks; run `node scripts/check-fixed-waits.mjs --update-baseline` to drop these"
     );
     process.exitCode = 1;
+
     return;
   }
+
   console.log(
     `fixed waits: ok, ${findings.length} known finding(s) held at the baseline`
   );

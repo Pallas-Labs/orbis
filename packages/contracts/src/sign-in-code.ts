@@ -31,6 +31,7 @@ export const GROUP_PASSCODE: CodeFormat = {
 const linkFragment = (text: string): string | null => {
   try {
     const { hash } = new URL(text.trim());
+
     return hash === "" ? null : hash.slice(1);
   } catch {
     return null;

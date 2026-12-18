@@ -42,18 +42,22 @@ export const ConfirmDialog = ({
 }) => {
   const [open, setOpen] = useState(false);
   const { busy, problem, refuse, run } = useApiCall();
+
   const openChange = (next: boolean) => {
     setOpen(next);
+
     if (next) {
       refuse(null);
     }
   };
+
   const confirm = async () => {
     if ((await run(call)) !== null) {
       setOpen(false);
       await onDone();
     }
   };
+
   return (
     <AlertDialog onOpenChange={openChange} open={open}>
       <AlertDialogTrigger

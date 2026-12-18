@@ -19,6 +19,7 @@ const audioFile = async (
   extension: string
 ) => {
   const file = Bun.file(path.join(audioDir, `${id}.${extension}`));
+
   return (await file.exists()) ? { contentType, extension, file } : null;
 };
 
@@ -31,17 +32,24 @@ const parseRange = (header: string | null, size: number): AudioRange => {
   if (header === null || header === "") {
     return { kind: "full" };
   }
+
   const match = /^bytes=(?<first>\d*)-(?<last>\d*)$/u.exec(header.trim());
+
   if (!match?.groups) {
     return { kind: "unsatisfiable" };
   }
+
   const { first = "", last = "" } = match.groups;
+
   if (first === "" && last === "") {
     return { kind: "unsatisfiable" };
   }
+
   const start = first === "" ? Math.max(0, size - Number(last)) : Number(first);
+
   const end =
     first === "" || last === "" ? size - 1 : Math.min(size - 1, Number(last));
+
   if (
     !Number.isSafeInteger(start) ||
     !Number.isSafeInteger(end) ||
@@ -50,6 +58,7 @@ const parseRange = (header: string | null, size: number): AudioRange => {
   ) {
     return { kind: "unsatisfiable" };
   }
+
   return { end, kind: "range", start };
 };
 
@@ -80,44 +89,58 @@ const serveAudio = async (
   record: (fields: AudioRequestFields) => void
 ): Promise<Response> => {
   const url = new URL(request.url);
+
   const match = /^\/(?:api\/)?sets\/(?<id>[a-zA-Z0-9_-]+)\/audio$/u.exec(
     url.pathname
   );
+
   const id = match?.groups?.id;
+
   if (id === undefined || id === "") {
     return new Response(null, { status: 404 });
   }
+
   record({ set: id });
+
   if (request.method !== "GET" && request.method !== "HEAD") {
     return new Response(null, {
       headers: { allow: "GET, HEAD" },
       status: 405,
     });
   }
+
   const verdict = checkStreamGrant(
     options.streamSecret,
     id,
     url.searchParams.get("grant")
   );
+
   record({ grant: verdict.kind });
+
   if (verdict.kind !== "valid") {
     return Response.json({ message: "Invalid stream grant." }, { status: 401 });
   }
+
   record({ person: verdict.personId });
+
   // The three audio formats Orbis stores, each named at the call so the count is visible.
   const files = await Promise.all([
     audioFile(options.audioDir, id, "audio/mp4", "m4a"),
     audioFile(options.audioDir, id, "audio/mpeg", "mp3"),
     audioFile(options.audioDir, id, "audio/ogg", "ogg"),
   ]);
+
   const ready = files.find((file) => file !== null);
+
   if (!ready) {
     record({ file: "missing" });
+
     return Response.json(
       { message: "This Set has no audio yet." },
       { status: 404 }
     );
   }
+
   const { file } = ready;
   const rangeHeader = request.headers.get("range");
   record({
@@ -127,28 +150,36 @@ const serveAudio = async (
     size: file.size,
   });
   const range = parseRange(rangeHeader, file.size);
+
   const headers = new Headers({
     "accept-ranges": "bytes",
     "content-type": ready.contentType,
   });
+
   if (range.kind === "unsatisfiable") {
     headers.set("content-range", `bytes */${file.size}`);
+
     return new Response(null, { headers, status: 416 });
   }
+
   const length =
     range.kind === "range" ? range.end - range.start + 1 : file.size;
+
   record({ bytes: request.method === "HEAD" ? 0 : length });
   headers.set("content-length", String(length));
+
   if (range.kind === "range") {
     headers.set(
       "content-range",
       `bytes ${range.start}-${range.end}/${file.size}`
     );
+
     return new Response(
       request.method === "HEAD" ? null : file.slice(range.start, range.end + 1),
       { headers, status: 206 }
     );
   }
+
   return new Response(request.method === "HEAD" ? null : file, { headers });
 };
 
@@ -181,13 +212,16 @@ const meteredBody = (
 ): ReadableStream<Uint8Array> => {
   const reader = body.getReader();
   const progress = { done: false, sent: 0 };
+
   const end = (outcome: Omit<BodyEnd, "sent">) => {
     if (progress.done) {
       return;
     }
+
     progress.done = true;
     ended({ ...outcome, sent: progress.sent });
   };
+
   signal.addEventListener(
     "abort",
     () => {
@@ -196,6 +230,7 @@ const meteredBody = (
     },
     { once: true }
   );
+
   return new ReadableStream<Uint8Array>(
     {
       cancel: async (reason) => {
@@ -205,11 +240,14 @@ const meteredBody = (
       pull: async (controller) => {
         try {
           const chunk = await reader.read();
+
           if (chunk.done) {
             controller.close();
             end({ aborted: false });
+
             return;
           }
+
           progress.sent += chunk.value.byteLength;
           controller.enqueue(chunk.value);
         } catch (error) {
@@ -237,32 +275,41 @@ export const makeNodeAudioHandler =
   }): ((request: Request) => Promise<Response>) =>
   async (request) => {
     const started = performance.now();
+
     const logger = startRequestLog({
       method: request.method,
       path: safeRequestPath(request.url),
       requestId: crypto.randomUUID(),
     });
+
     logger.set({ ingress: "funnel-audio" });
+
     try {
       const response = await serveAudio(request, options, (fields) => {
         logger.set({ audio: fields });
       });
+
       const { status } = response;
+
       if (response.body === null) {
         finishRequestLog(
           logger,
           { outcome: outcomeForStatus(status), status },
           options.logging
         );
+
         return response;
       }
+
       const body = meteredBody(response.body, request.signal, (end) => {
         const audio: AudioRequestFields = {
           aborted: end.aborted,
           lastByteMs: Math.round(performance.now() - started),
           sent: end.sent,
         };
+
         logger.set({ audio });
+
         if (end.error !== undefined) {
           logger.set({ cause: describeCause(end.error) });
           finishRequestLog(
@@ -270,8 +317,10 @@ export const makeNodeAudioHandler =
             { outcome: "failure", status },
             options.logging
           );
+
           return;
         }
+
         finishRequestLog(
           logger,
           {
@@ -281,6 +330,7 @@ export const makeNodeAudioHandler =
           options.logging
         );
       });
+
       return new Response(body, { headers: response.headers, status });
     } catch (error) {
       logger.set({ cause: describeCause(error) });

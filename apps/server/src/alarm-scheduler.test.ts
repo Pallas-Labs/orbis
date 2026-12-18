@@ -15,10 +15,12 @@ import { makeAlarmScheduler } from "./alarm-scheduler.js";
 const storage = () => {
   const calls: (number | "delete")[] = [];
   let failNext = false;
+
   return {
     calls,
     deleteAlarm: () => {
       calls.push("delete");
+
       return Promise.resolve();
     },
     failNextWrite: () => {
@@ -27,9 +29,12 @@ const storage = () => {
     setAlarm: (at: number) => {
       if (failNext) {
         failNext = false;
+
         return Promise.reject(new Error("storage refused"));
       }
+
       calls.push(at);
+
       return Promise.resolve();
     },
   };

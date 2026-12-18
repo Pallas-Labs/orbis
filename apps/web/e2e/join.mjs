@@ -35,6 +35,7 @@ const steps = [];
 const step = (name, detail = {}) => steps.push({ name, ...detail });
 
 const dataDirectory = await mkdtemp(path.join(tmpdir(), "orbis-join-"));
+
 await writeFile(
   path.join(dataDirectory, "devices.json"),
   JSON.stringify({
@@ -43,11 +44,13 @@ await writeFile(
     version: 2,
   })
 );
+
 const api = startApi({
   dataDirectory,
   origin: webUrl,
   port: ports.device,
 });
+
 const web = startPreview({ apiUrl, port: ports.web });
 
 // The Group makes the passcode; the journey reads it like a Host would.
@@ -56,9 +59,11 @@ const newPasscode = async () => {
     headers: { authorization: `Bearer ${hostKey}` },
     method: "POST",
   });
+
   assert.equal(response.status, 200);
   const { passcode } = await response.json();
   assert.match(passcode, VALID_GROUP_PASSCODE);
+
   return passcode;
 };
 
@@ -118,6 +123,7 @@ try {
   });
 
   const browser = await chromium.launch({ headless: true });
+
   try {
     const context = await browser.newContext();
     const page = await context.newPage();
@@ -163,17 +169,21 @@ try {
     await page.getByRole("heading", { name: "Library" }).waitFor();
     assert.ok(await storedKey(page), "joining stores the new key");
     await page.screenshot({ path: path.join(artifacts, "join-joined.png") });
+
     const people = await fetch(`${apiUrl}/admin/people`, {
       headers: { authorization: `Bearer ${hostKey}` },
     });
+
     const { people: members } = await people.json();
     assert.ok(members.some((member) => member.username === "friend"));
     step("joining on the web reaches the signed-in app as friend");
 
     const lower = passcode.toLowerCase();
+
     const inUrl = requests.filter(({ url }) =>
       url.toLowerCase().includes(lower)
     );
+
     assert.deepEqual(inUrl, [], "no request URL carries the passcode");
     const inBody = requests.filter(({ body }) => body.includes(passcode));
     assert.deepEqual(
@@ -235,6 +245,7 @@ try {
   } finally {
     await browser.close();
   }
+
   await writeFile(
     path.join(artifacts, "result.json"),
     `${JSON.stringify({ apiUrl, steps, webUrl }, null, 2)}\n`

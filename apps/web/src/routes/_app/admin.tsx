@@ -127,6 +127,7 @@ const OpenPasscode = ({
   readonly session: Session;
 }) => {
   const router = useRouter();
+
   return (
     <>
       <div {...stylex.props(styles.passcode)}>
@@ -174,6 +175,7 @@ const Passcode = ({
   readonly session: Session;
 }) => {
   const { busy, change, problem } = useApiCall();
+
   return (
     <Section
       description="Orbis makes a random passcode. Friends join with it. A new passcode does not sign anyone out."
@@ -217,14 +219,17 @@ const PersonRow = ({
   const { busy, problem, run } = useApiCall();
   const [code, setCode] = useState<IssuedSignInCode | null>(null);
   const isHost = person.id === session.person.id;
+
   const showCode = async () => {
     const issued = await run(
       async () => await signInCodeFor(session, person.id)
     );
+
     if (issued !== null) {
       setCode(issued);
     }
   };
+
   return (
     <li {...stylex.props(layout.stack3, styles.personRow, layout.divided)}>
       <div {...stylex.props(styles.personHeader)}>
@@ -275,6 +280,7 @@ const CreatedKey = ({
   readonly token: string;
 }) => {
   const { copy, copyText: copyKey } = useCopy(token);
+
   return (
     <div {...stylex.props(styles.createdKey)} role="status">
       <p {...stylex.props(type.sm)}>
@@ -310,27 +316,34 @@ const Keys = ({
   const router = useRouter();
   const { busy, change, problem, refuse } = useApiCall();
   const [token, setToken] = useState<string | null>(null);
+
   const usernames = new Map(
     people.map((person) => [person.id, person.username])
   );
+
   const create = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = event.currentTarget;
     const data = new FormData(form);
     const personId = formField(data, "personId");
     const label = formField(data, "label");
+
     if (label === "") {
       refuse("Name the key, such as Raycast.");
+
       return;
     }
+
     const created = await change(
       async () => await createKey(session, personId, label)
     );
+
     if (created !== null) {
       form.reset();
       setToken(created.token);
     }
   };
+
   return (
     <Section
       description="Every signed-in device has a key. Create one by hand only for a client that cannot sign in with a code, such as Raycast."
@@ -340,6 +353,7 @@ const Keys = ({
       <ul aria-label="Keys">
         {keys.map((key) => {
           const owner = usernames.get(key.personId) ?? key.personId;
+
           return (
             <li {...stylex.props(styles.key, layout.divided)} key={key.id}>
               <div {...stylex.props(styles.keyName)}>

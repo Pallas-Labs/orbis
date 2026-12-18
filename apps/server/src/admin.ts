@@ -6,6 +6,7 @@ import {
   SIGN_IN_CODE,
   SIGN_IN_CODE_ALPHABET,
 } from "@orbis/contracts";
+import { Data } from "effect";
 
 import {
   hashToken,
@@ -17,13 +18,12 @@ import {
 import type { KeyRecord, PersonRecord, TrustStore } from "./identity.js";
 import { epochMillisOf, isoOf, wallClockMillis } from "./wall-clock.js";
 
-export class AdminError extends Error {
+export class AdminError extends Data.TaggedError("AdminError")<{
+  readonly message: string;
   readonly statusCode: number;
-
+}> {
   constructor(statusCode: number, message: string) {
-    super(message);
-    this.name = "AdminError";
-    this.statusCode = statusCode;
+    super({ message, statusCode });
   }
 }
 
@@ -33,9 +33,11 @@ const requirePerson = (store: TrustStore, id: string): PersonRecord => {
   const person = store.people.find(
     (candidate) => candidate.id === id && !candidate.removed
   );
+
   if (!person) {
     throw new AdminError(404, "Person not found.");
   }
+
   return person;
 };
 
@@ -46,9 +48,11 @@ export const listPeople = (path: string) =>
 
 export const listKeys = (path: string, personId?: string) => {
   const store = read(path);
+
   if (personId !== undefined && personId !== "") {
     requirePerson(store, personId);
   }
+
   return store.keys
     .filter(
       (key) =>
@@ -74,17 +78,21 @@ export const listDevices = (
 
 const validUsername = (input: string) => {
   const username = input.trim();
+
   if (username === "" || username.length > 40) {
     throw new AdminError(400, "Choose a username with 1 to 40 characters.");
   }
+
   return username;
 };
 
 export const validLabel = (input: string) => {
   const label = input.trim();
+
   if (label === "" || label.length > 100) {
     throw new AdminError(400, "Choose a label with 1 to 100 characters.");
   }
+
   return label;
 };
 
@@ -98,6 +106,7 @@ const newPerson = (store: TrustStore, username: string): PersonRecord => {
   ) {
     throw new AdminError(409, "That username is already in use.");
   }
+
   return {
     id: Buffer.from(randomBytes(8)).toString("hex"),
     removed: false,
@@ -107,6 +116,7 @@ const newPerson = (store: TrustStore, username: string): PersonRecord => {
 
 const newDailyKey = (personId: string, label: string) => {
   const token = Buffer.from(randomBytes(32)).toString("base64url");
+
   const record: KeyRecord = {
     addedAt: isoOf(wallClockMillis()),
     id: Buffer.from(randomBytes(6)).toString("hex"),
@@ -116,17 +126,21 @@ const newDailyKey = (personId: string, label: string) => {
     scope: "daily",
     tokenHash: hashToken(token),
   };
+
   const { tokenHash: _hash, ...publicKey } = record;
+
   return { created: { ...publicKey, token }, record };
 };
 
 export const addPerson = (path: string, input: string) => {
   const username = validUsername(input);
+
   return mutateTrustStore(
     path,
     () => read(path),
     (store) => {
       const person = newPerson(store, username);
+
       return {
         store: { ...store, people: [...store.people, person] },
         value: { id: person.id, username },
@@ -141,12 +155,14 @@ export const addKey = (
   input: { readonly label: string }
 ) => {
   const label = validLabel(input.label);
+
   return mutateTrustStore(
     path,
     () => read(path),
     (store) => {
       requirePerson(store, personId);
       const key = newDailyKey(personId, label);
+
       return {
         store: { ...store, keys: [...store.keys, key.record] },
         value: key.created,
@@ -178,8 +194,10 @@ export const joinGroup = (
       ) {
         throw new AdminError(403, "Joining is closed.");
       }
+
       // Compares normalized forms, so `abcd-efgh jkmn` matches `ABCDEFGHJKMN`.
       const presented = normalizeSignInCode(input.passcode);
+
       if (
         presented === "" ||
         !matchesTokenHash(
@@ -189,8 +207,10 @@ export const joinGroup = (
       ) {
         throw new AdminError(403, "That passcode is not right.");
       }
+
       const person = newPerson(store, validUsername(input.username));
       const key = newDailyKey(person.id, validLabel(input.label));
+
       return {
         store: {
           ...store,
@@ -225,17 +245,22 @@ export const issueSignInCode = (path: string, personId: string, now: number) =>
     () => read(path),
     (store) => {
       requirePerson(store, personId);
+
       const others = liveSignInCodes(store, now).filter(
         (code) => code.personId !== personId
       );
+
       let code = randomCode(SIGN_IN_CODE.length);
+
       while (others.some((other) => other.code === code)) {
         code = randomCode(SIGN_IN_CODE.length);
       }
+
       const issued = {
         code,
         expiresAt: isoOf(now + SIGN_IN_CODE_TTL_MS),
       };
+
       return {
         store: { ...store, signInCodes: [...others, { ...issued, personId }] },
         value: issued,
@@ -255,23 +280,30 @@ export const redeemSignInCode = (
 ) => {
   const label = validLabel(input.label);
   const presented = normalizeSignInCode(input.code);
+
   return mutateTrustStore(
     path,
     () => read(path),
     (store) => {
       const live = liveSignInCodes(store, now);
       const found = live.find((code) => code.code === presented);
+
       const person = store.people.find(
         (candidate) => candidate.id === found?.personId && !candidate.removed
       );
+
       const signInCodes = live.filter((code) => code !== found);
+
       if (!person) {
         const pruned = signInCodes.length !== (store.signInCodes ?? []).length;
+
         return pruned
           ? { store: { ...store, signInCodes }, value: null }
           : { value: null };
       }
+
       const key = newDailyKey(person.id, label);
+
       return {
         store: { ...store, keys: [...store.keys, key.record], signInCodes },
         value: {
@@ -299,10 +331,13 @@ export const collectApprovalKey = (
       const person = store.people.find(
         (candidate) => candidate.id === personId && !candidate.removed
       );
+
       if (!person) {
         return { value: null };
       }
+
       const key = newDailyKey(person.id, label);
+
       return {
         store: { ...store, keys: [...store.keys, key.record] },
         value: {
@@ -347,10 +382,13 @@ export const revokeKey = (path: string, id: string, ownerId?: string) =>
           (ownerId === undefined ||
             (candidate.personId === ownerId && candidate.scope !== "node"))
       );
+
       if (!key) {
         throw new AdminError(404, "Key not found.");
       }
+
       const { tokenHash: _hash, ...publicKey } = key;
+
       return {
         store: {
           ...store,
@@ -368,6 +406,7 @@ export const revokeDevice = (
   id: string
 ) => {
   const { addedAt, label, lastUsedAt } = revokeKey(path, id, personId);
+
   return { addedAt, current: id === currentKeyId, id, label, lastUsedAt };
 };
 
@@ -375,14 +414,17 @@ export const removePerson = (path: string, id: string) => {
   if (id === HOST_PERSON_ID) {
     throw new AdminError(400, "Host cannot be removed.");
   }
+
   return mutateTrustStore(
     path,
     () => read(path),
     (store) => {
       const person = store.people.find((candidate) => candidate.id === id);
+
       if (!person) {
         throw new AdminError(404, "Person not found.");
       }
+
       return {
         store: {
           ...store,

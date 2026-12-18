@@ -14,6 +14,7 @@ import { runInOrder, runTimesInOrder, waitUntil } from "./test-http.js";
 
 const statusOf = async (response: Promise<Response>) => {
   const result = await response;
+
   return result.status;
 };
 
@@ -31,6 +32,7 @@ const failureCases = [
   "restart loses requester turns or FIFO order",
   "cancellation fails to release a waiting slot",
 ];
+
 const artifactDirectory = path.resolve(
   import.meta.dir,
   "../../../.cache/download-scheduling"
@@ -68,20 +70,26 @@ const fixture = async (startWorker: boolean) => {
   const order: string[] = [];
   const held = Promise.withResolvers<Response>();
   let holdFirst = true;
+
   const cobalt = Bun.serve({
     async fetch(request) {
       const body: unknown = await request.json();
       order.push(decodeSource(body).url);
+
       if (holdFirst) {
         holdFirst = false;
+
         return await held.promise;
       }
+
       return new Response("Controlled backend refusal", { status: 503 });
     },
     hostname: "127.0.0.1",
     port: 0,
   });
+
   let workerEnabled = startWorker;
+
   const open = () =>
     startFixtureServer({
       app: createApp({
@@ -97,7 +105,9 @@ const fixture = async (startWorker: boolean) => {
       port: 0,
       token: "seeded-test-fixture",
     });
+
   let listeners = open();
+
   const request = (
     person: string,
     route: string,
@@ -111,22 +121,29 @@ const fixture = async (startWorker: boolean) => {
       },
       method,
     };
+
     if (body !== undefined) {
       init.body = JSON.stringify(body);
     }
+
     return fetch(new URL(route, listeners.url), init);
   };
+
   const save = async (person: string, number: number) => {
     const url = `https://www.youtube.com/watch?v=fair${String(number).padStart(7, "0")}`;
+
     const response = await request(person, "/sets", "POST", {
       tags: [],
       title: `Job ${number}`,
       url,
     });
+
     expect(response.status).toBe(201);
     const body: unknown = await response.json();
+
     return { id: decodeSaved(body).id, url };
   };
+
   return {
     order,
     release: () => {
@@ -153,6 +170,7 @@ const fixture = async (startWorker: boolean) => {
 
 test("downloads preserve Person turns and queued order across a restart", async () => {
   const lane = await fixture(true);
+
   try {
     const a0 = await lane.save("a", 0);
     const a2 = await lane.save("a", 2);
@@ -194,6 +212,7 @@ test("downloads preserve Person turns and queued order across a restart", async 
 
 test("only twenty waiting Downloads per Person, with duplicates and cancellation", async () => {
   const lane = await fixture(true);
+
   try {
     const active = await lane.save("a", 100);
     expect(
@@ -218,11 +237,13 @@ test("only twenty waiting Downloads per Person, with duplicates and cancellation
       )
     ).toBe(200);
     const excess = await lane.save("a", 121);
+
     const refused = await lane.request(
       "a",
       `/sets/${excess.id}/audio/download`,
       "POST"
     );
+
     expect(refused.status).toBe(429);
     const refusal: unknown = await refused.json();
     expect(refusal).toEqual({
@@ -268,17 +289,20 @@ test("only twenty waiting Downloads per Person, with duplicates and cancellation
 
 test("a legacy backlog of thirty jobs stays fair and keeps its order", async () => {
   const lane = await fixture(false);
+
   try {
     const old: { id: string; url: string }[] = [];
     await runTimesInOrder(30, async (index) => {
       old.push(await lane.save("host", 200 + index));
     });
     const db = new Database(path.join(lane.root, "library.sqlite"));
+
     for (const [index, set] of old.entries()) {
       db.query(
         "UPDATE sets SET download_state = 'queued', created_at = ? WHERE id = ?"
       ).run(new Date(index * 1000).toISOString(), set.id);
     }
+
     db.run("DROP TABLE download_jobs");
     db.run("DROP TABLE download_requesters");
     db.run(

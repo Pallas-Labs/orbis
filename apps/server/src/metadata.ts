@@ -132,22 +132,28 @@ const PROVIDER_TIMEOUT = "5 seconds";
 /** Trims a provider's text and reads an empty result as missing. */
 const trimmedOrNull = (value: string | undefined): string | null => {
   const trimmed = value?.trim() ?? "";
+
   return trimmed === "" ? null : trimmed;
 };
 
 const notConfigured = (message: string) =>
   new MetadataError({ message, reason: "not-configured" });
+
 const rejected = (message: string) =>
   new MetadataError({ message, reason: "provider-rejected" });
+
 const unavailable = (message: string) =>
   new MetadataError({ message, reason: "provider-unavailable" });
+
 const unexpected = (message: string) =>
   new MetadataError({ message, reason: "unexpected-response" });
+
 const unsupported = (message: string) =>
   new MetadataError({ message, reason: "unsupported-source" });
 
 const ISO_DURATION =
   /^P(?:(?<days>\d+)D)?(?:T(?:(?<hours>\d+)H)?(?:(?<minutes>\d+)M)?(?:(?<seconds>\d+)S)?)?$/u;
+
 const HAS_DIGIT = /\d/u;
 
 const unitSeconds = (value: string | undefined, scale: number) =>
@@ -155,9 +161,11 @@ const unitSeconds = (value: string | undefined, scale: number) =>
 
 const parseDurationSeconds = (duration: string): number | null => {
   const groups = ISO_DURATION.exec(duration)?.groups;
+
   if (!(groups && HAS_DIGIT.test(duration))) {
     return null;
   }
+
   return (
     unitSeconds(groups.days, 86_400) +
     unitSeconds(groups.hours, 3600) +
@@ -181,13 +189,16 @@ const youTubeApiRequest = (
   params: YouTubeApiParams
 ): string => {
   const url = new URL(`https://www.googleapis.com/youtube/v3/${resource}`);
+
   for (const [name, value] of Object.entries({ ...params, key: apiKey })) {
     if (value !== undefined) {
       url.searchParams.set(name, value);
     }
   }
+
   // A fixed order keeps one video's request URL the same across reads.
   url.searchParams.sort();
+
   return url.toString();
 };
 
@@ -195,6 +206,7 @@ const soundCloudRequest = (url: string): string => {
   const endpoint = new URL("https://soundcloud.com/oembed");
   endpoint.searchParams.set("format", "json");
   endpoint.searchParams.set("url", url);
+
   return endpoint.toString();
 };
 
@@ -209,9 +221,11 @@ const requestJson = Effect.fn("Metadata.requestJson")(
       try: async (signal) =>
         await options.request(url, signal, options.headers),
     });
+
     if (response.status === 404 && options.notFound) {
       return yield* Effect.fail(options.notFound);
     }
+
     if (!response.ok) {
       return yield* Effect.fail(
         response.status >= 500
@@ -219,19 +233,24 @@ const requestJson = Effect.fn("Metadata.requestJson")(
           : rejected(`${options.label} rejected this request.`)
       );
     }
+
     const body: unknown = yield* Effect.tryPromise({
       catch: () => unexpected(`${options.label} did not answer with JSON.`),
       try: async () => {
         const json: unknown = await response.json();
+
         return json;
       },
     });
+
     const decoded = Schema.decodeUnknownOption(schema)(body);
+
     if (Option.isNone(decoded)) {
       return yield* Effect.fail(
         unexpected(`${options.label} omitted the fields Orbis reads.`)
       );
     }
+
     return decoded.value;
   },
   (effect, _url, _schema, options) =>
@@ -298,7 +317,9 @@ const YouTubePlaylistItemsResponse = Schema.Struct({
 });
 
 type YouTubeVideo = (typeof YouTubeResponse.Type)["items"][number];
+
 type YouTubeThumbnails = YouTubeVideo["snippet"]["thumbnails"];
+
 type SoundCloudOEmbed = typeof SoundCloudResponse.Type;
 
 /** The image a listing draws: `medium` is 320x180, which is an 88-point row at 3x. */
@@ -343,11 +364,13 @@ const youTubeProvider = (
 ): Provider => ({
   enrich: Effect.fn("Metadata.enrich")(function* enrichYouTube(url) {
     const videoId = youTubeVideoId(url);
+
     if (videoId === null) {
       return yield* Effect.fail(
         unsupported("This URL does not name a YouTube video.")
       );
     }
+
     const response = yield* requestJson(
       youTubeApiRequest("videos", youTubeApiKey, {
         id: videoId,
@@ -356,16 +379,21 @@ const youTubeProvider = (
       YouTubeResponse,
       { label: "YouTube", request }
     );
+
     const [video] = response.items;
+
     if (!video) {
       return yield* Effect.fail(rejected("YouTube does not have this video."));
     }
+
     const metadata = youTubeMetadata(video);
+
     if (metadata.title === "") {
       return yield* Effect.fail(
         unexpected("YouTube returned a video without a title.")
       );
     }
+
     return metadata;
   }),
 });
@@ -387,12 +415,15 @@ const readYouTubePlaylist = Effect.fn("Metadata.readYouTubePlaylist")(
       YouTubePlaylistResponse,
       { label: "YouTube", request }
     );
+
     const [playlist] = found.items;
+
     if (!playlist) {
       return yield* Effect.fail(
         rejected("YouTube does not have this playlist, or it is private.")
       );
     }
+
     return {
       itemCount: playlist.contentDetails.itemCount,
       title: playlist.snippet.title.trim(),
@@ -413,6 +444,7 @@ const readYouTubePlaylistPage = Effect.fn("Metadata.readYouTubePlaylistPage")(
     request: RequestFetch
   ): Effect.fn.Return<YouTubePlaylistPage, MetadataError> {
     const options = { label: "YouTube", request };
+
     const page = yield* requestJson(
       youTubeApiRequest("playlistItems", youTubeApiKey, {
         maxResults: String(YOUTUBE_PAGE),
@@ -423,12 +455,14 @@ const readYouTubePlaylistPage = Effect.fn("Metadata.readYouTubePlaylistPage")(
       YouTubePlaylistItemsResponse,
       options
     );
+
     // A Set keeps first-seen order, so a video listed twice keeps its first place.
     const ids = [
       ...new Set(
         page.items.map(({ contentDetails }) => contentDetails.videoId)
       ),
     ];
+
     const batch =
       ids.length === 0
         ? { items: [] }
@@ -440,15 +474,19 @@ const readYouTubePlaylistPage = Effect.fn("Metadata.readYouTubePlaylistPage")(
             YouTubeVideoBatch,
             options
           );
+
     const videos = new Map(
       batch.items
         .map((video) => [video.id, youTubeMetadata(video)] as const)
         .filter(([, metadata]) => metadata.title !== "")
     );
+
     const tracks = ids.flatMap((id) => {
       const metadata = videos.get(id);
+
       return metadata ? [{ metadata, url: youTubeWatchUrl(id) }] : [];
     });
+
     return {
       entries: page.items.length,
       nextPageToken: page.nextPageToken,
@@ -465,12 +503,15 @@ const soundCloudProvider = (request: RequestFetch): Provider => ({
       SoundCloudResponse,
       { label: "SoundCloud", request }
     );
+
     const metadata = soundCloudMetadata(response);
+
     if (metadata.title === "") {
       return yield* Effect.fail(
         unexpected("SoundCloud returned a track without a title.")
       );
     }
+
     return metadata;
   }),
 });
@@ -555,6 +596,7 @@ const appleMusicSongs = (album: AppleMusicAlbum): AlbumSong[] =>
 const appleMusicMetadata = (album: AppleMusicAlbum): EnrichedMetadata => {
   const songs = appleMusicSongs(album);
   const lengths = songs.map((song) => song.durationSeconds);
+
   return {
     artworkLargeUrl: appleMusicArtwork(album.attributes.artwork, 1200),
     artworkUrl: appleMusicArtwork(album.attributes.artwork, 300),
@@ -630,13 +672,16 @@ const appleMusicSearchAlbum = (
   const metadata = appleMusicMetadata(album);
   const songs = metadata.songs ?? [];
   const notes = album.attributes.editorialNotes;
+
   const djMix = isDjMix({
     editorialNotes: [notes?.short, notes?.standard].filter(Boolean).join("\n"),
     isSingle: album.attributes.isSingle ?? false,
     songTitles: songs.map((song) => song.title),
     title: metadata.title,
   });
+
   const starts = songStarts(songs);
+
   return {
     artworkUrl: metadata.artworkUrl,
     creator: metadata.creator,
@@ -673,45 +718,57 @@ const appleMusicProvider = (
   readonly search: MetadataService["searchAppleMusic"];
 } => {
   const token = appleMusicTokens(credentials);
+
   const authorization = token().pipe(
     Effect.map((developerToken) => ({
       authorization: `Bearer ${developerToken}`,
     }))
   );
+
   /** Two US searches and one batched album read: DJ mixes first, then other albums. */
   const searchApple = Effect.fn("Metadata.searchAppleMusic.apple")(
     function* askApple(words: string) {
       const headers = yield* authorization;
       const options = { headers, label: "Apple Music", request };
+
       const searches = yield* Effect.forEach(
         appleMusicSearchReads(words),
         (url) => requestJson(url, AppleMusicSearchResponse, options),
         // appleMusicSearchReads returns at most two searches.
         { concurrency: 2 }
       );
+
       const ids = mergedAlbumIds(searches);
+
       if (ids.length === 0) {
         return [];
       }
+
       const typed = new Set(mergedAlbumIds(searches.slice(0, 1)));
+
       const read = yield* requestJson(
         appleMusicAlbumsRead(ids),
         AppleMusicAlbumResponse,
         options
       );
+
       const albums = new Map(read.data.map((album) => [album.id, album]));
+
       // The "DJ Mix" search only exists to find mixes; its other albums are strangers' singles.
       const found = ids.flatMap((id) => {
         const album = albums.get(id);
         const result = album ? appleMusicSearchAlbum(album) : null;
+
         return result && (typed.has(id) || result.djMix) ? [result] : [];
       });
+
       return [
         ...found.filter((album) => album.djMix),
         ...found.filter((album) => !album.djMix),
       ];
     }
   );
+
   const answers = new Map<
     string,
     {
@@ -719,14 +776,17 @@ const appleMusicProvider = (
       readonly until: number;
     }
   >();
+
   return {
     enrich: Effect.fn("Metadata.enrich")(function* enrichAppleMusic(url) {
       const albumId = appleMusicAlbumId(url);
+
       if (albumId === null) {
         return yield* Effect.fail(
           unsupported("This URL does not name an Apple Music album.")
         );
       }
+
       const response = yield* requestJson(
         appleMusicAlbumRead(albumId),
         AppleMusicAlbumResponse,
@@ -737,16 +797,21 @@ const appleMusicProvider = (
           request,
         }
       );
+
       const [album] = response.data;
+
       if (!album) {
         return yield* Effect.fail(notInUsCatalog());
       }
+
       const metadata = appleMusicMetadata(album);
+
       if (metadata.title === "" || metadata.songs?.length === 0) {
         return yield* Effect.fail(
           unexpected("Apple Music returned an album without a title or songs.")
         );
       }
+
       return metadata;
     }),
     search: Effect.fn("Metadata.searchAppleMusic")(function* searchAppleMusic(
@@ -757,16 +822,21 @@ const appleMusicProvider = (
       const key = words.toLowerCase();
       const now = yield* Clock.currentTimeMillis;
       const kept = answers.get(key);
+
       if (kept && kept.until > now) {
         return kept.albums;
       }
+
       const albums = yield* searchApple(words);
+
       for (const [keptKey, answer] of answers) {
         if (answer.until <= now) {
           answers.delete(keptKey);
         }
       }
+
       answers.set(key, { albums, until: now + APPLE_MUSIC_SEARCH_KEPT_MS });
+
       return albums;
     }),
   };
@@ -800,10 +870,13 @@ const orYtDlp = Effect.fn("Metadata.orYtDlp")(function* answerOrFallBack(
   url: string
 ): Effect.fn.Return<EnrichedMetadata, MetadataError> {
   const answer = yield* Effect.result(provider);
+
   if (answer._tag === "Success") {
     return answer.success;
   }
+
   const details = yield* Effect.result(ytDlp.read(url));
+
   return yield* details._tag === "Success"
     ? Effect.succeed(enrichedFromDetails(details.success))
     : Effect.fail(answer.failure);
@@ -844,19 +917,25 @@ export class Metadata extends Context.Service<Metadata, MetadataService>()(
       options.fetch ??
       (async (url, signal, headers) =>
         await fetch(url, headers ? { headers, signal } : { signal }));
+
     const providers: Partial<Record<SetSource, Provider>> = {
       soundcloud: soundCloudProvider(request),
     };
+
     const appleMusic = options.appleMusic
       ? appleMusicProvider(options.appleMusic, request)
       : null;
+
     if (appleMusic) {
       providers["apple-music"] = appleMusic;
     }
+
     if (options.youTubeApiKey !== undefined && options.youTubeApiKey !== "") {
       providers.youtube = youTubeProvider(options.youTubeApiKey, request);
     }
+
     const { ytDlp, youTubeApiKey } = options;
+
     return Layer.succeed(
       Metadata,
       Metadata.of({
@@ -869,6 +948,7 @@ export class Metadata extends Context.Service<Metadata, MetadataService>()(
           const provider =
             providers[input.source]?.enrich(input.url) ??
             noProviders.enrich(input);
+
           // yt-dlp cannot read the Apple Music catalog, so an Apple Music miss stays a miss.
           return ytDlp && input.source !== "apple-music"
             ? orYtDlp(provider, ytDlp, input.url)

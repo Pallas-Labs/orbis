@@ -8,6 +8,7 @@ import type { Credentials } from "@/lib/orbis";
 import { forgetKey } from "@/lib/stored-key";
 
 const RECONNECT_MS = 1000;
+
 // One reload covers a burst of `changed` frames, such as a Playlist reorder.
 const COALESCE_MS = 250;
 
@@ -68,14 +69,18 @@ export const LiveEventsProvider = ({
     let reloadTimer: ReturnType<typeof setTimeout> | undefined;
     let dropped = false;
     const changed = new Set<ChangeTopic>();
+
     const reload = () => {
       reloadTimer = undefined;
+
       const routes = new Set(
         [...changed].flatMap((topic) => TOPIC_ROUTES[topic])
       );
+
       changed.clear();
       void router.invalidate({ filter: (match) => routes.has(match.routeId) });
     };
+
     const connect = async () => {
       const closed = await readLiveEvents(
         { apiUrl, key },
@@ -101,14 +106,18 @@ export const LiveEventsProvider = ({
         },
         controller.signal
       );
+
       if (controller.signal.aborted) {
         return;
       }
+
       if (!closed.ok && closed.failure === "rejected") {
         forgetKey();
         await navigate({ search: { notice: "expired" }, to: "/sign-in" });
+
         return;
       }
+
       // The reload on reconnect covers pending changes; reloading now would fail.
       clearTimeout(reloadTimer);
       reloadTimer = undefined;
@@ -119,13 +128,16 @@ export const LiveEventsProvider = ({
         void connect();
       }, RECONNECT_MS);
     };
+
     void connect();
+
     return () => {
       controller.abort();
       clearTimeout(timer);
       clearTimeout(reloadTimer);
     };
   }, [apiUrl, key, navigate, router]);
+
   return (
     <LiveEventsContext value={{ presence, queue, reconnecting }}>
       {children}

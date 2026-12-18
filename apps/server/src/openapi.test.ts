@@ -45,6 +45,7 @@ const Samples = Schema.Struct({
   socialFilters: Schema.Struct({ appear: Schema.Boolean, see: Schema.Boolean }),
   tags: Schema.Struct({ tags: Schema.Array(Schema.String) }),
 });
+
 const samples = Schema.decodeUnknownSync(Samples)(
   JSON.parse(
     readFileSync(
@@ -56,6 +57,7 @@ const samples = Schema.decodeUnknownSync(Samples)(
     )
   )
 );
+
 const OpenApiResponse = Schema.Struct({
   content: Schema.optionalKey(
     Schema.Record(
@@ -64,6 +66,7 @@ const OpenApiResponse = Schema.Struct({
     )
   ),
 });
+
 const OpenApiDocument = Schema.Struct({
   openapi: Schema.String,
   paths: Schema.Record(
@@ -77,6 +80,7 @@ const OpenApiDocument = Schema.Struct({
     )
   ),
 });
+
 const decodeOpenApiDocument = Schema.decodeUnknownSync(OpenApiDocument);
 
 /** Operations that answer with a list of Sets. */
@@ -92,36 +96,46 @@ const sampleKeyFor = (operationId: string): keyof typeof samples => {
   if (operationId === "appleMusic.search") {
     return "appleMusicSearch";
   }
+
   if (operationId === "sets.save") {
     return "saveResult";
   }
+
   if (LIBRARY_OPERATIONS.has(operationId)) {
     return "library";
   }
+
   if (operationId === "sets.audioState") {
     return "audioState";
   }
+
   if (operationId === "sets.audioGrant") {
     return "audioGrant";
   }
+
   if (operationId === "playlists.list") {
     return "playlists";
   }
+
   if (
     operationId.startsWith("playlists.") &&
     operationId !== "playlists.replaceSetPlaylists"
   ) {
     return "playlist";
   }
+
   if (operationId.startsWith("queue.")) {
     return "queue";
   }
+
   if (operationId === "library.tags") {
     return "tags";
   }
+
   if (operationId === "library.collections") {
     return "collections";
   }
+
   if (
     [
       "library.createCollection",
@@ -131,18 +145,23 @@ const sampleKeyFor = (operationId: string): keyof typeof samples => {
   ) {
     return "collection";
   }
+
   if (operationId.startsWith("people.")) {
     if (operationId === "people.list") {
       return "people";
     }
+
     if (operationId === "people.filters") {
       return "socialFilters";
     }
+
     return "me";
   }
+
   if (operationId === "system.health") {
     return "health";
   }
+
   if (
     operationId.startsWith("sets.") ||
     operationId.startsWith("library.") ||
@@ -150,6 +169,7 @@ const sampleKeyFor = (operationId: string): keyof typeof samples => {
   ) {
     return "savedSet";
   }
+
   throw new Error(`No Swift sample for ${operationId}`);
 };
 
@@ -158,9 +178,11 @@ const sampleFor = (operationId: string) => {
   if (operationId === "system.health") {
     return { ...samples.health, commit: "unknown", version: "0.0.0" };
   }
+
   if (operationId === "diagnostics.playback") {
     return { accepted: 2, rejected: 0 };
   }
+
   // OrbisKit's `SetPage` reads this; the app screen that shows it comes with PAL-2233.
   if (operationId === "sets.read") {
     return {
@@ -177,6 +199,7 @@ const sampleFor = (operationId: string) => {
       },
     };
   }
+
   if (["sets.tracklist", "sets.retryTracklist"].includes(operationId)) {
     return {
       cues: [
@@ -192,6 +215,7 @@ const sampleFor = (operationId: string) => {
       state: "ready",
     };
   }
+
   if (
     [
       "playlists.collaboration",
@@ -201,10 +225,13 @@ const sampleFor = (operationId: string) => {
   ) {
     return { collaborative: true, editorIds: ["b"] };
   }
+
   const creator = { id: "a", username: "alice" };
+
   if (operationId === "playlists.shared") {
     return { playlists: [{ ...samples.playlist, creator }] };
   }
+
   if (operationId === "playlists.read") {
     return {
       ...samples.playlist,
@@ -213,15 +240,19 @@ const sampleFor = (operationId: string) => {
       sets: [samples.savedSet],
     };
   }
+
   if (operationId === "playlists.import") {
     return samples.playlistImports[0];
   }
+
   if (operationId === "playlists.importStatus") {
     return samples.playlistImports[1];
   }
+
   if (operationId === "people.friendPlaylists") {
     return { playlists: [{ ...samples.playlist, sets: [samples.savedSet] }] };
   }
+
   if (operationId === "people.friendListens") {
     return {
       listens: [
@@ -234,12 +265,14 @@ const sampleFor = (operationId: string) => {
       nextCursor: null,
     };
   }
+
   // The Swift client has no filters screen yet, so this sample lives here.
   if (operationId === "people.socialFilters") {
     return {
       people: [{ appear: true, id: "b", see: false, username: "bob" }],
     };
   }
+
   // The Swift client has no Devices screen yet, so these samples live here.
   const device = {
     addedAt: "2026-09-29T00:00:00.000Z",
@@ -248,15 +281,19 @@ const sampleFor = (operationId: string) => {
     label: "Laptop",
     lastUsedAt: null,
   };
+
   if (operationId === "devices.list") {
     return { devices: [device] };
   }
+
   if (operationId === "devices.revoke") {
     return device;
   }
+
   if (operationId === "devices.signInCode") {
     return { code: "ABCD2345", expiresAt: "2026-09-29T00:10:00.000Z" };
   }
+
   if (
     operationId === "devices.findSignInRequest" ||
     operationId === "devices.approveSignInRequest"
@@ -268,6 +305,7 @@ const sampleFor = (operationId: string) => {
       requestedAt: "2026-09-29T00:00:00.000Z",
     };
   }
+
   if (operationId === "share.set") {
     return {
       artworkUrl: null,
@@ -278,6 +316,7 @@ const sampleFor = (operationId: string) => {
       url: "https://www.youtube.com/watch?v=abcdefghijk",
     };
   }
+
   if (operationId === "presence.act") {
     return {
       outcome: "accepted",
@@ -291,6 +330,7 @@ const sampleFor = (operationId: string) => {
       },
     };
   }
+
   return samples[sampleKeyFor(operationId)];
 };
 
@@ -303,6 +343,7 @@ const STREAMED_CONTENT = new Map([
 
 test("the served OpenAPI document accepts the Swift response samples", async () => {
   const app = createApp();
+
   try {
     const response = await app.handler(
       new Request("http://localhost/openapi.json", {
@@ -310,17 +351,20 @@ test("the served OpenAPI document accepts the Swift response samples", async () 
       }),
       "device"
     );
+
     expect(response.status).toBe(200);
     const document = decodeOpenApiDocument(await response.json());
     expect(document.openapi).toBe("3.1.0");
     const ajv = new Ajv({ strict: false, validateFormats: false });
     let checked = 0;
     const special: [string, unknown][] = [];
+
     for (const operations of Object.values(document.paths)) {
       for (const [method, operation] of Object.entries(operations)) {
         if (!["get", "post", "put", "patch", "delete"].includes(method)) {
           continue;
         }
+
         // The Swift fixture holds no sign-in or admin samples.
         if (
           operation.operationId.startsWith("admin.") ||
@@ -328,6 +372,7 @@ test("the served OpenAPI document accepts the Swift response samples", async () 
         ) {
           continue;
         }
+
         if (operation.operationId === "sets.audio") {
           special.push(
             ["sets.audio 200", operation.responses["200"]],
@@ -336,7 +381,9 @@ test("the served OpenAPI document accepts the Swift response samples", async () 
           checked += 1;
           continue;
         }
+
         const streamed = STREAMED_CONTENT.get(operation.operationId);
+
         if (streamed !== undefined) {
           special.push([
             operation.operationId,
@@ -345,27 +392,33 @@ test("the served OpenAPI document accepts the Swift response samples", async () 
           checked += 1;
           continue;
         }
+
         const sample = sampleFor(operation.operationId);
+
         for (const [status, declared] of Object.entries(operation.responses)) {
           if (Number(status) < 200 || Number(status) >= 300) {
             continue;
           }
+
           const schema = declared.content?.["application/json"]?.schema;
           expect(schema).toBeDefined();
+
           if (schema === undefined) {
             throw new Error(
               `${operation.operationId} ${status} has no JSON schema`
             );
           }
+
           const valid = ajv.compile(schema);
           expect(valid(sample)).toBe(true);
           checked += 1;
         }
       }
     }
+
     expect(checked).toBe(64);
     expect(
-      special.filter(([, declared]) => declared === undefined).map(([id]) => id)
+      special.flatMap(([id, declared]) => (declared === undefined ? [id] : []))
     ).toEqual([]);
   } finally {
     await app.dispose();

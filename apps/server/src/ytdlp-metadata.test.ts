@@ -26,9 +26,11 @@ const SOUNDCLOUD = {
 test("maps a SoundCloud dump to source details", async () => {
   const result = await read(() => Promise.resolve(JSON.stringify(SOUNDCLOUD)));
   expect(result._tag).toBe("Success");
+
   if (result._tag !== "Success") {
     return;
   }
+
   expect(result.success).toEqual({
     chapters: [],
     creator: "Ada",
@@ -60,10 +62,13 @@ test("prefers the YouTube channel over the uploader and keeps chapters", async (
       })
     )
   );
+
   expect(result._tag).toBe("Success");
+
   if (result._tag !== "Success") {
     return;
   }
+
   expect(result.success.creator).toBe("Boiler Room");
   expect(result.success.creatorId).toBe("UC1");
   expect(result.success.chapters).toEqual([
@@ -76,6 +81,7 @@ test("passes the URL after `--` so it cannot be read as a flag", async () => {
   let seen: readonly string[] = [];
   await read((_bin, args) => {
     seen = args;
+
     return Promise.resolve(JSON.stringify(SOUNDCLOUD));
   }, "--exec=evil");
   expect(seen.slice(-2)).toEqual(["--", "--exec=evil"]);
@@ -84,9 +90,11 @@ test("passes the URL after `--` so it cannot be read as a flag", async () => {
 test("fails as provider-unavailable when yt-dlp exits non-zero", async () => {
   const result = await read(() => Promise.resolve(null));
   expect(result._tag).toBe("Failure");
+
   if (result._tag !== "Failure") {
     return;
   }
+
   expect(result.failure.reason).toBe("provider-unavailable");
 });
 
@@ -95,9 +103,11 @@ test.each([["not json"], [JSON.stringify({ uploader: "Ada" })]])(
   async (output) => {
     const result = await read(() => Promise.resolve(output));
     expect(result._tag).toBe("Failure");
+
     if (result._tag !== "Failure") {
       return;
     }
+
     expect(result.failure.reason).toBe("unexpected-response");
   }
 );
@@ -112,10 +122,13 @@ test("decodes HTML entities in the description and turns nbsp into a space", asy
       })
     )
   );
+
   expect(result._tag).toBe("Success");
+
   if (result._tag !== "Success") {
     return;
   }
+
   expect(result.success.description).toBe(
     `Ada & Bob's "set" A &lt; &bogus; &#0; live`
   );
@@ -127,21 +140,27 @@ test("never runs more yt-dlp processes than maxConcurrent", async () => {
   // Every run holds until the limit is full, so a third run the limit let through would
   // overlap the first two.
   const full = Promise.withResolvers<true>();
+
   const run: RunYtDlp = async () => {
     active += 1;
     peak = Math.max(peak, active);
+
     if (active >= 2) {
       full.resolve(true);
     }
+
     await full.promise;
     active -= 1;
+
     return JSON.stringify(SOUNDCLOUD);
   };
+
   const service = ytDlpMetadata({
     binPath: "/opt/yt-dlp",
     maxConcurrent: 2,
     run,
   });
+
   const results = await Effect.runPromise(
     Effect.all(
       Array.from({ length: 5 }, () =>
@@ -150,6 +169,7 @@ test("never runs more yt-dlp processes than maxConcurrent", async () => {
       { concurrency: "unbounded" }
     )
   );
+
   expect(results.every((result) => result._tag === "Success")).toBe(true);
   expect(peak).toBe(2);
 });

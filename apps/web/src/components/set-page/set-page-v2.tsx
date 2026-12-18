@@ -473,6 +473,7 @@ const ShareMenu = ({
   readonly set: SavedSet;
 }) => {
   const sourceLink = `${SOURCE_LABELS[set.source]} link`;
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -595,9 +596,11 @@ const CueArt = ({
       </span>
     );
   }
+
   if (cue.artworkUrl !== null && cue.artworkUrl !== "") {
     return <img alt="" src={cue.artworkUrl} {...stylex.props(styles.cueArt)} />;
   }
+
   return <span aria-hidden {...stylex.props(styles.cueArt)} />;
 };
 
@@ -614,6 +617,7 @@ const CueList = ({
     {cues.map((cue) => {
       const isCurrent = cue.position === currentPosition;
       const { startSeconds } = cue;
+
       const details = (
         <>
           <span
@@ -648,6 +652,7 @@ const CueList = ({
           </span>
         </>
       );
+
       return (
         <li key={cue.position}>
           {startSeconds === null || onSeek === undefined ? (
@@ -685,6 +690,7 @@ const SetCard = ({ set }: { readonly set: SavedSet }) => {
     set.durationSeconds === null || set.playbackPositionSeconds <= 0
       ? null
       : Math.min(set.playbackPositionSeconds / set.durationSeconds, 1);
+
   return (
     <li {...stylex.props(styles.railItem)}>
       <Link
@@ -746,6 +752,7 @@ const PrimaryAction = ({
       </a>
     );
   }
+
   if (set.downloadState === "ready") {
     return (
       <button
@@ -758,6 +765,7 @@ const PrimaryAction = ({
       </button>
     );
   }
+
   if (isDownloadInFlight(set.downloadState)) {
     return (
       <p {...stylex.props(type.sm, type.muted)} role="status">
@@ -767,6 +775,7 @@ const PrimaryAction = ({
       </p>
     );
   }
+
   return (
     <Button onClick={onKeep} variant="outline">
       Keep audio to play
@@ -796,16 +805,20 @@ const TracklistSection = ({
       </div>
     );
   }
+
   const { cues, state } = tracklist.value;
+
   const finding =
     state === "pending" ? (
       <p role="status" {...stylex.props(type.sm, type.muted)}>
         Finding tracklist…
       </p>
     ) : null;
+
   if (cues.length === 0) {
     return finding;
   }
+
   return (
     <section
       aria-labelledby="tracklist-heading"
@@ -887,6 +900,7 @@ const Facts = ({ set }: { readonly set: SavedSet }) => {
   ]
     .filter((part) => part !== null)
     .join(" · ");
+
   return (
     <div {...stylex.props(styles.facts)}>
       {set.releasedAt === null ? null : <p>{formatDay(set.releasedAt)}</p>}
@@ -978,6 +992,7 @@ const SetScrubber = ({ set }: { readonly set: SavedSet }) => {
   const loaded = player.playing?.set.id === set.id;
   const position = loaded ? player.elapsed : set.playbackPositionSeconds;
   const length = (loaded ? player.duration : null) ?? set.durationSeconds ?? 0;
+
   return (
     <div {...stylex.props(styles.scrub)}>
       <Scrubber
@@ -1050,17 +1065,21 @@ export const SetPageV2 = ({
     if (tracklistState !== "pending") {
       return;
     }
+
     const timer = setInterval(() => {
       void router.invalidate();
     }, 2000);
+
     return () => {
       clearInterval(timer);
     };
   }, [router, tracklistState]);
 
   const loaded = player.playing?.set.id === set.id;
+
   const playable =
     set.downloadState === "ready" && set.source !== "apple-music";
+
   const cues = tracklist.ok ? tracklist.value.cues : [];
   const creator = set.creator ?? "Unknown creator";
   const artworkUrl = set.artworkLargeUrl ?? set.artworkUrl;
@@ -1068,26 +1087,33 @@ export const SetPageV2 = ({
   const settle = async (result: ApiResult<unknown>, done?: string) => {
     setProblem(result.ok ? null : FAILURE_MESSAGES[result.failure]);
     setStatus(result.ok && done !== undefined ? done : null);
+
     if (result.ok) {
       await router.invalidate();
     }
   };
+
   const playFrom = async (seconds: number) => {
     const result = await player.playFrom(set, seconds);
     setProblem(result.ok ? null : FAILURE_MESSAGES[result.failure]);
   };
+
   const seekFrom = playable
     ? (seconds: number) => {
         void playFrom(seconds);
       }
     : undefined;
+
   const playOrPause = async () => {
     if (loaded) {
       player.toggle();
+
       return;
     }
+
     await playFrom(set.playbackPositionSeconds);
   };
+
   const copy = async (link: string, url: string) => {
     try {
       await navigator.clipboard.writeText(url);
@@ -1098,30 +1124,39 @@ export const SetPageV2 = ({
       setProblem(`Could not copy the ${link}.`);
     }
   };
+
   const findTracklist = async () => {
     setRefreshing(true);
+
     try {
       await settle(await retryTracklist(credentials, set.id));
     } finally {
       setRefreshing(false);
     }
   };
+
   const close = async () => {
     setDialog(null);
     await router.invalidate();
   };
+
   const remove = async () => {
     setDialog(null);
     const result = await removeSet(credentials, set.id);
+
     if (result.ok) {
       await navigate({ to: "/" });
+
       return;
     }
+
     setProblem(FAILURE_MESSAGES[result.failure]);
   };
+
   const openTags = () => {
     setDialog("tags");
   };
+
   const menu = {
     hasCues: cues.length > 0,
     onFindTracklist: detach(findTracklist),

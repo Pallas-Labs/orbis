@@ -18,10 +18,12 @@ test("the config layer reads the same key name as the Worker", async () => {
   server = Bun.serve({
     fetch: (request) => {
       authorizations.push(request.headers.get("authorization"));
+
       return Response.json({ requestId: "request-1" });
     },
     port: 0,
   });
+
   const layer = Versos.layerConfig().pipe(
     Layer.provide(
       ConfigProvider.layer(
@@ -32,9 +34,11 @@ test("the config layer reads the same key name as the Worker", async () => {
       )
     )
   );
+
   const answer = await Effect.runPromise(
     Effect.gen(function* requestTracklist() {
       const versos = yield* Versos;
+
       return yield* versos.request({
         description: "A Set",
         source: "youtube",
@@ -42,6 +46,7 @@ test("the config layer reads the same key name as the Worker", async () => {
       });
     }).pipe(Effect.provide(layer))
   );
+
   expect(answer.requestId).toBe("request-1");
   expect(authorizations).toEqual(["Bearer test-key"]);
 });

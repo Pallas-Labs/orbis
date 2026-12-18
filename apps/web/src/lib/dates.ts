@@ -21,6 +21,7 @@ const ageFormat = new Intl.RelativeTimeFormat(undefined, { numeric: "always" });
 /** How long ago something short-lived happened, such as "12 seconds ago". */
 export const ageText = (iso: string, now: number = Date.now()): string => {
   const seconds = Math.max(1, Math.round((now - Date.parse(iso)) / 1000));
+
   return seconds < 60
     ? ageFormat.format(-seconds, "second")
     : ageFormat.format(-Math.floor(seconds / 60), "minute");

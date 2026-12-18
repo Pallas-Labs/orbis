@@ -25,11 +25,14 @@ export const eventsGroup = ({
       Effect.gen(function* subscribeEvents() {
         const queue = yield* Queue;
         const caller = yield* SetCaller;
+
         const authorized = () => {
           if (caller.keyId === null) {
             return true;
           }
+
           const { store } = readTrustRegistry(trustPath);
+
           return (
             store.keys.some(
               (key) =>
@@ -40,6 +43,7 @@ export const eventsGroup = ({
             )
           );
         };
+
         const snapshots = queue.changes.pipe(
           Stream.mapEffect(() => queue.read),
           Stream.map((snapshot) => ({
@@ -47,6 +51,7 @@ export const eventsGroup = ({
             queue: snapshot,
           }))
         );
+
         const presenceFrames = Stream.merge(
           Stream.tick("2 seconds"),
           presence.changes
@@ -60,16 +65,19 @@ export const eventsGroup = ({
             presence: found,
           }))
         );
+
         const heartbeats = Stream.tick("30 seconds").pipe(
           Stream.drop(1),
           Stream.map(() => ({ kind: "heartbeat" as const }))
         );
+
         // A null entry only makes `authorized` run, so a revoked key closes at once.
         const changeFrames = Stream.fromPubSub(changes).pipe(
           Stream.mapEffect((change): Effect.Effect<ChangeFrame> => {
             if (query.changes !== "1") {
               return Effect.succeed(null);
             }
+
             if (change.kind === "changed") {
               return Effect.map(change.reaches(caller.person.id), (reached) =>
                 reached
@@ -77,6 +85,7 @@ export const eventsGroup = ({
                   : null
               );
             }
+
             return Effect.succeed(
               change.kind === "playlistImport" &&
                 change.personId === caller.person.id
@@ -88,6 +97,7 @@ export const eventsGroup = ({
             );
           })
         );
+
         return Stream.merge(
           Stream.merge(snapshots, presenceFrames),
           Stream.merge(heartbeats, changeFrames)

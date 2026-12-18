@@ -43,6 +43,7 @@ export const canonicalSourceUrl = (value: string): string | null => {
     if (error instanceof UnsupportedSourceUrlError) {
       return null;
     }
+
     throw error;
   }
 };
@@ -59,10 +60,12 @@ export const extractSourceUrl = (text: string): string | null => {
     const canonical = canonicalSourceUrl(
       match.replace(TRAILING_PUNCTUATION, "")
     );
+
     if (canonical !== null) {
       return canonical;
     }
   }
+
   return null;
 };
 
@@ -87,6 +90,7 @@ const readDeviceToken = async (
   preferences: Preferences
 ): Promise<string | null> => {
   const preference = preferences.deviceToken?.trim() ?? "";
+
   return (
     (await LocalStorage.getItem<string>(DEVICE_TOKEN_KEY)) ??
     (preference === "" ? null : preference)
@@ -129,14 +133,17 @@ const callOrbis = async <A, E>(
   const preferences = options.preferences ?? getPreferenceValues<Preferences>();
   const send: FetchLike = options.fetch ?? fetch;
   const service = baseUrl(preferences.serviceUrl);
+
   if (!service.startsWith("https://")) {
     return {
       kind: "failed",
       message: "Set the Orbis Service URL to your https:// address.",
     };
   }
+
   let status: number | undefined;
   let timedOut = false;
+
   const fetchWithStatus = Object.assign(
     async (input: string | URL | Request, init?: RequestInit) => {
       try {
@@ -144,8 +151,10 @@ const callOrbis = async <A, E>(
           input instanceof Request ? input.url : input.toString(),
           init ?? {}
         );
+
         const { status: responseStatus } = response;
         status = responseStatus;
+
         return response;
       } catch (error) {
         timedOut = error instanceof Error && error.name === "TimeoutError";
@@ -154,6 +163,7 @@ const callOrbis = async <A, E>(
     },
     { preconnect: fetch.preconnect }
   );
+
   try {
     const value = await Effect.runPromise(
       makeClient(service, token).pipe(
@@ -163,6 +173,7 @@ const callOrbis = async <A, E>(
         Effect.provideService(FetchHttpClient.Fetch, fetchWithStatus)
       )
     );
+
     return { kind: "ok", value };
   } catch (error) {
     if (
@@ -175,9 +186,11 @@ const callOrbis = async <A, E>(
         message: "Orbis didn't answer in time. Try again.",
       };
     }
+
     if (status === undefined) {
       return { kind: "failed", message: `Couldn't reach Orbis at ${service}.` };
     }
+
     return {
       kind: "answered",
       message: Option.getOrUndefined(
@@ -198,33 +211,41 @@ export const saveSourceUrl = async (
 ): Promise<SaveResult> => {
   const preferences = options.preferences ?? getPreferenceValues<Preferences>();
   const token = await readDeviceToken(preferences);
+
   if (token === null) {
     return { kind: "failed", message: SIGN_IN_HINT };
   }
+
   const reply = await callOrbis(
     token,
     (client) => client.sets.save({ payload: { tags: [], url } }),
     { ...options, preferences }
   );
+
   if (reply.kind === "ok") {
     return { kind: "saved" };
   }
+
   if (reply.kind === "failed") {
     return reply;
   }
+
   // A 201 means the Set is saved, even when this build cannot decode a newer response.
   if (reply.status === 201) {
     return { kind: "saved" };
   }
+
   if (reply.status === 409) {
     return { kind: "duplicate" };
   }
+
   if (reply.status === 401 || reply.status === 403) {
     return {
       kind: "failed",
       message: `Orbis rejected the device token. ${SIGN_IN_HINT}`,
     };
   }
+
   return {
     kind: "failed",
     message: reply.message ?? `Orbis returned HTTP ${reply.status}.`,
@@ -246,28 +267,34 @@ export const signIn = async (
 ): Promise<SignInResult> => {
   // Vicinae submits a text field the user never touched as null.
   const presented = (code ?? "").trim();
+
   if (presented === "") {
     return {
       kind: "failed",
       message: "Type the Sign-in Code from Orbis Settings.",
     };
   }
+
   const reply = await callOrbis(
     null,
     (client) =>
       client.signIn.redeem({ payload: { code: presented, label: "Raycast" } }),
     options
   );
+
   if (reply.kind === "failed") {
     return reply;
   }
+
   if (reply.kind === "answered") {
     return {
       kind: "failed",
       message: reply.message ?? `Orbis returned HTTP ${reply.status}.`,
     };
   }
+
   await LocalStorage.setItem(DEVICE_TOKEN_KEY, reply.value.key);
+
   return { kind: "signedIn", username: reply.value.person.username };
 };
 
@@ -300,10 +327,13 @@ export const settleToast = async (
   toast.style = outcome.style;
   toast.title = outcome.title;
   toast.message = outcome.message;
+
   if (!inVicinae()) {
     return;
   }
+
   toast.title = outcome.title;
+
   if (endsAtRoot) {
     await showHUD(`${outcome.title}: ${outcome.message}`);
   }
@@ -326,7 +356,9 @@ const saveOutcome = async (candidate: string | null): Promise<Outcome> => {
       title: "Unsupported link",
     };
   }
+
   const result = await saveSourceUrl(candidate);
+
   if (result.kind === "saved") {
     return {
       message: candidate,
@@ -334,6 +366,7 @@ const saveOutcome = async (candidate: string | null): Promise<Outcome> => {
       title: "Set saved",
     };
   }
+
   if (result.kind === "duplicate") {
     return {
       message: candidate,
@@ -341,6 +374,7 @@ const saveOutcome = async (candidate: string | null): Promise<Outcome> => {
       title: "Already in your library",
     };
   }
+
   return {
     message: result.message,
     style: Toast.Style.Failure,

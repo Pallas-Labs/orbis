@@ -43,6 +43,7 @@ const groupLogging = (
 ): LoggingOptions => {
   const id = env.SIGNOZ_OTLP_ACCESS_CLIENT_ID;
   const secret = env.SIGNOZ_OTLP_ACCESS_CLIENT_SECRET;
+
   const otlp =
     present(id) && present(secret)
       ? {
@@ -57,6 +58,7 @@ const groupLogging = (
           },
         }
       : undefined;
+
   return { otlp, pretty: false, silent: false };
 };
 
@@ -76,27 +78,34 @@ export class GroupCore {
     this.env = env;
     const trustPath = ctx.id.toString();
     registerTrustStorage(trustPath, ctx.storage);
+
     if (!/^[a-fA-F0-9]{64}$/u.test(env.STREAM_GRANT_SECRET)) {
       throw new Error("STREAM_GRANT_SECRET must encode 32 bytes as hex.");
     }
+
     // oxlint-disable-next-line typescript/no-unsafe-assignment, typescript/no-unsafe-call, typescript/no-unsafe-member-access -- this Worker's type setup reads the Buffer value as any (tsc too); the annotation gives the secret its type.
     const streamSecret: Buffer = Buffer.from(env.STREAM_GRANT_SECRET, "hex");
     const audioNode = URL.parse(env.AUDIO_NODE_URL);
+
     if (audioNode?.protocol !== "https:" && audioNode?.protocol !== "http:") {
       throw new Error("AUDIO_NODE_URL must be an absolute http(s) URL.");
     }
+
     const database = databaseLayer(ctx.storage);
+
     const release = (id: string) =>
       releaseAudio(id, undefined, (releasedId) =>
         Effect.sync(() => {
           this.node.release(releasedId);
         })
       );
+
     const runtime = ManagedRuntime.make(
       Library.forPersonLayer("host", { releaseAudio: release }).pipe(
         Layer.provideMerge(database)
       )
     );
+
     this.logging = groupLogging(ctx, env);
     this.node = new GroupAudioNode(
       ctx,
@@ -121,10 +130,12 @@ export class GroupCore {
           `/api/sets/${encodeURIComponent(setId)}/audio`,
           audioNode
         );
+
         url.searchParams.set(
           "grant",
           grant ?? issueStreamGrant(streamSecret, setId, personId)
         );
+
         return HttpServerResponse.redirect(url.toString(), { status: 302 });
       },
       build: buildInfo(
@@ -172,6 +183,7 @@ export class GroupCore {
   /** Migrates the database and builds the routes; `Group` runs it before any event. */
   async start(): Promise<void> {
     const response = await this.app.initialize();
+
     if (!response.ok) {
       throw new Error("Group database initialization failed.");
     }
@@ -213,11 +225,14 @@ export class GroupCore {
 
   private async runAlarm(): Promise<void> {
     this.alarms.fired(wallClockMillis());
+
     const [presence, imports] = await Promise.allSettled([
       this.app.expirePresence(),
       this.app.resumeImports(),
     ]);
+
     await this.alarms.sync();
+
     // A failure makes Cloudflare run the alarm again.
     for (const outcome of [presence, imports]) {
       if (outcome.status === "rejected") {
@@ -241,24 +256,30 @@ export class GroupCore {
         path: "/api/recovery",
         requestId: crypto.randomUUID(),
       });
+
       const response = recoverHost(request, this.ctx.id.toString());
       finishRequestLog(
         logger,
         { outcome: outcomeForStatus(response.status), status: response.status },
         this.logging
       );
+
       return response;
     }
+
     if (new URL(request.url).pathname === "/node") {
       return this.node.accept(request);
     }
+
     if (
       request.method === "GET" &&
       new URL(request.url).pathname === "/health"
     ) {
       return await this.app.initialize();
     }
+
     const path = new URL(request.url).pathname;
+
     if (path === "/import" || path === "/export") {
       return await transferRequest({
         bootstrapDigest: this.env.IMPORT_NODE_KEY_DIGEST,
@@ -267,6 +288,7 @@ export class GroupCore {
         trustPath: this.ctx.id.toString(),
       });
     }
+
     return await this.app.handler(
       request,
       "device",

@@ -33,6 +33,7 @@ const devicePort = await freePort();
 const webPort = await freePort();
 const apiUrl = `http://127.0.0.1:${devicePort}`;
 const webUrl = `http://127.0.0.1:${webPort}`;
+
 const tokens = {
   admin: randomBytes(24).toString("base64url"),
   alice: randomBytes(24).toString("base64url"),
@@ -41,6 +42,7 @@ const tokens = {
 };
 
 const dataDirectory = await mkdtemp(path.join(tmpdir(), "orbis-devices-"));
+
 await writeFile(
   path.join(dataDirectory, "devices.json"),
   JSON.stringify({
@@ -57,11 +59,13 @@ await writeFile(
     version: 2,
   })
 );
+
 const api = startApi({
   dataDirectory,
   origin: webUrl,
   port: devicePort,
 });
+
 const web = startPreview({ apiUrl, port: webPort });
 
 // A direct call with no Origin, the way a native client would make it.
@@ -69,15 +73,18 @@ const meStatus = async (token) => {
   const response = await fetch(`${apiUrl}/me`, {
     headers: { authorization: `Bearer ${token}` },
   });
+
   return response.status;
 };
 
 const steps = [];
 const step = (name, detail = {}) => steps.push({ name, ...detail });
+
 try {
   await Promise.all([waitFor(`${apiUrl}/health`, api), waitFor(webUrl, web)]);
   await mkdir(artifacts, { recursive: true });
   const browser = await chromium.launch({ headless: true });
+
   try {
     const clipboard = { permissions: ["clipboard-read", "clipboard-write"] };
     const page = await browser.newPage(clipboard);
@@ -105,9 +112,11 @@ try {
     assert.equal(new URL(page.url()).pathname, "/devices");
     const listed = await deviceNames();
     assert.deepEqual(listed.toSorted(), ["Laptop", "Phone", "Recovery"]);
+
     const laptopRow = deviceList
       .getByRole("listitem")
       .filter({ has: page.getByRole("heading", { name: "Laptop" }) });
+
     await laptopRow.getByText("This device").waitFor();
     assert.equal(await deviceList.getByText("This device").count(), 1);
     await page.screenshot({ path: path.join(artifacts, "devices.png") });
@@ -169,11 +178,13 @@ try {
     assert.match(code, VALID_SIGN_IN_CODE);
     assert.equal(await boxGroups(shownCode), 2);
     assert.doesNotMatch(await shownCode.textContent(), /-/u);
+
     // A screen reader hears the code spelt out, in two groups.
     const spoken = `${code.slice(0, 4)}, ${code.slice(4)}`.replaceAll(
       /(?<=\w)(?=\w)/gu,
       " "
     );
+
     assert.equal(await shownCode.getByText(spoken, { exact: true }).count(), 1);
     await page.getByRole("button", { name: "Copy code" }).click();
     await page.getByRole("button", { name: "Copied" }).waitFor();
@@ -190,13 +201,17 @@ try {
     const newDevice = await browser.newContext(clipboard);
     const other = await newDevice.newPage();
     await other.goto(webUrl);
+
     const codeForm = other.getByRole("form", {
       name: "Sign in with a Sign-in Code",
     });
+
     const dashed = `${code.slice(0, 4)}-${code.slice(4)}`.toLowerCase();
+
     const redeemed = await answerTo(other, "/sign-in/code", () =>
       paste(codeForm.getByLabel("Sign-in Code"), dashed)
     );
+
     assert.equal(redeemed.payload.code, code);
     await other.getByRole("heading", { name: "Library" }).waitFor();
     await other.getByText("Signed in as host").waitFor();
@@ -214,22 +229,28 @@ try {
     const thirdDevice = await browser.newContext();
     const third = await thirdDevice.newPage();
     await third.goto(webUrl);
+
     const thirdForm = third.getByRole("form", {
       name: "Sign in with a Sign-in Code",
     });
+
     const thirdField = thirdForm.getByLabel("Sign-in Code");
+
     const reused = await answerTo(third, "/sign-in/code", () =>
       thirdField.pressSequentially(code)
     );
+
     assert.equal(reused.status, 404);
     assert.equal(
       await textOf(thirdForm.getByRole("alert")),
       reused.body.message
     );
     await clearCode(thirdField);
+
     const replaced = await answerTo(third, "/sign-in/code", () =>
       thirdField.pressSequentially(firstCode)
     );
+
     assert.equal(replaced.status, 404);
     await thirdDevice.close();
     await newDevice.close();
@@ -257,6 +278,7 @@ try {
   } finally {
     await browser.close();
   }
+
   await writeFile(
     path.join(artifacts, "result.json"),
     `${JSON.stringify({ apiUrl, steps, webUrl }, null, 2)}\n`

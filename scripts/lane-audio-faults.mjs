@@ -44,17 +44,22 @@ const parseRange = (header, size) => {
   if (!header) {
     return { end: size - 1, ranged: false, start: 0 };
   }
+
   const groups = /^bytes=(?<start>\d*)-(?<end>\d*)$/u.exec(header)?.groups;
+
   if (!groups || (!groups.start && !groups.end)) {
     return null;
   }
+
   const start = groups.start
     ? Number(groups.start)
     : Math.max(0, size - Number(groups.end));
+
   const end =
     groups.start && groups.end
       ? Math.min(Number(groups.end), size - 1)
       : size - 1;
+
   return start < size && start <= end ? { end, ranged: true, start } : null;
 };
 
@@ -73,12 +78,16 @@ export const makeAudioFaults = ({
   const serveFaulted = (fault, setId, request, response) => {
     const bytes = readFileSync(path.join(audioDirectory, `${setId}.m4a`));
     const range = parseRange(request.headers.range, bytes.length);
+
     if (!range) {
       response.writeHead(416, { "content-range": `bytes */${bytes.length}` });
       response.end();
+
       return;
     }
+
     const session = request.headers["x-playback-session-id"] ?? "none";
+
     if (
       !fault.sessions.includes(session) &&
       fault.sessions.length < fault.limit
@@ -87,9 +96,12 @@ export const makeAudioFaults = ({
       if (fault.sessions.length === 0) {
         fault.startedAt[session] = Date.now();
       }
+
       fault.sessions.push(session);
     }
+
     const faulted = fault.sessions.includes(session);
+
     const log = {
       faulted,
       method: request.method,
@@ -97,53 +109,69 @@ export const makeAudioFaults = ({
       sent: 0,
       session,
     };
+
     fault.requests.push(log);
+
     const headers = {
       "accept-ranges": "bytes",
       "cache-control": "no-store",
       "content-length": String(range.end - range.start + 1),
       "content-type": "audio/mp4",
     };
+
     if (range.ranged) {
       headers["content-range"] =
         `bytes ${range.start}-${range.end}/${bytes.length}`;
     }
+
     response.writeHead(range.ranged ? 206 : 200, headers);
+
     if (request.method === "HEAD") {
       response.end();
+
       return;
     }
+
     if (!faulted || range.end - range.start + 1 <= PROBE_BYTES) {
       log.sent = range.end - range.start + 1;
       response.end(bytes.subarray(range.start, range.end + 1));
+
       return;
     }
+
     response.once("close", () => {
       log.closed = true;
     });
     // A held body never comes; the client gives up, or the lane ends.
     response.flushHeaders();
+
     if (fault.kind === "held-body") {
       return;
     }
+
     let next = range.start;
     let tick = 0;
+
     const pace = setInterval(() => {
       tick += 1;
       let through = next + FAST_BYTES_PER_TICK - 1;
+
       if (!isFast(next, bytes.length, fault.startedAt[session] ?? 0)) {
         through =
           tick % TICKS_PER_TRICKLE === 0 ? next + TRICKLE_BYTES - 1 : next - 1;
       }
+
       const part = bytes.subarray(next, Math.min(through, range.end) + 1);
       next += part.length;
       log.sent += part.length;
       response.write(part);
+
       if (next > range.end) {
         clearInterval(pace);
         response.end();
       }
     }, TICK_MS);
+
     response.once("close", () => {
       clearInterval(pace);
     });
@@ -153,6 +181,7 @@ export const makeAudioFaults = ({
     const batch = decodePlaybackDiagnosticsBatch(
       await new Response(Readable.toWeb(request)).json()
     );
+
     for (const entry of batch.entries) {
       diagnostics.push({
         event: entry.event,
@@ -162,6 +191,7 @@ export const makeAudioFaults = ({
         wallTime: entry.wallTime,
       });
     }
+
     diagnostics.splice(0, Math.max(0, diagnostics.length - MAX_KEPT_ENTRIES));
     response.writeHead(200, { "content-type": "application/json" });
     response.end(
@@ -175,17 +205,23 @@ export const makeAudioFaults = ({
     const target = new URL(serviceAddress);
     target.pathname = route.slice("/via".length) || "/";
     target.search = new URL(request.url, "http://seed").search;
+
     if (target.origin !== new URL(serviceAddress).origin) {
       response.writeHead(400).end();
+
       return;
     }
+
     const headers = new Headers();
+
     for (const [name, value] of Object.entries(request.headers)) {
       if (!hopHeaders.has(name) && name !== "host" && value !== undefined) {
         headers.set(name, Array.isArray(value) ? value.join(", ") : value);
       }
     }
+
     const hasBody = request.method !== "GET" && request.method !== "HEAD";
+
     const answer = await fetch(target, {
       body: hasBody ? Readable.toWeb(request) : undefined,
       decompress: false,
@@ -196,17 +232,23 @@ export const makeAudioFaults = ({
       // Long enough for a journey's event stream; the lane ends before it runs out.
       signal: AbortSignal.timeout(15 * 60 * 1000),
     });
+
     const outgoing = {};
+
     for (const [name, value] of answer.headers) {
       if (!hopHeaders.has(name)) {
         outgoing[name] = value;
       }
     }
+
     response.writeHead(answer.status, outgoing);
+
     if (!answer.body) {
       response.end();
+
       return;
     }
+
     const body = Readable.fromWeb(answer.body);
     response.once("close", () => {
       body.destroy();
@@ -220,10 +262,12 @@ export const makeAudioFaults = ({
   /** The seeds and read-backs a journey calls directly; false for any other request. */
   const control = (pathname, request, response) => {
     const url = new URL(request.url, "http://seed");
+
     const seed =
       /^\/(?<kind>held-body|paused-body)\/(?<setId>[a-zA-Z0-9-]+)$/u.exec(
         pathname
       )?.groups;
+
     if (seed && request.method === "POST") {
       if (seed.kind === "paused-body") {
         try {
@@ -235,9 +279,11 @@ export const makeAudioFaults = ({
           // A journey's seed call would otherwise wait out its timeout with no reason.
           console.error("paused-body could not build its long Set", error);
           response.writeHead(500).end(String(error));
+
           return true;
         }
       }
+
       faults.set(seed.setId, {
         kind: seed.kind,
         limit:
@@ -249,22 +295,28 @@ export const makeAudioFaults = ({
         startedAt: {},
       });
       response.writeHead(204).end();
+
       return true;
     }
+
     if (request.method !== "GET") {
       return false;
     }
+
     const state = /^\/audio-fault-state\/(?<setId>[a-zA-Z0-9-]+)$/u.exec(
       pathname
     )?.groups;
+
     if (state) {
       const fault = faults.get(state.setId);
       response.writeHead(fault ? 200 : 404, {
         "content-type": "application/json",
       });
       response.end(JSON.stringify(fault ? { ...fault, limit: undefined } : {}));
+
       return true;
     }
+
     if (pathname === "/via-diagnostics") {
       const setId = url.searchParams.get("setId");
       response.writeHead(200, { "content-type": "application/json" });
@@ -273,8 +325,10 @@ export const makeAudioFaults = ({
           entries: diagnostics.filter((entry) => entry.setId === setId),
         })
       );
+
       return true;
     }
+
     return false;
   };
 
@@ -283,7 +337,9 @@ export const makeAudioFaults = ({
     const audio = /^\/via\/sets\/(?<setId>[a-zA-Z0-9-]+)\/audio$/u.exec(
       pathname
     )?.groups;
+
     const fault = audio ? faults.get(audio.setId) : undefined;
+
     if (fault && (request.method === "GET" || request.method === "HEAD")) {
       serveFaulted(fault, audio.setId, request, response);
     } else if (
@@ -301,9 +357,11 @@ export const makeAudioFaults = ({
     if (control(pathname, request, response)) {
       return true;
     }
+
     if (pathname !== "/via" && !pathname.startsWith("/via/")) {
       return false;
     }
+
     try {
       await via(pathname, request, response);
     } catch {
@@ -313,6 +371,7 @@ export const makeAudioFaults = ({
         response.writeHead(502).end();
       }
     }
+
     return true;
   };
 

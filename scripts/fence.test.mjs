@@ -64,28 +64,34 @@ describe("orbis lint rules", () => {
   test("real Oxlint reports each fixture line marked `expect:` and nothing else", () => {
     const fixtures = path.join(root, "lint-plugins/orbis/fixtures");
     const file = path.join(fixtures, "fence.ts");
+
     const run = spawnSync(
       bin("oxlint"),
       ["-c", path.join(fixtures, "oxlintrc.json"), "-f", "json", file],
       { cwd: root, encoding: "utf-8" }
     );
+
     const reported = JSON.parse(run.stdout)
       .diagnostics.map(
         (diagnostic) =>
           `${diagnostic.labels[0].span.line} ${diagnostic.code.replace(/^(?<plugin>\w+)\((?<rule>.+)\)$/u, "$<plugin>/$<rule>")}`
       )
       .toSorted();
+
     const expected = readFileSync(file, "utf-8")
       .split("\n")
       .flatMap((line, index) => {
         const here = /\/\/ expect: (?<rule>orbis\/[\w-]+)$/u.exec(line);
         const next = /\/\/ expect-next: (?<rule>orbis\/[\w-]+)$/u.exec(line);
+
         if (here !== null) {
           return [`${index + 1} ${here.groups.rule}`];
         }
+
         return next === null ? [] : [`${index + 2} ${next.groups.rule}`];
       })
       .toSorted();
+
     assert.ok(expected.length >= 10);
     assert.deepEqual(reported, expected);
   });
@@ -152,6 +158,7 @@ describe("bounded reads", () => {
         "raw-select": ["SELECT a FROM t", "SELECT b FROM t"],
       },
     };
+
     const findings = [rawRead("SELECT a FROM t"), rawRead("SELECT a FROM t")];
     assert.deepEqual(newFindings(findings, baseline), [
       rawRead("SELECT a FROM t"),
@@ -218,10 +225,12 @@ describe("swift concurrency", () => {
 
   test("a Task.sleep planted in a test fails against the real baseline", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "orbis-swift-"));
+
     try {
       for (const folder of ["apps/apple/OrbisTests", "apps/apple/Orbis"]) {
         mkdirSync(path.join(dir, folder), { recursive: true });
       }
+
       writeFileSync(
         path.join(dir, "apps/apple/OrbisTests/PlantedTests.swift"),
         "func testWaits() async throws {\n  try await Task.sleep(for: .seconds(1))\n}\n"
@@ -230,12 +239,14 @@ describe("swift concurrency", () => {
         path.join(dir, "apps/apple/Orbis/Planted.swift"),
         "@Observable final class Planted {\n  func go() { Task { await go() } }\n}\n"
       );
+
       const baseline = JSON.parse(
         readFileSync(
           path.join(root, "scripts/swift-concurrency.baseline.json"),
           "utf-8"
         )
       );
+
       assert.deepEqual(
         newSwiftFindings(scanSwiftRepo(dir), baseline).map(
           ({ file, line, rule }) => `${file}:${line} ${rule}`
@@ -256,6 +267,7 @@ describe("swift concurrency", () => {
         "wall-clock-sleep": ["usleep(1)", "usleep(2)"],
       },
     };
+
     const findings = [swiftFinding("usleep(1)"), swiftFinding("usleep(1)")];
     assert.deepEqual(newSwiftFindings(findings, baseline), [
       swiftFinding("usleep(1)"),
@@ -271,6 +283,7 @@ describe("swift concurrency", () => {
       [path.join(root, "scripts/check-swift-concurrency.mjs")],
       { cwd: root, encoding: "utf-8" }
     );
+
     assert.equal(run.status, 0, run.stderr);
   });
 });
@@ -333,6 +346,7 @@ describe("fixed waits", () => {
 
   test("a sleep planted in a server test fails against the real baseline", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "orbis-waits-"));
+
     try {
       mkdirSync(path.join(dir, "apps/server/src"), { recursive: true });
       writeFileSync(
@@ -340,12 +354,14 @@ describe("fixed waits", () => {
         'test("waits", async () => {\n  await Bun.sleep(25);\n});\n'
       );
       execFileSync("git", ["init", "-q"], { cwd: dir });
+
       const baseline = JSON.parse(
         readFileSync(
           path.join(root, "scripts/fixed-waits.baseline.json"),
           "utf-8"
         )
       );
+
       assert.deepEqual(
         newSwiftFindings(scanWaitsRepo(dir), baseline).map(
           ({ file, line }) => `${file}:${line}`
@@ -363,6 +379,7 @@ describe("fixed waits", () => {
       [path.join(root, "scripts/check-fixed-waits.mjs")],
       { cwd: root, encoding: "utf-8" }
     );
+
     assert.equal(run.status, 0, run.stderr);
   });
 });
@@ -378,18 +395,22 @@ const planted = {
 /// and what it printed.
 const checkRepo = (files) => {
   const repo = mkdtempSync(path.join(tmpdir(), "orbis-hosts-"));
+
   try {
     for (const [file, text] of Object.entries(files)) {
       const target = path.join(repo, file);
       mkdirSync(path.dirname(target), { recursive: true });
       writeFileSync(target, text);
     }
+
     execFileSync("git", ["init", "-q"], { cwd: repo });
     execFileSync("git", ["add", "."], { cwd: repo });
     const said = [];
+
     const code = checkHosts(repo, (line) => {
       said.push(line);
     });
+
     return { code, said: said.join("\n") };
   } finally {
     rmSync(repo, { force: true, recursive: true });
@@ -403,6 +424,7 @@ describe("host addresses", () => {
       assert.equal(code, 1, rule);
       assert.match(said, new RegExp(`docs/x\\.md:1 ${rule}: `, "u"));
     }
+
     const upper = planted["tailnet-host"].toUpperCase();
     assert.match(checkRepo({ "a.md": upper }).said, /tailnet-host/u);
   });
@@ -415,14 +437,17 @@ describe("host addresses", () => {
         "~/.cache/x <vanta-tailnet-ip> <funnel-host> an address on `ts.net`",
       ].join("\n"),
     });
+
     assert.equal(code, 0, said);
   });
 
   test("an allow entry with a reason passes its match, and fails once the match is gone", () => {
     const ip = planted["tailnet-ip"];
+
     const allow = JSON.stringify([
       { match: ip, path: "a.md", reason: "fixture" },
     ]);
+
     const allowFile = "scripts/host-addresses.allow.json";
     assert.equal(checkRepo({ "a.md": ip, [allowFile]: allow }).code, 0);
     const gone = checkRepo({ "a.md": "nothing", [allowFile]: allow });
@@ -514,11 +539,13 @@ describe("Effect diagnostics", () => {
     )
       .split("\n")
       .filter((file) => file !== "");
+
     const loosened = tsconfigs.filter((file) =>
       /"ignoreEffect\w*InTscExitCode"\s*:\s*true/u.test(
         readFileSync(path.join(root, file), "utf-8")
       )
     );
+
     assert.ok(tsconfigs.length >= 6);
     assert.deepEqual(loosened, []);
   });
@@ -529,6 +556,7 @@ describe("Effect diagnostics", () => {
       ["-p", "scripts/fixtures/effect-diagnostics/tsconfig.json"],
       { cwd: root, encoding: "utf-8" }
     );
+
     assert.match(run.stdout, /warning TS377001: .*effect\(floatingEffect\)/u);
     assert.match(run.stdout, /warning TS377033/u);
     assert.notEqual(run.status, 0);
@@ -536,6 +564,7 @@ describe("Effect diagnostics", () => {
 
   test("a type error fails tsrs, so it still gates what tsc gated", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "tsrs-type-error-"));
+
     try {
       writeFileSync(
         path.join(dir, "bad.ts"),
@@ -548,10 +577,12 @@ describe("Effect diagnostics", () => {
           files: ["bad.ts"],
         })
       );
+
       const run = spawnSync(bin("tsrs"), ["-p", dir], {
         cwd: root,
         encoding: "utf-8",
       });
+
       assert.match(run.stdout, /error TS2322/u);
       assert.notEqual(run.status, 0);
     } finally {

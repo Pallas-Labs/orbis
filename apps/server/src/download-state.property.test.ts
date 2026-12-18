@@ -77,6 +77,7 @@ const written = (target: Move["to"]) => ({
 const readRow = (id: string) =>
   Effect.gen(function* readDownloadColumns() {
     const db = yield* Database;
+
     const [row] = yield* db
       .select({
         downloadState: sets.downloadState,
@@ -86,6 +87,7 @@ const readRow = (id: string) =>
       .from(sets)
       .where(eq(sets.id, id))
       .limit(1);
+
     return row;
   });
 
@@ -108,23 +110,27 @@ const applyAndRead = (step: Move) =>
     const db = yield* Database;
     const before = yield* readRow("s");
     const changed = yield* moveDownload(db, step, eq(sets.id, "s"));
+
     return { after: yield* readRow("s"), before, changed, step };
   });
 
 test("PAL-1636: a download move writes only over a state it leaves, and only its own Set", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-moves-"));
   const databasePath = path.join(directory, "library.sqlite");
+
   try {
     await seedSets(databasePath, [
       { downloadState: "none", id: "s" },
       { downloadState: "ready", id: "other" },
     ]);
+
     const runtime = ManagedRuntime.make(
       databaseLayer({
         databasePath,
         migrationsFolder: path.resolve(import.meta.dir, "../drizzle"),
       })
     );
+
     try {
       const bystander = await runtime.runPromise(readRow("other"));
       await fc.assert(
@@ -133,16 +139,20 @@ test("PAL-1636: a download move writes only over a state it leaves, and only its
           fc.array(move, { maxLength: 12, minLength: 1 }),
           async (start, steps) => {
             await runtime.runPromise(putAt("s", start));
+
             const results = await runtime.runPromise(
               Effect.forEach((step: Move) => applyAndRead(step))(steps)
             );
+
             for (const { after, before, changed, step } of results) {
               const leaves = step.from.some(
                 (state) => state === before?.downloadState
               );
+
               expect(changed).toHaveLength(leaves ? 1 : 0);
               expect(after).toEqual(leaves ? written(step.to) : before);
             }
+
             expect(await runtime.runPromise(readRow("other"))).toEqual(
               bystander
             );

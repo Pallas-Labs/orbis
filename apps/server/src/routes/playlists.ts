@@ -44,32 +44,39 @@ export const playlistGroup = ({
         .from(playlists)
         .where(and(eq(playlists.id, id), eq(playlists.creatorId, personId)))
         .limit(1);
+
       if (!row) {
         return yield* Effect.fail(missingPlaylist());
       }
+
       return row;
     }
   );
+
   const collaborationFor = Effect.fn("App.collaborationFor")(
     function* readCollaboration(id: string, personId: string) {
       const playlist = yield* ownedPlaylist(id, personId);
+
       // bounded-read: one row for each editor, and editors are People of the one Group.
       const editors = yield* db
         .select({ editorId: playlistEditors.editorId })
         .from(playlistEditors)
         .where(eq(playlistEditors.playlistId, id));
+
       return {
         collaborative: playlist.collaborative,
         editorIds: editors.map((row) => row.editorId),
       };
     }
   );
+
   return HttpApiBuilder.group(OrbisApi, "playlists", (handlers) =>
     handlers
       .handle("list", () =>
         withFailureResponse(
           Effect.gen(function* listPersonalPlaylists() {
             const personal = yield* Library;
+
             return { playlists: yield* personal.playlists };
           })
         )
@@ -78,6 +85,7 @@ export const playlistGroup = ({
         withFailureResponse(
           Effect.gen(function* listSharedPlaylists() {
             const caller = yield* SetCaller;
+
             // bounded-read: the shared list shows every Playlist the caller may edit, one row each.
             const rows = yield* db
               .select({
@@ -104,11 +112,14 @@ export const playlistGroup = ({
                 )
               )
               .orderBy(asc(sql`${playlists.name} COLLATE NOCASE`));
+
             const shared = [];
+
             for (const { creatorId, ...playlist } of rows) {
               const open = yield* Effect.option(
                 mutuallyVisibleFriend(creatorId)
               );
+
               if (Option.isSome(open)) {
                 shared.push({
                   ...playlist,
@@ -116,6 +127,7 @@ export const playlistGroup = ({
                 });
               }
             }
+
             return { playlists: shared };
           })
         )
@@ -124,10 +136,12 @@ export const playlistGroup = ({
         withFailureResponse(
           Effect.gen(function* readPlaylist() {
             const caller = yield* SetCaller;
+
             const ownerId = yield* editablePlaylistOwner(
               params.id,
               caller.person.id
             );
+
             const [playlist] = yield* db
               .select({
                 createdAt: playlists.createdAt,
@@ -137,17 +151,22 @@ export const playlistGroup = ({
               .from(playlists)
               .where(eq(playlists.id, params.id))
               .limit(1);
+
             if (!playlist) {
               return yield* Effect.fail(missingPlaylist());
             }
+
             const members = yield* Effect.gen(function* listPlaylistMembers() {
               const ownerLibrary = yield* Library;
+
               return yield* ownerLibrary.list({
                 playlistId: params.id,
               });
             }).pipe(withLibraryOf(ownerId, libraryOptions));
+
             const role: "creator" | "editor" =
               ownerId === caller.person.id ? "creator" : "editor";
+
             return {
               ...playlist,
               creator: personSummary(ownerId),
@@ -163,7 +182,9 @@ export const playlistGroup = ({
           Effect.gen(function* createPlaylist() {
             const input =
               yield* HttpServerRequest.schemaBodyJson(PlaylistNamePayload);
+
             const personal = yield* Library;
+
             return yield* personal.createPlaylist(input.name);
           }).pipe(Effect.tap(() => announceForCaller("playlist", seesPerson)))
         )
@@ -174,7 +195,9 @@ export const playlistGroup = ({
             const input = yield* HttpServerRequest.schemaBodyJson(
               ImportPlaylistPayload
             );
+
             const sourcePlaylistId = youTubePlaylistId(input.url);
+
             if (sourcePlaylistId === null) {
               return yield* Effect.fail(
                 new LibraryError({
@@ -183,7 +206,9 @@ export const playlistGroup = ({
                 })
               );
             }
+
             const caller = yield* SetCaller;
+
             return yield* importer
               .start({
                 personId: caller.person.id,
@@ -202,6 +227,7 @@ export const playlistGroup = ({
         withFailureResponse(
           Effect.gen(function* readPlaylistImport() {
             const caller = yield* SetCaller;
+
             return yield* importer.read(caller.person.id, params.id);
           })
         )
@@ -211,7 +237,9 @@ export const playlistGroup = ({
           Effect.gen(function* renamePlaylist() {
             const input =
               yield* HttpServerRequest.schemaBodyJson(PlaylistNamePayload);
+
             const personal = yield* Library;
+
             return yield* personal.renamePlaylist(params.id, input.name);
           }).pipe(Effect.tap(() => announceForCaller("playlist", seesPerson)))
         )
@@ -220,6 +248,7 @@ export const playlistGroup = ({
         withFailureResponse(
           Effect.gen(function* removePersonalPlaylist() {
             const personal = yield* Library;
+
             return yield* personal.deletePlaylist(params.id);
           }).pipe(Effect.tap(() => announceForCaller("playlist", seesPerson)))
         )
@@ -230,14 +259,19 @@ export const playlistGroup = ({
             const input = yield* HttpServerRequest.schemaBodyJson(
               PlaylistMembersPayload
             );
+
             const caller = yield* SetCaller;
+
             const ownerId = yield* editablePlaylistOwner(
               params.id,
               caller.person.id
             );
+
             const personal = yield* Library;
+
             if (ownerId !== caller.person.id) {
               const visible = yield* personal.byIds(input.setIds);
+
               if (visible.length !== input.setIds.length) {
                 return yield* Effect.fail(
                   new LibraryError({
@@ -246,21 +280,28 @@ export const playlistGroup = ({
                   })
                 );
               }
+
               const sets = yield* Effect.gen(function* updateSharedPlaylist() {
                 const ownerLibrary = yield* Library;
+
                 return yield* ownerLibrary.setPlaylistMembers(
                   params.id,
                   input.setIds
                 );
               }).pipe(withLibraryOf(ownerId, libraryOptions));
+
               yield* announce("playlist", seesPerson(ownerId));
+
               return { sets };
             }
+
             const sets = yield* personal.setPlaylistMembers(
               params.id,
               input.setIds
             );
+
             yield* announce("playlist", seesPerson(ownerId));
+
             return { sets };
           })
         )
@@ -269,6 +310,7 @@ export const playlistGroup = ({
         withFailureResponse(
           Effect.gen(function* readPlaylistCollaboration() {
             const caller = yield* SetCaller;
+
             return yield* collaborationFor(params.id, caller.person.id);
           })
         )
@@ -277,8 +319,10 @@ export const playlistGroup = ({
         withFailureResponse(
           Effect.gen(function* changePlaylistCollaboration() {
             const caller = yield* SetCaller;
+
             const input =
               yield* HttpServerRequest.schemaBodyJson(CollaborationPayload);
+
             yield* ownedPlaylist(params.id, caller.person.id);
             yield* db
               .update(playlists)
@@ -289,6 +333,7 @@ export const playlistGroup = ({
                   eq(playlists.creatorId, caller.person.id)
                 )
               );
+
             return yield* collaborationFor(params.id, caller.person.id);
           }).pipe(Effect.tap(() => announceForCaller("playlist", seesPerson)))
         )
@@ -297,10 +342,13 @@ export const playlistGroup = ({
         withFailureResponse(
           Effect.gen(function* setPlaylistEditors() {
             const caller = yield* SetCaller;
+
             const input = yield* HttpServerRequest.schemaBodyJson(
               PlaylistEditorsPayload
             );
+
             yield* ownedPlaylist(params.id, caller.person.id);
+
             if (new Set(input.editorIds).size !== input.editorIds.length) {
               return yield* Effect.fail(
                 new LibraryError({
@@ -309,24 +357,29 @@ export const playlistGroup = ({
                 })
               );
             }
+
             for (const editorId of input.editorIds) {
               yield* mutuallyVisibleFriend(editorId);
             }
+
             yield* db.transaction((tx) =>
               Effect.gen(function* replaceEditors() {
                 yield* tx
                   .delete(playlistEditors)
                   .where(eq(playlistEditors.playlistId, params.id));
+
                 const rows = input.editorIds.map((editorId) => ({
                   creatorId: caller.person.id,
                   editorId,
                   playlistId: params.id,
                 }));
+
                 for (const batch of insertBatches(playlistEditors, rows)) {
                   yield* tx.insert(playlistEditors).values(batch);
                 }
               })
             );
+
             return yield* collaborationFor(params.id, caller.person.id);
           }).pipe(Effect.tap(() => announceForCaller("playlist", seesPerson)))
         )
@@ -336,7 +389,9 @@ export const playlistGroup = ({
           Effect.gen(function* replaceSetPlaylists() {
             const input =
               yield* HttpServerRequest.schemaBodyJson(SetPlaylistsPayload);
+
             const personal = yield* Library;
+
             return yield* personal.setPlaylistMemberships(
               params.id,
               input.playlistIds

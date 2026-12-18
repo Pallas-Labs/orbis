@@ -66,10 +66,13 @@ const clientThrough = (handle: (sent: Request) => Promise<Response>) =>
 /** One result as a line: the value, or the error's kind, message and suggestions. */
 const said = (result: CodemodeResult) => {
   const calls = result.toolCalls.map((each) => each.path).join(" ");
+
   if (result.ok) {
     return `${JSON.stringify(result.value)}${calls === "" ? "" : ` (calls: ${calls})`}`;
   }
+
   const { kind, message, suggestions = [] } = result.error;
+
   return `${kind}: ${message}${suggestions.length === 0 ? "" : ` (did you mean ${suggestions.join(", ")})`}`;
 };
 
@@ -77,6 +80,7 @@ test("transcript: a Code Mode program reads and curates the caller's library in 
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-codemode-"));
   const databasePath = path.join(directory, "library.sqlite");
   const devicesPath = path.join(directory, "devices.json");
+
   try {
     await writeFile(
       devicesPath,
@@ -99,11 +103,14 @@ test("transcript: a Code Mode program reads and curates the caller's library in 
     );
     await seedSets(databasePath, ready(["a", "b", "c", "d"]));
     const app = createApp({ databasePath, devicesPath });
+
     try {
       const t = transcript();
+
       const as = (who: keyof typeof tokens) => ({
         authorization: `Bearer ${tokens[who]}`,
       });
+
       const call = async (
         who: keyof typeof tokens,
         method: string,
@@ -116,7 +123,9 @@ test("transcript: a Code Mode program reads and curates the caller's library in 
           payload,
           url,
         });
+
         expect(response.statusCode).toBeLessThan(300);
+
         return response.json();
       };
 
@@ -124,6 +133,7 @@ test("transcript: a Code Mode program reads and curates the caller's library in 
       const client = clientThrough(
         async (sent) => await app.handler(sent, "device")
       );
+
       const run = (code: string, timeoutMs?: number) =>
         Effect.runPromise(
           execute(code, { timeoutMs }).pipe(Effect.provide(client))
@@ -132,9 +142,11 @@ test("transcript: a Code Mode program reads and curates the caller's library in 
       // The library: a and b tagged techno, a and c in the host's playlist "Warm up".
       await call("host", "PATCH", "/sets/a/tags", { tags: ["techno"] });
       await call("host", "PATCH", "/sets/b/tags", { tags: ["techno", "live"] });
+
       const warmUp = await call("host", "POST", "/playlists", {
         name: "Warm up",
       });
+
       await call("host", "PUT", `/playlists/${warmUp.id}/sets`, {
         setIds: ["a", "c"],
       });
@@ -148,10 +160,12 @@ test("transcript: a Code Mode program reads and curates the caller's library in 
         "search tags",
         `${found.total}: ${found.results.map((each) => each.path).join(" ")}`
       );
+
       const [setTags] = search({
         namespace: "curate",
         query: "setTags",
       }).results;
+
       t.step(
         "  curate.setTags declaration",
         (setTags?.declaration ?? "none").replaceAll("\n", " ")
@@ -175,6 +189,7 @@ test("transcript: a Code Mode program reads and curates the caller's library in 
           technoInAPlaylist: techno.filter((set) => inPlaylists.has(set.id)).length,
         };
       `);
+
       t.step("execute join Sets, tags and playlists", said(joined));
 
       const tagged = await run(`
@@ -185,10 +200,13 @@ test("transcript: a Code Mode program reads and curates the caller's library in 
         }
         return changed;
       `);
+
       t.step('execute tag c and d "sunrise"', said(tagged));
+
       const sunrise = decodeSets(
         await call("host", "GET", "/sets?tag=sunrise")
       ).sets;
+
       t.step(
         "  GET /sets?tag=sunrise",
         sunrise.map((set) => `${set.id} [${set.tags.join(", ")}]`).join(" ")
@@ -213,9 +231,11 @@ test("transcript: a Code Mode program reads and curates the caller's library in 
       // so the catalog refuses it before it is sent.
       await call("host", "PATCH", "/me", { social: true });
       await call("friend", "PATCH", "/me", { social: true });
+
       const shared = await call("friend", "POST", "/playlists", {
         name: "Friend's mix",
       });
+
       await call("friend", "PUT", `/playlists/${shared.id}/collaboration`, {
         collaborative: true,
       });
@@ -226,10 +246,12 @@ test("transcript: a Code Mode program reads and curates the caller's library in 
         "friend shares",
         `${t.name("playlist", shared.id)} "Friend's mix", host may edit`
       );
+
       const intoShared = await run(`
         const [{ id }] = (await playlists.shared()).playlists;
         return await curate.setPlaylistSets({ id, setIds: ["a"] });
       `);
+
       t.step(
         "execute curate.setPlaylistSets on it",
         said(intoShared).replace(shared.id, t.name("playlist", shared.id))
@@ -245,9 +267,11 @@ test("transcript: a Code Mode program reads and curates the caller's library in 
         const { sets } = await curate.setPlaylistSets({ id: warmUp.id, setIds: ["d", "a", "c"] });
         return sets.map((set) => set.id);
       `);
+
       t.step('execute curate.setPlaylistSets on "Warm up"', said(intoOwn));
 
       const sharedName = t.name("playlist", shared.id);
+
       const otherWrites = await run(`
         const [{ id }] = (await playlists.shared()).playlists;
         const tried = {};
@@ -264,15 +288,18 @@ test("transcript: a Code Mode program reads and curates the caller's library in 
         }
         return tried;
       `);
+
       t.step(
         "execute curate.setPlaylists and renamePlaylist on it",
         said(otherWrites).replaceAll(shared.id, sharedName)
       );
+
       const afterOthers = await call(
         "friend",
         "GET",
         `/playlists/${shared.id}`
       );
+
       t.step(
         `  GET /playlists/${sharedName}`,
         `"${afterOthers.name}", ${afterOthers.sets.length} Sets`
@@ -309,6 +336,7 @@ test("transcript: a Code Mode program reads and curates the caller's library in 
           collections: (await library.collections()).collections.map((each) => each.name),
         };
       `);
+
       t.step(
         "execute every other capability",
         rest.ok ? JSON.stringify(rest.value) : said(rest)
@@ -346,6 +374,7 @@ test("the catalog and search offer no delete, admin, sign-in, key, presence or e
   const offending = catalog.filter((each) =>
     forbidden.test(`${each.path} ${each.description}`)
   );
+
   expect(offending.map((each) => each.path)).toEqual([]);
   expect(
     search({
@@ -390,11 +419,14 @@ test("the MCP server lists search and execute, and search answers through it", a
       const client = yield* McpTest.makeClient(registrations, {
         protocols: [McpProtocol.v2025_06_18],
       });
+
       const tools = yield* client.listTools();
+
       const found = yield* client.callTool({
         arguments: { namespace: "queue" },
         name: "search",
       });
+
       return {
         found: found.structuredContent,
         tools: new Set(tools.tools.map((tool) => tool.name)),
@@ -409,6 +441,7 @@ test("the MCP server lists search and execute, and search answers through it", a
       )
     )
   );
+
   expect(listed.tools).toEqual(new Set(["execute", "search"]));
   expect(listed.found).toMatchObject({
     results: [{ path: "queue.read" }],

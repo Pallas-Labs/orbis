@@ -14,6 +14,7 @@ export class Group extends ProductionGroup {
 
   override async fetch(request: Request): Promise<Response> {
     const { pathname } = new URL(request.url);
+
     if (pathname === "/__seed-imports") {
       await super.fetch(new Request("http://localhost/health"));
       this.ctx.storage.sql.exec(
@@ -24,8 +25,10 @@ export class Group extends ProductionGroup {
         hashToken("importer-token"),
         new Date().toISOString()
       );
+
       return new Response("seeded");
     }
+
     if (pathname === "/__imports") {
       return Response.json({
         alarm: await this.ctx.storage.getAlarm(),
@@ -46,6 +49,7 @@ export class Group extends ProductionGroup {
           .one().count,
       });
     }
+
     return await super.fetch(request);
   }
 }

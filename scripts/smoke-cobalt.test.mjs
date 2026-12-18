@@ -23,6 +23,7 @@ const audio = Buffer.alloc(2 * 1024 * 1024);
 
 const startFakeCobalt = async () => {
   const requests = [];
+
   const handle = async (request, response) => {
     requests.push({
       authorization: request.headers.authorization,
@@ -41,6 +42,7 @@ const startFakeCobalt = async () => {
           },
         })
       );
+
       return;
     }
 
@@ -54,13 +56,16 @@ const startFakeCobalt = async () => {
             status: "error",
           })
         );
+
         return;
       }
 
       let body = "";
+
       for await (const chunk of request) {
         body += chunk;
       }
+
       const payload = JSON.parse(body);
       requests.at(-1).payload = payload;
       response.setHeader("content-type", "application/json");
@@ -73,6 +78,7 @@ const startFakeCobalt = async () => {
             status: "error",
           })
         );
+
         return;
       }
 
@@ -83,18 +89,21 @@ const startFakeCobalt = async () => {
           url: `http://127.0.0.1:${request.socket.localPort}/tunnel?id=${requests.length}`,
         })
       );
+
       return;
     }
 
     if (request.method === "GET" && request.url?.startsWith("/tunnel?")) {
       response.setHeader("content-type", "audio/wav");
       response.end(audio);
+
       return;
     }
 
     response.statusCode = 404;
     response.end();
   };
+
   const server = createServer((request, response) => {
     void handle(request, response);
   });
@@ -134,16 +143,19 @@ process.exitCode = ${ffmpegExitCode};
 `
   );
   await chmod(decoder, 0o755);
+
   return command;
 };
 
 const runSmoke = (args, environment) => {
   const { promise, resolve, reject } = Promise.withResolvers();
+
   const child = spawn(process.execPath, [smokeScript, ...args], {
     cwd: root,
     env: { ...process.env, ...environment },
     stdio: ["ignore", "pipe", "pipe"],
   });
+
   let stdout = "";
   let stderr = "";
   child.stdout.setEncoding("utf-8");
@@ -158,6 +170,7 @@ const runSmoke = (args, environment) => {
   child.once("close", (code, signal) => {
     resolve({ code, signal, stderr, stdout });
   });
+
   return promise;
 };
 
@@ -198,6 +211,7 @@ test("smoke command checks auth, source downloads, cancellation, and cleanup", a
       COBALT_TEST_API_KEY: apiKey,
       TMPDIR: tempRoot,
     });
+
     assert.equal(result.code, 0, `${result.stdout}\n${result.stderr}`);
     assert.doesNotMatch(result.stdout, new RegExp(apiKey, "u"));
     assert.doesNotMatch(result.stderr, new RegExp(apiKey, "u"));
@@ -219,6 +233,7 @@ test("smoke command checks auth, source downloads, cancellation, and cleanup", a
     const protectedRequests = cobalt.requests.filter(
       (request) => request.method === "POST" && request.authorization
     );
+
     assert.ok(protectedRequests.length >= 4);
   } finally {
     await cobalt.close();
@@ -242,6 +257,7 @@ test("smoke command reports bounded downloads as failures and removes partial fi
         TMPDIR: tempRoot,
       }
     );
+
     assert.equal(result.code, 1, `${result.stdout}\n${result.stderr}`);
 
     const evidence = JSON.parse(await readFile(report, "utf-8"));
@@ -276,6 +292,7 @@ test("smoke command requests the selected audio format and bitrate and keeps acc
       ]),
       { COBALT_TEST_API_KEY: apiKey, TMPDIR: tempRoot }
     );
+
     assert.equal(result.code, 0, `${result.stdout}\n${result.stderr}`);
 
     const evidence = JSON.parse(await readFile(report, "utf-8"));
@@ -291,7 +308,9 @@ test("smoke command requests the selected audio format and bitrate and keeps acc
     const bodies = cobalt.requests
       .filter((request) => request.payload)
       .map((request) => request.payload);
+
     assert.ok(bodies.length > 0);
+
     for (const payload of bodies) {
       assert.equal(payload.audioFormat, "ogg");
       assert.equal(payload.audioBitrate, "320");
@@ -326,10 +345,12 @@ test("smoke command defaults to the best audio format and omits the bitrate", as
       COBALT_TEST_API_KEY: apiKey,
       TMPDIR: tempRoot,
     });
+
     assert.equal(result.code, 0, `${result.stdout}\n${result.stderr}`);
     const evidence = JSON.parse(await readFile(report, "utf-8"));
     assert.equal(evidence.deployment.requestedAudioFormat, "best");
     assert.equal(evidence.deployment.requestedAudioBitrate, "cobalt_default");
+
     for (const request of cobalt.requests.filter((entry) => entry.payload)) {
       assert.equal(request.payload.audioFormat, "best");
       assert.equal(
@@ -357,6 +378,7 @@ test("smoke command rejects media that cannot be decoded completely", async () =
       COBALT_TEST_API_KEY: apiKey,
       TMPDIR: tempRoot,
     });
+
     assert.equal(result.code, 1, `${result.stdout}\n${result.stderr}`);
 
     const evidence = JSON.parse(await readFile(report, "utf-8"));

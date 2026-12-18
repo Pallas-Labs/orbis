@@ -1,6 +1,6 @@
 import { playbackLosses } from "@orbis/contracts/http-api";
 import type { PlaybackDiagnosticsPayload } from "@orbis/contracts/http-api";
-import { Schema } from "effect";
+import { Data, Schema } from "effect";
 
 import { epochMillisOf, wallClockMillis } from "./wall-clock.js";
 
@@ -18,30 +18,38 @@ type AttributeValue =
   | { intValue: string }
   | { doubleValue: number }
   | { boolValue: boolean };
+
 interface Attribute {
   key: string;
   value: AttributeValue;
 }
+
 const text = (key: string, value: string): Attribute => ({
   key,
   value: { stringValue: value },
 });
+
 const integer = (key: string, value: number): Attribute => ({
   key,
   value: { intValue: String(value) },
 });
+
 const double = (key: string, value: number): Attribute => ({
   key,
   value: { doubleValue: value },
 });
+
 const bool = (key: string, value: boolean): Attribute => ({
   key,
   value: { boolValue: value },
 });
+
 const maybeDouble = (key: string, value: number | null): Attribute[] =>
   value === null ? [] : [double(key, value)];
+
 const maybeInteger = (key: string, value: number | undefined): Attribute[] =>
   value === undefined ? [] : [integer(key, value)];
+
 const nanoTime = (milliseconds: number) =>
   String(
     BigInt(Math.trunc(milliseconds)) * 1_000_000n +
@@ -49,12 +57,17 @@ const nanoTime = (milliseconds: number) =>
   );
 
 type Event = PlaybackDiagnosticsPayload["entries"][number]["event"];
+
 type KeysOf<E> = E extends unknown ? keyof E : never;
+
 type EventKind = KeysOf<Event>;
+
 type ValueOf<E, K extends EventKind> = E extends { [P in K]: infer V }
   ? V
   : never;
+
 type EventValue<K extends EventKind> = ValueOf<Event, K>;
+
 interface ErrorValue {
   code: number;
   domain: string;
@@ -62,7 +75,9 @@ interface ErrorValue {
 
 const errorType = (error: ErrorValue) =>
   text("error.type", `${error.domain}:${error.code}`);
+
 const none = (): Attribute[] => [];
+
 const isSuccess = (status: number | undefined) =>
   status !== undefined && status >= 200 && status < 300;
 
@@ -153,6 +168,7 @@ type TimingEvent = Extract<
   | { scrub: unknown }
   | { soundStarted: unknown }
 >;
+
 type PlayerEvent = Exclude<Event, TimingEvent>;
 
 /** The entries that time a tap to a visible change, as opposed to the player's own record. */
@@ -167,21 +183,25 @@ const timingFacts = (event: TimingEvent) => {
   if ("api" in event) {
     return { attributes: eventAttributes.api(event.api), kind: "api" };
   }
+
   if ("download" in event) {
     return {
       attributes: eventAttributes.download(event.download),
       kind: "download",
     };
   }
+
   if ("playHeld" in event) {
     return {
       attributes: eventAttributes.playHeld(event.playHeld),
       kind: "play_held",
     };
   }
+
   if ("scrub" in event) {
     return { attributes: eventAttributes.scrub(event.scrub), kind: "scrub" };
   }
+
   return {
     attributes: eventAttributes.soundStarted(event.soundStarted),
     kind: "sound_started",
@@ -192,10 +212,13 @@ const timingWarning = (event: TimingEvent) => {
   if ("api" in event) {
     return event.api._0.outcome !== "ok";
   }
+
   if (!("download" in event)) {
     return false;
   }
+
   const download = event.download._0;
+
   return download.phase === "answered"
     ? !isSuccess(download.status)
     : download.phase === "shown" && download.capsule === "failed";
@@ -228,15 +251,18 @@ const playerFacts = (event: PlayerEvent) => {
       kind: "activation",
     };
   }
+
   if ("buffer" in event) {
     return { attributes: eventAttributes.buffer(event.buffer), kind: "buffer" };
   }
+
   if ("command" in event) {
     return {
       attributes: eventAttributes.command(event.command),
       kind: "command",
     };
   }
+
   if ("discontinuity" in event) {
     return {
       attributes: eventAttributes.discontinuity(event.discontinuity),
@@ -247,15 +273,18 @@ const playerFacts = (event: PlayerEvent) => {
   if ("ended" in event) {
     return { attributes: eventAttributes.ended(event.ended), kind: "ended" };
   }
+
   if ("error" in event) {
     return { attributes: eventAttributes.error(event.error), kind: "error" };
   }
+
   if ("interruption" in event) {
     return {
       attributes: eventAttributes.interruption(event.interruption),
       kind: "interruption",
     };
   }
+
   if ("item" in event) {
     return { attributes: eventAttributes.item(event.item), kind: "item" };
   }
@@ -263,9 +292,11 @@ const playerFacts = (event: PlayerEvent) => {
   if ("reset" in event) {
     return { attributes: eventAttributes.reset(event.reset), kind: "reset" };
   }
+
   if ("route" in event) {
     return { attributes: eventAttributes.route(event.route), kind: "route" };
   }
+
   if ("sample" in event) {
     return { attributes: eventAttributes.sample(event.sample), kind: "sample" };
   }
@@ -276,6 +307,7 @@ const playerFacts = (event: PlayerEvent) => {
       kind: "seekResult",
     };
   }
+
   if ("session" in event) {
     return {
       attributes: eventAttributes.session(event.session),
@@ -289,42 +321,51 @@ const playerFacts = (event: PlayerEvent) => {
       kind: "stalled",
     };
   }
+
   if ("stallUnrecovered" in event) {
     return {
       attributes: eventAttributes.stallUnrecovered(event.stallUnrecovered),
       kind: "stall_unrecovered",
     };
   }
+
   if ("state" in event) {
     return { attributes: eventAttributes.state(event.state), kind: "state" };
   }
+
   if ("timeJumped" in event) {
     return {
       attributes: eventAttributes.timeJumped(event.timeJumped),
       kind: "timeJumped",
     };
   }
+
   if ("waiting" in event) {
     return {
       attributes: eventAttributes.waiting(event.waiting),
       kind: "waiting",
     };
   }
+
   const exhaustive: never = event;
+
   return exhaustive;
 };
 
 const factsFor = (event: Event) =>
   isTimingEvent(event) ? timingFacts(event) : playerFacts(event);
+
 const isWarning = (event: Event) =>
   isTimingEvent(event) ? timingWarning(event) : playerWarning(event);
 
 const logsFor = (batch: PlaybackDiagnosticsPayload, environment: string) => {
   const shared = [text("session.id", batch.runId)];
+
   const logs = batch.entries.map((entry) => {
     const { event } = entry;
     const { attributes, kind } = factsFor(event);
     const warning = isWarning(event);
+
     const facts: Attribute[] = [
       ...shared,
       integer("orbis.sequence", entry.sequence),
@@ -341,6 +382,7 @@ const logsFor = (batch: PlaybackDiagnosticsPayload, environment: string) => {
         : []),
       ...attributes,
     ];
+
     return {
       attributes: facts,
       body: {
@@ -355,6 +397,7 @@ const logsFor = (batch: PlaybackDiagnosticsPayload, environment: string) => {
       timeUnixNano: nanoTime(entry.wallTime),
     };
   });
+
   for (const loss of playbackLosses(batch)) {
     logs.push({
       attributes: [
@@ -375,6 +418,7 @@ const logsFor = (batch: PlaybackDiagnosticsPayload, environment: string) => {
       ),
     });
   }
+
   return {
     resourceLogs: [
       {
@@ -413,11 +457,12 @@ const CollectorReceipt = Schema.Struct({
     })
   ),
 });
+
 const decodeCollectorReceipt = Schema.decodeUnknownSync(CollectorReceipt);
 
-export class PlaybackBodyLimitError extends Error {
-  override readonly name = "PlaybackBodyLimitError";
-}
+export class PlaybackBodyLimitError extends Data.TaggedError(
+  "PlaybackBodyLimitError"
+) {}
 
 const cancelBodyReader = async (
   reader: ReadableStreamDefaultReader<Uint8Array>
@@ -437,33 +482,41 @@ export const readBoundedBody = async (
   if (!body) {
     return "";
   }
+
   const reader = body.getReader();
+
   const cancel = () => {
     void cancelBodyReader(reader);
   };
+
   signal.addEventListener("abort", cancel, { once: true });
   const bytes = new Uint8Array(limit);
   let length = 0;
+
   const chunks = {
     [Symbol.asyncIterator]: () => ({
       next: async (): Promise<IteratorResult<Uint8Array>> => {
         signal.throwIfAborted();
         const chunk = await reader.read();
         signal.throwIfAborted();
+
         return chunk.done
           ? { done: true, value: undefined }
           : { done: false, value: chunk.value };
       },
     }),
   };
+
   try {
     for await (const chunk of chunks) {
       if (chunk.byteLength > limit - length) {
         throw new PlaybackBodyLimitError();
       }
+
       bytes.set(chunk, length);
       length += chunk.byteLength;
     }
+
     return new TextDecoder().decode(bytes.subarray(0, length));
   } finally {
     signal.removeEventListener("abort", cancel);
@@ -476,24 +529,30 @@ const retryHeaders = (value: string | null) => {
   if (value === null || value === "" || value.length > 128) {
     return { "retry-after": "1" };
   }
+
   if (/^\d+$/u.test(value)) {
     const seconds = Number(value);
+
     return {
       "retry-after": String(Number.isSafeInteger(seconds) ? seconds : 301),
     };
   }
+
   const date = epochMillisOf(value);
+
   return {
     "retry-after": Number.isFinite(date)
       ? String(Math.max(0, Math.ceil((date - wallClockMillis()) / 1000)))
       : "1",
   };
 };
+
 const unavailable = (retryAfter: string | null = null) =>
   Response.json(
     { message: "Playback collector unavailable." },
     { headers: retryHeaders(retryAfter), status: 503 }
   );
+
 const refused = () =>
   Response.json(
     { message: "Playback collector refused the batch." },
@@ -537,6 +596,7 @@ export const makePlaybackDiagnosticsRelay = (
 ) => {
   let active = 0;
   const timeoutMs = options?.timeoutMs ?? 5000;
+
   return async (
     batch: PlaybackDiagnosticsPayload,
     signal: AbortSignal
@@ -549,13 +609,16 @@ export const makePlaybackDiagnosticsRelay = (
     ) {
       return failed(unavailable(), "not-configured");
     }
+
     if (active >= 2) {
       return failed(unavailable(), "busy");
     }
+
     active += 1;
     const timeout = AbortSignal.timeout(timeoutMs);
     const abort = AbortSignal.any([timeout, signal]);
     let headersArrived = false;
+
     try {
       const response = await fetch(options.url, {
         body: JSON.stringify(logsFor(batch, options.environment)),
@@ -569,9 +632,12 @@ export const makePlaybackDiagnosticsRelay = (
         redirect: "manual",
         signal: abort,
       });
+
       headersArrived = true;
+
       if (response.status !== 200) {
         await response.body?.cancel();
+
         return failed(
           [429, 502, 503, 504].includes(response.status)
             ? unavailable(response.headers.get("retry-after"))
@@ -580,21 +646,27 @@ export const makePlaybackDiagnosticsRelay = (
           response.status
         );
       }
+
       const receiptText = await readBoundedBody(response.body, 65_536, abort);
       let rejected: number;
+
       try {
         const receipt = decodeCollectorReceipt(
           JSON.parse(receiptText === "" ? "{}" : receiptText),
           { onExcessProperty: "error" }
         );
+
         rejected = receipt.partialSuccess?.rejectedLogRecords ?? 0;
       } catch {
         return failed(refused(), "bad-receipt");
       }
+
       const total = batch.entries.length + playbackLosses(batch).length;
+
       if (!Number.isSafeInteger(rejected) || rejected < 0 || rejected > total) {
         return failed(refused(), "bad-receipt");
       }
+
       return {
         response: Response.json({ accepted: total - rejected, rejected }),
       };
@@ -602,9 +674,11 @@ export const makePlaybackDiagnosticsRelay = (
       if (error instanceof PlaybackBodyLimitError) {
         return failed(refused(), "body-limit");
       }
+
       if (!timeout.aborted) {
         return failed(unavailable(), "transport");
       }
+
       return failed(
         unavailable(),
         headersArrived ? "deadline-reading-receipt" : "deadline-before-headers"

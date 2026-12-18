@@ -27,18 +27,23 @@ const SetNotFound = () => (
 
 const loadSet = async (session: Session, id: string) => {
   const sets = await listSets(session, {});
+
   if (!sets.ok) {
     throw new Error(FAILURE_MESSAGES[sets.failure]);
   }
+
   const set = sets.value.sets.find((saved) => saved.id === id) ?? null;
+
   if (set === null) {
     return null;
   }
+
   const [tracklist, read, playlists] = await Promise.all([
     getTracklist(session, set.id),
     readSet(session, set.id),
     listPlaylists(session),
   ]);
+
   return {
     analysis: read.ok ? read.value.analysis : null,
     playlists: playlists.ok ? playlists.value.playlists : [],
@@ -58,6 +63,7 @@ const SetRoute = ({
   if (data === null) {
     return <SetNotFound />;
   }
+
   return (
     <SetPageV2
       analysis={data.analysis}

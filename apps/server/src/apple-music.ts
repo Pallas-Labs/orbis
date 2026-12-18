@@ -1,4 +1,5 @@
 import type { AppleMusicGroupKind } from "@orbis/contracts/http-api";
+import { Order } from "effect";
 
 import { LibraryError } from "./errors.js";
 import type { MetadataError } from "./metadata-error.js";
@@ -27,12 +28,14 @@ export const appleMusicSearchRefusal = (error: MetadataError) =>
  */
 export const songStarts = (songs: readonly AlbumSong[]): (number | null)[] => {
   let elapsed: number | null = 0;
+
   return songs.map((song) => {
     const start = elapsed === null ? null : Math.round(elapsed);
     elapsed =
       elapsed === null || song.durationSeconds === null
         ? null
         : elapsed + song.durationSeconds;
+
     return start;
   });
 };
@@ -40,6 +43,7 @@ export const songStarts = (songs: readonly AlbumSong[]): (number | null)[] => {
 /** One Cue per song, in album order, at the song's start. */
 export const albumCues = (setId: string, songs: readonly AlbumSong[]) => {
   const starts = songStarts(songs);
+
   return songs.map((song, position) => ({
     appleMusicId: song.appleMusicId,
     artist: song.artist,
@@ -61,6 +65,7 @@ export interface AlbumFacts {
 }
 
 const MIX_WORDS = ["dj mix", "mixed by", "continuous mix"];
+
 /** "(Mixed)", "[Mixed]", or a bracket that closes on it, as in "(Espen Remix - Mixed)". */
 const MIXED_MARK = /\bmixed[)\]]/iu;
 
@@ -76,15 +81,19 @@ export const isDjMix = (album: AlbumFacts): boolean => {
   if (album.isSingle) {
     return false;
   }
+
   if (namesMix(album.title) || MIXED_MARK.test(album.title)) {
     return true;
   }
+
   const mixed = album.songTitles.filter((title) =>
     MIXED_MARK.test(title)
   ).length;
+
   if (album.songTitles.length > 0 && mixed * 2 >= album.songTitles.length) {
     return true;
   }
+
   return namesMix(album.editorialNotes);
 };
 
@@ -114,9 +123,11 @@ const nameKey = (name: string) =>
  */
 export const mixSeries = (title: string): string | null => {
   const key = nameKey(title);
+
   return (
     MIX_SERIES.find((series) => {
       const prefix = nameKey(series);
+
       return key === prefix || key.startsWith(`${prefix} `);
     }) ?? null
   );
@@ -146,21 +157,27 @@ const groupsOf = (kind: GroupKind, mixes: readonly AppleMusicSearchAlbum[]) => {
     string,
     { albumCount: number; artworkUrl: string | null; name: string }
   >();
+
   for (const album of mixes) {
     const name = groupName[kind](album);
+
     if (name !== null && name !== "") {
       const key = nameKey(name);
+
       const group = groups.get(key) ?? {
         albumCount: 0,
         artworkUrl: album.artworkUrl,
         name,
       };
+
       group.albumCount += 1;
       groups.set(key, group);
     }
   }
+
   const largestFirst = [...groups.values()];
   largestFirst.sort((a, b) => b.albumCount - a.albumCount);
+
   return largestFirst;
 };
 
@@ -172,16 +189,19 @@ const topResult = (
   groups: { djs: Group[]; labels: Group[]; series: Group[] }
 ) => {
   const key = nameKey(words);
+
   for (const [kind, list] of [
     ["series", groups.series],
     ["dj", groups.djs],
     ["label", groups.labels],
   ] as const) {
     const group = list.find((candidate) => nameKey(candidate.name) === key);
+
     if (group) {
       return { kind, name: group.name };
     }
   }
+
   return null;
 };
 
@@ -208,24 +228,29 @@ export const appleMusicSearchAnswer = (
   narrowing: AppleMusicNarrowing
 ) => {
   const mixes = found.filter((album) => album.djMix);
+
   const groups = {
     djs: groupsOf("dj", mixes),
     labels: groupsOf("label", mixes),
     series: groupsOf("series", mixes),
   };
+
   const asked = (["creator", "label", "series"] as const).flatMap((key) => {
     const name = nameKey(narrowing[key] ?? "");
+
     return name === "" ? [] : [{ kind: NARROWED_BY[key], name }];
   });
+
   const inGroups = (album: AppleMusicSearchAlbum) =>
     asked.every(({ kind, name }) => {
       const value = groupName[kind](album);
+
       return value !== null && nameKey(value) === name;
     });
+
   const narrowed = mixes.filter(inGroups);
-  narrowed.sort((a, b) =>
-    (b.releasedAt ?? "").localeCompare(a.releasedAt ?? "")
-  );
+  narrowed.sort((a, b) => Order.String(b.releasedAt ?? "", a.releasedAt ?? ""));
+
   return {
     albums: asked.length === 0 ? found : narrowed,
     groups,

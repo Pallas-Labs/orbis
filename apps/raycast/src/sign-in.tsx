@@ -16,6 +16,7 @@ export default function SignIn() {
     const toast = await startToast("Signing in…");
     const result = await signIn(code);
     setIsLoading(false);
+
     if (result.kind === "failed") {
       await settleToast(
         toast,
@@ -26,8 +27,10 @@ export default function SignIn() {
         },
         { endsAtRoot: false }
       );
+
       return;
     }
+
     await settleToast(
       toast,
       {

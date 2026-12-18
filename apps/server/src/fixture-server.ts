@@ -24,9 +24,11 @@ export const startFixtureServer = (
   options: FixtureServerOptions
 ): FixtureServer => {
   const adminToken = options.token;
+
   const server = Bun.serve({
     fetch: async (request, listener) => {
       const origin = request.headers.get("origin");
+
       if (
         origin !== null &&
         origin !== "" &&
@@ -37,22 +39,26 @@ export const startFixtureServer = (
           { status: 403 }
         );
       }
+
       if (request.method === "OPTIONS" && origin === options.allowedOrigin) {
         return new Response(null, {
           headers: corsHeaders(origin),
           status: 204,
         });
       }
+
       const response = await options.app.handler(
         request,
         "device",
         listener.requestIP(request)?.address
       );
+
       if (origin === options.allowedOrigin) {
         for (const [name, value] of Object.entries(corsHeaders(origin))) {
           response.headers.set(name, value);
         }
       }
+
       return response;
     },
     hostname: "127.0.0.1",
@@ -60,7 +66,9 @@ export const startFixtureServer = (
     maxRequestBodySize: 65_536,
     port: options.port ?? 0,
   });
+
   let stopping: Promise<void> | undefined;
+
   return {
     adminToken,
     stop: async () => {

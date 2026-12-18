@@ -9,18 +9,24 @@ export const readCapped = async (
 ): Promise<Uint8Array<ArrayBuffer> | null> => {
   const chunks: Uint8Array[] = [];
   let total = 0;
+
   for await (const chunk of body) {
     total += chunk.length;
+
     if (total > limit) {
       return null;
     }
+
     chunks.push(chunk);
   }
+
   const bytes = new Uint8Array(total);
   let offset = 0;
+
   for (const chunk of chunks) {
     bytes.set(chunk, offset);
     offset += chunk.length;
   }
+
   return bytes;
 };

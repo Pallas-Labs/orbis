@@ -21,6 +21,7 @@ const fixture = decodePlaybackDiagnosticsBatch(
 
 const artifact = path.resolve(import.meta.dir, "../../../.cache/signoz");
 const batch = () => structuredClone(fixture);
+
 const post = (body = JSON.stringify(batch()), headers: HeadersInit = {}) =>
   new Request("http://localhost/diagnostics/playback", {
     body,
@@ -37,7 +38,9 @@ const playbackEvents = (events: WideEvent[]) => {
   const found = events.filter(
     (event) => event.path === "/diagnostics/playback"
   );
+
   const text = JSON.stringify(found);
+
   for (const secret of [
     "test-id",
     "test-secret",
@@ -47,6 +50,7 @@ const playbackEvents = (events: WideEvent[]) => {
   ]) {
     expect(text).not.toContain(secret);
   }
+
   return found;
 };
 
@@ -60,6 +64,7 @@ const setup = (
   const arrivals: { count: number; resolve: (value: true) => void }[] = [];
   // A stalled collector answers only when the test closes, after the relay's deadline.
   const { promise: released, resolve: release } = Promise.withResolvers<true>();
+
   const collector = Bun.serve({
     fetch: async (request) => {
       // The relay only POSTs. On a dev machine, a local tool (T3's port scan) can GET any
@@ -67,17 +72,21 @@ const setup = (
       if (request.method !== "POST") {
         return new Response(null, { status: 404 });
       }
+
       requests.push({ body: await request.json(), headers: request.headers });
+
       for (const arrival of arrivals) {
         if (requests.length >= arrival.count) {
           arrival.resolve(true);
         }
       }
+
       return await respond(request);
     },
     hostname: "127.0.0.1",
     port: 0,
   });
+
   const app = createTestApp({
     logging: {
       onEvent: (event) => {
@@ -93,15 +102,18 @@ const setup = (
       url: collector.url.toString(),
     },
   });
+
   return {
     app,
     /** Resolves once the collector has received `count` exports. */
     arrived: (count: number) => {
       const { promise, resolve } = Promise.withResolvers<true>();
       arrivals.push({ count, resolve });
+
       if (requests.length >= count) {
         resolve(true);
       }
+
       return promise;
     },
     close: async () => {
@@ -119,6 +131,7 @@ const setup = (
 
 test("valid authenticated native fixture reaches playback endpoint and exports OTLP", async () => {
   const s = setup();
+
   try {
     const initialized = await s.app.initialize();
     expect(initialized.status).toBe(200);
@@ -146,12 +159,14 @@ test("valid authenticated native fixture reaches playback endpoint and exports O
       path.join(artifact, "receipt.json"),
       JSON.stringify(receipt)
     );
+
     const broadReplay = await s.send(
       readFileSync(
         new URL("fixtures/playback-report-upload.json", import.meta.url),
         "utf-8"
       )
     );
+
     expect(broadReplay.status).toBe(200);
     expect(await broadReplay.json()).toEqual({ accepted: 20, rejected: 0 });
     expect(s.requests).toHaveLength(2);
@@ -168,6 +183,7 @@ interface OtlpAttribute {
   key: string;
   value: Record<string, string | number | boolean>;
 }
+
 interface OtlpBody {
   resourceLogs: {
     resource: { attributes: OtlpAttribute[] };
@@ -176,14 +192,18 @@ interface OtlpBody {
     }[];
   }[];
 }
+
 const isOtlpBody = (body: unknown): body is OtlpBody =>
   typeof body === "object" &&
   body !== null &&
   "resourceLogs" in body &&
   Array.isArray(body.resourceLogs);
+
 type Entry = (typeof fixture.entries)[number];
+
 const attributeMap = (attributes: OtlpAttribute[]) =>
   Object.fromEntries(attributes.map(({ key, value }) => [key, value]));
+
 const recordsOf = (body: OtlpBody) =>
   (body.resourceLogs[0]?.scopeLogs[0]?.logRecords ?? []).map((record) =>
     attributeMap(record.attributes)
@@ -191,11 +211,14 @@ const recordsOf = (body: OtlpBody) =>
 
 test("OTLP records carry resource attributes, event attributes, and the Set ID", async () => {
   const s = setup();
+
   try {
     const [first] = fixture.entries;
+
     if (!first) {
       throw new Error("fixture is empty");
     }
+
     const entry = (
       sequence: number,
       event: Entry["event"],
@@ -206,6 +229,7 @@ test("OTLP records carry resource attributes, event attributes, and the Set ID",
       sequence,
       snapshot: { ...first.snapshot, ...snapshot },
     });
+
     const body = {
       ...batch(),
       afterSequence: 0,
@@ -239,14 +263,17 @@ test("OTLP records carry resource attributes, event attributes, and the Set ID",
       ],
       throughSequence: 6,
     };
+
     const response = await s.send(JSON.stringify(body));
     expect(response.status).toBe(200);
     // The loopback collector stores the JSON body the relay posted; isOtlpBody
     // narrows it to the OTLP shape the assertions read.
     const sent = s.requests[0]?.body;
+
     if (!isOtlpBody(sent)) {
       throw new Error("the relay did not post an OTLP body");
     }
+
     expect(
       attributeMap(sent.resourceLogs[0]?.resource.attributes ?? [])
     ).toEqual({
@@ -300,30 +327,37 @@ test("OTLP records carry resource attributes, event attributes, and the Set ID",
 
 test("a batch from the Rune desktop app is service orbis-rune, and one that names no client stays orbis-apple", async () => {
   const s = setup();
+
   try {
     const rune = {
       ...batch(),
       metadata: { ...fixture.metadata, client: "rune" },
     };
+
     const fromRune = await s.send(JSON.stringify(rune));
     const fromApple = await s.send(JSON.stringify(batch()));
     expect([fromRune.status, fromApple.status]).toEqual([200, 200]);
+
     const services = s.requests.map(({ body }) => {
       if (!isOtlpBody(body)) {
         throw new Error("the relay did not post an OTLP body");
       }
+
       return attributeMap(body.resourceLogs[0]?.resource.attributes ?? [])[
         "service.name"
       ];
     });
+
     expect(services).toEqual([
       { stringValue: "orbis-rune" },
       { stringValue: "orbis-apple" },
     ]);
+
     const unknown = {
       ...batch(),
       metadata: { ...fixture.metadata, client: "android" },
     };
+
     const refused = await s.send(JSON.stringify(unknown));
     expect(refused.status).toBe(400);
   } finally {
@@ -333,18 +367,22 @@ test("a batch from the Rune desktop app is service orbis-rune, and one that name
 
 test("strict nested privacy schema rejects unknown fields and inconsistent sequences", async () => {
   const s = setup();
+
   try {
     const [first] = fixture.entries;
     expect(first).toBeDefined();
+
     if (!first) {
       throw new Error("fixture is empty");
     }
+
     const base = {
       ...batch(),
       afterSequence: 0,
       entries: [first],
       throughSequence: first.sequence,
     };
+
     const invalid: object[] = [
       { ...base, secret: "private" },
       { ...base, metadata: { ...base.metadata, token: "private" } },
@@ -475,31 +513,41 @@ test("strict nested privacy schema rejects unknown fields and inconsistent seque
         throughSequence: 33,
       },
     ];
+
     const assertInvalid = async (index: number): Promise<void> => {
       const body = invalid[index];
+
       if (!body) {
         return;
       }
+
       const response = await s.send(JSON.stringify(body));
       expect(response.status).toBe(400);
       await assertInvalid(index + 1);
     };
+
     await assertInvalid(0);
+
     const nonfinite = JSON.stringify(base).replace(
       /"uptime":[0-9.]+/u,
       '"uptime":1e999'
     );
+
     const response = await s.app.handler(
       new Request(post(), { body: nonfinite, method: "POST" }),
       "device"
     );
+
     expect(response.status).toBe(400);
     expect(s.requests).toHaveLength(0);
+
     const unauthorized = await s.app.handler(
       post(JSON.stringify(batch()), { authorization: "Bearer invalid" }),
       "device"
     );
+
     expect(unauthorized.status).toBe(401);
+
     const tokenFree = await s.app.handler(
       new Request("http://localhost/diagnostics/playback", {
         body: JSON.stringify(batch()),
@@ -507,6 +555,7 @@ test("strict nested privacy schema rejects unknown fields and inconsistent seque
       }),
       "device"
     );
+
     expect(tokenFree.status).toBe(403);
   } finally {
     await s.close();
@@ -520,14 +569,17 @@ const timingFixture = readFileSync(
 
 test("play-held, sound-started, Download, scrub and API-timing entries are written with their attributes", async () => {
   const s = setup();
+
   try {
     const response = await s.send(timingFixture);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ accepted: 10, rejected: 0 });
     const sent = s.requests[0]?.body;
+
     if (!isOtlpBody(sent)) {
       throw new Error("the relay did not post an OTLP body");
     }
+
     const records = recordsOf(sent);
     const names = records.map((record) => record["event.name"]?.stringValue);
     expect(names).toEqual([
@@ -542,6 +594,7 @@ test("play-held, sound-started, Download, scrub and API-timing entries are writt
       "playback.scrub",
       "playback.scrub",
     ]);
+
     const [
       tapped,
       downloadApi,
@@ -554,6 +607,7 @@ test("play-held, sound-started, Download, scrub and API-timing entries are writt
       began,
       ended,
     ] = records;
+
     expect(tapped).toMatchObject({
       "orbis.set_id": { stringValue: "set-fixture" },
       "playback.phase": { stringValue: "tapped" },
@@ -626,10 +680,12 @@ const nativeTimingFixture = readFileSync(
 
 test("the Apple app's own timing upload is accepted whole, with every timing entry", async () => {
   const s = setup();
+
   try {
     const { entries } = decodePlaybackDiagnosticsBatch(
       JSON.parse(nativeTimingFixture)
     );
+
     const response = await s.send(nativeTimingFixture);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
@@ -637,13 +693,17 @@ test("the Apple app's own timing upload is accepted whole, with every timing ent
       rejected: 0,
     });
     const sent = s.requests[0]?.body;
+
     if (!isOtlpBody(sent)) {
       throw new Error("the relay did not post an OTLP body");
     }
+
     const records = recordsOf(sent);
+
     const names = new Set(
       records.map((record) => record["event.name"]?.stringValue)
     );
+
     for (const name of [
       "playback.play_held",
       "playback.sound_started",
@@ -653,16 +713,20 @@ test("the Apple app's own timing upload is accepted whole, with every timing ent
     ]) {
       expect(names).toContain(name);
     }
+
     const reasons = records
       .filter(
         (record) => record["event.name"]?.stringValue === "playback.play_held"
       )
       .map((record) => record["playback.reason"]?.stringValue);
+
     expect(reasons).toContain("isCheckingResume");
     expect(reasons).toContain("activationPending");
+
     const routes = records
       .filter((record) => record["event.name"]?.stringValue === "playback.api")
       .map((record) => record["playback.api.route"]?.stringValue);
+
     expect(new Set(routes)).toEqual(
       new Set([
         "PUT /queue/active",
@@ -670,11 +734,13 @@ test("the Apple app's own timing upload is accepted whole, with every timing ent
         "POST /sets/:id/audio/download",
       ])
     );
+
     const phases = records
       .filter(
         (record) => record["event.name"]?.stringValue === "playback.download"
       )
       .map((record) => record["playback.phase"]?.stringValue);
+
     expect(phases).toEqual(["tapped", "shown", "answered"]);
   } finally {
     await s.close();
@@ -683,11 +749,14 @@ test("the Apple app's own timing upload is accepted whole, with every timing ent
 
 test("the new entries keep the fixed shape: an unknown field, value or mixed phase is refused", async () => {
   const s = setup();
+
   try {
     const [first] = fixture.entries;
+
     if (!first) {
       throw new Error("fixture is empty");
     }
+
     const invalid = [
       { playHeld: { _0: { reason: "isCheckingResume", setTitle: "x" } } },
       { playHeld: { _0: { reason: "somethingElse" } } },
@@ -714,6 +783,7 @@ test("the new entries keep the fixed shape: an unknown field, value or mixed pha
       },
       { api: { _0: { ms: 1, outcome: "slow", route: "GET /queue" } } },
     ];
+
     const statuses = await Promise.all(
       invalid.map(async (event) => {
         const response = await s.send(
@@ -724,17 +794,21 @@ test("the new entries keep the fixed shape: an unknown field, value or mixed pha
             throughSequence: 1,
           })
         );
+
         return response.status;
       })
     );
+
     expect(statuses).toEqual(invalid.map(() => 400));
     expect(s.requests).toHaveLength(0);
+
     const unknownField = await s.send(
       timingFixture.replace(
         '"phase": "tapped"',
         '"phase": "tapped", "private": "x"'
       )
     );
+
     expect(unknownField.status).toBe(400);
     expect(s.requests).toHaveLength(0);
   } finally {
@@ -765,6 +839,7 @@ test.each([
           status: collectorStatus,
         })
     );
+
     try {
       const response = await s.send();
       expect(response.status).toBe(relayStatus);
@@ -781,16 +856,21 @@ test.each([
 
 test("playback.loss is written only for the ranges the client declares, with their exact bounds", async () => {
   const s = setup();
+
   try {
     const [first] = fixture.entries;
+
     if (!first) {
       throw new Error("fixture is empty");
     }
+
     const send = async (body: Partial<typeof fixture>) => {
       const response = await s.send(JSON.stringify({ ...batch(), ...body }));
       expect(response.status).toBe(200);
+
       return await response.json();
     };
+
     // A batch that follows an unacknowledged one: sequences 1 to 7 are behind it, but the
     // client declared none of them lost, so they may already be stored.
     expect(
@@ -820,10 +900,12 @@ test("playback.loss is written only for the ranges the client declares, with the
         throughSequence: 25,
       })
     ).toEqual({ accepted: 1, rejected: 0 });
+
     const losses = s.requests.map(({ body }) => {
       if (!isOtlpBody(body)) {
         throw new Error("the relay did not post an OTLP body");
       }
+
       return recordsOf(body)
         .filter(
           (record) => record["event.name"]?.stringValue === "playback.loss"
@@ -834,6 +916,7 @@ test("playback.loss is written only for the ranges the client declares, with the
           through: record["playback.through_sequence"],
         }));
     });
+
     expect(losses).toEqual([
       [],
       [
@@ -867,11 +950,14 @@ test("partial receipt produces bounded searchable records without retry", async 
       partialSuccess: { errorMessage: "private", rejectedLogRecords: "1" },
     })
   );
+
   try {
     const [first] = fixture.entries;
+
     if (!first) {
       throw new Error("fixture is empty");
     }
+
     const response = await s.send(
       JSON.stringify({
         ...batch(),
@@ -881,6 +967,7 @@ test("partial receipt produces bounded searchable records without retry", async 
         throughSequence: 5,
       })
     );
+
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ accepted: 1, rejected: 1 });
     expect(s.requests).toHaveLength(1);
@@ -895,15 +982,18 @@ test("partial receipt produces bounded searchable records without retry", async 
 
 test("actual chunked body over 64 KiB is refused before the caller finishes sending", async () => {
   const s = setup();
+
   const server = Bun.serve({
     fetch: (request) => s.app.handler(request, "device"),
     hostname: "127.0.0.1",
     maxRequestBodySize: 2 ** 20,
     port: 0,
   });
+
   try {
     const socket = connect(Number(server.url.port), "127.0.0.1");
     let response = "";
+
     try {
       socket.setTimeout(3000, () => {
         socket.destroy(
@@ -915,14 +1005,17 @@ test("actual chunked body over 64 KiB is refused before the caller finishes send
       socket.write(
         "POST /diagnostics/playback HTTP/1.1\r\nHost: localhost\r\nX-Orbis-Test-Auth: fixture\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
       );
+
       for (let i = 0; i < 17; i += 1) {
         socket.write(`1000\r\n${" ".repeat(4096)}\r\n`);
       }
+
       const [chunk] = await incoming;
       response = String(chunk);
     } finally {
       socket.destroy();
     }
+
     expect(response).toContain("413");
     expect(s.requests).toHaveLength(0);
   } finally {
@@ -935,14 +1028,17 @@ test("actual chunked body over 64 KiB is refused before the caller finishes send
 const stalled = (timeoutMs: number) => {
   const s = setup(async () => {
     await s.released;
+
     return Response.json({});
   }, timeoutMs);
+
   return s;
 };
 
 test("two active exports have no queue and deadline releases both slots", async () => {
   // Long enough for a loaded host to start two exports and send a third.
   const s = stalled(200);
+
   try {
     const first = s.send();
     const second = s.send();
@@ -995,6 +1091,7 @@ test.each([
   "invalid collector receipt is bounded, never echoed, and logged as %s",
   async (reason, response) => {
     const s = setup(response);
+
     try {
       const relayResponse = await s.send();
       expect(relayResponse.status).toBe(500);
@@ -1010,6 +1107,7 @@ test.each([
 
 test("missing exporter configuration is retryable", async () => {
   const events: WideEvent[] = [];
+
   const app = createTestApp({
     logging: {
       onEvent: (event) => {
@@ -1018,6 +1116,7 @@ test("missing exporter configuration is retryable", async () => {
       silent: true,
     },
   });
+
   try {
     const response = await app.handler(post(), "device");
     expect(response.status).toBe(503);
@@ -1033,6 +1132,7 @@ test("missing exporter configuration is retryable", async () => {
 const outcome = async (s: ReturnType<typeof setup>) => {
   const response = await s.send();
   const [event] = playbackEvents(s.events);
+
   return {
     body: await response.json(),
     playback: event?.playback,
@@ -1043,6 +1143,7 @@ const outcome = async (s: ReturnType<typeof setup>) => {
 
 test("a collector that never sends headers fails as deadline-before-headers", async () => {
   const s = stalled(10);
+
   try {
     expect(await outcome(s)).toEqual({
       body: { message: "Playback collector unavailable." },
@@ -1069,6 +1170,7 @@ test("a collector that stalls its receipt fails as deadline-reading-receipt", as
     // Long enough for a loaded host to send headers before the deadline.
     100
   );
+
   try {
     expect(await outcome(s)).toEqual({
       body: { message: "Playback collector unavailable." },
@@ -1086,6 +1188,7 @@ test("a collector that refuses the connection fails as transport", async () => {
   const url = closed.url.toString();
   await closed.stop(true);
   const events: WideEvent[] = [];
+
   const app = createTestApp({
     logging: {
       onEvent: (event) => {
@@ -1100,6 +1203,7 @@ test("a collector that refuses the connection fails as transport", async () => {
       url,
     },
   });
+
   try {
     const response = await app.handler(post(), "device");
     expect(response.status).toBe(503);
@@ -1118,6 +1222,7 @@ test("a collector 503 keeps its retry-after and logs collector-status 503", asyn
   const s = setup(
     () => new Response("busy", { headers: { "retry-after": "7" }, status: 503 })
   );
+
   try {
     expect(await outcome(s)).toEqual({
       body: { message: "Playback collector unavailable." },
@@ -1132,6 +1237,7 @@ test("a collector 503 keeps its retry-after and logs collector-status 503", asyn
 
 test("an accepted batch logs no failure reason", async () => {
   const s = setup();
+
   try {
     expect(await outcome(s)).toEqual({
       body: { accepted: fixture.entries.length, rejected: 0 },

@@ -22,12 +22,14 @@ import {
 installRaycastApi();
 
 const realFetch = globalThis.fetch;
+
 afterAll(() => {
   globalThis.fetch = realFetch;
 });
 
 const { SIGN_IN_HINT, settleToast, startToast } =
   await import("../orbis-client");
+
 const { Toast } = await import("@raycast/api");
 const saveClipboardModule = await import("../save-clipboard");
 const saveClipboard = saveClipboardModule.default;

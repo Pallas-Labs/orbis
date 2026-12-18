@@ -26,6 +26,7 @@ import { createTestApp as createApp } from "./test-app.js";
 import { request, statusLine, transcript } from "./test-http.js";
 
 const savedSet = Schema.decodeUnknownSync(SavedSetSchema);
+
 const decodeLibrary = Schema.decodeUnknownSync(
   Schema.Struct({ sets: Schema.Array(SavedSetSchema) })
 );
@@ -47,13 +48,16 @@ const seedDatabase = async (
   seed: (database: Database) => void
 ) => {
   const app = createApp({ databasePath });
+
   try {
     const library = await request(app, { method: "GET", url: "/sets" });
     expect(library.statusCode).toBe(200);
   } finally {
     await app.dispose();
   }
+
   const database = new Database(databasePath);
+
   try {
     database.transaction(() => {
       seed(database);
@@ -69,13 +73,16 @@ const seedLibrary = async (
   memberships: readonly MembershipSeed[] = []
 ) => {
   const setIds = indexRange(counts.sets).map((index) => `seeded-set-${index}`);
+
   const playlistIds = indexRange(counts.playlists).map(
     (index) => `seeded-playlist-${index}`
   );
+
   await seedDatabase(databasePath, (database) => {
     const insertSet = database.query(
       "INSERT INTO sets (id, url, title, source, tags, created_at, title_edited_by_user) VALUES (?, ?, ?, ?, ?, ?, 1)"
     );
+
     for (const [index, id] of setIds.entries()) {
       insertSet.run(
         id,
@@ -86,16 +93,21 @@ const seedLibrary = async (
         SEEDED_CREATED_AT
       );
     }
+
     const insertPlaylist = database.query(
       "INSERT INTO playlists (id, name, created_at) VALUES (?, ?, ?)"
     );
+
     for (const [index, id] of playlistIds.entries()) {
       insertPlaylist.run(id, `Seeded playlist ${index}`, SEEDED_CREATED_AT);
     }
+
     const positions = new Map<string, number>();
+
     const insertMembership = database.query(
       "INSERT INTO playlist_sets (playlist_id, set_id, position) VALUES (?, ?, ?)"
     );
+
     for (const [playlistIndex, setIndex] of memberships) {
       const playlistId = playlistIds[playlistIndex] ?? "";
       const position = positions.get(playlistId) ?? 0;
@@ -103,6 +115,7 @@ const seedLibrary = async (
       positions.set(playlistId, position + 1);
     }
   });
+
   return { playlistIds, setIds };
 };
 
@@ -114,28 +127,34 @@ const membershipIds = async (
   setId: string
 ): Promise<string[]> => {
   const library = await request(app, { method: "GET", url: "/sets" });
+
   const set = library
     .json()
     .sets.find((each: { id: string }) => each.id === setId);
+
   return set.playlistIds;
 };
 
 test("accepts a full Playlist list and rejects one id more", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-test-"));
   const databasePath = path.join(directory, "library.sqlite");
+
   try {
     const { playlistIds, setIds } = await seedLibrary(
       databasePath,
       { playlists: 1, sets: MAX_SETS_PER_PLAYLIST + 1 },
       fill(0, MAX_SETS_PER_PLAYLIST)
     );
+
     const app = createApp({ databasePath });
+
     try {
       const full = await request(app, {
         method: "PUT",
         payload: { setIds: setIds.slice(0, MAX_SETS_PER_PLAYLIST) },
         url: `/playlists/${playlistIds[0]}/sets`,
       });
+
       expect(full.statusCode).toBe(200);
       expect(full.json().sets).toHaveLength(MAX_SETS_PER_PLAYLIST);
 
@@ -144,12 +163,14 @@ test("accepts a full Playlist list and rejects one id more", async () => {
         payload: { setIds },
         url: `/playlists/${playlistIds[0]}/sets`,
       });
+
       expect(tooMany.statusCode).toBe(400);
 
       const kept = await request(app, {
         method: "GET",
         url: `/sets?playlistId=${playlistIds[0] ?? ""}`,
       });
+
       expect(kept.json().sets).toHaveLength(MAX_SETS_PER_PLAYLIST);
       expect(kept.json().sets.at(-1).id).toBe(
         setIds[MAX_SETS_PER_PLAYLIST - 1]
@@ -165,6 +186,7 @@ test("accepts a full Playlist list and rejects one id more", async () => {
 test("accepts a Set in its hundredth Playlist and rejects one id more", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-test-"));
   const databasePath = path.join(directory, "library.sqlite");
+
   try {
     const { playlistIds, setIds } = await seedLibrary(
       databasePath,
@@ -173,14 +195,17 @@ test("accepts a Set in its hundredth Playlist and rejects one id more", async ()
         (playlistIndex) => [playlistIndex, 0] as const
       )
     );
+
     const setId = setIds[0] ?? "";
     const app = createApp({ databasePath });
+
     try {
       const hundredth = await request(app, {
         method: "PUT",
         payload: { playlistIds: playlistIds.slice(0, MAX_PLAYLISTS_PER_SET) },
         url: `/sets/${setId}/playlists`,
       });
+
       expect(hundredth.statusCode).toBe(200);
       expect(hundredth.json().playlistIds).toHaveLength(MAX_PLAYLISTS_PER_SET);
 
@@ -189,6 +214,7 @@ test("accepts a Set in its hundredth Playlist and rejects one id more", async ()
         payload: { playlistIds },
         url: `/sets/${setId}/playlists`,
       });
+
       expect(tooMany.statusCode).toBe(400);
       expect(await membershipIds(app, setId)).toHaveLength(
         MAX_PLAYLISTS_PER_SET
@@ -204,30 +230,36 @@ test("accepts a Set in its hundredth Playlist and rejects one id more", async ()
 test("keeps a Playlist full when a Set joins it through the Set-centric route", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-test-"));
   const databasePath = path.join(directory, "library.sqlite");
+
   try {
     const { playlistIds, setIds } = await seedLibrary(
       databasePath,
       { playlists: 1, sets: MAX_SETS_PER_PLAYLIST + 1 },
       fill(0, MAX_SETS_PER_PLAYLIST)
     );
+
     const playlistId = playlistIds[0] ?? "";
     const extraSetId = setIds[MAX_SETS_PER_PLAYLIST] ?? "";
     const app = createApp({ databasePath });
+
     try {
       const appended = await request(app, {
         method: "PUT",
         payload: { playlistIds: [playlistId] },
         url: `/sets/${extraSetId}/playlists`,
       });
+
       expect(appended.statusCode).toBe(400);
       expect(appended.json().message).toBe(
         "A playlist can hold at most 500 sets."
       );
       expect(await membershipIds(app, extraSetId)).toEqual([]);
+
       const kept = await request(app, {
         method: "GET",
         url: `/sets?playlistId=${playlistId}`,
       });
+
       expect(kept.json().sets).toHaveLength(MAX_SETS_PER_PLAYLIST);
       expect(kept.json().sets.at(-1).id).toBe(
         setIds[MAX_SETS_PER_PLAYLIST - 1]
@@ -243,6 +275,7 @@ test("keeps a Playlist full when a Set joins it through the Set-centric route", 
 test("keeps a Set within its Playlist limit through the Playlist-centric route", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-test-"));
   const databasePath = path.join(directory, "library.sqlite");
+
   try {
     const { playlistIds, setIds } = await seedLibrary(
       databasePath,
@@ -251,15 +284,18 @@ test("keeps a Set within its Playlist limit through the Playlist-centric route",
         (playlistIndex) => [playlistIndex, 0] as const
       )
     );
+
     const setId = setIds[0] ?? "";
     const extraPlaylistId = playlistIds[MAX_PLAYLISTS_PER_SET] ?? "";
     const app = createApp({ databasePath });
+
     try {
       const joined = await request(app, {
         method: "PUT",
         payload: { setIds: [setId] },
         url: `/playlists/${extraPlaylistId}/sets`,
       });
+
       expect(joined.statusCode).toBe(400);
       expect(joined.json().message).toBe(
         "A set can belong to at most 100 playlists."
@@ -267,10 +303,12 @@ test("keeps a Set within its Playlist limit through the Playlist-centric route",
       expect(await membershipIds(app, setId)).toHaveLength(
         MAX_PLAYLISTS_PER_SET
       );
+
       const joinedPlaylist = await request(app, {
         method: "GET",
         url: `/sets?playlistId=${extraPlaylistId}`,
       });
+
       expect(joinedPlaylist.json().sets).toEqual([]);
     } finally {
       await app.dispose();
@@ -283,16 +321,20 @@ test("keeps a Set within its Playlist limit through the Playlist-centric route",
 test("rejects a move into a full Playlist and keeps the source membership", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-test-"));
   const databasePath = path.join(directory, "library.sqlite");
+
   try {
     const movingSetIndex = MAX_SETS_PER_PLAYLIST + 1;
+
     const { playlistIds, setIds } = await seedLibrary(
       databasePath,
       { playlists: 3, sets: movingSetIndex + 1 },
       [[0, movingSetIndex] as const, ...fill(1, MAX_SETS_PER_PLAYLIST)]
     );
+
     const movingSetId = setIds[movingSetIndex] ?? "";
     const [sourceId = "", fullId = "", roomId = ""] = playlistIds;
     const app = createApp({ databasePath });
+
     try {
       // The Set states its whole membership, so naming a Playlist with room and a full one
       // would leave the source Playlist if the rejected half were applied first.
@@ -301,17 +343,22 @@ test("rejects a move into a full Playlist and keeps the source membership", asyn
         payload: { playlistIds: [roomId, fullId] },
         url: `/sets/${movingSetId}/playlists`,
       });
+
       expect(rejected.statusCode).toBe(400);
       expect(await membershipIds(app, movingSetId)).toEqual([sourceId]);
+
       const room = await request(app, {
         method: "GET",
         url: `/sets?playlistId=${roomId}`,
       });
+
       expect(room.json().sets).toEqual([]);
+
       const full = await request(app, {
         method: "GET",
         url: `/sets?playlistId=${fullId}`,
       });
+
       expect(full.json().sets).toHaveLength(MAX_SETS_PER_PLAYLIST);
     } finally {
       await app.dispose();
@@ -324,21 +371,26 @@ test("rejects a move into a full Playlist and keeps the source membership", asyn
 test("keeps an oversized Playlist readable and lets it shrink", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-test-"));
   const databasePath = path.join(directory, "library.sqlite");
+
   try {
     const oversized = MAX_SETS_PER_PLAYLIST + 1;
+
     const { playlistIds, setIds } = await seedLibrary(
       databasePath,
       { playlists: 1, sets: oversized + 1 },
       fill(0, oversized)
     );
+
     const playlistId = playlistIds[0] ?? "";
     const extraSetId = setIds[oversized] ?? "";
     const app = createApp({ databasePath });
+
     try {
       const readable = await request(app, {
         method: "GET",
         url: `/sets?playlistId=${playlistId}`,
       });
+
       expect(readable.statusCode).toBe(200);
       expect(readable.json().sets).toHaveLength(oversized);
 
@@ -348,6 +400,7 @@ test("keeps an oversized Playlist readable and lets it shrink", async () => {
         payload: { playlistIds: [playlistId] },
         url: `/sets/${extraSetId}/playlists`,
       });
+
       expect(grown.statusCode).toBe(400);
       expect(await membershipIds(app, extraSetId)).toEqual([]);
 
@@ -357,6 +410,7 @@ test("keeps an oversized Playlist readable and lets it shrink", async () => {
         payload: { setIds: setIds.slice(0, oversized) },
         url: `/playlists/${playlistId}/sets`,
       });
+
       expect(restated.statusCode).toBe(400);
 
       const reduced = await request(app, {
@@ -364,6 +418,7 @@ test("keeps an oversized Playlist readable and lets it shrink", async () => {
         payload: { setIds: setIds.slice(0, MAX_SETS_PER_PLAYLIST) },
         url: `/playlists/${playlistId}/sets`,
       });
+
       expect(reduced.statusCode).toBe(200);
       expect(reduced.json().sets).toHaveLength(MAX_SETS_PER_PLAYLIST);
 
@@ -372,6 +427,7 @@ test("keeps an oversized Playlist readable and lets it shrink", async () => {
         payload: { playlistIds: [playlistId] },
         url: `/sets/${extraSetId}/playlists`,
       });
+
       expect(refused.statusCode).toBe(400);
 
       // Nothing was trimmed on its own, and no Set was deleted.
@@ -388,16 +444,20 @@ test("keeps an oversized Playlist readable and lets it shrink", async () => {
 test("keeps an oversized Set membership readable and lets it shrink", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-test-"));
   const databasePath = path.join(directory, "library.sqlite");
+
   try {
     const oversized = MAX_PLAYLISTS_PER_SET + 1;
+
     const { playlistIds, setIds } = await seedLibrary(
       databasePath,
       { playlists: oversized + 1, sets: 1 },
       indexRange(oversized).map((playlistIndex) => [playlistIndex, 0] as const)
     );
+
     const setId = setIds[0] ?? "";
     const unusedPlaylistId = playlistIds[oversized] ?? "";
     const app = createApp({ databasePath });
+
     try {
       const library = await request(app, { method: "GET", url: "/sets" });
       expect(library.json().sets[0].playlistIds).toHaveLength(oversized);
@@ -407,6 +467,7 @@ test("keeps an oversized Set membership readable and lets it shrink", async () =
         payload: { setIds: [setId] },
         url: `/playlists/${unusedPlaylistId}/sets`,
       });
+
       expect(grown.statusCode).toBe(400);
       expect(await membershipIds(app, setId)).toHaveLength(oversized);
 
@@ -415,6 +476,7 @@ test("keeps an oversized Set membership readable and lets it shrink", async () =
         payload: { playlistIds: playlistIds.slice(0, MAX_PLAYLISTS_PER_SET) },
         url: `/sets/${setId}/playlists`,
       });
+
       expect(reduced.statusCode).toBe(200);
       expect(reduced.json().playlistIds).toHaveLength(MAX_PLAYLISTS_PER_SET);
 
@@ -423,15 +485,18 @@ test("keeps an oversized Set membership readable and lets it shrink", async () =
         payload: { playlistIds: [] },
         url: `/sets/${setId}/playlists`,
       });
+
       expect(removed.statusCode).toBe(200);
       expect(removed.json().playlistIds).toEqual([]);
 
       const after = await request(app, { method: "GET", url: "/sets" });
       expect(after.json().sets).toHaveLength(1);
+
       const emptied = await request(app, {
         method: "GET",
         url: `/sets?playlistId=${playlistIds[0] ?? ""}`,
       });
+
       expect(emptied.json().sets).toEqual([]);
     } finally {
       await app.dispose();
@@ -444,12 +509,15 @@ test("keeps an oversized Set membership readable and lets it shrink", async () =
 test("transcript: save a Set, refuse a duplicate, and update its title and tags", async () => {
   const app = createApp();
   const t = transcript();
+
   const described = (set: SavedSet) =>
     `${t.name("set", set.id)} ${set.source} ${set.url} "${set.title}" [${set.tags.join(", ")}]`;
+
   const answer = (response: Awaited<ReturnType<typeof request>>) =>
     response.statusCode < 300
       ? `${response.statusCode} ${described(savedSet(response.json()))}`
       : statusLine(response);
+
   try {
     const saved = await request(app, {
       method: "POST",
@@ -460,6 +528,7 @@ test("transcript: save a Set, refuse a duplicate, and update its title and tags"
       },
       url: "/sets",
     });
+
     t.step(
       'save "Night session" [" Techno ", "techno", "LIVE"] from https://youtu.be/abcdefghijk?si=tracking&t=30',
       answer(saved)
@@ -502,6 +571,7 @@ test("transcript: save a Set, refuse a duplicate, and update its title and tags"
     const library = await request(app, { method: "GET", url: "/sets" });
     const { sets } = decodeLibrary(library.json());
     t.step("GET /sets", `${library.statusCode}, ${sets.length} Set`);
+
     for (const set of sets) {
       t.step("  in the library", described(set));
     }
@@ -525,6 +595,7 @@ test("saves a set with tags and reads it after the server restarts", async () =>
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-test-"));
   const databasePath = path.join(directory, "library.sqlite");
   let app = createApp({ databasePath });
+
   try {
     const saved = await request(app, {
       method: "POST",
@@ -535,6 +606,7 @@ test("saves a set with tags and reads it after the server restarts", async () =>
       },
       url: "/sets",
     });
+
     expect(saved.statusCode).toBe(201);
     expect(saved.json()).toMatchObject({
       source: "youtube",
@@ -555,6 +627,7 @@ test("saves a set with tags and reads it after the server restarts", async () =>
 
 test("saves SoundCloud links and rejects invalid input without changing the library", async () => {
   const app = createApp();
+
   try {
     const saved = await request(app, {
       method: "POST",
@@ -565,6 +638,7 @@ test("saves SoundCloud links and rejects invalid input without changing the libr
       },
       url: "/sets",
     });
+
     expect(saved.statusCode).toBe(201);
     expect(saved.json()).toMatchObject({
       source: "soundcloud",
@@ -611,6 +685,7 @@ test("saves SoundCloud links and rejects invalid input without changing the libr
           payload,
           url: "/sets",
         });
+
         expect(response.statusCode, JSON.stringify(payload)).toBe(400);
       })
     );
@@ -623,13 +698,16 @@ test("saves SoundCloud links and rejects invalid input without changing the libr
 
 test("duplicate source URLs do not overwrite an existing set", async () => {
   const app = createApp();
+
   try {
     const payload = {
       tags: ["ambient"],
       title: "Original",
       url: "https://youtu.be/abcdefghijk",
     };
+
     const first = await request(app, { method: "POST", payload, url: "/sets" });
+
     const duplicate = await request(app, {
       method: "POST",
       payload: {
@@ -639,6 +717,7 @@ test("duplicate source URLs do not overwrite an existing set", async () => {
       },
       url: "/sets",
     });
+
     expect(duplicate.statusCode).toBe(409);
     expect(duplicate.json().message).toBe(
       "This set is already in your library."
@@ -652,6 +731,7 @@ test("duplicate source URLs do not overwrite an existing set", async () => {
 
 test("combines text, source, and every selected tag when filtering sets", async () => {
   const app = createApp();
+
   try {
     await Promise.all(
       [
@@ -676,31 +756,40 @@ test("combines text, source, and every selected tag when filtering sets", async 
           payload,
           url: "/sets",
         });
+
         expect(saved.statusCode).toBe(201);
       })
     );
+
     const filtered = await request(app, {
       method: "GET",
       url: "/sets?q=NIGHT&source=youtube&tag=Techno&tag=live",
     });
+
     expect(filtered.statusCode).toBe(200);
     expect(
       filtered.json().sets.map((set: { title: string }) => set.title)
     ).toEqual(["Night session"]);
+
     const missing = await request(app, {
       method: "GET",
       url: "/sets?q=missing",
     });
+
     expect(missing.json().sets).toEqual([]);
+
     const literalPercent = await request(app, {
       method: "GET",
       url: "/sets?q=%25",
     });
+
     expect(literalPercent.json().sets).toEqual([]);
+
     const invalidSource = await request(app, {
       method: "GET",
       url: "/sets?source=invalid",
     });
+
     expect(invalidSource.statusCode).toBe(400);
   } finally {
     await app.dispose();
@@ -709,6 +798,7 @@ test("combines text, source, and every selected tag when filtering sets", async 
 
 test("edits and clears tags while retaining the set and updating tag suggestions", async () => {
   const app = createApp();
+
   try {
     const saved = await request(app, {
       method: "POST",
@@ -719,43 +809,56 @@ test("edits and clears tags while retaining the set and updating tag suggestions
       },
       url: "/sets",
     });
+
     const original = savedSet(saved.json());
+
     const updated = await request(app, {
       method: "PATCH",
       payload: { tags: [" Ambient ", "ambient", "live"] },
       url: `/sets/${original.id}/tags`,
     });
+
     expect(updated.statusCode).toBe(200);
     expect(updated.json()).toEqual({ ...original, tags: ["ambient", "live"] });
     const suggestions = await request(app, { method: "GET", url: "/tags" });
     expect(suggestions.json()).toEqual({ tags: ["ambient", "live"] });
+
     const oldTag = await request(app, {
       method: "GET",
       url: "/sets?tag=house",
     });
+
     expect(oldTag.json().sets).toEqual([]);
+
     const invalidTags = await request(app, {
       method: "PATCH",
       payload: { tags: ["x".repeat(41)] },
       url: `/sets/${original.id}/tags`,
     });
+
     expect(invalidTags.statusCode).toBe(400);
+
     const missingSet = await request(app, {
       method: "PATCH",
       payload: { tags: [] },
       url: "/sets/missing/tags",
     });
+
     expect(missingSet.statusCode).toBe(404);
+
     const cleared = await request(app, {
       method: "PATCH",
       payload: { tags: [] },
       url: `/sets/${original.id}/tags`,
     });
+
     expect(cleared.statusCode).toBe(200);
+
     const emptySuggestions = await request(app, {
       method: "GET",
       url: "/tags",
     });
+
     expect(emptySuggestions.json()).toEqual({ tags: [] });
     const library = await request(app, { method: "GET", url: "/sets" });
     expect(library.json().sets).toEqual([{ ...original, tags: [] }]);
@@ -766,6 +869,7 @@ test("edits and clears tags while retaining the set and updating tag suggestions
 
 test("removes a Library Entry while keeping its playlist membership", async () => {
   const app = createApp();
+
   try {
     const saved = await request(app, {
       method: "POST",
@@ -776,12 +880,15 @@ test("removes a Library Entry while keeping its playlist membership", async () =
       },
       url: "/sets",
     });
+
     const set = savedSet(saved.json());
+
     const created = await request(app, {
       method: "POST",
       payload: { name: "Keep this playlist" },
       url: "/playlists",
     });
+
     const playlist = created.json();
     await request(app, {
       method: "PUT",
@@ -797,14 +904,17 @@ test("removes a Library Entry while keeping its playlist membership", async () =
       method: "DELETE",
       url: `/sets/${set.id}`,
     });
+
     expect(deleted.statusCode).toBe(200);
     expect(deleted.json()).toEqual({ ...set, playlistIds: [playlist.id] });
     const library = await request(app, { method: "GET", url: "/sets" });
     expect(library.json()).toEqual({ sets: [] });
+
     const playlistSets = await request(app, {
       method: "GET",
       url: `/sets?playlistId=${playlist.id}`,
     });
+
     expect(playlistSets.json()).toMatchObject({
       sets: [
         {
@@ -816,16 +926,19 @@ test("removes a Library Entry while keeping its playlist membership", async () =
         },
       ],
     });
+
     const playlists = await request(app, {
       method: "GET",
       url: "/playlists",
     });
+
     expect(playlists.json().playlists[0].setCount).toBe(1);
 
     const missing = await request(app, {
       method: "DELETE",
       url: `/sets/${set.id}`,
     });
+
     expect(missing.statusCode).toBe(404);
   } finally {
     await app.dispose();
@@ -834,6 +947,7 @@ test("removes a Library Entry while keeping its playlist membership", async () =
 
 test("keeps ordered playlists independent of each other and the saved library", async () => {
   const app = createApp();
+
   try {
     const savedFirst = await request(app, {
       method: "POST",
@@ -844,7 +958,9 @@ test("keeps ordered playlists independent of each other and the saved library", 
       },
       url: "/sets",
     });
+
     const first = savedSet(savedFirst.json());
+
     const savedSecond = await request(app, {
       method: "POST",
       payload: {
@@ -854,99 +970,124 @@ test("keeps ordered playlists independent of each other and the saved library", 
       },
       url: "/sets",
     });
+
     const second = savedSet(savedSecond.json());
+
     const create = await request(app, {
       method: "POST",
       payload: { name: "Evenings" },
       url: "/playlists",
     });
+
     expect(create.statusCode).toBe(201);
     const playlist = create.json();
+
     const createdAnother = await request(app, {
       method: "POST",
       payload: { name: "Favorites" },
       url: "/playlists",
     });
+
     const another = createdAnother.json();
     const playlists = await request(app, { method: "GET", url: "/playlists" });
     expect(playlists.json().playlists).toHaveLength(2);
+
     const members = await request(app, {
       method: "PUT",
       payload: { setIds: [second.id, first.id] },
       url: `/playlists/${playlist.id}/sets`,
     });
+
     expect(members.json()).toEqual({
       sets: [
         { ...second, playlistIds: [playlist.id] },
         { ...first, playlistIds: [playlist.id] },
       ],
     });
+
     const anotherMembers = await request(app, {
       method: "PUT",
       payload: { setIds: [first.id] },
       url: `/playlists/${another.id}/sets`,
     });
+
     expect(anotherMembers.statusCode).toBe(200);
+
     const ordered = await request(app, {
       method: "GET",
       url: `/sets?playlistId=${playlist.id}`,
     });
+
     expect(ordered.json()).toEqual({
       sets: [
         { ...second, playlistIds: [playlist.id] },
         { ...first, playlistIds: expect.arrayContaining([playlist.id]) },
       ],
     });
+
     const tagged = await request(app, {
       method: "GET",
       url: `/sets?playlistId=${playlist.id}&tag=live`,
     });
+
     expect(tagged.json()).toEqual({
       sets: [{ ...first, playlistIds: expect.arrayContaining([playlist.id]) }],
     });
+
     const reordered = await request(app, {
       method: "PUT",
       payload: { setIds: [first.id, second.id] },
       url: `/playlists/${playlist.id}/sets`,
     });
+
     expect(reordered.json()).toEqual({
       sets: [
         { ...first, playlistIds: expect.arrayContaining([playlist.id]) },
         { ...second, playlistIds: [playlist.id] },
       ],
     });
+
     const missingMember = await request(app, {
       method: "PUT",
       payload: { setIds: ["missing"] },
       url: `/playlists/${playlist.id}/sets`,
     });
+
     expect(missingMember.statusCode).toBe(404);
+
     const duplicateMember = await request(app, {
       method: "PUT",
       payload: { setIds: [first.id, first.id] },
       url: `/playlists/${playlist.id}/sets`,
     });
+
     expect(duplicateMember.statusCode).toBe(400);
+
     const unchanged = await request(app, {
       method: "GET",
       url: `/sets?playlistId=${playlist.id}`,
     });
+
     expect(unchanged.json()).toEqual({
       sets: [
         { ...first, playlistIds: expect.arrayContaining([playlist.id]) },
         { ...second, playlistIds: [playlist.id] },
       ],
     });
+
     const cleared = await request(app, {
       method: "PUT",
       payload: { setIds: [] },
       url: `/playlists/${playlist.id}/sets`,
     });
+
     expect(cleared.json()).toEqual({ sets: [] });
+
     const independent = await request(app, {
       method: "GET",
       url: `/sets?playlistId=${another.id}`,
     });
+
     expect(independent.json()).toEqual({
       sets: [{ ...first, playlistIds: expect.arrayContaining([another.id]) }],
     });
@@ -959,6 +1100,7 @@ test("keeps ordered playlists independent of each other and the saved library", 
 
 test("states a Set's Playlists in one request and lets it leave them", async () => {
   const app = createApp();
+
   try {
     const created = await request(app, {
       method: "POST",
@@ -969,18 +1111,23 @@ test("states a Set's Playlists in one request and lets it leave them", async () 
       },
       url: "/sets",
     });
+
     const set = savedSet(created.json());
+
     const evenResponse = await request(app, {
       method: "POST",
       payload: { name: "Evenings" },
       url: "/playlists",
     });
+
     const even = evenResponse.json();
+
     const lateResponse = await request(app, {
       method: "POST",
       payload: { name: "Late" },
       url: "/playlists",
     });
+
     const late = lateResponse.json();
 
     const joined = await request(app, {
@@ -988,6 +1135,7 @@ test("states a Set's Playlists in one request and lets it leave them", async () 
       payload: { playlistIds: [even.id] },
       url: `/sets/${set.id}/playlists`,
     });
+
     expect(joined.statusCode).toBe(200);
     expect(joined.json()).toEqual({ ...set, playlistIds: [even.id] });
 
@@ -998,18 +1146,23 @@ test("states a Set's Playlists in one request and lets it leave them", async () 
       payload: { playlistIds: [late.id] },
       url: `/sets/${set.id}/playlists`,
     });
+
     expect(moved.json()).toEqual({ ...set, playlistIds: [late.id] });
+
     const inLate = await request(app, {
       method: "GET",
       url: `/sets?playlistId=${late.id}`,
     });
+
     expect(inLate.json().sets.map((each: { id: string }) => each.id)).toEqual([
       set.id,
     ]);
+
     const inEven = await request(app, {
       method: "GET",
       url: `/sets?playlistId=${even.id}`,
     });
+
     expect(inEven.json()).toEqual({ sets: [] });
 
     const left = await request(app, {
@@ -1017,6 +1170,7 @@ test("states a Set's Playlists in one request and lets it leave them", async () 
       payload: { playlistIds: [] },
       url: `/sets/${set.id}/playlists`,
     });
+
     expect(left.json()).toEqual({ ...set, playlistIds: [] });
 
     const missingSet = await request(app, {
@@ -1024,18 +1178,23 @@ test("states a Set's Playlists in one request and lets it leave them", async () 
       payload: { playlistIds: [even.id] },
       url: "/sets/missing/playlists",
     });
+
     expect(missingSet.statusCode).toBe(404);
+
     const missingPlaylist = await request(app, {
       method: "PUT",
       payload: { playlistIds: ["missing"] },
       url: `/sets/${set.id}/playlists`,
     });
+
     expect(missingPlaylist.statusCode).toBe(404);
+
     const twice = await request(app, {
       method: "PUT",
       payload: { playlistIds: [even.id, even.id] },
       url: `/sets/${set.id}/playlists`,
     });
+
     expect(twice.statusCode).toBe(400);
   } finally {
     await app.dispose();
@@ -1044,12 +1203,14 @@ test("states a Set's Playlists in one request and lets it leave them", async () 
 
 test("creates a Playlist with a unique name and rejects a duplicate", async () => {
   const app = createApp();
+
   try {
     const created = await request(app, {
       method: "POST",
       payload: { name: "Evenings" },
       url: "/playlists",
     });
+
     expect(created.statusCode).toBe(201);
     expect(created.json()).toMatchObject({
       name: "Evenings",
@@ -1061,6 +1222,7 @@ test("creates a Playlist with a unique name and rejects a duplicate", async () =
       payload: { name: "evenings" },
       url: "/playlists",
     });
+
     expect(duplicate.statusCode).toBe(409);
     expect(duplicate.json().message).toBe(
       "A playlist with this name already exists."
@@ -1071,6 +1233,7 @@ test("creates a Playlist with a unique name and rejects a duplicate", async () =
       payload: { name: "   " },
       url: "/playlists",
     });
+
     expect(blank.statusCode).toBe(400);
     expect(blank.json().message).toBe("Enter a playlist name.");
   } finally {
@@ -1080,13 +1243,16 @@ test("creates a Playlist with a unique name and rejects a duplicate", async () =
 
 test("renames and deletes a Playlist while preserving its Sets", async () => {
   const app = createApp();
+
   try {
     const playlistResponse = await request(app, {
       method: "POST",
       payload: { name: "Evenings" },
       url: "/playlists",
     });
+
     const playlist = playlistResponse.json();
+
     const setResponse = await request(app, {
       method: "POST",
       payload: {
@@ -1096,6 +1262,7 @@ test("renames and deletes a Playlist while preserving its Sets", async () => {
       },
       url: "/sets",
     });
+
     const set = setResponse.json();
     await request(app, {
       method: "PUT",
@@ -1108,6 +1275,7 @@ test("renames and deletes a Playlist while preserving its Sets", async () => {
       payload: { name: "Late nights" },
       url: `/playlists/${playlist.id}`,
     });
+
     expect(renamed.statusCode).toBe(200);
     expect(renamed.json()).toMatchObject({
       id: playlist.id,
@@ -1120,18 +1288,22 @@ test("renames and deletes a Playlist while preserving its Sets", async () => {
       payload: { name: "Other" },
       url: "/playlists",
     });
+
     const other = conflict.json();
+
     const taken = await request(app, {
       method: "PATCH",
       payload: { name: "Other" },
       url: `/playlists/${playlist.id}`,
     });
+
     expect(taken.statusCode).toBe(409);
 
     const deleted = await request(app, {
       method: "DELETE",
       url: `/playlists/${playlist.id}`,
     });
+
     expect(deleted.statusCode).toBe(200);
     expect(deleted.json()).toMatchObject({
       id: playlist.id,

@@ -47,6 +47,7 @@ const pickerHint = (emptyLibrary: boolean, candidates: number) => {
   if (emptyLibrary) {
     return "Your Library has no Sets. Save a Set in your Library first.";
   }
+
   return candidates === 0
     ? "Every Set in your Library is already in this Playlist."
     : "Choose Sets from your Library. They go at the end, in the order you choose them.";
@@ -68,11 +69,13 @@ const AddSetsDialog = ({
   readonly playlistName: string;
 }) => {
   const [chosen, setChosen] = useState<readonly SetId[]>([]);
+
   const toggle = (id: SetId, checked: boolean) => {
     setChosen(
       checked ? [...chosen, id] : chosen.filter((picked) => picked !== id)
     );
   };
+
   return (
     <Dialog
       onOpenChange={(open) => {
@@ -138,9 +141,11 @@ export const Members = ({
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const ids = playlist.sets.map((set) => set.id);
+
   const change = async (setIds: readonly SetId[]) => {
     setPending(true);
     const result = await replaceMembers(credentials, playlist.id, setIds);
+
     if (result.ok) {
       setProblem(null);
       setAdding(false);
@@ -152,17 +157,22 @@ export const Members = ({
           : FAILURE_MESSAGES[result.failure]
       );
     }
+
     setPending(false);
   };
+
   const move = (index: number, by: -1 | 1) => {
     const next = [...ids];
     const [id] = next.splice(index, 1);
+
     if (id !== undefined) {
       next.splice(index + by, 0, id);
       void change(next);
     }
   };
+
   const members = new Set(ids);
+
   return (
     <section aria-labelledby="members-heading" {...stylex.props(layout.stack4)}>
       <div {...stylex.props(styles.header)}>
