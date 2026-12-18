@@ -19,18 +19,22 @@ export const presenceGroup = ({ presence }: RouteDeps) =>
         Effect.gen(function* actOnPresence() {
           const caller = yield* SetCaller;
           const { keyId } = caller;
+
           if (keyId === null) {
             return yield* new LibraryError({
               message: "Sign in with a device key.",
               statusCode: 403,
             });
           }
+
           const input = yield* HttpServerRequest.schemaBodyJson(
             PresenceActionPayload
           );
+
           if (input.kind === "play") {
             const personal = yield* Library;
             const [set] = yield* personal.byIds([input.setId]);
+
             if (!set) {
               return yield* new LibraryError({
                 message: "Set not found.",
@@ -38,6 +42,7 @@ export const presenceGroup = ({ presence }: RouteDeps) =>
               });
             }
           }
+
           return yield* presence
             .act({ keyId, personId: caller.person.id }, input)
             .pipe(

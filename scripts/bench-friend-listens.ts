@@ -37,6 +37,7 @@ const timeRequests = async (
   if (runsLeft <= 0) {
     return;
   }
+
   const started = performance.now();
   await get(app, "/people/b/listens");
   times.push(performance.now() - started);
@@ -45,6 +46,7 @@ const timeRequests = async (
 
 const measure = async (listenCount: number) => {
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-bench-listens-"));
+
   try {
     const devicesPath = path.join(directory, "devices.json");
     const databasePath = path.join(directory, "library.sqlite");
@@ -68,6 +70,7 @@ const measure = async (listenCount: number) => {
         version: 2,
       })
     );
+
     const open = () =>
       createApp({ databasePath, devicesPath, logging: { silent: true } });
 
@@ -90,9 +93,11 @@ const measure = async (listenCount: number) => {
           )
           .run(`s${index}`);
       }
+
       const insertListen = sqlite.query(
         "INSERT INTO listens (person_id, set_id, started_at, start_known, finished_at) VALUES ('b', ?, '2026-02-01T00:00:00.000Z', 1, NULL)"
       );
+
       for (let index = 0; index < listenCount; index += 1) {
         insertListen.run(`s${index % distinctSets}`);
       }
@@ -100,17 +105,21 @@ const measure = async (listenCount: number) => {
     sqlite.close();
 
     const app = open();
+
     try {
       const first = await get(app, "/people/b/listens");
       const payload = first.json();
+
       if (!Array.isArray(payload.listens)) {
         throw new TypeError(
           `The friend's Listens did not load: ${first.statusCode}`
         );
       }
+
       const times: number[] = [];
       await timeRequests(app, times, runs);
       times.sort((left, right) => left - right);
+
       return {
         bytes: JSON.stringify(payload).length,
         distinctSets,
@@ -131,9 +140,11 @@ const listenCounts = [36, 200, 1000];
 
 const measureAll = async (index: number): Promise<void> => {
   const listenCount = listenCounts[index];
+
   if (listenCount === undefined) {
     return;
   }
+
   console.log(JSON.stringify(await measure(listenCount)));
   await measureAll(index + 1);
 };

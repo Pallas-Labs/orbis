@@ -56,14 +56,18 @@ const startApp = async (options: {
   reviser?: Layer.Layer<TitleReviser>;
 }) => {
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-title-"));
+
   const createOptions: Parameters<typeof createApp>[0] = {
     databasePath: path.join(directory, "library.sqlite"),
     metadata: Metadata.layerOf({ enrich: options.enrich ?? providerResult }),
   };
+
   if (options.reviser) {
     createOptions.titleReviser = options.reviser;
   }
+
   const app = createApp(createOptions);
+
   return {
     app,
     dispose: async () => {
@@ -100,6 +104,7 @@ test("stores the revised title when the model answers", async () => {
       revise: () => Effect.succeed("Ada Lovelace - Analytical Engine"),
     }),
   });
+
   try {
     const saved = await saveSet(server.app);
     expect(saved.statusCode).toBe(201);
@@ -125,6 +130,7 @@ test("keeps the provider title when revision fails", async () => {
         ),
     }),
   });
+
   try {
     const saved = await saveSet(server.app);
     expect(saved.statusCode).toBe(201);
@@ -143,6 +149,7 @@ test("the model layer returns the revised title it was given", async () => {
       modelAnswering('{"title": "Ada Lovelace - Analytical Engine"}')
     )
   );
+
   const title = await Effect.runPromise(
     reviser.revise({
       creator: "Ada Lovelace",
@@ -150,6 +157,7 @@ test("the model layer returns the revised title it was given", async () => {
       title: "Analytical Engine live | SoundCloud",
     })
   );
+
   expect(title).toBe("Ada Lovelace - Analytical Engine");
 });
 
@@ -157,6 +165,7 @@ test("the model layer reports an empty model answer as unexpected", async () => 
   const reviser = await loadReviser(
     TitleReviser.layerWithModel(modelAnswering('{"title": "  "}'))
   );
+
   const error = await Effect.runPromise(
     reviser
       .revise({
@@ -166,6 +175,7 @@ test("the model layer reports an empty model answer as unexpected", async () => 
       })
       .pipe(Effect.flip)
   );
+
   expect(error.reason).toBe("unexpected-response");
 });
 
@@ -173,6 +183,7 @@ test("the model layer reports a model failure as unavailable", async () => {
   const reviser = await loadReviser(
     TitleReviser.layerWithModel(modelFailing())
   );
+
   const error = await Effect.runPromise(
     reviser
       .revise({
@@ -182,6 +193,7 @@ test("the model layer reports a model failure as unavailable", async () => {
       })
       .pipe(Effect.flip)
   );
+
   expect(error.reason).toBe("model-unavailable");
 });
 
@@ -189,11 +201,13 @@ test("layer without a key or model stays unconfigured", async () => {
   const reviser = await loadReviser(
     TitleReviser.layer({ apiKey: "  ", model: undefined })
   );
+
   const error = await Effect.runPromise(
     reviser
       .revise({ creator: null, source: "youtube", title: "Any" })
       .pipe(Effect.flip)
   );
+
   expect(error.reason).toBe("not-configured");
 });
 
@@ -209,10 +223,12 @@ test("the config layer needs both the key and the model", async () => {
       )
     )
   );
+
   const error = await Effect.runPromise(
     reviser
       .revise({ creator: null, source: "youtube", title: "Any" })
       .pipe(Effect.flip)
   );
+
   expect(error.reason).toBe("not-configured");
 });

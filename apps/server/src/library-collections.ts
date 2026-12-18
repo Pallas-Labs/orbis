@@ -58,9 +58,11 @@ export const makeCollections = ({
         .from(collections)
         .where(and(eq(collections.id, id), eq(collections.personId, personId)))
         .limit(1);
+
       if (!row) {
         return yield* collectionNotFound();
       }
+
       return row;
     }
   );
@@ -69,6 +71,7 @@ export const makeCollections = ({
   const collectionValues = Effect.fn("Library.collectionValues")(
     function* collectionValuesEffect(input: CollectionInput) {
       const name = input.name.trim();
+
       if (name === "") {
         return yield* Effect.fail(
           new LibraryError({
@@ -77,9 +80,11 @@ export const makeCollections = ({
           })
         );
       }
+
       const tag = input.tag?.trim().toLowerCase() ?? "";
       const creatorId = input.creatorId?.trim() ?? "";
       let creator: string | null = null;
+
       if (creatorId !== "") {
         // The name is kept for display; the filter matches the id, which a rename keeps.
         const [named] = yield* db
@@ -89,6 +94,7 @@ export const makeCollections = ({
             and(eq(sets.creatorId, creatorId), sql`${sets.creator} IS NOT NULL`)
           )
           .limit(1);
+
         if (!named) {
           return yield* Effect.fail(
             new LibraryError({
@@ -97,8 +103,10 @@ export const makeCollections = ({
             })
           );
         }
+
         ({ creator } = named);
       }
+
       return {
         creator,
         creatorId: creatorId === "" ? null : creatorId,
@@ -130,17 +138,21 @@ export const makeCollections = ({
       execute(
         Effect.gen(function* createCollectionEffect() {
           const values = yield* collectionValues(input);
+
           const [held] = yield* db
             .select({ total: sql<number>`count(*)` })
             .from(collections)
             .where(eq(collections.personId, personId));
+
           if ((held?.total ?? 0) >= COLLECTION_LIMIT) {
             return yield* new LibraryError({
               message: `You have ${COLLECTION_LIMIT} collections. Delete one before you make another.`,
               statusCode: 409,
             });
           }
+
           const now = DateTime.formatIso(yield* DateTime.now);
+
           const [row] = yield* db
             .insert(collections)
             .values({
@@ -152,9 +164,11 @@ export const makeCollections = ({
             })
             .onConflictDoNothing()
             .returning();
+
           if (!row) {
             return yield* Effect.fail(collectionNameTaken());
           }
+
           return toCollection(row);
         })
       )
@@ -166,6 +180,7 @@ export const makeCollections = ({
         Effect.gen(function* updateCollectionEffect() {
           yield* ownCollection(id);
           const values = yield* collectionValues(input);
+
           const [taken] = yield* db
             .select({ id: collections.id })
             .from(collections)
@@ -177,9 +192,11 @@ export const makeCollections = ({
               )
             )
             .limit(1);
+
           if (taken) {
             return yield* Effect.fail(collectionNameTaken());
           }
+
           const [row] = yield* db
             .update(collections)
             .set({
@@ -190,9 +207,11 @@ export const makeCollections = ({
               and(eq(collections.id, id), eq(collections.personId, personId))
             )
             .returning();
+
           if (!row) {
             return yield* Effect.fail(collectionNotFound());
           }
+
           return toCollection(row);
         })
       )
@@ -207,9 +226,11 @@ export const makeCollections = ({
             and(eq(collections.id, id), eq(collections.personId, personId))
           )
           .returning();
+
         if (!row) {
           return yield* Effect.fail(collectionNotFound());
         }
+
         return toCollection(row);
       })
     )
@@ -220,6 +241,7 @@ export const makeCollections = ({
     execute(
       Effect.gen(function* collectionSetsEffect() {
         const collection = toCollection(yield* ownCollection(id));
+
         return yield* rankedSets(collection.range, collection, {
           minimumSeconds: collection.minimumMinutes * 60,
           minimumSets: 1,

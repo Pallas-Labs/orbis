@@ -18,6 +18,7 @@ const browserLabel = (userAgent: string): string => {
       ["Chrome/", "Chrome"],
       ["Safari/", "Safari"],
     ].find(([marker]) => userAgent.includes(marker ?? ""))?.[1] ?? "Browser";
+
   const system =
     [
       ["iPhone", "iPhone"],
@@ -27,6 +28,7 @@ const browserLabel = (userAgent: string): string => {
       ["Windows", "Windows"],
       ["Linux", "Linux"],
     ].find(([marker]) => userAgent.includes(marker ?? ""))?.[1] ?? null;
+
   return system === null ? browser : `${browser} on ${system}`;
 };
 

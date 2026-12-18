@@ -26,6 +26,7 @@ interface BundleFile {
 const deployBundle = async (): Promise<readonly BundleFile[]> => {
   const program = Effect.gen(function* buildApi() {
     const bundler = yield* WorkerBundle;
+
     const output = yield* bundler.build({
       compatibility: { date: "2026-07-30", flags: ["nodejs_compat"] },
       entry: { kind: "external" },
@@ -35,8 +36,10 @@ const deployBundle = async (): Promise<readonly BundleFile[]> => {
       rules: undefined,
       stack: { name: "api-bundle-test", stage: "test" },
     });
+
     return output.files;
   });
+
   return await Effect.runPromise(
     program.pipe(Effect.provide(BunServices.layer))
   );
@@ -47,11 +50,14 @@ const text = (file: BundleFile) => Buffer.from(file.content).toString("utf-8");
 
 test("the deployed API splits the Group from the Worker entry and starts in workerd", async () => {
   const files = await deployBundle();
+
   const modules = files
     .filter((file) => file.path.endsWith(".js"))
     .map((file) => ({ contents: text(file), path: file.path }));
+
   const entry = modules.find((module) => module.path === "index.js");
   expect(entry).toBeDefined();
+
   const imports = (name: string) =>
     [
       ...(
@@ -60,34 +66,43 @@ test("the deployed API splits the Group from the Worker entry and starts in work
         /import(?:(?:\{[^}]*\}|\*as \w+|\w+)from)?"\.\/(?<file>[^"]+)"/gu
       ),
     ].flatMap((match) => match.groups?.file ?? []);
+
   /** The modules a module loads before it runs: itself and its static imports. */
   const loads = (name: string, seen = new Set<string>()): Set<string> => {
     if (!seen.has(name)) {
       seen.add(name);
+
       for (const file of imports(name)) {
         loads(file, seen);
       }
     }
+
     return seen;
   };
+
   const bytes = (names: Set<string>) =>
     modules
       .filter((module) => names.has(module.path))
       .reduce((total, module) => total + module.contents.length, 0);
+
   // The forwarding Worker evaluates this much on a cold start; it was 2 MB.
   expect(bytes(loads("index.js"))).toBeLessThan(8 * 1024);
+
   for (const module of modules) {
     expect(module.contents).not.toMatch(/bun:sqlite|node:fs|yt-dlp|cobalt/u);
   }
+
   const model = modules.find((module) =>
     module.path.startsWith("title-reviser-model")
   );
+
   expect(model).toBeDefined();
   const group = modules.find((module) => module.path.startsWith("group-core"));
   expect(group).toBeDefined();
   expect(loads(group?.path ?? "").has(model?.path ?? "")).toBe(false);
 
   const storage = await mkdtemp(path.join(tmpdir(), "orbis-api-bundle-"));
+
   const runtime = new Miniflare({
     bindings: {
       AUDIO_NODE_URL: "https://audio.example",
@@ -106,6 +121,7 @@ test("the deployed API splits the Group from the Worker entry and starts in work
         .map((module) => ({ ...module, type: "ESModule" as const })),
     ],
   });
+
   try {
     const health = await runtime.dispatchFetch("http://orbis/api/health");
     expect(health.status).toBe(200);

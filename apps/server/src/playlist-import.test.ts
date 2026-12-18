@@ -20,6 +20,7 @@ const evidence = path.resolve(
   import.meta.dir,
   "../../../.cache/playlist-import"
 );
+
 // Written before the job: each is a way it could fail that a test below rules out.
 const failures = [
   "the request waits for every track to be saved instead of answering 202",
@@ -71,15 +72,19 @@ const fakeYouTube = (
 ) => {
   const calls: string[] = [];
   const pageCalls = new Map<PageRead, number>();
+
   const fetch = (url: string, signal: AbortSignal) => {
     const parsed = new URL(url);
     const resource = parsed.pathname.split("/").at(-1) ?? "";
     calls.push(resource);
+
     if (parsed.searchParams.get("key") !== "test-key") {
       return Promise.resolve(new Response("forbidden", { status: 403 }));
     }
+
     if (resource === "playlists") {
       const playlist = playlists[parsed.searchParams.get("id") ?? ""];
+
       return Promise.resolve(
         json({
           items: playlist
@@ -93,17 +98,22 @@ const fakeYouTube = (
         })
       );
     }
+
     if (resource === "playlistItems") {
       const page = parsed.searchParams.get("pageToken") ?? "first";
       const call = (pageCalls.get(page) ?? 0) + 1;
       pageCalls.set(page, call);
+
       const normal = () => {
         const playlist = playlists[parsed.searchParams.get("playlistId") ?? ""];
+
         if (!playlist) {
           return Promise.resolve(new Response("not found", { status: 404 }));
         }
+
         const start = page === "first" ? 0 : Number(page);
         const next = start + Number(parsed.searchParams.get("maxResults"));
+
         return Promise.resolve(
           json({
             items: playlist.entries
@@ -115,15 +125,20 @@ const fakeYouTube = (
           })
         );
       };
+
       return answer?.(page, call, signal, normal) ?? normal();
     }
+
     const gone = new Set(
       Object.values(playlists).flatMap((playlist) => [...(playlist.gone ?? [])])
     );
+
     const ids = (parsed.searchParams.get("id") ?? "").split(",");
+
     if (ids.length > 50) {
       return Promise.resolve(new Response("too many ids", { status: 400 }));
     }
+
     return Promise.resolve(
       json({
         items: ids
@@ -144,6 +159,7 @@ const fakeYouTube = (
       })
     );
   };
+
   return { calls, fetch, pageCalls };
 };
 
@@ -151,6 +167,7 @@ const fakeYouTube = (
 const gate = () => {
   const asked = Promise.withResolvers<boolean>();
   const released = Promise.withResolvers<boolean>();
+
   const hold = async (signal: AbortSignal, answer: () => Promise<Response>) => {
     asked.resolve(true);
     const stopped = Promise.withResolvers<boolean>();
@@ -159,8 +176,10 @@ const gate = () => {
     });
     await Promise.race([released.promise, stopped.promise]);
     signal.throwIfAborted();
+
     return await answer();
   };
+
   return {
     asked: asked.promise,
     hold,
@@ -171,9 +190,11 @@ const gate = () => {
 };
 
 const decodeImport = Schema.decodeUnknownSync(PlaylistImportSchema);
+
 const decodeEvent = Schema.decodeUnknownSync(
   Schema.fromJsonString(QueueEventSchema)
 );
+
 const setUrls = Schema.decodeUnknownSync(
   Schema.Struct({
     sets: Schema.Array(
@@ -181,6 +202,7 @@ const setUrls = Schema.decodeUnknownSync(
     ),
   })
 );
+
 const playlistList = Schema.decodeUnknownSync(
   Schema.Struct({
     playlists: Schema.Array(
@@ -190,6 +212,7 @@ const playlistList = Schema.decodeUnknownSync(
 );
 
 const roots: string[] = [];
+
 afterEach(async () => {
   await Promise.all(
     roots.splice(0).map((root) => rm(root, { force: true, recursive: true }))
@@ -223,6 +246,7 @@ const laneRoot = async () => {
       version: 2,
     })
   );
+
   return root;
 };
 
@@ -249,6 +273,7 @@ const lane = (
     // Retries without waiting, so a failure test needs no clock.
     playlistImports: { retry: Schedule.recurs(2) },
   });
+
 type Lane = ReturnType<typeof lane>;
 
 const record = async <Result>(name: string, result: Result) => {
@@ -265,11 +290,13 @@ const importPlaylist = (app: Lane, url: string) =>
 const startImport = async (app: Lane, url: string) => {
   const response = await importPlaylist(app, url);
   expect(response.statusCode).toBe(202);
+
   return decodeImport(response.json());
 };
 
 const getJson = async (app: Lane, url: string) => {
   const response = await request(app, { method: "GET", url });
+
   return response.json();
 };
 
@@ -278,7 +305,9 @@ const readImport = async (app: Lane, id: string) => {
     method: "GET",
     url: `/playlists/imports/${id}`,
   });
+
   expect(response.statusCode).toBe(200);
+
   return decodeImport(response.json());
 };
 
@@ -300,18 +329,24 @@ const openEvents = async (app: Lane, token?: string) => {
     }),
     "device"
   );
+
   expect(response.status).toBe(200);
   const stream = eventStream(response);
+
   const nextEvent = async () => {
     const raw = await stream.next();
+
     if (raw === null) {
       throw new Error("The event stream closed");
     }
+
     return decodeEvent(raw);
   };
+
   // The first frame proves the stream runs, so no change published after it is missed.
   await nextEvent();
   const imports: PlaylistImport[] = [];
+
   return {
     close: () => stream.close(),
     imports,
@@ -320,8 +355,10 @@ const openEvents = async (app: Lane, token?: string) => {
     untilEnded: (id: string): Promise<PlaylistImport> => {
       const attempt = async (): Promise<PlaylistImport> => {
         const event = await nextEvent();
+
         if (event.kind === "playlistImport") {
           imports.push(event.playlistImport);
+
           if (
             event.playlistImport.id === id &&
             event.playlistImport.state.kind !== "running"
@@ -329,8 +366,10 @@ const openEvents = async (app: Lane, token?: string) => {
             return event.playlistImport;
           }
         }
+
         return await attempt();
       };
+
       return attempt();
     },
   };
@@ -341,22 +380,27 @@ const mix = (): FakePlaylist => {
   const entries = Array.from({ length: 58 }, (_, n) => videoId(n));
   entries.splice(10, 0, videoId(4));
   entries.push(videoId(900), videoId(901));
+
   return {
     entries,
     gone: new Set([videoId(900), videoId(901)]),
     title: "Late Night Drive",
   };
 };
+
 const expectedMix = Array.from({ length: 58 }, (_, n) => watchUrl(n));
 
 test("the import answers 202 before any track is saved, then fills an ordered Playlist", async () => {
   const worker = gate();
+
   const youTube = fakeYouTube({ PLmix: mix() }, (page, call, signal, normal) =>
     // The request reads the first page itself; the job's own read of it waits here.
     page === "first" && call === 2 ? worker.hold(signal, normal) : undefined
   );
+
   const root = await laneRoot();
   const app = lane(root, youTube);
+
   try {
     const existing = await request(app, {
       method: "POST",
@@ -366,6 +410,7 @@ test("the import answers 202 before any track is saved, then fills an ordered Pl
       },
       url: "/sets",
     });
+
     expect(existing.statusCode).toBe(201);
     const host = await openEvents(app);
     const other = await openEvents(app, OTHER_TOKEN);
@@ -374,6 +419,7 @@ test("the import answers 202 before any track is saved, then fills an ordered Pl
       app,
       "https://music.youtube.com/playlist?list=PLmix"
     );
+
     expect(response.statusCode).toBe(202);
     const started = decodeImport(response.json());
     expect(started).toMatchObject({
@@ -411,21 +457,26 @@ test("the import answers 202 before any track is saved, then fills an ordered Pl
       payload: { name: "Mine" },
       url: "/playlists",
     });
+
     const nextOwnFrame = async (): Promise<
       Awaited<ReturnType<typeof other.nextEvent>>
     > => {
       const frame = await other.nextEvent();
+
       return frame.kind === "changed" || frame.kind === "playlistImport"
         ? frame
         : await nextOwnFrame();
     };
+
     const otherFrame = await nextOwnFrame();
     expect(otherFrame).toEqual({ kind: "changed", topic: "playlist" });
+
     const foreign = await request(app, {
       headers: { authorization: `Bearer ${OTHER_TOKEN}` },
       method: "GET",
       url: `/playlists/imports/${started.id}`,
     });
+
     expect(foreign.statusCode).toBe(404);
     await host.close();
     await other.close();
@@ -443,6 +494,7 @@ test("the import answers 202 before any track is saved, then fills an ordered Pl
 
 test("links and playlists that can't be imported say why at once and create nothing", async () => {
   const root = await laneRoot();
+
   const app = lane(
     root,
     fakeYouTube({
@@ -453,28 +505,35 @@ test("links and playlists that can't be imported say why at once and create noth
       },
     })
   );
+
   const unconfigured = lane(await laneRoot(), fakeYouTube({}), null);
+
   try {
     const video = await importPlaylist(
       app,
       `https://music.youtube.com/watch?v=${videoId(1)}`
     );
+
     const soundCloud = await importPlaylist(
       app,
       "https://soundcloud.com/someone/sets/mix?list=PLx"
     );
+
     const hidden = await importPlaylist(
       app,
       "https://music.youtube.com/playlist?list=PLprivate"
     );
+
     const empty = await importPlaylist(
       app,
       "https://music.youtube.com/playlist?list=PLempty"
     );
+
     const noKey = await importPlaylist(
       unconfigured,
       "https://music.youtube.com/playlist?list=PLmix"
     );
+
     expect(video.statusCode).toBe(400);
     expect(video.json()).toEqual({
       message: "Use a YouTube or YouTube Music playlist link.",
@@ -510,6 +569,7 @@ test("links and playlists that can't be imported say why at once and create noth
 
 test("asking again while the import runs answers the same import and makes no second Playlist", async () => {
   const worker = gate();
+
   const youTube = fakeYouTube({ PLmix: mix() }, (page, call, signal) =>
     page === "first" && call === 2
       ? worker.hold(signal, () =>
@@ -517,18 +577,23 @@ test("asking again while the import runs answers the same import and makes no se
         )
       : undefined
   );
+
   const app = lane(await laneRoot(), youTube);
+
   try {
     const first = await startImport(
       app,
       "https://music.youtube.com/playlist?list=PLmix"
     );
+
     await worker.asked;
     const callsBefore = youTube.calls.length;
+
     const again = await importPlaylist(
       app,
       "https://www.youtube.com/watch?v=abc&list=PLmix"
     );
+
     expect(again.statusCode).toBe(202);
     expect(decodeImport(again.json())).toEqual(first);
     expect(youTube.calls).toHaveLength(callsBefore);
@@ -549,6 +614,7 @@ test("asking again while the import runs answers the same import and makes no se
 test("a restart between pages resumes at the next page with no Set or member twice", async () => {
   const root = await laneRoot();
   const secondPage = gate();
+
   const first = fakeYouTube({ PLmix: mix() }, (page, _call, signal) =>
     page === "50"
       ? secondPage.hold(signal, () =>
@@ -556,9 +622,11 @@ test("a restart between pages resumes at the next page with no Set or member twi
         )
       : undefined
   );
+
   let app = lane(root, first);
   let accepted: PlaylistImport;
   let beforeRestart: PlaylistImport;
+
   try {
     accepted = await startImport(
       app,
@@ -588,13 +656,16 @@ test("a restart between pages resumes at the next page with no Set or member twi
 
   const second = fakeYouTube({ PLmix: mix() });
   app = lane(root, second);
+
   try {
     const events = await openEvents(app);
     const current = await readImport(app, accepted.id);
+
     const done =
       current.state.kind === "running"
         ? await events.untilEnded(accepted.id)
         : current;
+
     await events.close();
     expect(done.state).toMatchObject({
       added: 58,
@@ -606,6 +677,7 @@ test("a restart between pages resumes at the next page with no Set or member twi
     const saved = await library(app);
     expect(saved).toHaveLength(58);
     const sqlite = new Database(path.join(root, "library.sqlite"));
+
     const counts = sqlite
       .query<
         { members: number; distinctMembers: number; sets: number },
@@ -617,6 +689,7 @@ test("a restart between pages resumes at the next page with no Set or member twi
            (SELECT COUNT(*) FROM sets) AS sets`
       )
       .get(accepted.playlist.id);
+
     sqlite.close();
     expect(counts).toEqual({ distinctMembers: 58, members: 58, sets: 58 });
     await record("restart", {
@@ -632,18 +705,23 @@ test("a restart between pages resumes at the next page with no Set or member twi
 
 test("YouTube failing past the retries fails the import with a message, keeps its Sets, and Try Again finishes it", async () => {
   let youTubeDown = true;
+
   const youTube = fakeYouTube({ PLmix: mix() }, (page) =>
     page === "50" && youTubeDown
       ? Promise.resolve(new Response("unavailable", { status: 503 }))
       : undefined
   );
+
   const app = lane(await laneRoot(), youTube);
+
   try {
     const events = await openEvents(app);
+
     const accepted = await startImport(
       app,
       "https://music.youtube.com/playlist?list=PLmix"
     );
+
     const failed = await events.untilEnded(accepted.id);
     expect(failed.state).toEqual({
       kind: "failed",
@@ -656,10 +734,12 @@ test("YouTube failing past the retries fails the import with a message, keeps it
     expect(await library(app)).toHaveLength(49);
 
     youTubeDown = false;
+
     const retried = await importPlaylist(
       app,
       "https://music.youtube.com/playlist?list=PLmix"
     );
+
     expect(retried.statusCode).toBe(202);
     expect(decodeImport(retried.json())).toMatchObject({
       id: accepted.id,
@@ -689,13 +769,17 @@ test("a playlist over the Playlist maximum keeps its first 500 tracks", async ()
       title: "Everything",
     },
   });
+
   const app = lane(await laneRoot(), youTube);
+
   try {
     const events = await openEvents(app);
+
     const accepted = await startImport(
       app,
       "https://music.youtube.com/playlist?list=PLlong"
     );
+
     const done = await events.untilEnded(accepted.id);
     await events.close();
     expect(done.state).toMatchObject({

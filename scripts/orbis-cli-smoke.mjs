@@ -16,6 +16,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 const root = path.resolve(import.meta.dirname, "..");
 const kit = path.join(root, "apps/apple/OrbisKit");
+
 const out = process.argv.includes("--out")
   ? process.argv[process.argv.indexOf("--out") + 1]
   : undefined;
@@ -27,6 +28,7 @@ const freePort = async () => {
   const { port } = listener.address();
   listener.close();
   await once(listener, "close");
+
   return port;
 };
 
@@ -35,12 +37,14 @@ const waitFor = async (url) => {
     try {
       // oxlint-disable-next-line no-await-in-loop -- Polls one service until it answers.
       await fetch(url, { signal: AbortSignal.timeout(1000) });
+
       return;
     } catch {
       // oxlint-disable-next-line no-await-in-loop -- Polls one service until it answers.
       await sleep(100);
     }
   }
+
   throw new Error(`${url} never answered`);
 };
 
@@ -56,6 +60,7 @@ const finish = (code) => {
   for (const child of children) {
     child.kill();
   }
+
   rmSync(data, { force: true, recursive: true });
   process.exit(code);
 };
@@ -64,10 +69,12 @@ const build = spawnSync("swift", ["build", "--product", "orbis"], {
   cwd: kit,
   encoding: "utf-8",
 });
+
 if (build.status !== 0) {
   console.error(build.stderr);
   finish(1);
 }
+
 const binary = spawnSync("swift", ["build", "--show-bin-path"], {
   cwd: kit,
   encoding: "utf-8",
@@ -89,9 +96,13 @@ const service = spawn("bun", ["scripts/fixture.ts"], {
   },
   stdio: ["ignore", "pipe", "inherit"],
 });
+
 children.push(service);
+
 await once(service.stdout, "data");
+
 await waitFor(`${address}/queue`);
+
 children.push(
   spawn(
     "bun",
@@ -104,6 +115,7 @@ children.push(
     { cwd: root, stdio: ["ignore", "ignore", "inherit"] }
   )
 );
+
 await waitFor(seed);
 
 const post = async (route, body) => {
@@ -116,10 +128,12 @@ const post = async (route, body) => {
     method: "POST",
     signal: AbortSignal.timeout(30_000),
   });
+
   return await response.json();
 };
 
 const ids = [];
+
 for (const [title, video] of [
   ["Night session", "abcdefghijk"],
   ["Morning session", "bcdefghijkl"],
@@ -130,6 +144,7 @@ for (const [title, video] of [
     title,
     url: `https://www.youtube.com/watch?v=${video}`,
   });
+
   // oxlint-disable-next-line no-await-in-loop -- Each Set's audio is made ready before the next is filed.
   await fetch(`${seed}/ready-audio/${saved.id}`, {
     method: "POST",
@@ -140,11 +155,13 @@ for (const [title, video] of [
 
 const transcript = [];
 let failed = false;
+
 const orbis = (args, expected, status = 0) => {
   const result = spawnSync(path.join(binary, "orbis"), args, {
     encoding: "utf-8",
     env: { ...process.env, ORBIS_ADDRESS: address, ORBIS_TOKEN: token },
   });
+
   const text = `${result.stdout}${result.stderr}`.trimEnd();
   const wanted = expected.replace("<0>", ids[0]).replace("<1>", ids[1]);
   const ok = text.includes(wanted) && result.status === status;
@@ -157,15 +174,23 @@ const orbis = (args, expected, status = 0) => {
 };
 
 orbis(["queue"], "The queue is empty.");
+
 orbis(["play", ids[0]], "> <0>  Night session");
+
 orbis(["add", ids[1]], "Added to the queue");
+
 orbis(["queue"], "  <1>  Morning session");
+
 orbis(["finish", ids[0]], "> <1>  Morning session");
+
 orbis(["playlist", "missing"], "The service reported 404.", 1);
 
 const text = `${transcript.join("\n")}\n`;
+
 console.log(text);
+
 if (out) {
   writeFileSync(out, text);
 }
+
 finish(failed ? 1 : 0);

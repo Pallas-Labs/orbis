@@ -38,15 +38,19 @@ const api = async (method, route, body, token = key) => {
     },
     method,
   };
+
   if (body !== undefined) {
     init.body = JSON.stringify(body);
   }
+
   const response = await fetch(`${apiUrl}${route}`, init);
   assert.ok(response.ok, `${method} ${route} answered ${response.status}`);
+
   return response.status === 204 ? null : await response.json();
 };
 
 const dataDirectory = await mkdtemp(path.join(tmpdir(), "orbis-player-"));
+
 await writeFile(
   path.join(dataDirectory, "devices.json"),
   JSON.stringify({
@@ -77,12 +81,14 @@ await writeFile(
     version: 2,
   })
 );
+
 const apiOptions = { dataDirectory, origin: webUrl, port: devicePort };
 let server = startApi(apiOptions);
 const web = startPreview({ apiUrl, port: webPort });
 
 const steps = [];
 const step = (name, detail = {}) => steps.push({ name, ...detail });
+
 try {
   await Promise.all([
     waitFor(`${apiUrl}/health`, server),
@@ -106,11 +112,13 @@ try {
   );
   await waitUntil(async () => {
     const { sets: library } = await api("GET", "/sets");
+
     return library.every((set) => set.downloadState === "ready");
   }, "the Downloads did not finish");
   step("two Sets with kept audio are in the Library");
 
   const browser = await chromium.launch({ headless: true });
+
   try {
     const page = await browser.newPage();
     const violations = [];
@@ -118,6 +126,7 @@ try {
     page.on("request", (request) => {
       const url = new URL(request.url());
       assert.ok(!url.search.includes(key));
+
       if (url.pathname === "/events") {
         assert.equal(url.search, "?changes=1");
         assert.equal(request.headers().authorization, `Bearer ${key}`);
@@ -141,9 +150,11 @@ try {
       }
     });
     const audio = page.getByRole("region", { name: "Audio player" });
+
     const audioState = () =>
       page.evaluate(() => {
         const element = document.querySelector("audio");
+
         return element
           ? {
               currentTime: element.currentTime,
@@ -161,6 +172,7 @@ try {
     await audio.getByText("First set").waitFor();
     await waitUntil(async () => {
       const state = await audioState();
+
       return state !== null && !state.paused && state.currentTime > 0.3;
     }, "the audio did not start");
     const started = await audioState();
@@ -173,6 +185,7 @@ try {
 
     await page.evaluate(() => {
       const element = document.querySelector("audio");
+
       if (element) {
         element.currentTime = 5;
         element.pause();
@@ -182,6 +195,7 @@ try {
       async () => {
         const { sets: library } = await api("GET", "/sets");
         const first = library.find((set) => set.id === sets["First set"]);
+
         return first.playbackPositionSeconds > 0;
       },
       `pausing did not report the Playback Position: ${JSON.stringify(positionReports)}`
@@ -197,8 +211,10 @@ try {
     await page.route("**/audio?grant=*", (route) => {
       if (failAudio) {
         failAudio = false;
+
         return route.abort("failed");
       }
+
       return route.continue();
     });
     await page.getByRole("button", { name: "Actions for First set" }).click();
@@ -208,6 +224,7 @@ try {
     await audio.getByRole("button", { name: "Retry audio" }).click();
     await waitUntil(async () => {
       const state = await audioState();
+
       return state !== null && !state.paused && state.currentTime >= 4.5;
     }, "retry did not resume the caller's Playback Position");
     assert.equal(grants, beforeRetry + 1);
@@ -232,11 +249,14 @@ try {
         });
       }
     });
+
     const pausedAt = await page.evaluate(() => {
       const element = document.querySelector("audio");
       element.pause();
+
       return element.currentTime;
     });
+
     await waitUntil(
       () =>
         firstSaves.some(
@@ -252,6 +272,7 @@ try {
     await queue.getByText("Now: First set").waitFor();
     await queue.getByRole("button", { name: "Play Second set" }).waitFor();
     step("Add to queue puts the Set after the one playing");
+
     const privateSet = await api(
       "POST",
       "/sets",
@@ -261,6 +282,7 @@ try {
       },
       otherKey
     );
+
     await api(
       "POST",
       `/sets/${privateSet.id}/audio/download`,
@@ -274,14 +296,17 @@ try {
         undefined,
         otherKey
       );
+
       return state.state === "ready";
     }, "the private Download did not finish");
     await api("PUT", "/queue/active", { setId: privateSet.id }, otherKey);
     await page.waitForTimeout(300);
     assert.equal(await queue.getByText("Private other music").count(), 0);
+
     const remotePlaylist = await api("POST", "/playlists", {
       name: "Remote playlist",
     });
+
     await api("PUT", `/playlists/${remotePlaylist.id}/sets`, {
       setIds: [sets["First set"], sets["Second set"]],
     });
@@ -302,11 +327,13 @@ try {
 
     server.kill("SIGTERM");
     await page.getByText("Reconnecting…").waitFor();
+
     // A reload while the API is down, as a `changed` frame's can be, keeps the
     // page and its live stream instead of the "could not be reached" problem.
     const reload = page.waitForEvent("requestfailed", (request) =>
       request.url().endsWith("/me")
     );
+
     await page.getByRole("link", { exact: true, name: "Queue" }).click();
     await reload;
     await queue.getByText("Now: Second set").waitFor();
@@ -315,10 +342,12 @@ try {
       path: path.join(artifacts, "queue-reload-while-api-down.png"),
     });
     assert.equal(await page.getByText("Orbis could not be reached").count(), 0);
+
     const reconnected = page.waitForResponse(
       (response) =>
         new URL(response.url()).pathname === "/events" && response.ok()
     );
+
     server = startApi(apiOptions);
     await waitFor(`${apiUrl}/health`, server);
     await reconnected;
@@ -344,6 +373,7 @@ try {
     await page.evaluate(() => document.querySelector("audio").play());
     await waitUntil(async () => {
       const state = await audioState();
+
       return !state.paused && state.currentTime > pausedAt + 0.3;
     }, "the First set did not play on from its pause");
 
@@ -354,16 +384,19 @@ try {
     const firstAudio = await page.evaluateHandle(() =>
       document.querySelector("audio")
     );
+
     const ended = page.waitForFunction((element) => element.ended, firstAudio);
     const lateSaves = [];
     const lateAnswers = [];
     await page.route(`**${firstPosition}`, async (route) => {
       const { seconds } = route.request().postDataJSON();
+
       if (seconds > 0) {
         lateSaves.push(seconds);
         lateAnswers.push(route.request().response());
         await ended;
       }
+
       await route.continue();
     });
     // A dropped request: the first completion the player sends gets no answer.
@@ -372,12 +405,15 @@ try {
       if (droppedCompletions === 0) {
         droppedCompletions += 1;
         await route.abort("failed");
+
         return;
       }
+
       await route.continue();
     });
     await page.evaluate(() => {
       const element = document.querySelector("audio");
+
       if (element) {
         element.currentTime = Math.max(0, element.duration - 0.3);
         void element.play();
@@ -388,6 +424,7 @@ try {
     await page.unroute("**/queue/completion");
     await waitUntil(async () => {
       const state = await audioState();
+
       return state?.src.includes(`/sets/${sets["Second set"]}/audio`);
     }, "the next Set did not start");
     const { queue: after } = await api("GET", "/queue");
@@ -425,6 +462,7 @@ try {
     // with no pause, so the place it had reached is saved when the other Set starts.
     await waitUntil(async () => {
       const state = await audioState();
+
       return state !== null && !state.paused && state.currentTime >= 3;
     }, "the Second set did not play for 3 s");
     await page.getByRole("link", { exact: true, name: "Library" }).click();
@@ -432,11 +470,13 @@ try {
     await page.getByRole("menuitem", { exact: true, name: "Play" }).click();
     await waitUntil(async () => {
       const state = await audioState();
+
       return state?.src.includes(`/sets/${sets["First set"]}/audio`);
     }, "the First set did not start again");
     await waitUntil(async () => {
       const { sets: library } = await api("GET", "/sets");
       const second = library.find((set) => set.id === sets["Second set"]);
+
       return second.playbackPositionSeconds >= 3;
     }, "playing another Set did not save the place of the Set that was playing");
     step("playing another Set saves the place of the Set that was playing");
@@ -449,11 +489,14 @@ try {
     const chosen = Promise.withResolvers();
     await page.route("**/queue/completion", async (route) => {
       completions += 1;
+
       if (completions === 1) {
         await route.abort("failed");
         dropped.resolve();
+
         return;
       }
+
       await chosen.promise;
       await route.continue();
     });
@@ -463,6 +506,7 @@ try {
     );
     await page.evaluate(() => {
       const element = document.querySelector("audio");
+
       if (element) {
         element.currentTime = Math.max(0, element.duration - 0.3);
       }
@@ -472,12 +516,15 @@ try {
     await page.getByRole("menuitem", { exact: true, name: "Play" }).click();
     await waitUntil(async () => {
       const state = await audioState();
+
       return state?.src.includes(`/sets/${sets["Second set"]}/audio`);
     }, "the Set the person chose did not start");
     const grantsForChoice = grants;
+
     const answered = page.waitForResponse((response) =>
       response.url().endsWith("/queue/completion")
     );
+
     chosen.resolve();
     await answered;
     await delay(500);
@@ -494,6 +541,7 @@ try {
     await waitUntil(async () => {
       const { sets: library } = await api("GET", "/sets");
       const first = library.find((set) => set.id === sets["First set"]);
+
       return first.playbackPositionSeconds === 0;
     }, "a Set that ended while another Set was chosen kept its last second");
     step("a Set that ended while another Set was chosen starts again from 0");
@@ -503,6 +551,7 @@ try {
   } finally {
     await browser.close();
   }
+
   await writeFile(
     path.join(artifacts, "result.json"),
     `${JSON.stringify({ apiUrl, steps, webUrl }, null, 2)}\n`

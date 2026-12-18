@@ -23,21 +23,30 @@ const artifact = path.resolve(
   "../../../.cache/api-group",
   crypto.randomUUID()
 );
+
 await mkdir(artifact, { recursive: true });
+
 const bundle = await Bun.build({
   entrypoints: [path.join(import.meta.dir, "worker.ts")],
   external: ["cloudflare:workers", "node:*"],
   target: "browser",
 });
+
 assert.equal(bundle.success, true, String(bundle.logs));
+
 const [output] = bundle.outputs;
+
 assert.ok(output !== undefined);
+
 const script = await output.text();
+
 const production = await readFile(
   path.join(import.meta.dir, "../dist/index.js"),
   "utf-8"
 );
+
 assert.doesNotMatch(production, /bun:sqlite|node:fs|Bun\.|yt-dlp|cobalt/u);
+
 const options = {
   bindings: {
     AUDIO_NODE_URL: "https://audio.example",
@@ -50,6 +59,7 @@ const options = {
   durableObjectsPersist: path.join(artifact, "storage"),
   modules: workerModules(script),
 };
+
 /**
  * Reads an event stream until `stop` holds for a chunk, and returns that chunk, or null when
  * `ms` passes first. A timeout cancels the reader, which ends the pending read.
@@ -60,16 +70,22 @@ const readUntil = async (
   ms: number
 ): Promise<ReadableStreamReadResult<Uint8Array> | null> => {
   const timeout = AbortSignal.timeout(ms);
+
   const cancel = () => {
     void reader.cancel("timed out");
   };
+
   timeout.addEventListener("abort", cancel, { once: true });
+
   const read = async (): Promise<ReadableStreamReadResult<Uint8Array>> => {
     const chunk = await reader.read();
+
     return chunk.done || stop(chunk) ? chunk : await read();
   };
+
   const chunk = await read();
   timeout.removeEventListener("abort", cancel);
+
   return timeout.aborted ? null : chunk;
 };
 
@@ -87,12 +103,14 @@ const checkShareRoutes = async (
   const artwork = await Bun.file(
     path.join(import.meta.dir, "../../server/src/fixtures/share-artwork.jpg")
   ).bytes();
+
   const host = Bun.serve({
     fetch: () =>
       new Response(artwork, { headers: { "content-type": "image/jpeg" } }),
     hostname: "127.0.0.1",
     port: 0,
   });
+
   try {
     const seeded = await miniflare.dispatchFetch(
       `http://orbis/api/__share?${new URLSearchParams({
@@ -101,31 +119,40 @@ const checkShareRoutes = async (
         title: "Peggy Gou | Boiler Room Seoul",
       })}`
     );
+
     assert.equal(seeded.status, 200);
+
     const json = await miniflare.dispatchFetch(
       `http://orbis/api/share/sets/${id}`
     );
+
     assert.equal(json.status, 200, await json.clone().text());
     const shared = await json.json();
     assert.equal(shared.title, "Peggy Gou | Boiler Room Seoul");
+
     const pageResponse = await miniflare.dispatchFetch(
       `http://orbis/api/share/sets/${id}/page`
     );
+
     assert.equal(pageResponse.status, 200);
     const page = await pageResponse.text();
+
     // Miniflare hands the Worker its loopback origin; production hands it orbis.p11a.xyz.
     const origin =
       /<meta property="og:url" content="(?<origin>https?:\/\/[^/"]+)\/s\//u.exec(
         page
       )?.groups?.origin;
+
     assert.ok(origin !== undefined);
     assert.ok(
       page.includes(`<meta property="og:url" content="${origin}/s/${id}">`)
     );
+
     const imageOf = (html: string) => {
       const image =
         /<meta property="og:image" content="(?<image>[^"]+)">/u.exec(html)
           ?.groups?.image;
+
       assert.ok(image !== undefined);
       assert.match(
         image,
@@ -134,20 +161,26 @@ const checkShareRoutes = async (
           "u"
         )
       );
+
       return image.slice(origin.length);
     };
+
     const imagePath = imageOf(page);
     assert.doesNotMatch(page, /Group smoke/u);
     const caches = await miniflare.getCaches();
     const cache = caches.default;
+
     const cacheKey = (route: string) =>
       `https://${new URL(origin).host}${route}`;
+
     const arrivals = async () => {
       const response = await miniflare.dispatchFetch(
         "http://orbis/api/__share-image-arrivals"
       );
+
       return Number(await response.text());
     };
+
     /** Waits for the Worker's `waitUntil` to store the image, which ends after the response. */
     const stored = async (route: string) => {
       const hit = await pollUntil(() => cache.match(cacheKey(route)), {
@@ -155,29 +188,35 @@ const checkShareRoutes = async (
         interval: 50,
         message: `${route} never entered the Worker's cache`,
       });
+
       await hit.arrayBuffer();
     };
+
     const fetchImage = async (route: string) => {
       const image = await miniflare.dispatchFetch(`http://orbis${route}`, {
         redirect: "manual",
       });
+
       assert.equal(image.status, 200, route);
       assert.equal(image.headers.get("content-type"), "image/png");
       assert.equal(
         image.headers.get("cache-control"),
         "public, max-age=31536000, immutable"
       );
+
       return Buffer.from(await image.arrayBuffer());
     };
 
     const before = await arrivals();
     const png = await fetchImage(imagePath);
     await stored(imagePath);
+
     const repeats = [
       imagePath,
       `${imagePath}&x=1`,
       imagePath.replace("/share/sets/", "/share//sets/").replace("?", "?x=2&"),
     ];
+
     await runInOrder(repeats, async (route) => {
       const repeat = await fetchImage(route);
       assert.ok(repeat.equals(png), route);
@@ -190,6 +229,7 @@ const checkShareRoutes = async (
       `http://orbis/api/share/sets/${id}/image.png`,
       { redirect: "manual" }
     );
+
     assert.equal(unversioned.status, 302);
     assert.equal(unversioned.headers.get("location"), `${origin}${imagePath}`);
     assert.equal(unversioned.headers.get("cache-control"), "no-store");
@@ -202,10 +242,13 @@ const checkShareRoutes = async (
         title: "Peggy Gou | Boiler Room Seoul (Extended)",
       })}`
     );
+
     assert.equal(retitled.status, 200);
+
     const newPageResponse = await miniflare.dispatchFetch(
       `http://orbis/api/share/sets/${id}/page`
     );
+
     const newPage = await newPageResponse.text();
     const newImagePath = imageOf(newPage);
     assert.notEqual(newImagePath, imagePath);
@@ -239,10 +282,13 @@ const checkShareRoutes = async (
     await writeFile(path.join(artifact, "share-image.png"), png);
     await writeFile(path.join(artifact, "share-image-retitled.png"), newPng);
     await writeFile(path.join(artifact, "share-page.html"), page);
+
     const unknown = await miniflare.dispatchFetch(
       `http://orbis/api/share/sets/${crypto.randomUUID()}/image.png`
     );
+
     assert.equal(unknown.status, 404);
+
     return {
       imageArrivals: { repeated: repeatArrivals, retitled: retitleArrivals },
       page: true,
@@ -252,7 +298,9 @@ const checkShareRoutes = async (
     await host.stop(true);
   }
 };
+
 let runtime = new Miniflare(options);
+
 try {
   const health = await runtime.dispatchFetch("http://orbis/api/health");
   assert.equal(health.status, 200, await health.clone().text());
@@ -269,12 +317,15 @@ try {
   );
   const unavailable = await runtime.dispatchFetch("http://orbis/api/sets");
   assert.equal(unavailable.status, 403);
+
   const schemaResponse = await runtime.dispatchFetch(
     "http://orbis/api/__schema"
   );
+
   const schema = await schemaResponse.json();
   const seeded = await runtime.dispatchFetch("http://orbis/api/__seed");
   assert.equal(seeded.status, 200);
+
   const call = (
     route: string,
     method = "GET",
@@ -291,39 +342,51 @@ try {
       method,
       signal: AbortSignal.timeout(90_000),
     });
+
   const me = await call("/me");
   assert.equal(me.status, 200, await me.clone().text());
+
   const savedResponse = await call("/sets", "POST", {
     tags: [],
     title: "Group smoke",
     url: "https://youtu.be/abcdefghijk",
   });
+
   assert.equal(savedResponse.status, 201, await savedResponse.clone().text());
   const saved = await savedResponse.json();
   assert.ok(saved.id !== undefined && saved.id !== "");
+
   const share = await checkShareRoutes(runtime, saved.id, (route) =>
     call(route)
   );
+
   const playlistResponse = await call("/playlists", "POST", {
     name: "Group smoke playlist",
   });
+
   assert.equal(
     playlistResponse.status,
     201,
     await playlistResponse.clone().text()
   );
   const playlist = await playlistResponse.json();
+
   const edited = await call(`/playlists/${playlist.id}/sets`, "PUT", {
     setIds: [saved.id],
   });
+
   assert.equal(edited.status, 200, await edited.clone().text());
+
   const renamed = await call(`/playlists/${playlist.id}`, "PATCH", {
     name: "Edited in Group",
   });
+
   assert.equal(renamed.status, 200, await renamed.clone().text());
+
   const keyResponse = await call("/admin/people/host/keys", "POST", {
     label: "event reader",
   });
+
   assert.equal(keyResponse.status, 201, await keyResponse.clone().text());
   const eventKey = await keyResponse.json();
   const events = await call("/events", "GET", undefined, eventKey.token);
@@ -332,11 +395,13 @@ try {
   const reader = events.body.getReader();
   const first = await reader.read();
   assert.match(new TextDecoder().decode(first.value), /queue/u);
+
   const heartbeat = await readUntil(
     reader,
     (chunk) => new TextDecoder().decode(chunk.value).includes('"heartbeat"'),
     40_000
   );
+
   assert.equal(heartbeat?.done, false);
   const revoked = await call(`/admin/keys/${eventKey.id}`, "DELETE");
   assert.equal(revoked.status, 200, await revoked.clone().text());
@@ -349,12 +414,14 @@ try {
   );
   const limited = await call("/me", "GET", undefined, "bad-key");
   assert.equal(limited.status, 429);
+
   const differentAddress = await runtime.dispatchFetch("http://orbis/api/me", {
     headers: {
       "CF-Connecting-IP": "192.0.2.2",
       authorization: "Bearer bad-key",
     },
   });
+
   assert.equal(differentAddress.status, 401);
   const jobs = await runtime.dispatchFetch("http://orbis/api/__jobs");
   assert.deepEqual(await jobs.json(), [{ state: "queued" }]);
@@ -373,11 +440,13 @@ try {
     )
   );
   const db = new BunDatabase(databasePath);
+
   const bunSchema = db
     .query(
       "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name"
     )
     .all();
+
   db.close();
   assert.deepEqual(schema, bunSchema);
   const bunToken = "bun-parity-host-key";
@@ -400,6 +469,7 @@ try {
       version: 2,
     })
   );
+
   const app = createPortableApp({
     audio: audioLayer,
     audioResponse: () => HttpServerResponse.empty({ status: 404 }),
@@ -412,6 +482,7 @@ try {
     streamSecret: Buffer.from("ab".repeat(32), "hex"),
     trustPath,
   });
+
   try {
     const bunSaved = await app.handler(
       new Request("http://localhost/sets", {
@@ -427,6 +498,7 @@ try {
         method: "POST",
       })
     );
+
     assert.equal(bunSaved.status, 201, await bunSaved.clone().text());
     const injected = new BunDatabase(databasePath, { readonly: true });
     assert.deepEqual(
@@ -437,6 +509,7 @@ try {
   } finally {
     await app.dispose();
   }
+
   const approvalCall = (
     route: string,
     body: Record<string, string>,
@@ -447,9 +520,11 @@ try {
       "CF-Connecting-IP": client,
       "content-type": "application/json",
     });
+
     if (token !== undefined) {
       headers.set("authorization", `Bearer ${token}`);
     }
+
     return runtime.dispatchFetch(`http://orbis/api${route}`, {
       body: JSON.stringify(body),
       headers,
@@ -457,28 +532,36 @@ try {
       signal: AbortSignal.timeout(90_000),
     });
   };
+
   const tvAddress = "192.0.2.20";
   const phoneAddress = "192.0.2.21";
+
   const startApproval = async () => {
     const response = await approvalCall(
       "/sign-in/requests",
       { label: "Group journey TV", platform: "tvOS" },
       tvAddress
     );
+
     assert.equal(response.status, 201, await response.clone().text());
     assert.equal(response.headers.get("cache-control"), "no-store");
     const started = await response.json();
     assert.match(started.code, /^\d{6}$/u);
+
     return started;
   };
+
   const waitApproval = (secret: string) =>
     approvalCall("/sign-in/requests/wait", { secret }, tvAddress);
+
   const approvalRequest = await startApproval();
   const waitStarted = performance.now();
   const pendingWait = await waitApproval(approvalRequest.secret);
+
   const approvalRequestPendingAfterMs = Math.round(
     performance.now() - waitStarted
   );
+
   assert.equal(pendingWait.status, 200, await pendingWait.clone().text());
   assert.deepEqual(await pendingWait.json(), { status: "pending" });
   assert.ok(
@@ -487,28 +570,34 @@ try {
     `pending after ${approvalRequestPendingAfterMs} ms`
   );
   let openWaitSettled = false;
+
   const openWait = (async () => {
     const response = await waitApproval(approvalRequest.secret);
     openWaitSettled = true;
+
     return response;
   })();
+
   const found = await approvalCall(
     "/me/sign-in-requests/find",
     { code: approvalRequest.code },
     phoneAddress,
     "smoke-token"
   );
+
   assert.equal(found.status, 200, await found.clone().text());
   const foundRequest = await found.json();
   assert.equal(foundRequest.label, "Group journey TV");
   assert.equal(openWaitSettled, false, "the wait is open during approval");
   const approvedAt = performance.now();
+
   const approval = await approvalCall(
     "/me/sign-in-requests/approve",
     { code: approvalRequest.code },
     phoneAddress,
     "smoke-token"
   );
+
   assert.equal(approval.status, 200, await approval.clone().text());
   const collected = await openWait;
   const approvalApprovedWithinMs = Math.round(performance.now() - approvedAt);

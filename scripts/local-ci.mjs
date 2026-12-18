@@ -28,35 +28,43 @@
 
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, readFileSync } from "node:fs";
-import { createRequire } from "node:module";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { findPackageJSON } from "node:module";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 // The checkout to check is the one this runs in, so a branch without this script can be checked
 // with `node <path to>/local-ci.mjs`.
 const root = spawnSync("git", ["rev-parse", "--show-toplevel"], {
   encoding: "utf-8",
 }).stdout.trim();
+
 const argument = (name, fallback) => {
   const index = process.argv.indexOf(`--${name}`);
+
   return index === -1 ? fallback : process.argv[index + 1];
 };
+
 const postStatus = !process.argv.includes("--no-status");
 const macHost = argument("mac-host");
 const onThisMac = process.platform === "darwin" && macHost === undefined;
+
 const factory = (
   process.env.FACTORY_CLI ??
   path.join(os.homedir(), ".local/share/factory/bin/factory")
 ).split(/\s+/u);
+
 const base = argument("base", "origin/main");
 const reactDoctor = "react-doctor@0.9.18";
 
 const git = (...args) => {
   const result = spawnSync("git", args, { cwd: root, encoding: "utf-8" });
+
   if (result.status !== 0) {
     throw new Error(`git ${args.join(" ")} failed: ${result.stderr.trim()}`);
   }
+
   return result.stdout.trim();
 };
 
@@ -67,7 +75,9 @@ if (git("status", "--porcelain") !== "") {
   );
   process.exit(1);
 }
+
 const sha = git("rev-parse", "HEAD");
+
 const { scripts } = JSON.parse(
   readFileSync(path.join(root, "package.json"), "utf-8")
 );
@@ -80,6 +90,7 @@ const exec = async (command, { log, env } = {}) => {
     env: { ...process.env, ...env },
     stdio: ["ignore", log ? "pipe" : "inherit", log ? "pipe" : "inherit"],
   });
+
   if (log) {
     child.stdout.on("data", (chunk) => {
       log.push(chunk);
@@ -88,11 +99,14 @@ const exec = async (command, { log, env } = {}) => {
       log.push(chunk);
     });
   }
+
   try {
     const [code] = await once(child, "close");
+
     return code ?? 1;
   } catch (error) {
     log?.push(Buffer.from(`${error.message}\n`));
+
     return 1;
   }
 };
@@ -103,7 +117,9 @@ const lane = async (name, [first, ...rest], log) => {
   if (!first) {
     return;
   }
+
   const [step, command, options = {}] = first;
+
   const say = (line) => {
     if (log) {
       log.push(Buffer.from(`${line}\n`));
@@ -111,6 +127,7 @@ const lane = async (name, [first, ...rest], log) => {
       console.log(line);
     }
   };
+
   const started = performance.now();
   say(`\n[${name}] ${step}`);
   const code = await exec(command, { ...options, log });
@@ -118,6 +135,7 @@ const lane = async (name, [first, ...rest], log) => {
   say(
     `[${name}] ${step}: ${code === 0 ? "passed" : `exited ${code}`} in ${seconds} s`
   );
+
   return code === 0 ? lane(name, rest, log) : `${name}: ${step}`;
 };
 
@@ -126,6 +144,15 @@ const kitTest = "swift test --package-path apps/apple/OrbisKit";
 // The browsers `playwright install chromium` fetches: Chromium, its headless shell and ffmpeg.
 const journeyBrowsers = ["chromium", "chromium-headless-shell", "ffmpeg"];
 
+// The real folder of package `name` as resolved from folder `from`. A package's own dependencies
+// sit beside its real folder, not beside the node_modules link to it.
+const packageFolder = (name, from) =>
+  realpathSync(
+    path.dirname(
+      findPackageJSON(name, pathToFileURL(path.join(from, "package.json")))
+    )
+  );
+
 /// True when each journey browser of the installed Playwright has the INSTALLATION_COMPLETE
 /// marker Playwright writes in its folder once an install finishes. `playwright install` takes
 /// seconds even when nothing is missing, so the lane skips it then. It reads the revisions from
@@ -133,22 +160,20 @@ const journeyBrowsers = ["chromium", "chromium-headless-shell", "ffmpeg"];
 /// platform revision override or PLAYWRIGHT_BROWSERS_PATH=0, answers false, and the lane installs.
 const journeyBrowsersInstalled = () => {
   try {
-    const fromRoot = createRequire(path.join(root, "package.json"));
-    const playwright = path.dirname(
-      fromRoot.resolve("playwright/package.json")
-    );
-    const core = path.dirname(
-      createRequire(path.join(playwright, "package.json")).resolve(
-        "playwright-core/package.json"
-      )
-    );
+    const playwright = packageFolder("playwright", root);
+
+    const core = packageFolder("playwright-core", playwright);
+
     const { browsers } = JSON.parse(
       readFileSync(path.join(core, "browsers.json"), "utf-8")
     );
+
     const configured = process.env.PLAYWRIGHT_BROWSERS_PATH;
+
     if (configured === "0") {
       return false;
     }
+
     const cache =
       configured ||
       (process.platform === "darwin"
@@ -157,8 +182,10 @@ const journeyBrowsersInstalled = () => {
             process.env.XDG_CACHE_HOME || path.join(os.homedir(), ".cache"),
             "ms-playwright"
           ));
+
     return journeyBrowsers.every((name) => {
       const browser = browsers.find((entry) => entry.name === name);
+
       return (
         browser !== undefined &&
         browser.revisionOverrides === undefined &&
@@ -181,10 +208,12 @@ const journeyBrowsersInstalled = () => {
 // with node_modules/.bin on PATH as `bun run` puts it, so the OrbisKit tests can run beside the
 // parts before the last and finish before the journeys start.
 const checkParts = scripts.check.split(" && ");
+
 const checkEnv = {
   PATH: `${path.join(root, "node_modules/.bin")}${path.delimiter}${process.env.PATH}`,
   TURBO_TELEMETRY_DISABLED: "1",
 };
+
 const checkStep = (part, index) => [
   `bun run check, part ${index + 1} of ${checkParts.length}: ${part.length > 60 ? `${part.slice(0, 60)}…` : part}`,
   ["sh", "-c", part],
@@ -198,9 +227,11 @@ const linux = async () => {
   const installFailed = await lane("checks", [
     ["Install dependencies", ["bun", "install", "--frozen-lockfile"]],
   ]);
+
   if (installFailed) {
     return [installFailed];
   }
+
   const browser = journeyBrowsersInstalled()
     ? [
         "Install browser for web journey (skipped: Playwright's browsers are installed)",
@@ -210,7 +241,9 @@ const linux = async () => {
         "Install browser for web journey",
         ["bunx", "playwright", "install", "chromium"],
       ];
+
   const kitLog = [];
+
   // OrbisKit holds the service client and the Listening Queue state, with no UI framework, so
   // its tests run here with no simulator and no Mac lease.
   const kit = lane(
@@ -218,20 +251,25 @@ const linux = async () => {
     [["Test OrbisKit (no simulator)", ["sh", "-c", kitTest]]],
     kitLog
   );
+
   const steps = checkParts.map(checkStep);
   const last = steps.length > 1 ? steps.pop() : undefined;
+
   const checks = lane("checks", [
     // The HTTP download tests probe audio with ffprobe.
     ["Find ffprobe", ["sh", "-c", "command -v ffprobe"]],
     browser,
     ...steps,
   ]);
+
   const ends = await Promise.all([checks, kit]);
   const failed = ends.filter(Boolean);
   process.stdout.write(Buffer.concat(kitLog));
+
   if (failed.length > 0) {
     return failed;
   }
+
   const rest = await lane("checks", [
     ...(last ? [last] : []),
     [
@@ -251,6 +289,7 @@ const linux = async () => {
       ],
     ],
   ]);
+
   return rest ? [rest] : [];
 };
 
@@ -268,6 +307,7 @@ const designTest = (scratch) =>
 // that first. A test that fails on main is skipped by name until its issue closes; remove the skip
 // with the fix.
 const knownFailures = [];
+
 const appLane = [
   "bun install --frozen-lockfile",
   "bun run --cwd packages/contracts build",
@@ -313,15 +353,19 @@ const appInputs = [
   "scripts/local-ci.mjs",
   "scripts/native-lanes.mjs",
 ];
+
 const macInputs = [...appInputs, "package.json"];
+
 const changedFiles = () => {
   const mergeBase = spawnSync("git", ["merge-base", base, sha], {
     cwd: root,
     encoding: "utf-8",
   });
+
   if (mergeBase.status !== 0) {
     return;
   }
+
   const changed = git(
     "diff",
     "--name-only",
@@ -331,8 +375,10 @@ const changedFiles = () => {
   )
     .split("\n")
     .filter(Boolean);
+
   return changed.length === 0 ? undefined : changed;
 };
+
 const reaches = (changed, inputs) =>
   changed === undefined ||
   changed.some((file) =>
@@ -343,10 +389,13 @@ const reaches = (changed, inputs) =>
 
 const mac = async (skipReason, withApp) => {
   const log = [];
+
   if (skipReason !== undefined) {
     log.push(Buffer.from(`\n[macos] skipped: ${skipReason}\n`));
+
     return { log };
   }
+
   const failed = onThisMac
     ? await lane(
         "macos",
@@ -361,14 +410,18 @@ const mac = async (skipReason, withApp) => {
         log
       )
     : await lane("macos on a leased Mac", [leasedMacStep(withApp)], log);
+
   return { failed, log };
 };
 
 console.log(`local-ci: ${sha} on Node ${process.version}`);
+
 const changed = changedFiles();
+
 const skipReason = reaches(changed, macInputs)
   ? undefined
   : `no change to apps/apple/, package.json, scripts/local-ci.mjs or scripts/native-lanes.mjs since ${base}`;
+
 const withApp = reaches(changed, appInputs);
 const macRun = mac(skipReason, withApp);
 const linuxStarted = performance.now();
@@ -376,7 +429,9 @@ const linuxFailures = await linux();
 const linuxMs = Math.round(performance.now() - linuxStarted);
 const linuxFailed = linuxFailures.length > 0;
 const { failed: macFailed, log } = await macRun;
+
 process.stdout.write(Buffer.concat(log));
+
 // On this Mac the app lane shares the checkout's node_modules, so it starts after the Linux lane's
 // `bun install` and `bun run check` have finished with them.
 const appFailed =
@@ -387,12 +442,14 @@ const appFailed =
     : undefined;
 
 const failures = [...linuxFailures, macFailed, appFailed].filter(Boolean);
+
 if (failures.length > 0) {
   console.error(
     `\nlocal-ci: failed at ${failures.join("; ")}. No status posted.`
   );
   process.exit(1);
 }
+
 // The status names the commit the checks started on, so that commit must still be HEAD and
 // the tree still clean. Another process may edit or commit in this worktree during the run.
 const head = git("rev-parse", "HEAD");
@@ -406,6 +463,7 @@ const recordBudget = () => {
   if (!unchanged || !(process.env.FACTORY_CLI || existsSync(factory[0]))) {
     return;
   }
+
   const recorded = spawnSync(
     factory[0],
     [
@@ -427,6 +485,7 @@ const recordBudget = () => {
     ],
     { cwd: root, encoding: "utf-8", timeout: 30_000 }
   );
+
   console.log(
     recorded.status === 0
       ? `local-ci: recorded perf.budget check.duration=${linuxMs} ms.`
@@ -476,14 +535,18 @@ const repo = spawnSync(
   ["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"],
   { cwd: root, encoding: "utf-8" }
 ).stdout.trim();
+
 const macWhere = onThisMac ? "this Mac" : (macHost ?? "a leased Mac");
+
 // GitHub refuses a description over 140 characters, so the skip names no path; the log line
 // above holds the whole reason (PAL-3303).
 const description =
   skipReason === undefined
     ? `bun run ci passed (macOS checks on ${macWhere})`
     : "bun run ci passed (macOS checks skipped: the diff reaches no Apple input)";
+
 const contexts = ["local-ci", "verify"];
+
 for (const context of contexts) {
   const posted = spawnSync(
     "gh",
@@ -500,6 +563,7 @@ for (const context of contexts) {
     ],
     { cwd: root, encoding: "utf-8" }
   );
+
   if (posted.status !== 0) {
     console.error(
       `\nlocal-ci: passed, but posting the ${context} status failed. Push ${sha} first.\n${posted.stderr ?? posted.error?.message ?? ""}`
@@ -511,7 +575,9 @@ for (const context of contexts) {
     process.exit(1);
   }
 }
+
 recordBudget();
+
 console.log(
   `\nlocal-ci: passed. Posted ${contexts.map((context) => `${context}=success`).join(" and ")} on ${repo}@${sha}.`
 );

@@ -64,6 +64,7 @@ test("transcript: play, Play Next, Add to Queue, a refusal, and completion", asy
     [...ready(["a", "b", "c"]), { downloadState: "none", id: "d" }],
     async (app) => {
       const t = transcript();
+
       const queued = async (
         step: string,
         settled: Promise<{ queue: Queue; response: Response }>
@@ -71,6 +72,7 @@ test("transcript: play, Play Next, Add to Queue, a refusal, and completion", asy
         const { queue, response } = await settled;
         t.step(step, `${response.statusCode} ${queueLine(queue)}`);
       };
+
       const refused = async (step: string, response: Promise<Response>) => {
         const settled = await response;
         t.step(step, `${statusLine(settled)} ${queueLine(await queueOf(app))}`);
@@ -158,6 +160,7 @@ test("a Set already in the queue takes the active place without moving, and the 
 test("transcript: the queue holds only what lies ahead as Sets start and stop unfinished", async () => {
   await withSeededApp(ready(["a", "b", "c", "d", "e"]), async (app) => {
     const t = transcript();
+
     const queued = async (
       step: string,
       settled: Promise<{ queue: Queue; response: Response }>
@@ -248,13 +251,16 @@ test("playing a Playlist replaces the queue in Playlist order, with its playable
         payload: { name: "Closing sets" },
         url: "/playlists",
       });
+
       expect(created.statusCode).toBe(201);
       const { id: playlistId } = created.json();
+
       const members = await request(app, {
         method: "PUT",
         payload: { setIds: ["c", "a", "d", "b"] },
         url: `/playlists/${playlistId}/sets`,
       });
+
       expect(members.statusCode).toBe(200);
       await play(app, "b");
 
@@ -289,6 +295,7 @@ test("shuffling a Playlist replaces the whole queue with its playable members in
         payload: { name: "Late sets" },
         url: "/playlists",
       });
+
       const { id: playlistId } = created.json();
       await request(app, {
         method: "PUT",
@@ -308,6 +315,7 @@ test("shuffling a Playlist replaces the whole queue with its playable members in
           payload: { order: "shuffled", playlistId },
           url: "/queue/playlist",
         });
+
         expect(shuffled.statusCode).toBe(200);
         const queue = queueIn(shuffled);
         const ids = queue.entries.map((entry): string => entry.id);
@@ -330,15 +338,18 @@ test("a Set without Retained Audio cannot enter the queue", async () => {
       payload: { setId: "d" },
       url: "/queue/active",
     });
+
     expect(activated.statusCode).toBe(400);
     expect(messageIn(activated)).toBe(
       "Only sets with audio can be added to the queue."
     );
+
     const queued = await request(app, {
       method: "POST",
       payload: { placement: "end", setId: "d" },
       url: "/queue/entries",
     });
+
     expect(queued.statusCode).toBe(400);
     expect(await queueOf(app)).toEqual({ activeSetId: null, entries: [] });
   });
@@ -381,9 +392,11 @@ test("completion removes the finished Set, resets its position, and starts the n
     expect(queue.entries.map((entry): string => entry.id)).toEqual(["b"]);
     expect<string | null>(queue.activeSetId).toBe("b");
     const sets = await request(app, { method: "GET", url: "/sets" });
+
     const finished = sets
       .json()
       .sets.find((set: { id: string }) => set.id === "a");
+
     expect(finished.playbackPositionSeconds).toBe(0);
   });
 });
@@ -456,6 +469,7 @@ test("a negative Playback Position is refused", async () => {
 test("the queue keeps its order and its active Set across a restart", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-queue-"));
   const databasePath = path.join(directory, "library.sqlite");
+
   try {
     await seedSets(databasePath, ready(["a", "b", "c"]));
     const first = createApp({ databasePath });
@@ -464,6 +478,7 @@ test("the queue keeps its order and its active Set across a restart", async () =
     await first.dispose();
 
     const second = createApp({ databasePath });
+
     try {
       const queue = await queueOf(second);
       expect<string | null>(queue.activeSetId).toBe("b");

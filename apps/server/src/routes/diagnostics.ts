@@ -22,13 +22,16 @@ export const diagnosticsGroup = ({ relayPlayback }: RouteDeps) =>
       withFailureResponse(
         Effect.gen(function* playbackDiagnostics() {
           const caller = yield* SetCaller;
+
           if (caller.keyId === null) {
             return HttpServerResponse.jsonUnsafe(
               { message: "A device key is required." },
               { status: 403 }
             );
           }
+
           const web = yield* HttpServerRequest.toWeb(request);
+
           const body = yield* Effect.tryPromise({
             catch: (error) =>
               new LibraryError({
@@ -41,6 +44,7 @@ export const diagnosticsGroup = ({ relayPlayback }: RouteDeps) =>
             try: async (signal) =>
               await readBoundedBody(web.body, 65_536, signal),
           });
+
           const batch = yield* Effect.try({
             catch: () =>
               new LibraryError({
@@ -49,6 +53,7 @@ export const diagnosticsGroup = ({ relayPlayback }: RouteDeps) =>
               }),
             try: () => decodePlaybackDiagnosticsBatch(JSON.parse(body)),
           });
+
           const { failure, response } = yield* Effect.tryPromise({
             catch: () =>
               new LibraryError({
@@ -57,9 +62,11 @@ export const diagnosticsGroup = ({ relayPlayback }: RouteDeps) =>
               }),
             try: async (signal) => await relayPlayback(batch, signal),
           });
+
           if (failure !== undefined) {
             yield* annotateWideEvent({ playback: failure });
           }
+
           return HttpServerResponse.fromWeb(response);
         })
       )

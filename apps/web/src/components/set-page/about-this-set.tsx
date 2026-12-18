@@ -148,17 +148,21 @@ const dynamic = stylex.create({
 /** How loud, then how even, as the iPhone sheet words it: above -14 LUFS is loud, below -20 quiet. */
 const energyLabel = (lufs: number, readings: readonly number[]): string => {
   let level = "Moderate";
+
   if (lufs > -14) {
     level = "Loud";
   } else if (lufs < -20) {
     level = "Quiet";
   }
+
   const mean =
     readings.reduce((sum, value) => sum + value, 0) / readings.length;
+
   const spread = Math.sqrt(
     readings.reduce((sum, value) => sum + (value - mean) ** 2, 0) /
       readings.length
   );
+
   return `${level}, ${spread > 3 ? "varied" : "even"}`;
 };
 
@@ -166,17 +170,21 @@ const energyLabel = (lufs: number, readings: readonly number[]): string => {
 const energySteps = (analysis: SetAnalysis): number[] => {
   const length = Math.max(analysis.durationSeconds, 1);
   const buckets = Array.from({ length: BARS }, () => ({ count: 0, sum: 0 }));
+
   for (const reading of analysis.loudnessCurve) {
     const index = Math.min(
       Math.max(Math.floor((reading.seconds / length) * BARS), 0),
       BARS - 1
     );
+
     const bucket = buckets[index];
+
     if (bucket !== undefined) {
       bucket.sum += reading.lufs;
       bucket.count += 1;
     }
   }
+
   return buckets.map(({ count, sum }) =>
     count === 0 ? 0 : Math.min(Math.max((sum / count + 24) / 13, 0), 1)
   );
@@ -188,11 +196,14 @@ const tempoRange = (analysis: SetAnalysis): string | null => {
     analysis.sections.length > 0
       ? analysis.sections.map((section) => section.bpm)
       : analysis.bpmCurve.map((point) => point.bpm);
+
   if (bpms.length === 0) {
     return null;
   }
+
   const low = Math.round(Math.min(...bpms));
   const high = Math.round(Math.max(...bpms));
+
   return low === high ? String(low) : `${low}–${high}`;
 };
 
@@ -207,15 +218,18 @@ const Sparkline = ({
     x: (index / (steps.length - 1)) * 100,
     y: 36 - step * 32,
   }));
+
   const path = (from: number, to: number) =>
     points
       .slice(from, to)
       .map((point) => `${point.x},${point.y}`)
       .join(" ");
+
   const split = Math.min(
     Math.max(Math.round(played * (steps.length - 1)), 0),
     steps.length - 1
   );
+
   return (
     <svg
       aria-hidden
@@ -260,20 +274,24 @@ export const AboutThisSet = ({
 }) => {
   const { integratedLufs, medianBpm, sections } = analysis;
   const lufsReadings = analysis.loudnessCurve.map((point) => point.lufs);
+
   const played =
     currentSeconds === null
       ? 0
       : currentSeconds / Math.max(analysis.durationSeconds, 1);
+
   const range = tempoRange(analysis);
   const bpms = sections.map((section) => section.bpm);
   const lowest = Math.min(...bpms);
   const highest = Math.max(...bpms);
   let current: (typeof sections)[number] | null = null;
+
   for (const section of sections) {
     if (currentSeconds !== null && section.startSeconds <= currentSeconds) {
       current = section;
     }
   }
+
   return (
     <Dialog
       onOpenChange={(open) => {
@@ -363,12 +381,15 @@ export const AboutThisSet = ({
               {sections.map((section) => {
                 const isCurrent = section === current;
                 const span = highest - lowest;
+
                 const fill =
                   span <= 0 ? 0.6 : 0.2 + ((section.bpm - lowest) / span) * 0.8;
+
                 const minutes = Math.max(
                   1,
                   Math.round((section.endSeconds - section.startSeconds) / 60)
                 );
+
                 const content = (
                   <>
                     <span
@@ -406,6 +427,7 @@ export const AboutThisSet = ({
                     </span>
                   </>
                 );
+
                 return (
                   <li key={section.startSeconds}>
                     {onPlayFrom === undefined ? (

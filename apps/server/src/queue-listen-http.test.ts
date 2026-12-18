@@ -31,6 +31,7 @@ import type { App } from "./test-library.js";
 
 const queueLine = async (app: App) => {
   const queue = await queueOf(app);
+
   return queue.entries.length === 0
     ? "(empty)"
     : queue.entries
@@ -43,12 +44,14 @@ const queueLine = async (app: App) => {
 /** Every Listen in the order it opened: `a finished, b open`. */
 const listensLine = (databasePath: string) => {
   const database = new Database(databasePath, { readonly: true });
+
   try {
     const rows = database
       .query<{ finished_at: string | null; set_id: string }, []>(
         "SELECT set_id, finished_at FROM listens ORDER BY id"
       )
       .all();
+
     return rows.length === 0
       ? "(none)"
       : rows
@@ -66,6 +69,7 @@ test("transcript: a completion that fails after the queue moved still records it
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-queue-listen-"));
   const databasePath = path.join(directory, "library.sqlite");
   const audioDir = path.join(directory, "audio");
+
   try {
     await seedSets(databasePath, ready(["a", "b"]));
     // Removing Retained Audio deletes `<id>.ogg`. A folder with a file in it at that path
@@ -73,8 +77,10 @@ test("transcript: a completion that fails after the queue moved still records it
     await mkdir(path.join(audioDir, "a.ogg"), { recursive: true });
     await writeFile(path.join(audioDir, "a.ogg", "keep"), "");
     const app = createApp({ audio: { audioDir }, databasePath });
+
     try {
       const t = transcript();
+
       const state = async () =>
         `${await queueLine(app)} | ${listensLine(databasePath)}`;
 
@@ -94,6 +100,7 @@ test("transcript: a completion that fails after the queue moved still records it
         payload: { setId: "a" },
         url: "/queue/completion",
       });
+
       t.step(
         `complete a, its audio cannot be removed (${failed.statusCode})`,
         await state()

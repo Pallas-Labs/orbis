@@ -1,0 +1,10 @@
+/// <reference lib="esnext.disposable" />
+import { Effect } from "effect";
+
+declare const acquire: Effect.Effect<AsyncDisposable>;
+
+export const resource = Effect.acquireRelease(
+  // ✗
+  acquire,
+  (resource) => Effect.promise(() => resource[Symbol.asyncDispose]())
+);

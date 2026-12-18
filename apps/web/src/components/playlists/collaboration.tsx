@@ -52,12 +52,14 @@ export const CollaborationCard = ({
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+
   const settle = async (
     call: Promise<ApiResult<unknown>>,
     notFound: string
   ) => {
     setPending(true);
     const result = await call;
+
     if (result.ok) {
       setProblem(null);
       await router.invalidate();
@@ -66,16 +68,22 @@ export const CollaborationCard = ({
         result.status === 404 ? notFound : FAILURE_MESSAGES[result.failure]
       );
     }
+
     setPending(false);
   };
+
   const { editorIds } = collaboration;
+
   const nameOf = (id: string) =>
     people.find((person) => person.id === id)?.username ??
     "A Person you cannot see";
+
   const candidates = people.filter((person) => !editorIds.includes(person.id));
+
   const addEditor = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     const id = formText(new FormData(event.currentTarget), "editor");
+
     if (id !== "") {
       void settle(
         setEditors(credentials, playlistId, [...editorIds, id]),
@@ -83,6 +91,7 @@ export const CollaborationCard = ({
       );
     }
   };
+
   return (
     <Card>
       <CardHeader>

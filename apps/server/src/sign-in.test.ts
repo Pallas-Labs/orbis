@@ -84,14 +84,17 @@ const setup = async (passcode: string | null = null) => {
     })
   );
   const clock = { now: Date.UTC(2026, 0, 1) };
+
   const open = () =>
     createApp({
       databasePath: path.join(directory, "library.sqlite"),
       devicesPath,
       signInCodeNow: () => clock.now,
     });
+
   const store = () => readTrustStrict(devicesPath);
   const cleanup = () => rm(directory, { force: true, recursive: true });
+
   return { cleanup, clock, open, store };
 };
 
@@ -119,14 +122,17 @@ const call = (
     payload: options.payload,
     url,
   });
+
 const statusOf = (response: ReturnType<typeof call>) =>
   response.then(({ statusCode }) => statusCode);
+
 const bodyOf = (response: ReturnType<typeof call>) =>
   response.then((settled) => settled.json());
 
 const decodeCode = Schema.decodeUnknownSync(SignInCodeSchema);
 const decodeSignedIn = Schema.decodeUnknownSync(SignedInSchema);
 const decodePasscode = Schema.decodeUnknownSync(GroupPasscodeSchema);
+
 const decodeDevices = Schema.decodeUnknownSync(
   Schema.Struct({
     devices: Schema.Array(Schema.Struct({ label: Schema.String })),
@@ -134,17 +140,22 @@ const decodeDevices = Schema.decodeUnknownSync(
 );
 
 const PASSCODE_FORM = /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{12}$/u;
+
 const newPasscode = (app: App, key = HOST_DAILY) =>
   call(app, "POST", "/admin/passcode", { key });
+
 const closeJoining = (app: App, key = HOST_DAILY) =>
   call(app, "DELETE", "/admin/passcode", { key });
+
 const openJoining = async (app: App) => {
   const response = await newPasscode(app);
   expect(response.statusCode).toBe(200);
   const { passcode } = decodePasscode(response.json());
   expect(passcode).toMatch(PASSCODE_FORM);
+
   return passcode ?? "";
 };
+
 const join = (
   app: App,
   input: { passcode: string; username: string; label?: string },
@@ -154,11 +165,14 @@ const join = (
     client,
     payload: { label: "Phone", ...input },
   });
+
 const issueOwn = async (app: App, key: string) => {
   const response = await call(app, "POST", "/me/sign-in-codes", { key });
   expect(response.statusCode).toBe(201);
+
   return decodeCode(response.json());
 };
+
 const redeem = (
   app: App,
   code: string,
@@ -173,6 +187,7 @@ const redeem = (
 test("a friend joins with the Group Passcode and gets one daily key", async () => {
   const { cleanup, open, store } = await setup();
   const app = open();
+
   try {
     const closed = await join(app, { passcode: "", username: "newcomer" });
     expect(closed.statusCode).toBe(403);
@@ -187,6 +202,7 @@ test("a friend joins with the Group Passcode and gets one daily key", async () =
       passcode: `${passcode.slice(0, -1)}${passcode.endsWith("A") ? "B" : "A"}`,
       username: "newcomer",
     });
+
     expect(wrong.statusCode).toBe(403);
     expect(wrong.json()).toEqual({ message: "That passcode is not right." });
     // The passcode is checked first, so a wrong one says nothing of the name.
@@ -209,12 +225,15 @@ test("a friend joins with the Group Passcode and gets one daily key", async () =
       passcode: ` ${passcode.slice(0, 4)}-${passcode.slice(4).toLowerCase()} `,
       username: " newcomer ",
     });
+
     expect(joined.statusCode).toBe(201);
     const result = decodeSignedIn(joined.json());
     expect(result.person.username).toBe("newcomer");
+
     const minted = store().keys.find(
       (key) => key.tokenHash === hashToken(result.key)
     );
+
     expect(minted).toMatchObject({
       label: "Newcomer's phone",
       personId: result.person.id,
@@ -254,6 +273,7 @@ test("only the Host opens or closes joining, and the passcode survives a restart
   const { cleanup, open } = await setup();
   const first = open();
   let passcode = "";
+
   try {
     await runInOrder([FRIEND_DAILY, NODE], async (key) => {
       expect(
@@ -272,7 +292,9 @@ test("only the Host opens or closes joining, and the passcode survives a restart
   } finally {
     await first.dispose();
   }
+
   const second = open();
+
   try {
     expect(
       await bodyOf(call(second, "GET", "/admin/passcode", { key: HOST_DAILY }))
@@ -294,6 +316,7 @@ test("only the Host opens or closes joining, and the passcode survives a restart
 test("a Sign-in Code adds a device for its Person, once", async () => {
   const { cleanup, clock, open, store } = await setup();
   const app = open();
+
   try {
     const issued = await issueOwn(app, FRIEND_DAILY);
     expect(issued.code).toMatch(/^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{8}$/u);
@@ -308,9 +331,11 @@ test("a Sign-in Code adds a device for its Person, once", async () => {
     expect(redeemed.statusCode).toBe(200);
     const result = decodeSignedIn(redeemed.json());
     expect(result.person).toEqual({ id: "friend", username: "Friend" });
+
     const minted = store().keys.find(
       (key) => key.tokenHash === hashToken(result.key)
     );
+
     expect(minted).toMatchObject({
       label: "Friend's iPad",
       personId: "friend",
@@ -338,6 +363,7 @@ test("transcript: a Sign-in Code typed in lowercase redeems once", async () => {
   const app = open();
   const origin = clock.now;
   const t = transcript();
+
   try {
     const issued = await issueOwn(app, FRIEND_DAILY);
     const code = t.name("code", issued.code);
@@ -348,6 +374,7 @@ test("transcript: a Sign-in Code typed in lowercase redeems once", async () => {
 
     const typed =
       `${issued.code.slice(0, 4)}-${issued.code.slice(4)}`.toLowerCase();
+
     const redeemed = await redeem(app, typed, { label: " Friend's iPad " });
     const result = decodeSignedIn(redeemed.json());
     const key = t.name("key", result.key);
@@ -356,9 +383,11 @@ test("transcript: a Sign-in Code typed in lowercase redeems once", async () => {
       `${redeemed.statusCode}, key ${key} for ${result.person.username}`
     );
     const devices = await call(app, "GET", "/me/devices", { key: result.key });
+
     const labels = decodeDevices(devices.json()).devices.map(
       (device) => device.label
     );
+
     t.step(
       `GET /me/devices with ${key}`,
       `${devices.statusCode} ${labels.join(", ")}`
@@ -385,6 +414,7 @@ test("a Person has one Sign-in Code, which survives a restart and expires after 
   const { cleanup, clock, open, store } = await setup();
   const first = open();
   let restarted: App | undefined;
+
   try {
     const replaced = await issueOwn(first, HOST_DAILY);
     const friend = await issueOwn(first, FRIEND_DAILY);
@@ -412,6 +442,7 @@ test("a Person has one Sign-in Code, which survives a restart and expires after 
 test("the Host issues a Sign-in Code for any current Person", async () => {
   const { cleanup, open, store } = await setup();
   const app = open();
+
   try {
     const url = "/admin/people/friend/sign-in-codes";
     expect(await statusOf(call(app, "POST", url, { key: FRIEND_DAILY }))).toBe(
@@ -438,6 +469,7 @@ test("the Host issues a Sign-in Code for any current Person", async () => {
     const removedLater = decodeCode(
       await bodyOf(call(app, "POST", url, { key: HOST_DAILY }))
     );
+
     expect(
       await statusOf(
         call(app, "DELETE", "/admin/people/friend", { key: HOST_DAILY })
@@ -454,6 +486,7 @@ test("the Host issues a Sign-in Code for any current Person", async () => {
 test("Host powers follow the Host Person, and node keys stay off client routes", async () => {
   const { cleanup, open } = await setup();
   const app = open();
+
   try {
     await runInOrder([HOST_DAILY, HOST_LAPTOP], async (key) => {
       const me = await call(app, "GET", "/me", { key });
@@ -462,10 +495,12 @@ test("Host powers follow the Host Person, and node keys stay off client routes",
         200
       );
     });
+
     const created = await call(app, "POST", "/admin/people/friend/keys", {
       key: HOST_LAPTOP,
       payload: { label: "Laptop", scope: "admin" },
     });
+
     expect(created.statusCode).toBe(201);
     expect(created.json()).toMatchObject({
       personId: "friend",
@@ -475,6 +510,7 @@ test("Host powers follow the Host Person, and node keys stay off client routes",
     const friend = await call(app, "GET", "/admin/people", {
       key: FRIEND_DAILY,
     });
+
     expect(friend.statusCode).toBe(403);
     expect(friend.json()).toEqual({ message: "Only the Host can do this." });
     expect(
@@ -496,6 +532,7 @@ test("Host powers follow the Host Person, and node keys stay off client routes",
 test("wrong codes and passcodes count toward the failed-key limit", async () => {
   const { cleanup, open } = await setup();
   const app = open();
+
   try {
     const passcode = await openJoining(app);
     const issued = await issueOwn(app, FRIEND_DAILY);
@@ -509,6 +546,7 @@ test("wrong codes and passcodes count toward the failed-key limit", async () => 
               { passcode: `guess-${attempt}`, username: `guess${attempt}` },
               "192.0.2.3"
             );
+
       guesses.push(guess.statusCode);
     });
     expect(guesses.slice(0, 20)).toEqual(
@@ -556,12 +594,14 @@ test("wrong codes and passcodes count toward the failed-key limit", async () => 
 test("each generated passcode is new, and the Host cannot choose one", async () => {
   const { cleanup, open } = await setup();
   const app = open();
+
   try {
     const seen = new Set<string>();
     await runTimesInOrder(20, async () => {
       seen.add(await openJoining(app));
     });
     expect(seen.size).toBe(20);
+
     const chosen = await app.handler(
       new Request("http://orbis.example.test/admin/passcode", {
         body: JSON.stringify({ passcode: "orbit-rings" }),
@@ -574,6 +614,7 @@ test("each generated passcode is new, and the Host cannot choose one", async () 
       "device",
       "192.0.2.1"
     );
+
     expect(chosen.ok).toBe(false);
     expect(
       await statusOf(
@@ -589,6 +630,7 @@ test("each generated passcode is new, and the Host cannot choose one", async () 
 test("a passcode the Host typed before generation still joins until replaced", async () => {
   const { cleanup, open } = await setup("orbit 42!");
   const app = open();
+
   try {
     expect(
       await statusOf(join(app, { passcode: "ORBIT-42", username: "early" }))
@@ -609,6 +651,7 @@ test("a passcode the Host typed before generation still joins until replaced", a
 test("another spelling of the sign-in path still counts toward the limit", async () => {
   const { cleanup, open } = await setup();
   const app = open();
+
   try {
     const spellings = ["/sign-in/code/", "//sign-in//code", "/SIGN-IN/CODE"];
     const statuses: number[] = [];
@@ -622,6 +665,7 @@ test("another spelling of the sign-in path still counts toward the limit", async
           payload: { code: `GUESS${attempt}`, label: "New phone" },
         }
       );
+
       statuses.push(response.statusCode);
     });
     expect(statuses.slice(0, 20)).not.toContain(429);
@@ -635,8 +679,10 @@ test("another spelling of the sign-in path still counts toward the limit", async
 test("a burst of concurrent guesses cannot slip under the limit", async () => {
   const { cleanup, open } = await setup();
   const app = open();
+
   try {
     const passcode = await openJoining(app);
+
     const burst = await Promise.all(
       Array.from({ length: 40 }, (_, attempt) =>
         statusOf(
@@ -648,6 +694,7 @@ test("a burst of concurrent guesses cannot slip under the limit", async () => {
         )
       )
     );
+
     expect(burst.filter((status) => status === 403)).toHaveLength(20);
     expect(burst.filter((status) => status === 429)).toHaveLength(20);
     expect(
@@ -662,12 +709,14 @@ test("a burst of concurrent guesses cannot slip under the limit", async () => {
 test("IPv6 guesses share one count per /64 block", async () => {
   const { cleanup, open } = await setup();
   const app = open();
+
   try {
     const statuses: number[] = [];
     await runTimesInOrder(21, async (attempt) => {
       const response = await redeem(app, `GUESS${attempt}`, {
         client: `2001:db8:1:2::${(attempt + 1).toString(16)}`,
       });
+
       statuses.push(response.statusCode);
     });
     expect(statuses.slice(0, 20)).not.toContain(429);
@@ -684,6 +733,7 @@ test("IPv6 guesses share one count per /64 block", async () => {
 test("guesses spread over many addresses meet one limit for the whole Group", async () => {
   const { cleanup, open } = await setup();
   const app = open();
+
   try {
     await openJoining(app);
     const issued = await issueOwn(app, FRIEND_DAILY);
@@ -692,6 +742,7 @@ test("guesses spread over many addresses meet one limit for the whole Group", as
       const response = await redeem(app, `GUESS${attempt}`, {
         client: `10.${Math.floor(attempt / 256)}.${attempt % 256}.1`,
       });
+
       statuses.push(response.statusCode);
     });
     expect(statuses.slice(0, 100)).not.toContain(429);
@@ -716,9 +767,11 @@ test("a sign-in route refuses a large body before it reads all of it", async () 
   const { cleanup, open } = await setup();
   const app = open();
   const padding = new Uint8Array(1024 * 1024).fill(0x20);
+
   const guess = new TextEncoder().encode(
     JSON.stringify({ code: "GUESS", label: "New phone" })
   );
+
   const send = async (body: BodyInit) => {
     const response = await app.handler(
       new Request("http://orbis.example.test/sign-in/code", {
@@ -729,8 +782,10 @@ test("a sign-in route refuses a large body before it reads all of it", async () 
       "device",
       "192.0.2.9"
     );
+
     return response.status;
   };
+
   try {
     // A small guess still reaches the handler.
     expect(await send(guess)).toBe(404);
@@ -738,23 +793,29 @@ test("a sign-in route refuses a large body before it reads all of it", async () 
     expect(await send(new Blob([padding, guess]))).toBe(413);
     // The same bytes as a stream, with no length to refuse up front.
     let sent = 0;
+
     const chunks = [
       ...Array.from({ length: 16 }, (_, index) =>
         padding.subarray(index * 65_536, (index + 1) * 65_536)
       ),
       guess,
     ];
+
     const stream = new ReadableStream<Uint8Array>({
       pull: (controller) => {
         const chunk = chunks.shift();
+
         if (chunk === undefined) {
           controller.close();
+
           return;
         }
+
         sent += chunk.length;
         controller.enqueue(chunk);
       },
     });
+
     expect(await send(stream)).toBe(413);
     // Reading stopped soon after the limit, not at the end of the stream.
     expect(sent).toBeLessThan(padding.length / 4);

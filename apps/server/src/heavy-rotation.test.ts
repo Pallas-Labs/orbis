@@ -39,6 +39,7 @@ const day = (setId: string, age: number, seconds: number): ListeningDay => ({
 
 /** Three Sets heard for an hour today, to fill the shelf past its minimum. */
 const filler = ["x", "y", "z"].map((id) => day(id, 0, HOUR));
+
 /** The ranking without the filler. */
 const withoutFiller = (ranked: string[]) =>
   ranked.filter((id) => !["x", "y", "z"].includes(id));
@@ -53,6 +54,7 @@ test("ranks by listening time, not by how many days a Set was played", () => {
     ],
     TODAY
   );
+
   expect(ranked).toEqual(["full", "middle", "short", "skims"]);
 });
 
@@ -65,6 +67,7 @@ test("a day under the floor does not count, a day at the floor does", () => {
     ],
     TODAY
   );
+
   expect(ranked).toEqual(["x", "y", "z", "at"]);
 });
 
@@ -78,6 +81,7 @@ test("only the last 30 days count, today being the first", () => {
     ],
     TODAY
   );
+
   expect(ranked).toEqual(["x", "y", "z", "day 29"]);
 });
 
@@ -91,6 +95,7 @@ test("recent days weigh a little more", () => {
     ],
     TODAY
   );
+
   expect(ranked).toEqual([
     "three weeks ago, long",
     "today, short",
@@ -109,6 +114,7 @@ test("time on several days adds up for one Set", () => {
     ],
     TODAY
   );
+
   expect(ranked).toEqual(["a", "b", "c"]);
 });
 
@@ -144,6 +150,7 @@ test("3 months and a year each hold their own days", () => {
     day("day 364", 364, HOUR),
     day("day 365", 365, HOUR),
   ];
+
   expect(LISTENING_RANGES.quarter.days).toBe(90);
   expect(LISTENING_RANGES.year.days).toBe(365);
   expect(withoutFiller(heavyRotation(days, TODAY, "month"))).toEqual([]);
@@ -165,6 +172,7 @@ test("a year weighs every day the same; 30 days and 3 months favour now", () => 
     day("this week", 3, (110 / 60) * HOUR),
     day("last month", 40, 2 * HOUR),
   ];
+
   expect(withoutFiller(heavyRotation(days, TODAY, "year"))).toEqual([
     "january",
     "last month",
@@ -183,10 +191,12 @@ test("the collection holds at most its limit, and equal time orders by id", () =
     (_, index) =>
       `s${String(HEAVY_ROTATION.limit + 2 - index).padStart(3, "0")}`
   );
+
   const ranked = heavyRotation(
     ids.map((id) => day(id, 0, HOUR)),
     TODAY
   );
+
   const expected = [...ids];
   expected.sort();
   expect(ranked).toEqual(expected.slice(0, HEAVY_ROTATION.limit));

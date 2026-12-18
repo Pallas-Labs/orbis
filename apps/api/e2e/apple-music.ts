@@ -12,6 +12,7 @@ import { workerModules } from "./worker-modules.js";
 // of more than 14 songs cannot store its Tracklist in one insert. Apple's first DJ mix for
 // "Defected" has 17.
 const SEARCH = "Defected";
+
 const NOT_IN_US_CATALOG =
   "https://music.apple.com/jp/album/exit-trance-01-mixed-by-dj-uto/1016775152";
 
@@ -20,7 +21,9 @@ const artifact = path.resolve(
   "../../../.cache/api-apple-music",
   crypto.randomUUID()
 );
+
 await mkdir(artifact, { recursive: true });
+
 const Search = Schema.Struct({
   albums: Schema.Array(
     Schema.Struct({
@@ -31,6 +34,7 @@ const Search = Schema.Struct({
     })
   ),
 });
+
 const SavedSet = Schema.Struct({
   id: Schema.String,
   metadataState: Schema.String,
@@ -39,24 +43,32 @@ const SavedSet = Schema.Struct({
   tracklistState: Schema.String,
   url: Schema.String,
 });
+
 const Tracklist = Schema.Struct({
   cues: Schema.Array(Schema.Struct({ position: Schema.Number })),
 });
+
 const Refusal = Schema.Struct({ message: Schema.String });
+
 const Library = Schema.Struct({
   sets: Schema.Array(Schema.Struct({ url: Schema.String })),
 });
 
 const appleMusic = await appleMusicReplay();
 const asked: string[] = [];
+
 const bundle = await Bun.build({
   entrypoints: [path.join(import.meta.dir, "tracklist-worker.ts")],
   external: ["cloudflare:workers", "node:*"],
   target: "browser",
 });
+
 assert.equal(bundle.success, true, String(bundle.logs));
+
 const [output] = bundle.outputs;
+
 assert.ok(output !== undefined);
+
 const runtime = new Miniflare({
   bindings: {
     APPLE_MUSIC_KEY_ID: appleMusic.credentials.keyId,
@@ -73,15 +85,18 @@ const runtime = new Miniflare({
   // Apple answers with its recorded responses; nothing else is reachable.
   outboundService: async (request) => {
     asked.push(request.url);
+
     const answer = appleMusic.isAppleMusic(request.url)
       ? appleMusic.answer(request.url)
       : new Response("not found", { status: 404 });
+
     return new MiniflareResponse(await answer.text(), {
       headers: { "content-type": "application/json" },
       status: answer.status,
     });
   },
 });
+
 const call = async (
   route: string,
   method = "GET",
@@ -96,8 +111,10 @@ const call = async (
     },
     method,
   });
+
   return { status: response.status, text: await response.text() };
 };
+
 try {
   const seeded = await call("/__seed-tracklist");
   assert.equal(seeded.status, 200, seeded.text);
@@ -105,10 +122,13 @@ try {
   const search = await call(
     `/apple-music/search?${new URLSearchParams({ q: SEARCH })}`
   );
+
   assert.equal(search.status, 200, search.text);
+
   const [chosen] = Schema.decodeUnknownSync(Search)(
     JSON.parse(search.text)
   ).albums;
+
   assert.ok(chosen !== undefined, `"${SEARCH}" found no albums`);
   assert.ok(chosen.djMix, `${chosen.title} is not a DJ mix`);
   assert.ok(chosen.songCount > 14, `${chosen.title} fits in one insert`);
@@ -123,9 +143,11 @@ try {
   assert.equal(set.tracklistState, "ready");
   const tracklist = await call(`/sets/${set.id}/tracklist`);
   assert.equal(tracklist.status, 200, tracklist.text);
+
   const { cues } = Schema.decodeUnknownSync(Tracklist)(
     JSON.parse(tracklist.text)
   );
+
   assert.equal(cues.length, chosen.songCount);
   assert.deepEqual(
     cues.map((cue) => cue.position),

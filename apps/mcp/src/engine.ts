@@ -12,6 +12,7 @@ export const defaultTimeoutMs = 15_000;
 export const defaultMaxOutputBytes = 64_000;
 const timeoutRange = { max: 60_000, min: 100 } as const;
 const outputRange = { max: 1_000_000, min: 1024 } as const;
+
 /** The most tool calls a result lists; the rest are counted in `toolCallsDropped`. */
 const toolCallsKept = 100;
 
@@ -88,6 +89,7 @@ export const execute = Effect.fnUntraced(function* execute(
   const limits = limitsOf(options);
   const calls: ToolCall[] = [];
   let dropped = 0;
+
   const record = (call: ToolCall) => {
     if (calls.length < toolCallsKept) {
       calls.push(call);
@@ -95,14 +97,17 @@ export const execute = Effect.fnUntraced(function* execute(
       dropped += 1;
     }
   };
+
   const traced = (capability: Capability) =>
     Host.fn((args) =>
       Effect.gen(function* callCapability() {
         const started = yield* Clock.currentTimeMillis;
+
         const done = Effect.fnUntraced(function* recordCall(ok: boolean) {
           const now = yield* Clock.currentTimeMillis;
           record({ ms: now - started, ok, path: capability.path });
         });
+
         const input = yield* decodeInput(args[0]).pipe(
           Effect.mapError(() =>
             Host.fail(
@@ -111,12 +116,14 @@ export const execute = Effect.fnUntraced(function* execute(
             )
           )
         );
+
         return yield* capability.call(input).pipe(
           Effect.tap(() => done(true)),
           Effect.tapError(() => done(false))
         );
       })
     );
+
   const namespaceOf = (namespace: string) =>
     Host.namespace({
       keys: (path) =>
@@ -127,7 +134,9 @@ export const execute = Effect.fnUntraced(function* execute(
         const capability = byNamespace(namespace).find(
           (each) => path.length === 1 && each.name === path[0]
         );
+
         const wanted = `${namespace}.${path.join(".")}`;
+
         return capability === undefined
           ? Host.missing(
               `${wanted} is not a function`,
@@ -139,18 +148,22 @@ export const execute = Effect.fnUntraced(function* execute(
           : traced(capability);
       },
     });
+
   const globals = Object.fromEntries(
     Object.keys(namespaces).map((namespace) => [
       namespace,
       namespaceOf(namespace),
     ])
   );
+
   const runtime = Runtime.make({
     globals: () => globals,
     limits,
     translate: { functions: "drop", promises: "await" },
   });
+
   const result = yield* runtime.execute(code);
+
   const common = {
     limits,
     logs: result.logs ?? [],
@@ -158,6 +171,7 @@ export const execute = Effect.fnUntraced(function* execute(
     toolCallsDropped: dropped,
     truncated: result.truncated ?? false,
   };
+
   return (
     result.ok
       ? {

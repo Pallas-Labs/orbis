@@ -5,9 +5,11 @@ import { request } from "./test-http.js";
 
 test("saves a SoundCloud short link as the track it redirects to", async () => {
   const asked: string[] = [];
+
   const app = createApp({
     shortLinkFetch: (url) => {
       asked.push(url);
+
       return Promise.resolve(
         new Response(null, {
           headers: {
@@ -19,12 +21,14 @@ test("saves a SoundCloud short link as the track it redirects to", async () => {
       );
     },
   });
+
   try {
     const response = await request(app, {
       method: "POST",
       payload: { tags: [], url: "https://on.soundcloud.com/AbCdEf123" },
       url: "/sets",
     });
+
     expect(response.statusCode).toBe(201);
     expect(response.json()).toMatchObject({
       source: "soundcloud",
@@ -41,12 +45,14 @@ test("refuses a short link that does not redirect", async () => {
     shortLinkFetch: () =>
       Promise.resolve(new Response("gone", { status: 404 })),
   });
+
   try {
     const response = await request(app, {
       method: "POST",
       payload: { tags: [], url: "https://on.soundcloud.com/missing" },
       url: "/sets",
     });
+
     expect(response.statusCode).toBe(400);
   } finally {
     await app.dispose();

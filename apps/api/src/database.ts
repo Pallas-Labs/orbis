@@ -13,6 +13,7 @@ export const databaseLayer = (storage: DurableObjectStorage) =>
     Effect.gen(function* initializeDatabase() {
       const db = yield* Drizzle.makeWithDefaults({});
       yield* migrate(db, { migrations });
+
       return db;
     })
   ).pipe(Layer.provide(SqliteClient.layer({ storage })));

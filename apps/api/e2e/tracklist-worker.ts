@@ -6,6 +6,7 @@ export { default } from "../src/index.js";
 export class Group extends ProductionGroup {
   override async fetch(request: Request): Promise<Response> {
     const { pathname } = new URL(request.url);
+
     if (pathname === "/__seed-tracklist") {
       await super.fetch(new Request("http://localhost/health"));
       const now = new Date().toISOString();
@@ -17,6 +18,7 @@ export class Group extends ProductionGroup {
         hashToken("listener-token"),
         now
       );
+
       for (const id of ["slow-set", "second-set"]) {
         this.ctx.storage.sql.exec(
           `INSERT OR IGNORE INTO sets (id, url, title, source, tags, created_at, title_edited_by_user, description, details_state)
@@ -32,10 +34,13 @@ export class Group extends ProductionGroup {
           now
         );
       }
+
       return new Response("seeded");
     }
+
     if (pathname === "/__seed-library") {
       const now = new Date().toISOString();
+
       for (let index = 0; index < 150; index += 1) {
         const id = `library-set-${index}`;
         this.ctx.storage.sql.exec(
@@ -52,12 +57,15 @@ export class Group extends ProductionGroup {
           now
         );
       }
+
       return new Response("seeded");
     }
+
     // Sets in the listener's queue that no Person holds in a Library: the listener sees
     // each one only because they queued it.
     if (pathname === "/__seed-queue") {
       const now = new Date().toISOString();
+
       for (let index = 0; index < 60; index += 1) {
         const id = `queued-set-${index}`;
         this.ctx.storage.sql.exec(
@@ -74,8 +82,10 @@ export class Group extends ProductionGroup {
           index
         );
       }
+
       return new Response("seeded");
     }
+
     return await super.fetch(request);
   }
 }

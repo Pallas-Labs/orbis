@@ -38,6 +38,7 @@ export const adminGroup = ({
 }: RouteDeps) => {
   const requireHost = Effect.gen(function* verifyHost() {
     const caller = yield* SetCaller;
+
     if (caller.keyId === null || caller.person.id !== HOST_PERSON_ID) {
       return yield* new LibraryError({
         message: "Only the Host can do this.",
@@ -45,8 +46,10 @@ export const adminGroup = ({
       });
     }
   });
+
   const adminCall = <A>(action: (storePath: string) => A) =>
     Effect.andThen(requireHost, trustCall(action));
+
   return HttpApiBuilder.group(OrbisApi, "admin", (handlers) =>
     handlers
       .handleRaw("people", () =>
@@ -58,11 +61,14 @@ export const adminGroup = ({
         withFailureResponse(
           Effect.gen(function* addAdminPerson() {
             yield* requireHost;
+
             const input =
               yield* HttpServerRequest.schemaBodyJson(AdminPersonPayload);
+
             const person = yield* adminCall((storePath) =>
               addPerson(storePath, input.username)
             );
+
             return HttpServerResponse.jsonUnsafe(person, { status: 201 });
           })
         )
@@ -73,14 +79,18 @@ export const adminGroup = ({
             const person = yield* adminCall((storePath) =>
               removePerson(storePath, params.id)
             );
-            const released = yield* db
-              // bounded-read: removing a Person releases every Set it kept.
-              .all<{ readonly id: string }>(sql`
+
+            const released = yield* (
+              db
+                // bounded-read: removing a Person releases every Set it kept.
+                .all<{ readonly id: string }>(sql`
                   SELECT set_id AS id FROM library_entries WHERE person_id = ${params.id}
                   UNION SELECT set_id AS id FROM queue_entries WHERE person_id = ${params.id}
                   UNION SELECT set_id AS id FROM playlist_sets INNER JOIN playlists ON playlists.id = playlist_sets.playlist_id WHERE creator_id = ${params.id}
                 `)
-              .pipe(asLibraryError("Could not remove the Person's data."));
+                .pipe(asLibraryError("Could not remove the Person's data."))
+            );
+
             yield* db
               .transaction((tx) =>
                 Effect.gen(function* deleteAdminPersonRows() {
@@ -138,6 +148,7 @@ export const adminGroup = ({
               (set: { readonly id: string }) => library.release(set.id),
               { concurrency: 1 }
             );
+
             return person;
           })
         )
@@ -162,11 +173,14 @@ export const adminGroup = ({
         withFailureResponse(
           Effect.gen(function* addAdminKey() {
             yield* requireHost;
+
             const input =
               yield* HttpServerRequest.schemaBodyJson(AdminKeyPayload);
+
             const key = yield* adminCall((storePath) =>
               addKey(storePath, params.id, input)
             );
+
             return HttpServerResponse.jsonUnsafe(key, { status: 201 });
           })
         )

@@ -9,14 +9,18 @@ import { TitleReviser } from "../src/title-reviser";
 // The eval runs the production reviser against the server's credential file, so
 // what the UI shows is what the live save request gets.
 const envPath = path.join(import.meta.dirname, "../.env.local");
+
 try {
   for (const line of readFileSync(envPath, "utf-8").split("\n")) {
     const separator = line.indexOf("=");
+
     if (separator <= 0) {
       continue;
     }
+
     const key = line.slice(0, separator).trim();
     const value = line.slice(separator + 1).trim();
+
     if (/^[A-Z0-9_]+$/u.test(key) && process.env[key] === undefined) {
       process.env[key] = value;
     }
@@ -68,6 +72,7 @@ const runRevision = (input: {
   Effect.runPromise(
     Effect.gen(function* revise() {
       const reviser = yield* TitleReviser;
+
       return yield* reviser.revise(input);
     }).pipe(Effect.provide(TitleReviser.layerConfig()))
   );
@@ -86,26 +91,31 @@ evalite("Title revision", {
       const text = String(output).trim();
       let score = 0;
       const notes: string[] = [];
+
       if (text.length > 0 && text.length <= 60) {
         score += 0.25;
       } else {
         notes.push(`length ${text.length}`);
       }
+
       if (NOISE.test(text)) {
         notes.push("platform noise kept");
       } else {
         score += 0.25;
       }
+
       if (text.toLowerCase() === expected.trim().toLowerCase()) {
         score += 0.5;
       } else {
         notes.push(`expected "${expected}"`);
       }
+
       return { metadata: notes.length > 0 ? { notes } : undefined, score };
     },
   ],
   task: async (input) => {
     const output = await runRevision(input);
+
     return output;
   },
 });

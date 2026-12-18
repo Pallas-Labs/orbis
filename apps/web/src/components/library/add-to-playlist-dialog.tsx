@@ -40,19 +40,25 @@ export const AddToPlaylistDialog = ({
   const [chosen, setChosen] = useState<ReadonlySet<string>>(
     new Set(set.playlistIds)
   );
+
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+
   const toggle = (id: string, checked: boolean) => {
     const next = new Set(chosen);
+
     if (checked) {
       next.add(id);
     } else {
       next.delete(id);
     }
+
     setChosen(next);
   };
+
   const save = async () => {
     setPending(true);
+
     const result = await replaceSetPlaylists(
       credentials,
       set.id,
@@ -60,13 +66,18 @@ export const AddToPlaylistDialog = ({
         .filter((playlist) => chosen.has(playlist.id))
         .map((playlist) => playlist.id)
     );
+
     setPending(false);
+
     if (result.ok) {
       onClose();
+
       return;
     }
+
     setProblem(FAILURE_MESSAGES[result.failure]);
   };
+
   return (
     <Dialog
       onOpenChange={(open) => {

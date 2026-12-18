@@ -16,6 +16,7 @@ const root = path.resolve(import.meta.dirname, "../../..");
  * port twice.
  */
 const drawn = new Set();
+
 export const freePort = async () => {
   const server = createServer();
   server.listen(0, "127.0.0.1");
@@ -23,10 +24,13 @@ export const freePort = async () => {
   const { port } = server.address();
   server.close();
   await once(server, "close");
+
   if (drawn.has(port)) {
     return freePort();
   }
+
   drawn.add(port);
+
   return port;
 };
 
@@ -43,6 +47,7 @@ const startServer = (name, port, args, options) => {
     ...options,
     stdio: ["ignore", "pipe", "pipe"],
   });
+
   const address = `127.0.0.1:${port}`;
   let stdout = "";
   let stderr = "";
@@ -50,6 +55,7 @@ const startServer = (name, port, args, options) => {
   child.stdout.setEncoding("utf-8");
   child.stdout.on("data", (chunk) => {
     stdout = `${stdout}${chunk}`.slice(-4000);
+
     if (stdout.includes(address)) {
       heard();
     }
@@ -58,17 +64,21 @@ const startServer = (name, port, args, options) => {
   child.stderr.on("data", (chunk) => {
     stderr = `${stderr}${chunk}`.slice(-4000);
   });
+
   const exit = (async () => {
     const [code, signal] = await once(child, "close");
     // Bun and vite both print the cause on a line that starts `error:`, then a stack.
     const lines = stderr.trim().split("\n");
+
     const cause =
       lines.findLast((line) => /^\s*error:/iu.test(line))?.trim() ??
       lines.slice(-5).join("\n");
+
     return new Error(
       `${name} exited ${code ?? signal} on port ${port}: ${cause || "(no stderr)"}`
     );
   })();
+
   return {
     exit,
     hasExited: () => child.exitCode !== null || child.signalCode !== null,
@@ -132,22 +142,27 @@ const startLimitSeconds = 60;
 export const waitFor = async (url, server) => {
   const startup = async () => {
     await setTimeout(startLimitSeconds * 1000, undefined, { ref: false });
+
     return new Error(
       `${server.name} did not listen on port ${server.port} in ${startLimitSeconds} s`
     );
   };
+
   const failure = await Promise.race([
     server.listening,
     server.exit,
     startup(),
   ]);
+
   if (failure instanceof Error) {
     throw failure;
   }
+
   const poll = async (attemptsLeft) => {
     if (server.hasExited()) {
       throw await server.exit;
     }
+
     try {
       await fetch(url);
     } catch {
@@ -155,10 +170,12 @@ export const waitFor = async (url, server) => {
       if (attemptsLeft <= 1) {
         throw new Error(`${url} did not start`);
       }
+
       await setTimeout(100);
       await poll(attemptsLeft - 1);
     }
   };
+
   await poll(150);
 };
 
@@ -171,12 +188,15 @@ export const waitUntil = (check, message, attempts = 100) => {
     if (await check()) {
       return;
     }
+
     if (attemptsLeft <= 1) {
       throw new Error(message);
     }
+
     await setTimeout(200);
     await poll(attemptsLeft - 1);
   };
+
   return poll(attempts);
 };
 
@@ -189,14 +209,18 @@ export const waitUntil = (check, message, attempts = 100) => {
  */
 export const runInOrder = async (items, run) => {
   const iterator = items[Symbol.iterator]();
+
   const step = async (index) => {
     const next = iterator.next();
+
     if (next.done === true) {
       return;
     }
+
     await run(next.value, index);
     await step(index + 1);
   };
+
   await step(0);
 };
 
@@ -232,6 +256,7 @@ export const storedKey = (page) =>
 
 export const textOf = async (locator) => {
   const text = await locator.textContent();
+
   return text.trim();
 };
 
@@ -245,8 +270,10 @@ export const answerTo = async (page, pathname, act) => {
       new URL(response.url()).pathname === pathname &&
       response.request().method() === "POST"
   );
+
   await act();
   const response = await answer;
+
   return {
     body: await response.json(),
     payload: response.request().postDataJSON(),
@@ -288,6 +315,7 @@ export const boxedCode = async (locator) => {
   const boxes = await locator
     .locator('[data-slot="input-otp-slot"]')
     .allTextContents();
+
   return boxes.join("");
 };
 

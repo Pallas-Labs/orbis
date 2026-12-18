@@ -34,13 +34,17 @@ import { request, runInOrder, transcript } from "./test-http.js";
 import { ready, seedSets } from "./test-library.js";
 
 const decodeCollection = Schema.decodeUnknownSync(CollectionSchema);
+
 const decodeCollections = Schema.decodeUnknownSync(
   Schema.Struct({ collections: Schema.Array(CollectionSchema) })
 );
+
 const decodeSets = Schema.decodeUnknownSync(LibraryResponseSchema);
+
 const decodeQueue = Schema.decodeUnknownSync(
   Schema.Struct({ queue: ListeningQueueSchema })
 );
+
 const decodeRefusal = Schema.decodeUnknownSync(
   Schema.Struct({ message: Schema.String })
 );
@@ -70,6 +74,7 @@ test("transcript: Collections filter listening, and stay their Person's own", as
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-collections-"));
   const databasePath = path.join(directory, "library.sqlite");
   const devicesPath = path.join(directory, "devices.json");
+
   try {
     await writeFile(
       devicesPath,
@@ -94,10 +99,12 @@ test("transcript: Collections filter listening, and stay their Person's own", as
     );
     await seedSets(databasePath, ready(["a", "b", "c", "d", "e"]));
     const seed = new Database(databasePath);
+
     try {
       const describe = seed.query(
         "UPDATE sets SET source = ?, creator_id = ?, creator = ? WHERE id = ?"
       );
+
       describe.run("youtube", "dj-x", "DJ X", "a");
       describe.run("soundcloud", "dj-x", "DJ X", "b");
       describe.run("youtube", "dj-y", "DJ Y", "c");
@@ -106,9 +113,11 @@ test("transcript: Collections filter listening, and stay their Person's own", as
       seed.run(
         `UPDATE library_entries SET tags = '["techno"]' WHERE person_id = 'host' AND set_id IN ('a', 'e')`
       );
+
       const heard = seed.query(
         "INSERT INTO listening_time (person_id, day, set_id, seconds) VALUES ('host', date('now', ?), ?, ?)"
       );
+
       heard.run("+0 days", "a", 7200);
       heard.run("+0 days", "b", 3600);
       heard.run("+0 days", "c", 1800);
@@ -119,11 +128,13 @@ test("transcript: Collections filter listening, and stay their Person's own", as
     }
 
     const app = createApp({ databasePath, devicesPath });
+
     try {
       const t = transcript();
       const ids = new Map<string, string>();
 
       type Payload = ReturnType<typeof payload> | { collectionId: string };
+
       const call = (
         method: string,
         url: string,
@@ -135,28 +146,35 @@ test("transcript: Collections filter listening, and stay their Person's own", as
           payload: body,
           url,
         };
+
         if (who === "other") {
           options.headers = { authorization: `Bearer ${OTHER_TOKEN}` };
         }
+
         return request(app, options);
       };
 
       /** One answer as a line: the Collection, the Sets, or the refusal. */
       const said = (response: Awaited<ReturnType<typeof call>>) => {
         const body = response.json();
+
         if (response.statusCode >= 400) {
           return `${response.statusCode} ${decodeRefusal(body).message}`;
         }
+
         return `${response.statusCode}`;
       };
 
       const create = async (filter: Filter) => {
         const response = await call("POST", "/collections", payload(filter));
+
         if (response.statusCode !== 201) {
           return said(response);
         }
+
         const collection = decodeCollection(response.json());
         ids.set(collection.name, collection.id);
+
         return `${response.statusCode} ${collection.name}: ${collection.range}, tag ${collection.tag}, creator ${collection.creator}, source ${collection.source}, ${collection.minimumMinutes} min`;
       };
 
@@ -167,16 +185,20 @@ test("transcript: Collections filter listening, and stay their Person's own", as
           undefined,
           who
         );
+
         if (response.statusCode !== 200) {
           return said(response);
         }
+
         const { sets } = decodeSets(response.json());
+
         return `200 ${sets.length === 0 ? "(empty)" : sets.map((set) => set.id).join(" ")}`;
       };
 
       const names = async (who: "host" | "other" = "host") => {
         const response = await call("GET", "/collections", undefined, who);
         const { collections } = decodeCollections(response.json());
+
         return `${response.statusCode} ${collections.length === 0 ? "(none)" : collections.map((collection) => collection.name).join(", ")}`;
       };
 
@@ -213,18 +235,22 @@ test("transcript: Collections filter listening, and stay their Person's own", as
         `/collections/${ids.get("Long listens")}`,
         payload({ minimumMinutes: 120, name: "Long listens" })
       );
+
       t.step("edit Long listens to 2 h", said(edited));
       t.step("  sets", await setsOf("Long listens"));
+
       const renamed = await call(
         "PATCH",
         `/collections/${ids.get("Long listens")}`,
         payload({ name: "DJ X" })
       );
+
       t.step("rename Long listens to DJ X", said(renamed));
 
       const played = await call("PUT", "/queue/collection", {
         collectionId: ids.get("DJ X") ?? "missing",
       });
+
       const { queue } = decodeQueue(played.json());
       t.step(
         "play DJ X",
@@ -233,32 +259,39 @@ test("transcript: Collections filter listening, and stay their Person's own", as
 
       t.step("other lists", await names("other"));
       t.step("other reads DJ X", await setsOf("DJ X", "other"));
+
       const otherPlays = await call(
         "PUT",
         "/queue/collection",
         { collectionId: ids.get("DJ X") ?? "missing" },
         "other"
       );
+
       t.step("other plays DJ X", said(otherPlays));
+
       const otherEdits = await call(
         "PATCH",
         `/collections/${ids.get("DJ X")}`,
         payload({ name: "Mine now" }),
         "other"
       );
+
       t.step("other edits DJ X", said(otherEdits));
+
       const otherDeletes = await call(
         "DELETE",
         `/collections/${ids.get("DJ X")}`,
         undefined,
         "other"
       );
+
       t.step("other deletes DJ X", said(otherDeletes));
 
       const removed = await call(
         "DELETE",
         `/collections/${ids.get("SoundCloud")}`
       );
+
       t.step("delete SoundCloud", said(removed));
       t.step("  sets", await setsOf("SoundCloud"));
       t.step("list", await names());

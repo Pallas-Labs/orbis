@@ -32,10 +32,13 @@ export const makeAlarmScheduler = (storage: AlarmStorage) => {
     } catch {
       // The previous caller already received its failure.
     }
+
     const at = earliest();
+
     if (at === stored) {
       return;
     }
+
     await (at === null ? storage.deleteAlarm() : storage.setAlarm(at));
     // Set only after success, so a refused write is tried again on the next sync.
     stored = at;
@@ -61,6 +64,7 @@ export const makeAlarmScheduler = (storage: AlarmStorage) => {
   /** The alarm has run and the storage holds none. Times it served are dropped. */
   const fired = (now: number) => {
     stored = null;
+
     for (const [owner, at] of times) {
       if (at <= now) {
         times.delete(owner);

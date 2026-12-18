@@ -57,14 +57,18 @@ const SESSION_CAP = 10_000;
 
 const revokedKey = () =>
   new LibraryError({ message: "This key was revoked.", statusCode: 401 });
+
 const databaseError = () =>
   new LibraryError({
     message: "Could not complete the presence request.",
     statusCode: 500,
   });
+
 const toLibraryError = <E>(error: E) =>
   error instanceof LibraryError ? error : databaseError();
+
 const execute = asLibraryError("Could not complete the presence request.");
+
 const executeKeepingConflict = <A, E>(operation: Effect.Effect<A, E>) =>
   operation.pipe(
     Effect.tapError((failure) =>
@@ -103,14 +107,17 @@ interface SessionFields {
   readonly sessionId: string;
   readonly setId: string;
 }
+
 type Session = SessionFields &
   (
     | { readonly state: "playing"; readonly leaseExpiresAt: number }
     | { readonly state: "paused" | "stopped" | "superseded" }
   );
+
 type Decision =
   | { readonly kind: "accept"; readonly next: Session }
   | { readonly kind: "refuse"; readonly reason: ConflictReason };
+
 interface Facts {
   readonly activeSetId: string | null;
   readonly keySessionCount: number;
@@ -122,7 +129,9 @@ const refuse = (reason: ConflictReason): Decision => ({
   kind: "refuse",
   reason,
 });
+
 const accept = (next: Session): Decision => ({ kind: "accept", next });
+
 const fields = (session: Session): SessionFields => ({
   actionNumber: session.actionNumber,
   keyId: session.keyId,
@@ -141,19 +150,24 @@ const decide = (
   if (session && action.actionNumber <= session.actionNumber) {
     return refuse("stale");
   }
+
   if (action.kind === "play") {
     if (session?.state === "stopped") {
       return refuse("stale");
     }
+
     if (session && session.setId !== action.setId) {
       return refuse("session-set");
     }
+
     if (facts.activeSetId !== action.setId) {
       return refuse("queue-changed");
     }
+
     if (!session && facts.keySessionCount >= SESSION_CAP) {
       return refuse("session-limit");
     }
+
     return accept({
       actionNumber: action.actionNumber,
       keyId: caller.keyId,
@@ -165,18 +179,23 @@ const decide = (
       state: "playing",
     });
   }
+
   if (!session || session.ownerGeneration !== action.ownerGeneration) {
     return refuse("stale");
   }
+
   const owned = session.state === "playing" || session.state === "paused";
   const next = { ...fields(session), actionNumber: action.actionNumber };
+
   switch (action.kind) {
     case "pause": {
       return owned ? accept({ ...next, state: "paused" }) : refuse("stale");
     }
+
     case "stop": {
       return owned ? accept({ ...next, state: "stopped" }) : refuse("stale");
     }
+
     case "renew": {
       return session.state === "playing"
         ? accept({
@@ -186,6 +205,7 @@ const decide = (
           })
         : refuse("stale");
     }
+
     default: {
       return refuse("stale");
     }
@@ -201,6 +221,7 @@ const toSession = (row: typeof presenceSessions.$inferSelect): Session => {
     sessionId: row.sessionId,
     setId: row.setId,
   };
+
   return row.state === "playing"
     ? { ...base, leaseExpiresAt: row.leaseExpiresAt ?? 0, state: "playing" }
     : { ...base, state: row.state };
@@ -213,6 +234,7 @@ const toContract = (session: Session): PresenceActionResult["session"] => {
     sessionId: session.sessionId,
     setId: SetIdSchema.make(session.setId),
   };
+
   return session.state === "playing"
     ? {
         ...base,
@@ -275,8 +297,10 @@ const expiryCause = (
   if (lapsed.orphans.has(personId)) {
     return "revocation";
   }
+
   return lapsed.leases.has(personId) ? "expiry" : "legacy-expiry";
 };
+
 /** Presence rows whose key lost its api_keys row before this module could clear them. */
 // bounded-read: settling must clear every orphan, and `clearKeyRows` deletes each one it finds.
 const orphanSessions = (tx: DatabaseClient, personId?: string) =>
@@ -297,6 +321,7 @@ const orphanSessions = (tx: DatabaseClient, personId?: string) =>
           : eq(presenceSessions.personId, personId)
       )
     );
+
 const clearKeyRows = Effect.fn("Presence.clearKeyRows")(function* deleteKeyRows(
   tx: DatabaseClient,
   keyIds: readonly string[]
@@ -312,6 +337,7 @@ const clearKeyRows = Effect.fn("Presence.clearKeyRows")(function* deleteKeyRows(
     .delete(presenceLegacyReports)
     .where(inArray(presenceLegacyReports.keyId, keyIds));
 });
+
 const requireLiveKey = (tx: DatabaseClient, caller: PresenceCaller) =>
   tx
     .select({ id: apiKeys.id })
@@ -337,16 +363,19 @@ const personOf = Effect.fn("Presence.personOf")(function* findKeyPerson(
     .from(presenceSessions)
     .where(eq(presenceSessions.keyId, keyId))
     .limit(1);
+
   const [key] = yield* tx
     .select({ personId: presenceKeys.personId })
     .from(presenceKeys)
     .where(eq(presenceKeys.keyId, keyId))
     .limit(1);
+
   const [report] = yield* tx
     .select({ personId: presenceLegacyReports.personId })
     .from(presenceLegacyReports)
     .where(eq(presenceLegacyReports.keyId, keyId))
     .limit(1);
+
   return (session ?? key ?? report)?.personId ?? null;
 });
 
@@ -357,6 +386,7 @@ const upsert = (tx: DatabaseClient, next: Session, now: number) => {
     state: next.state,
     updatedAt: now,
   };
+
   return tx
     .insert(presenceSessions)
     .values(row)
@@ -415,8 +445,10 @@ export class Presence extends Context.Service<
         const scope = yield* Scope.Scope;
         const leaseMs = options.leaseMs ?? LEASE_MS;
         const effectClock = yield* Clock.Clock;
+
         const clock =
           options.now ?? (() => effectClock.currentTimeMillisUnsafe());
+
         const retentionMs = options.resultRetentionMs ?? RESULT_RETENTION_MS;
         const legacyWindowMs = options.legacyReportWindowMs ?? LEGACY_WINDOW_MS;
 
@@ -439,16 +471,20 @@ export class Presence extends Context.Service<
               )
             )
             .limit(1);
+
           if (owner) {
             return owner.setId;
           }
+
           const activeSetId =
             view.activeSetId === undefined
               ? yield* activeSetFor(tx, personId)
               : view.activeSetId;
+
           if (activeSetId === null) {
             return null;
           }
+
           const [report] = yield* tx
             .select({ setId: presenceLegacyReports.setId })
             .from(presenceLegacyReports)
@@ -466,6 +502,7 @@ export class Presence extends Context.Service<
             )
             .orderBy(desc(presenceLegacyReports.reportedAt))
             .limit(1);
+
           return report?.setId ?? null;
         });
 
@@ -483,11 +520,13 @@ export class Presence extends Context.Service<
           personId?: string
         ) {
           const orphans = yield* orphanSessions(tx, personId);
+
           if (orphans.length > 0) {
             yield* clearKeyRows(tx, [
               ...new Set(orphans.map((row) => row.keyId)),
             ]);
           }
+
           const lapsedLease = and(
             eq(presenceSessions.state, "playing"),
             lte(presenceSessions.leaseExpiresAt, now),
@@ -495,21 +534,25 @@ export class Presence extends Context.Service<
               ? undefined
               : eq(presenceSessions.personId, personId)
           );
+
           const lapsedReport = and(
             lte(presenceLegacyReports.reportedAt, now - legacyWindowMs),
             personId === undefined
               ? undefined
               : eq(presenceLegacyReports.personId, personId)
           );
+
           const lapsedSessions = yield* tx
             .update(presenceSessions)
             .set({ leaseExpiresAt: null, state: "paused", updatedAt: now })
             .where(lapsedLease)
             .returning({ personId: presenceSessions.personId });
+
           const lapsedReports = yield* tx
             .delete(presenceLegacyReports)
             .where(lapsedReport)
             .returning({ personId: presenceLegacyReports.personId });
+
           return {
             leases: new Set(lapsedSessions.map((row) => row.personId)),
             orphans: new Set(orphans.map((row) => row.personId)),
@@ -525,6 +568,7 @@ export class Presence extends Context.Service<
               })
               .from(presenceSessions)
               .where(eq(presenceSessions.state, "playing"));
+
             const [report] = yield* db
               .select({
                 at: sql<
@@ -532,12 +576,14 @@ export class Presence extends Context.Service<
                 >`min(${presenceLegacyReports.reportedAt})`,
               })
               .from(presenceLegacyReports);
+
             const deadlines = [
               lease?.at ?? null,
               report?.at === null || report?.at === undefined
                 ? null
                 : report.at + legacyWindowMs,
             ].filter((at): at is number => at !== null);
+
             return deadlines.length === 0 ? null : Math.min(...deadlines);
           }
         );
@@ -545,6 +591,7 @@ export class Presence extends Context.Service<
         let timer: Fiber.Fiber<void> | null = null;
         let wake: Effect.Effect<void> = Effect.void;
         let armedAt: number | null = null;
+
         const bunAlarm = Effect.fn("Presence.bunAlarm")(function* armTimer(
           at: number | null
         ): Effect.fn.Return<void> {
@@ -552,9 +599,11 @@ export class Presence extends Context.Service<
             yield* Fiber.interrupt(timer);
             timer = null;
           }
+
           if (at === null) {
             return;
           }
+
           timer = yield* Effect.sleep(
             Duration.millis(Math.max(at - clock(), 0))
           ).pipe(
@@ -568,7 +617,9 @@ export class Presence extends Context.Service<
             Effect.forkIn(scope)
           );
         });
+
         const { alarm } = options;
+
         // The port is written only when the deadline moves, and never fails the commit
         // that moved it: a failed write is retried by the next commit, and a missed wake
         // is caught by the next action's settle.
@@ -576,10 +627,13 @@ export class Presence extends Context.Service<
           if (at === armedAt) {
             return Effect.void;
           }
+
           if (!alarm) {
             armedAt = at;
+
             return bunAlarm(at);
           }
+
           return Effect.matchEffect(
             Effect.tryPromise({
               catch: (cause) =>
@@ -607,7 +661,9 @@ export class Presence extends Context.Service<
         const schedule: Effect.Effect<void, LibraryError> = Effect.suspend(() =>
           execute(Effect.flatMap(nearestDeadline(), setAlarm))
         ).pipe(Effect.withSpan("Presence.schedule"));
+
         const hub = yield* PubSub.sliding<null>(1);
+
         const afterCommit: Effect.Effect<void> = schedule.pipe(
           Effect.catchTag("LibraryError", (failure) =>
             Effect.logWarning("presence alarm not rescheduled").pipe(
@@ -626,14 +682,17 @@ export class Presence extends Context.Service<
             now: number
           ) {
             const activeSetId = yield* activeSetFor(tx, caller.personId);
+
             const [sessions] = yield* tx
               .select({ total: count() })
               .from(presenceSessions)
               .where(eq(presenceSessions.keyId, caller.keyId));
+
             const [generation] = yield* tx
               .select({ latest: max(presenceSessions.ownerGeneration) })
               .from(presenceSessions)
               .where(eq(presenceSessions.personId, caller.personId));
+
             return {
               activeSetId,
               keySessionCount: sessions?.total ?? 0,
@@ -650,6 +709,7 @@ export class Presence extends Context.Service<
                 Effect.gen(function* applyAction() {
                   const now = clock();
                   const input = retryKey(action);
+
                   const [saved] = yield* tx
                     .select({
                       input: presenceActionResults.input,
@@ -665,15 +725,18 @@ export class Presence extends Context.Service<
                       )
                     )
                     .limit(1);
+
                   if (saved) {
                     if (saved.input !== input) {
                       return yield* conflict("action-reused");
                     }
+
                     return {
                       ...(yield* decodeResult(saved.result)),
                       outcome: "duplicate" as const,
                     };
                   }
+
                   yield* tx
                     .delete(presenceActionResults)
                     .where(
@@ -685,6 +748,7 @@ export class Presence extends Context.Service<
                   yield* requireLiveKey(tx, caller);
                   const before = yield* visible(tx, caller.personId);
                   yield* settle(tx, now, caller.personId);
+
                   const [row] = yield* tx
                     .select()
                     .from(presenceSessions)
@@ -695,16 +759,20 @@ export class Presence extends Context.Service<
                       )
                     )
                     .limit(1);
+
                   const session = row ? toSession(row) : null;
+
                   const decision = decide(
                     session,
                     caller,
                     action,
                     yield* gatherFacts(tx, caller, now)
                   );
+
                   if (decision.kind === "refuse") {
                     return yield* conflict(decision.reason);
                   }
+
                   if (action.kind === "play") {
                     yield* supersedeOwner(tx, caller.personId, now, {
                       keyId: caller.keyId,
@@ -722,11 +790,14 @@ export class Presence extends Context.Service<
                       .delete(presenceLegacyReports)
                       .where(eq(presenceLegacyReports.keyId, caller.keyId));
                   }
+
                   yield* upsert(tx, decision.next, now);
+
                   const result: PresenceActionResult = {
                     outcome: "accepted",
                     session: toContract(decision.next),
                   };
+
                   yield* tx.insert(presenceActionResults).values({
                     actionId: action.actionId,
                     input,
@@ -742,6 +813,7 @@ export class Presence extends Context.Service<
                     visibleSetAfter: after,
                     visibleSetBefore: before,
                   });
+
                   return result;
                 })
               )
@@ -758,14 +830,17 @@ export class Presence extends Context.Service<
               db.transaction((tx) =>
                 Effect.gen(function* recordLegacyReportRow() {
                   const now = clock();
+
                   const [optedIn] = yield* tx
                     .select({ keyId: presenceKeys.keyId })
                     .from(presenceKeys)
                     .where(eq(presenceKeys.keyId, caller.keyId))
                     .limit(1);
+
                   if (optedIn) {
                     return false;
                   }
+
                   yield* requireLiveKey(tx, caller);
                   const before = yield* visible(tx, caller.personId);
                   yield* settle(tx, now, caller.personId);
@@ -792,6 +867,7 @@ export class Presence extends Context.Service<
                     visibleSetAfter: after,
                     visibleSetBefore: before,
                   });
+
                   return true;
                 })
               )
@@ -845,6 +921,7 @@ export class Presence extends Context.Service<
             if (keyIds.length === 0) {
               return;
             }
+
             const before = yield* visible(tx, personId);
             yield* clearKeyRows(tx, keyIds);
             const after = yield* visible(tx, personId);
@@ -862,6 +939,7 @@ export class Presence extends Context.Service<
             db.transaction((tx) =>
               Effect.gen(function* revokeKeyRows() {
                 const personId = yield* personOf(tx, keyId);
+
                 if (personId !== null) {
                   yield* clearKeys(tx, [keyId], personId, "revocation");
                 }
@@ -879,21 +957,25 @@ export class Presence extends Context.Service<
                   .select({ keyId: presenceSessions.keyId })
                   .from(presenceSessions)
                   .where(eq(presenceSessions.personId, personId));
+
                 // bounded-read: one row for each of the Person's API keys.
                 const optIns = yield* tx
                   .select({ keyId: presenceKeys.keyId })
                   .from(presenceKeys)
                   .where(eq(presenceKeys.personId, personId));
+
                 // bounded-read: one row for each of the Person's API keys.
                 const reports = yield* tx
                   .select({ keyId: presenceLegacyReports.keyId })
                   .from(presenceLegacyReports)
                   .where(eq(presenceLegacyReports.personId, personId));
+
                 const keyIds = [
                   ...new Set(
                     [...sessions, ...optIns, ...reports].map((row) => row.keyId)
                   ),
                 ];
+
                 yield* clearKeys(tx, keyIds, personId, "removal");
               })
             )
@@ -906,6 +988,7 @@ export class Presence extends Context.Service<
                 Effect.gen(function* expireDeadlines() {
                   armedAt = null;
                   const orphans = yield* orphanSessions(tx);
+
                   // bounded-read: one playing session at most for each Person (presence_sessions_owner_unique).
                   const lapsedLeases = yield* tx
                     .select({ personId: presenceSessions.personId })
@@ -916,6 +999,7 @@ export class Presence extends Context.Service<
                         lte(presenceSessions.leaseExpiresAt, now)
                       )
                     );
+
                   // bounded-read: one row for each API key, and settling deletes each lapsed one.
                   const lapsedReports = yield* tx
                     .select({ personId: presenceLegacyReports.personId })
@@ -926,6 +1010,7 @@ export class Presence extends Context.Service<
                         now - legacyWindowMs
                       )
                     );
+
                   const people = [
                     ...new Set(
                       [...orphans, ...lapsedLeases, ...lapsedReports].map(
@@ -933,11 +1018,15 @@ export class Presence extends Context.Service<
                       )
                     ),
                   ];
+
                   const before = new Map<string, string | null>();
+
                   for (const personId of people) {
                     before.set(personId, yield* visible(tx, personId));
                   }
+
                   const lapsed = yield* settle(tx, now);
+
                   for (const personId of people) {
                     const after = yield* visible(tx, personId);
                     yield* journalIfChanged(tx, {

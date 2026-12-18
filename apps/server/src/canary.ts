@@ -123,6 +123,7 @@ const attempt = Effect.fn("Canary.attempt")(function* attempt(
   const id = `${fixture.name}-${backend}`;
   const tmpPath = media.partialPath(id);
   const { signal } = new AbortController();
+
   return yield* backends
     .fetch(backend, fixture.url, tmpPath, ignoreProgress, signal)
     .pipe(
@@ -136,9 +137,11 @@ const attempt = Effect.fn("Canary.attempt")(function* attempt(
         }),
         onSuccess: (stored) => {
           const seconds = Math.round(stored.durationSeconds);
+
           const ok =
             Math.abs(stored.durationSeconds - fixture.durationSeconds) <=
             fixture.durationSeconds * DURATION_TOLERANCE;
+
           return {
             bytes: stored.bytes,
             durationSeconds: seconds,
@@ -159,18 +162,23 @@ const check = Effect.fn("Canary.check")(function* check(
   const known = knownUnsupported(backend, fixture);
   // A known-unsupported pair fails every run, so a second try only costs time.
   const allowed = known === null ? MAX_ATTEMPTS : 1;
+
   const [elapsed, [outcome, attempts, firstFailure]] = yield* Effect.gen(
     function* retry() {
       let earlier: string | null = null;
+
       for (let count = 1; ; count += 1) {
         const tried = yield* attempt(backend, fixture);
+
         if (tried.ok || count >= allowed) {
           return [tried, count, earlier] as const;
         }
+
         earlier ??= tried.reason;
       }
     }
   ).pipe(Effect.timed);
+
   const result: CheckResult = {
     ...outcome,
     attempts,
@@ -180,21 +188,27 @@ const check = Effect.fn("Canary.check")(function* check(
     fixture: fixture.name,
     knownUnsupported: known,
   };
+
   yield* (result.ok ? Effect.logInfo : Effect.logWarning)("canary check").pipe(
     Effect.annotateLogs({ ...result })
   );
+
   return result;
 });
 
 const dataDirectory = path.resolve(process.env.ORBIS_DATA_DIR ?? "data");
 const canaryDirectory = path.join(dataDirectory, "canary");
+
 await mkdir(canaryDirectory, { recursive: true });
+
 const workDirectory = await mkdtemp(path.join(canaryDirectory, "run-"));
 const otlp = otlpFromEnvironment("canary");
+
 configureLogging({
   environment: process.env.NODE_ENV ?? "development",
   otlp,
 });
+
 const options = {
   audioDir: workDirectory,
   cobaltApiKey: process.env.ORBIS_COBALT_API_KEY,
@@ -207,6 +221,7 @@ const program = Effect.gen(function* runCanary() {
   const downloads = yield* DownloadBackends;
   // Each backend is checked on every fixture, not only where it comes first.
   const backends = downloads.forSource("youtube");
+
   const results = yield* Effect.forEach(
     FIXTURES.flatMap((fixture) =>
       backends.map((backend) => ({ backend, fixture }))
@@ -214,20 +229,22 @@ const program = Effect.gen(function* runCanary() {
     ({ backend, fixture }) => check(backend, fixture),
     { concurrency: 1 }
   );
+
   const failed = results.filter(
     (result) => !result.ok && result.knownUnsupported === null
   ).length;
+
   // A source is down when some fixture of it passed through no backend at all.
   const sourcesWithoutBackend = [
     ...new Set(
-      FIXTURES.filter(
-        (fixture) =>
-          !results.some(
-            (result) => result.fixture === fixture.name && result.ok
-          )
-      ).map((fixture) => fixture.source)
+      FIXTURES.flatMap((fixture) =>
+        results.some((result) => result.fixture === fixture.name && result.ok)
+          ? []
+          : [fixture.source]
+      )
     ),
   ];
+
   const record = {
     at: DateTime.formatIso(yield* DateTime.now),
     backends,
@@ -235,6 +252,7 @@ const program = Effect.gen(function* runCanary() {
     results,
     sourcesWithoutBackend,
   };
+
   yield* annotateWideEvent({ failed, ok: record.ok, sourcesWithoutBackend });
   yield* Effect.tryPromise({
     catch: () =>
@@ -250,6 +268,7 @@ const program = Effect.gen(function* runCanary() {
       );
     },
   });
+
   if (sourcesWithoutBackend.length > 0) {
     return yield* new CanaryFailed({
       message:
@@ -258,9 +277,11 @@ const program = Effect.gen(function* runCanary() {
           : `No working backend for ${sourcesWithoutBackend.join(", ")}.`,
     });
   }
+
   if (!record.ok) {
     yield* raiseWideEventLevel("warn");
   }
+
   return record;
 }).pipe(withWideEvent({ job: "download-canary" }));
 
@@ -277,6 +298,9 @@ const exit = await Effect.runPromiseExit(
     )
   )
 );
+
 await rm(workDirectory, { force: true, recursive: true });
+
 await flushTelemetry();
+
 process.exit(Exit.isSuccess(exit) && exit.value.ok ? 0 : 1);

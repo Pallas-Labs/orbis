@@ -23,6 +23,7 @@ const migrationsFolder = path.resolve(import.meta.dir, "../drizzle");
 /// image, one holding both already, and one whose metadata never arrived.
 const seedLibrary = async (databasePath: string) => {
   const app = createApp({ databasePath });
+
   try {
     const library = await request(app, { method: "GET", url: "/sets" });
     expect(library.statusCode).toBe(200);
@@ -31,6 +32,7 @@ const seedLibrary = async (databasePath: string) => {
   }
 
   const database = new Database(databasePath);
+
   try {
     const insert = database.query(
       `INSERT INTO sets
@@ -38,6 +40,7 @@ const seedLibrary = async (databasePath: string) => {
          artwork_url, artwork_large_url)
        VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
     );
+
     insert.run(
       "old-set",
       OLD_SET_URL,
@@ -78,6 +81,7 @@ const seedLibrary = async (databasePath: string) => {
 
 const readImages = (databasePath: string) => {
   const database = new Database(databasePath);
+
   try {
     return database
       .query<
@@ -99,6 +103,7 @@ const runBackfill = (databasePath: string, asked: string[]) =>
             enrich: (input) =>
               Effect.sync(() => {
                 asked.push(input.url);
+
                 return {
                   artworkLargeUrl: "https://example.test/large.jpg",
                   artworkUrl: "https://example.test/listing.jpg",
@@ -118,6 +123,7 @@ const runBackfill = (databasePath: string, asked: string[]) =>
 test("fills both images on a Set that holds only one", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-artwork-"));
   const databasePath = path.join(directory, "library.sqlite");
+
   try {
     await seedLibrary(databasePath);
     const asked: string[] = [];
@@ -141,6 +147,7 @@ test("fills both images on a Set that holds only one", async () => {
 test("keeps the images a Set has when the provider cannot answer", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-artwork-"));
   const databasePath = path.join(directory, "library.sqlite");
+
   try {
     await seedLibrary(databasePath);
 

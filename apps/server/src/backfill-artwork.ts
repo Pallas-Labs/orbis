@@ -32,6 +32,7 @@ process.exitCode = await Effect.runPromise(
     Effect.catch((error) =>
       Effect.sync(() => {
         console.error(`The backfill stopped: ${String(error)}`);
+
         return 1;
       })
     ),

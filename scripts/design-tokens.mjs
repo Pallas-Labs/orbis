@@ -19,18 +19,22 @@ import Ajv2020 from "ajv/dist/2020.js";
 export const root = fileURLToPath(new URL("../", import.meta.url));
 export const sourcePath = path.join(root, "docs/design/tokens.json");
 export const schemaPath = path.join(root, "docs/design/tokens.schema.json");
+
 export const swiftPath = path.join(
   root,
   "apps/apple/OrbisDesign/Sources/OrbisDesign/Tokens/GeneratedColors.swift"
 );
+
 export const cssPath = path.join(root, "docs/design/tokens.css");
 
 const parseOklch = (text) => {
   const match =
     /oklch\(\s*(?<l>[\d.]+)\s+(?<c>[\d.]+)\s+(?<h>[\d.]+)\s*\)/u.exec(text);
+
   if (!match) {
     throw new Error(`Not an oklch() color: ${text}`);
   }
+
   return {
     c: Number(match.groups.c),
     h: Number(match.groups.h),
@@ -44,6 +48,7 @@ const oklchToLinearSrgb = ({ l, c, h }) => {
   const l_ = (l + 0.3963377774 * a + 0.2158037573 * b) ** 3;
   const m_ = (l - 0.1055613458 * a - 0.0638541728 * b) ** 3;
   const s_ = (l - 0.0894841775 * a - 1.291485548 * b) ** 3;
+
   return [
     4.0767416621 * l_ - 3.3077115913 * m_ + 0.2309699292 * s_,
     -1.2684380046 * l_ + 2.6097574011 * m_ - 0.3413193965 * s_,
@@ -56,6 +61,7 @@ const linearSrgbToLinearP3 = ([r, g, b]) => {
   const x = 0.4123908 * r + 0.35758434 * g + 0.18048079 * b;
   const y = 0.21263901 * r + 0.71516868 * g + 0.07219232 * b;
   const z = 0.01933082 * r + 0.11919478 * g + 0.95053215 * b;
+
   return [
     2.4934969 * x - 0.9313836 * y - 0.4027108 * z,
     -0.8294889 * x + 1.7626641 * y + 0.0236247 * z,
@@ -65,6 +71,7 @@ const linearSrgbToLinearP3 = ([r, g, b]) => {
 
 const gamma = (v) =>
   v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055;
+
 const clamp = (v) => Math.min(1, Math.max(0, v));
 const channel = (v) => clamp(gamma(v)).toFixed(4);
 
@@ -84,6 +91,7 @@ const p3 = (oklch) =>
 /// against those measurements in `design-tokens.test.mjs`.
 const apcaY = (oklch) => {
   const [r, g, b] = oklchToLinearSrgb(parseOklch(oklch)).map(gamma).map(clamp);
+
   return 0.2126729 * r ** 2.4 + 0.7151522 * g ** 2.4 + 0.072175 * b ** 2.4;
 };
 
@@ -95,16 +103,21 @@ export const apca = (surface, text) => {
   const blkClmp = Math.SQRT2;
   let ybg = apcaY(surface);
   let ytxt = apcaY(text);
+
   if (ytxt < blkThrs) {
     ytxt += (blkThrs - ytxt) ** blkClmp;
   }
+
   if (ybg < blkThrs) {
     ybg += (blkThrs - ybg) ** blkClmp;
   }
+
   if (Math.abs(ybg - ytxt) < 0.0005) {
     return 0;
   }
+
   let lc;
+
   if (ybg > ytxt) {
     lc = (ybg ** 0.56 - ytxt ** 0.57) * 1.14;
     lc = lc < 0.1 ? 0 : lc - 0.027;
@@ -112,6 +125,7 @@ export const apca = (surface, text) => {
     lc = (ybg ** 0.65 - ytxt ** 0.62) * 1.14;
     lc = lc > -0.1 ? 0 : lc + 0.027;
   }
+
   return lc * 100;
 };
 
@@ -135,6 +149,7 @@ const appearanceValues = (value) => ({
 export const contrastChecks = (tokens) => {
   const checks = [];
   const textTokens = [];
+
   for (const [name, value] of Object.entries(tokens.color)) {
     if (name === "categoryText") {
       for (const [category, shades] of Object.entries(value)) {
@@ -144,10 +159,12 @@ export const contrastChecks = (tokens) => {
       textTokens.push([name, value]);
     }
   }
+
   const surfaces = [
     ["paper", tokens.color.paper],
     ["paper-raised", tokens.color.paperRaised],
   ];
+
   for (const [token, value] of textTokens) {
     for (const [appearance, colour] of Object.entries(
       appearanceValues(value)
@@ -156,10 +173,12 @@ export const contrastChecks = (tokens) => {
         const lc = Math.abs(
           apca(appearanceValues(surfaceValue)[appearance], colour)
         );
+
         checks.push({ appearance, lc, surface, token });
       }
     }
   }
+
   return checks;
 };
 
@@ -168,6 +187,7 @@ export const assertContrast = (tokens) => {
   const failed = contrastChecks(tokens).filter(
     (check) => check.lc < BODY_TEXT_LC
   );
+
   if (failed.length > 0) {
     throw new Error(
       `Text tokens are below Lc ${BODY_TEXT_LC} on paper or raised paper:\n${failed
@@ -184,6 +204,7 @@ export const assertContrast = (tokens) => {
 /// the one that was measured.
 export const assertDisplayable = (tokens) => {
   const clipped = [];
+
   const check = (name, shades) => {
     for (const [appearance, colour] of Object.entries(
       appearanceValues(shades)
@@ -193,6 +214,7 @@ export const assertDisplayable = (tokens) => {
       }
     }
   };
+
   for (const [name, value] of Object.entries(tokens.color)) {
     if (name === "categoryText") {
       for (const [category, shades] of Object.entries(value)) {
@@ -202,6 +224,7 @@ export const assertDisplayable = (tokens) => {
       check(name, value);
     }
   }
+
   if (clipped.length > 0) {
     throw new Error(
       `These colours leave Display P3 and would be clamped when drawn:\n${clipped
@@ -222,10 +245,12 @@ export const render = (tokens) => {
     "",
     "enum GeneratedColor {",
   ];
+
   const cssLines = [
     ":root {",
     "  /* generated from docs/design/tokens.json */",
   ];
+
   // CSS has no increased-contrast value for `light-dark()`, so the appearance the system
   // reports becomes its own block: `prefers-contrast: more` is the web spelling of the same
   // setting the native colors read from the platform traits.
@@ -263,9 +288,11 @@ export const render = (tokens) => {
       emit(name, value);
     }
   }
+
   for (const [name, value] of Object.entries(tokens.radius)) {
     cssLines.push(`  --orbis-radius-${name}: ${value}px;`);
   }
+
   cssLines.push(
     "}",
     "",
@@ -288,12 +315,15 @@ export const render = (tokens) => {
 export const validate = (tokens) => {
   const ajv = new Ajv2020({ allErrors: true });
   const check = ajv.compile(JSON.parse(readFileSync(schemaPath, "utf-8")));
+
   if (!check(tokens)) {
     throw new Error(
       `docs/design/tokens.json does not match its schema:\n${ajv.errorsText(check.errors, { separator: "\n" })}`
     );
   }
+
   const declaredPath = path.resolve(path.dirname(sourcePath), tokens.$schema);
+
   if (declaredPath !== schemaPath) {
     throw new Error(
       `docs/design/tokens.json points its $schema at ${tokens.$schema}, which is not docs/design/tokens.schema.json.`
@@ -310,6 +340,7 @@ const readIfPresent = (file) => {
     if (error.code === "ENOENT") {
       return null;
     }
+
     throw error;
   }
 };
@@ -317,12 +348,15 @@ const readIfPresent = (file) => {
 /// Names the generated files that differ from the token source, or an empty list.
 export const staleFiles = (rendered) => {
   const stale = [];
+
   if (readIfPresent(swiftPath) !== rendered.swift) {
     stale.push(swiftPath);
   }
+
   if (readIfPresent(cssPath) !== rendered.css) {
     stale.push(cssPath);
   }
+
   return stale;
 };
 
@@ -340,17 +374,22 @@ export const main = (argv = process.argv.slice(2)) => {
     writeFileSync(swiftPath, rendered.swift);
     writeFileSync(cssPath, rendered.css);
     console.log(`wrote ${relative(swiftPath)} and ${relative(cssPath)}`);
+
     return 0;
   }
 
   const stale = staleFiles(rendered);
+
   if (stale.length > 0) {
     console.error(
       `Design tokens are stale:\n${stale.map((file) => `  ${relative(file)}`).join("\n")}\nRun \`bun run tokens:generate\` and commit the result.`
     );
+
     return 1;
   }
+
   console.log("design tokens are up to date");
+
   return 0;
 };
 

@@ -67,6 +67,7 @@ const ensureLegacySchema = Effect.fn("Database.ensureLegacySchema")(
   function* ensureLegacySchemaEffect(db: DatabaseClient) {
     yield* db.run(sql.raw("PRAGMA foreign_keys = ON"));
     const setsTable = yield* hasTable(db, "sets");
+
     if (!setsTable) {
       return false;
     }
@@ -74,7 +75,9 @@ const ensureLegacySchema = Effect.fn("Database.ensureLegacySchema")(
     const versionRow = yield* db.get<{ readonly user_version: number }>(
       sql.raw("PRAGMA user_version")
     );
+
     const version = versionRow?.user_version ?? 0;
+
     if (version < CURRENT_SCHEMA_VERSION) {
       yield* db.transaction((tx) =>
         Effect.gen(function* migrateLegacySchema() {
@@ -84,16 +87,19 @@ const ensureLegacySchema = Effect.fn("Database.ensureLegacySchema")(
             step += 1
           ) {
             const statements = LEGACY_MIGRATIONS[step - 1];
+
             if (statements) {
               yield* runLegacyMigration(tx, statements);
             }
           }
+
           yield* tx.run(
             sql.raw(`PRAGMA user_version = ${CURRENT_SCHEMA_VERSION}`)
           );
         })
       );
     }
+
     return true;
   }
 );
@@ -105,6 +111,7 @@ const migrateDatabase = Effect.fn("Database.migrateDatabase")(
     legacyDatabase: boolean
   ) {
     const migrationTable = yield* hasTable(db, "__drizzle_migrations");
+
     if (!migrationTable && legacyDatabase) {
       // Existing Orbis databases were migrated with PRAGMA user_version before Drizzle was
       // introduced. The legacy columns are already in place, so record the Drizzle baseline
@@ -120,6 +127,7 @@ const migrateDatabase = Effect.fn("Database.migrateDatabase")(
           )
         `)
       );
+
       const migrations = yield* Effect.try({
         catch: (cause) =>
           new MigrationError({
@@ -127,12 +135,15 @@ const migrateDatabase = Effect.fn("Database.migrateDatabase")(
           }),
         try: () => readMigrationFiles({ migrationsFolder }),
       });
+
       const [baseline] = migrations;
+
       if (!baseline) {
         return yield* new MigrationError({
           message: "The Drizzle baseline migration is missing.",
         });
       }
+
       yield* db.run(
         sql`
           INSERT INTO __drizzle_migrations (hash, created_at, name, applied_at)
@@ -140,6 +151,7 @@ const migrateDatabase = Effect.fn("Database.migrateDatabase")(
         `
       );
     }
+
     yield* migrate(db, { migrationsFolder });
     yield* db.run(sql.raw(`PRAGMA user_version = ${CURRENT_SCHEMA_VERSION}`));
   }
@@ -164,6 +176,7 @@ export const layer = ({
         path.resolve(migrationsFolder),
         legacyDatabase
       );
+
       return db;
     })
   ).pipe(

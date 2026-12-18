@@ -53,6 +53,7 @@ const json = (method: string, body: PlaylistRequestBody): RequestInit => ({
 
 test("the Sets contract decodes live HTTP responses", async () => {
   const app = createApp();
+
   const send = (path: string, init?: RequestInit) =>
     app.handler(
       new Request(`http://localhost${path}`, {
@@ -75,6 +76,7 @@ test("the Sets contract decodes live HTTP responses", async () => {
       headers: { "content-type": "application/json" },
       method: "POST",
     });
+
     expect(savedResponse.status).toBe(201);
     const saved = decodeSavedSet(await savedResponse.json());
 
@@ -86,6 +88,7 @@ test("the Sets contract decodes live HTTP responses", async () => {
     const repeatedFilters = await send(
       "/sets?q=Contract&q=missing&source=youtube&source=soundcloud"
     );
+
     expect(repeatedFilters.status).toBe(200);
     expect(
       decodeSetList(await repeatedFilters.json()).sets.map((set) => set.id)
@@ -96,6 +99,7 @@ test("the Sets contract decodes live HTTP responses", async () => {
       headers: { "content-type": "application/json" },
       method: "PATCH",
     });
+
     expect(titleResponse.status).toBe(200);
     expect(decodeSavedSet(await titleResponse.json()).title).toBe(
       "Renamed set"
@@ -108,6 +112,7 @@ test("the Sets contract decodes live HTTP responses", async () => {
     const removedResponse = await send(`/sets/${saved.id}`, {
       method: "DELETE",
     });
+
     expect(removedResponse.status).toBe(200);
     expect(decodeSavedSet(await removedResponse.json()).id).toBe(saved.id);
   } finally {
@@ -117,6 +122,7 @@ test("the Sets contract decodes live HTTP responses", async () => {
 
 test("the Playlist contract decodes live HTTP responses", async () => {
   const app = createApp();
+
   const send = (path: string, init?: RequestInit) =>
     app.handler(
       new Request(`http://localhost${path}`, {
@@ -128,6 +134,7 @@ test("the Playlist contract decodes live HTTP responses", async () => {
       }),
       "device"
     );
+
   try {
     const setResponse = await send(
       "/sets",
@@ -136,12 +143,14 @@ test("the Playlist contract decodes live HTTP responses", async () => {
         url: "https://youtu.be/abcdefghijk",
       })
     );
+
     const set = decodeSavedSet(await setResponse.json());
 
     const createdResponse = await send(
       "/playlists",
       json("POST", { name: "First" })
     );
+
     expect(createdResponse.status).toBe(201);
     const playlist = decodePlaylist(await createdResponse.json());
 
@@ -157,6 +166,7 @@ test("the Playlist contract decodes live HTTP responses", async () => {
       `/playlists/${playlist.id}/sets`,
       json("PUT", { setIds: [set.id] })
     );
+
     expect(membersResponse.status).toBe(200);
     expect(
       decodeSetList(await membersResponse.json()).sets.map((item) => item.id)
@@ -166,6 +176,7 @@ test("the Playlist contract decodes live HTTP responses", async () => {
       `/sets/${set.id}/playlists`,
       json("PUT", { playlistIds: [playlist.id] })
     );
+
     expect(membershipResponse.status).toBe(200);
     expect(decodeSavedSet(await membershipResponse.json()).playlistIds).toEqual(
       [playlist.id]
@@ -175,12 +186,14 @@ test("the Playlist contract decodes live HTTP responses", async () => {
       `/playlists/${playlist.id}`,
       json("PATCH", { name: "Renamed" })
     );
+
     expect(renamedResponse.status).toBe(200);
     expect(decodePlaylist(await renamedResponse.json()).name).toBe("Renamed");
 
     const removedResponse = await send(`/playlists/${playlist.id}`, {
       method: "DELETE",
     });
+
     expect(removedResponse.status).toBe(200);
     expect(decodePlaylist(await removedResponse.json()).id).toBe(playlist.id);
   } finally {
@@ -201,9 +214,11 @@ test("the queue, position, and Tag contract decodes live HTTP responses", async 
         }),
         "device"
       );
+
     const queue = async (path: string, init?: RequestInit) => {
       const response = await send(path, init);
       const body = decodeQueueResponse(await response.json());
+
       return { body, status: response.status };
     };
 
@@ -211,33 +226,40 @@ test("the queue, position, and Tag contract decodes live HTTP responses", async 
     expect(initial.body.queue.entries).toEqual([]);
     const active = await queue("/queue/active", json("PUT", { setId: "a" }));
     expect<string | null>(active.body.queue.activeSetId).toBe("a");
+
     const inserted = await queue(
       "/queue/entries",
       json("POST", { placement: "end", setId: "b" })
     );
+
     expect(inserted.status).toBe(201);
     expect(inserted.body.queue.entries.map((set): string => set.id)).toEqual([
       "a",
       "b",
     ]);
+
     const completed = await queue(
       "/queue/completion",
       json("POST", { setId: "a" })
     );
+
     expect<string | null>(completed.body.queue.activeSetId).toBe("b");
 
     const position = await send(
       "/sets/b/position",
       json("PUT", { seconds: 30 })
     );
+
     expect(position.status).toBe(200);
     expect(decodeSavedSet(await position.json()).playbackPositionSeconds).toBe(
       30
     );
+
     const tagged = await send(
       "/sets/b/tags",
       json("PATCH", { tags: ["house"] })
     );
+
     expect(tagged.status).toBe(200);
     expect(decodeSavedSet(await tagged.json()).tags).toEqual(["house"]);
     const tags = await send("/tags");

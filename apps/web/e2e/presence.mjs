@@ -25,6 +25,7 @@ const devicePort = await freePort();
 const webPort = await freePort();
 const apiUrl = `http://127.0.0.1:${devicePort}`;
 const webUrl = `http://127.0.0.1:${webPort}`;
+
 const tokens = {
   alice: randomBytes(24).toString("base64url"),
   bob: randomBytes(24).toString("base64url"),
@@ -48,11 +49,14 @@ const callAs = async (person, method, route, payload) => {
     },
     method,
   };
+
   if (payload !== undefined) {
     init.body = JSON.stringify(payload);
   }
+
   const response = await fetch(`${apiUrl}${route}`, init);
   assert.ok(response.ok, `${method} ${route} answered ${response.status}`);
+
   return response.status === 204 ? null : await response.json();
 };
 
@@ -60,6 +64,7 @@ const shot = (page, name) =>
   page.screenshot({ fullPage: true, path: path.join(artifacts, name) });
 
 const dataDirectory = await mkdtemp(path.join(tmpdir(), "orbis-presence-"));
+
 await writeFile(
   path.join(dataDirectory, "devices.json"),
   JSON.stringify({
@@ -72,28 +77,34 @@ await writeFile(
     version: 2,
   })
 );
+
 const api = startApi({
   dataDirectory,
   origin: webUrl,
   port: devicePort,
 });
+
 const web = startPreview({ apiUrl, port: webPort });
 
 const steps = [];
 const step = (name, detail = {}) => steps.push({ name, ...detail });
+
 try {
   await Promise.all([waitFor(`${apiUrl}/health`, api), waitFor(webUrl, web)]);
   await mkdir(artifacts, { recursive: true });
 
   await callAs("alice", "PATCH", "/me", { social: true });
   await callAs("bob", "PATCH", "/me", { social: true });
+
   const set = await callAs("alice", "POST", "/sets", {
     title: "Alice's set",
     url: "https://www.youtube.com/watch?v=aaaaaaaaaaa",
   });
+
   await callAs("alice", "POST", `/sets/${set.id}/audio/download`);
   await waitUntil(async () => {
     const audio = await callAs("alice", "GET", `/sets/${set.id}/audio/state`);
+
     return audio.state === "ready";
   }, "alice's Download did not finish");
   step("alice and bob have Social on, and alice has a Set with kept audio");
@@ -103,14 +114,17 @@ try {
     args: ["--autoplay-policy=no-user-gesture-required"],
     headless: true,
   });
+
   try {
     const signIn = async (person) => {
       const context = await browser.newContext();
       const page = await context.newPage();
       await signInWithKey(page, webUrl, tokens[person]);
       await page.getByRole("heading", { name: "Library" }).waitFor();
+
       return page;
     };
+
     const alice = await signIn("alice");
     const aliceElsewhere = await signIn("alice");
     const bob = await signIn("bob");
@@ -119,15 +133,18 @@ try {
     const eventQueries = [];
     alice.on("request", (request) => {
       const url = new URL(request.url());
+
       if (url.pathname === "/presence/actions") {
         actions.push(request.postDataJSON());
       } else if (url.pathname === "/events") {
         eventQueries.push(url.search);
       }
     });
+
     const audioState = () =>
       alice.evaluate(() => {
         const element = document.querySelector("audio");
+
         return element
           ? {
               currentTime: element.currentTime,
@@ -141,10 +158,12 @@ try {
       .getByRole("navigation", { name: "Main" })
       .getByRole("link", { name: "People" })
       .click();
+
     const aliceRow = bob
       .getByRole("list", { name: "People" })
       .getByRole("listitem")
       .filter({ has: bob.getByRole("heading", { name: "alice" }) });
+
     await aliceRow.getByText("Not listening right now").waitFor();
     step("bob sees alice in People, not listening");
 
@@ -152,8 +171,10 @@ try {
     await alice.route("**/audio?grant=*", (route) => {
       if (failAudio) {
         failAudio = false;
+
         return route.abort("failed");
       }
+
       return route.continue();
     });
     await alice
@@ -176,6 +197,7 @@ try {
     await player.getByRole("button", { name: "Retry audio" }).click();
     await waitUntil(async () => {
       const state = await audioState();
+
       return state !== null && !state.paused && state.currentTime > 0.3;
     }, "the audio did not start");
     await alice.unroute("**/audio?grant=*");
@@ -223,9 +245,11 @@ try {
       window.notReloaded = true;
     });
     const before = await audioState();
+
     const sets = alice
       .getByRole("list", { name: "Sets" })
       .getByRole("listitem");
+
     assert.equal(await sets.count(), 1);
     await aliceElsewhere
       .getByLabel("Source Link")
@@ -256,6 +280,7 @@ try {
   } finally {
     await browser.close();
   }
+
   await writeFile(
     path.join(artifacts, "result.json"),
     `${JSON.stringify({ apiUrl, steps, webUrl }, null, 2)}\n`

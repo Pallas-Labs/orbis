@@ -24,15 +24,20 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import { Order } from "effect";
+
 const repoRoot = path.resolve(import.meta.dirname, "..");
+
 const baselinePath = path.join(
   repoRoot,
   "scripts",
   "bounded-reads.baseline.json"
 );
+
 // The code that reads Orbis's databases: the audio node and the Cloudflare Group.
 const roots = ["apps/server/src", "apps/api/src"];
 const skippedDirs = new Set(["fixtures", "node_modules"]);
+
 // Tests and their helpers read disposable databases they built themselves.
 const sourceFile = /^(?!test-).+(?<!\.test)\.ts$/u;
 
@@ -50,6 +55,7 @@ const STOPS = new Set([";", ",", "=", "?", ":", "{", "}", "(", "["]);
 /** The source with comments and string contents blanked to spaces; offsets and newlines kept. */
 export const blankNonCode = (source) => {
   const out = [...source];
+
   const blank = (from, to) => {
     for (let j = from; j < to; j += 1) {
       if (out[j] !== "\n") {
@@ -57,9 +63,12 @@ export const blankNonCode = (source) => {
       }
     }
   };
+
   let i = 0;
+
   while (i < source.length) {
     const two = source.slice(i, i + 2);
+
     if (two === "//") {
       const end = source.indexOf("\n", i);
       const stop = end === -1 ? source.length : end;
@@ -73,23 +82,28 @@ export const blankNonCode = (source) => {
     } else if (source[i] === '"' || source[i] === "'" || source[i] === "`") {
       const quote = source[i];
       let j = i + 1;
+
       while (j < source.length && source[j] !== quote) {
         j += source[j] === "\\" ? 2 : 1;
       }
+
       blank(i + 1, j);
       i = j + 1;
     } else {
       i += 1;
     }
   }
+
   return out.join("");
 };
 
 /** Where the call chain that holds offset `end` starts: just after the token that opens it. */
 const chainStart = (code, end) => {
   let depth = 0;
+
   for (let i = end - 1; i >= 0; i -= 1) {
     const c = code[i];
+
     if (CLOSERS.has(c)) {
       depth += 1;
     } else if (OPENERS.has(c) && depth > 0) {
@@ -107,22 +121,26 @@ const chainStart = (code, end) => {
       return i + 1;
     }
   }
+
   return 0;
 };
 
 /** The offset just after the matching closer of the opener at `open`. */
 const closeOf = (code, open) => {
   let depth = 0;
+
   for (let i = open; i < code.length; i += 1) {
     if (OPENERS.has(code[i])) {
       depth += 1;
     } else if (CLOSERS.has(code[i])) {
       depth -= 1;
+
       if (depth === 0) {
         return i + 1;
       }
     }
   }
+
   return code.length;
 };
 
@@ -130,13 +148,16 @@ const closeOf = (code, open) => {
 export const chainCalls = (code, from) => {
   const calls = [];
   let at = from;
+
   for (;;) {
     const match = /^\s*\.\s*(?<name>\w+)\s*(?:<[^>()]*>)?\s*\(/u.exec(
       code.slice(at)
     );
+
     if (match === null) {
       return { calls, end: at };
     }
+
     const open = at + match[0].length - 1;
     const close = closeOf(code, open);
     calls.push({
@@ -154,14 +175,18 @@ const aggregateValue =
 /** True when a select's argument is an object whose every value is an aggregate call. */
 const selectsAggregatesOnly = (args, source, offset) => {
   const text = source.slice(offset, offset + args.length).trim();
+
   if (!text.startsWith("{") || !text.endsWith("}")) {
     return false;
   }
+
   const values = [];
   let depth = 0;
   let start = 1;
+
   for (let i = 1; i < text.length - 1; i += 1) {
     const c = text[i];
+
     if (OPENERS.has(c)) {
       depth += 1;
     } else if (CLOSERS.has(c)) {
@@ -171,12 +196,15 @@ const selectsAggregatesOnly = (args, source, offset) => {
       start = i + 1;
     }
   }
+
   values.push(text.slice(start, -1));
   const entries = values.filter((entry) => entry.trim() !== "");
+
   return (
     entries.length > 0 &&
     entries.every((entry) => {
       const colon = entry.indexOf(":");
+
       return colon !== -1 && aggregateValue.test(entry.slice(colon + 1));
     })
   );
@@ -206,8 +234,10 @@ const subqueryOperators = new Set([
 /** The name of the call whose arguments hold offset `start`, or null when no call holds it. */
 const callHolding = (code, start) => {
   let depth = 0;
+
   for (let i = start - 1; i >= 0; i -= 1) {
     const c = code[i];
+
     if (CLOSERS.has(c)) {
       depth += 1;
     } else if (OPENERS.has(c)) {
@@ -217,11 +247,13 @@ const callHolding = (code, start) => {
               ?.name ?? null)
           : null;
       }
+
       depth -= 1;
     } else if (depth === 0 && c === ";") {
       return null;
     }
   }
+
   return null;
 };
 
@@ -232,24 +264,30 @@ const drizzleFindings = (source, code, lines) =>
     const close = closeOf(code, open);
     const { calls, end } = chainCalls(code, close);
     const names = new Set(calls.map(({ name }) => name));
+
     if (names.has("limit") || names.has("get") || names.has("as")) {
       return [];
     }
+
     if (
       !names.has("groupBy") &&
       selectsAggregatesOnly(code.slice(open + 1, close - 1), source, open + 1)
     ) {
       return [];
     }
+
     // A select that a SQL operator composes is a subquery, such as `inArray(column, db.select(...))`.
     // A wrapper that runs the read, such as `execute(db.select(...))`, does not bound it.
     if (subqueryOperators.has(callHolding(code, start))) {
       return [];
     }
+
     const line = lineOf(code, start);
+
     if (annotatedAt(lines, line)) {
       return [];
     }
+
     return [
       {
         line,
@@ -264,17 +302,21 @@ export const literals = (source) => {
   const found = [];
   let line = 1;
   let index = 0;
+
   const advance = (to) => {
     for (let j = index; j < to; j += 1) {
       if (source[j] === "\n") {
         line += 1;
       }
     }
+
     index = to;
   };
+
   while (index < source.length) {
     const two = source.slice(index, index + 2);
     const char = source[index];
+
     if (two === "//") {
       const end = source.indexOf("\n", index);
       advance(end === -1 ? source.length : end);
@@ -285,6 +327,7 @@ export const literals = (source) => {
       const start = line;
       let j = index + 1;
       let depth = 0;
+
       while (j < source.length && (source[j] !== char || depth > 0)) {
         if (source[j] === "\\") {
           j += 2;
@@ -294,15 +337,18 @@ export const literals = (source) => {
           } else if (depth > 0 && source[j] === "}") {
             depth -= 1;
           }
+
           j += 1;
         }
       }
+
       found.push({ line: start, text: source.slice(index + 1, j) });
       advance(Math.min(j + 1, source.length));
     } else {
       advance(index + 1);
     }
   }
+
   return found;
 };
 
@@ -312,6 +358,7 @@ const aggregateColumn = /^(?:count|max|min|sum|avg|total)\s*\(/iu;
 const isAggregateRow = (sql) => {
   const columns = /^SELECT\s+(?<columns>[\s\S]*?)\s+FROM\b/iu.exec(sql)?.groups
     ?.columns;
+
   return (
     columns !== undefined &&
     !/\bGROUP\s+BY\b/iu.test(sql) &&
@@ -322,9 +369,11 @@ const isAggregateRow = (sql) => {
 const rawFindings = (source, lines) =>
   literals(source).flatMap(({ line, text }) => {
     const sql = text.replaceAll(/\s+/gu, " ").trim();
+
     if (!/^(?:SELECT|WITH)\s/iu.test(sql) || !/\bFROM\b/iu.test(sql)) {
       return [];
     }
+
     if (
       /\bLIMIT\b/iu.test(sql) ||
       isAggregateRow(sql) ||
@@ -332,6 +381,7 @@ const rawFindings = (source, lines) =>
     ) {
       return [];
     }
+
     return [{ line, read: sql, rule: "raw-select" }];
   });
 
@@ -339,6 +389,7 @@ const rawFindings = (source, lines) =>
 export const scanSource = (source, file) => {
   const code = blankNonCode(source);
   const lines = source.split("\n");
+
   return [
     ...drizzleFindings(source, code, lines),
     ...rawFindings(source, lines),
@@ -351,9 +402,11 @@ const keyOf = (file, rule, read) => `${file}\t${rule}\t${read}`;
 
 const countKeys = (entries) => {
   const counts = new Map();
+
   for (const key of entries) {
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
+
   return counts;
 };
 
@@ -370,10 +423,12 @@ const baselineKeys = (baseline) =>
  */
 export const newFindings = (findings, baseline) => {
   const allowed = countKeys(baselineKeys(baseline));
+
   return findings.filter(({ file, read, rule }) => {
     const key = keyOf(file, rule, read);
     const left = allowed.get(key) ?? 0;
     allowed.set(key, left - 1);
+
     return left <= 0;
   });
 };
@@ -383,13 +438,17 @@ export const staleReads = (findings, baseline) => {
   const found = countKeys(
     findings.map(({ file, read, rule }) => keyOf(file, rule, read))
   );
+
   return baselineKeys(baseline).flatMap((key) => {
     const left = found.get(key) ?? 0;
     found.set(key, left - 1);
+
     if (left > 0) {
       return [];
     }
+
     const [file, rule, read] = key.split("\t");
+
     return [{ file, read, rule }];
   });
 };
@@ -397,13 +456,15 @@ export const staleReads = (findings, baseline) => {
 /** The baseline object for a set of findings: file → rule → read texts, sorted by file. */
 export const baselineOf = (findings) => {
   const reads = new Map();
+
   for (const { file, read, rule } of findings) {
     const rules = reads.get(file) ?? {};
     rules[rule] = [...(rules[rule] ?? []), read];
     reads.set(file, rules);
   }
+
   return Object.fromEntries(
-    [...reads].toSorted(([a], [b]) => a.localeCompare(b))
+    [...reads].toSorted(([a], [b]) => Order.String(a, b))
   );
 };
 
@@ -411,9 +472,11 @@ const sources = (dir) =>
   existsSync(dir)
     ? readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
         const full = path.join(dir, entry.name);
+
         if (entry.isDirectory()) {
           return skippedDirs.has(entry.name) ? [] : sources(full);
         }
+
         return entry.isFile() && sourceFile.test(entry.name) ? [full] : [];
       })
     : [];
@@ -435,48 +498,61 @@ const writeBaseline = (baseline) => {
 
 const main = () => {
   const findings = scanRepo();
+
   if (!existsSync(baselinePath)) {
     writeBaseline(baselineOf(findings));
     console.log(
       `bounded reads: first baseline written, ${findings.length} finding(s)`
     );
+
     return;
   }
+
   const baseline = JSON.parse(readFileSync(baselinePath, "utf-8"));
   const offenders = newFindings(findings, baseline);
+
   if (offenders.length > 0) {
     for (const finding of offenders) {
       console.error(
         `${finding.file}:${finding.line} ${finding.rule}: ${finding.message}\n  ${finding.read}`
       );
     }
+
     console.error(
       `\nbounded reads: ${offenders.length} new unbounded read(s) beyond scripts/bounded-reads.baseline.json`
     );
     process.exitCode = 1;
+
     return;
   }
+
   const stale = staleReads(findings, baseline);
+
   if (process.argv.includes("--update-baseline")) {
     const next = baselineOf(findings);
     writeBaseline(next);
     console.log(
       `bounded reads: baseline written, ${stale.length} read(s) dropped, ${findings.length} left in ${Object.keys(next).length} files`
     );
+
     return;
   }
+
   if (stale.length > 0) {
     for (const { file, read, rule } of stale) {
       console.error(
         `${file}: the baseline lists a ${rule} read that is gone\n  ${read}`
       );
     }
+
     console.error(
       "\nbounded reads: the baseline only shrinks; run `node scripts/check-bounded-reads.mjs --update-baseline` to drop these"
     );
     process.exitCode = 1;
+
     return;
   }
+
   console.log(
     `bounded reads: ok, ${findings.length} known finding(s) held at the baseline`
   );

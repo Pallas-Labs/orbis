@@ -10,6 +10,7 @@ export interface AudioFile {
   readonly contentType: string;
   readonly bytes: number;
 }
+
 export class Audio extends Context.Service<
   Audio,
   {

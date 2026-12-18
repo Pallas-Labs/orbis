@@ -72,8 +72,10 @@ const refused = (
 ): Pairing => {
   if (result.failure === "rejected") {
     forgetKey();
+
     return { kind: "signed-out" };
   }
+
   return result.status === 404
     ? { kind: "expired" }
     : { kind: "failed", lookup, message: problemFor(result) };
@@ -82,21 +84,26 @@ const refused = (
 /** The Approval Code the link's fragment carried, which `takeFragment` removes. */
 const takeCode = (): string | null => {
   const code = takeFragment();
+
   return /^\d{6}$/u.test(code) ? code : null;
 };
 
 const lookUp = async (lookup: Lookup): Promise<Pairing> => {
   const { code, credentials } = lookup;
+
   const [me, found] = await Promise.all([
     fetchMe(credentials),
     findSignInRequest(credentials, code),
   ]);
+
   if (!me.ok) {
     return refused(me, lookup);
   }
+
   if (!found.ok) {
     return refused(found, lookup);
   }
+
   return {
     credentials,
     kind: "asking",
@@ -108,12 +115,15 @@ const lookUp = async (lookup: Lookup): Promise<Pairing> => {
 const loadPairing = async (apiUrl: string): Promise<Pairing> => {
   const code = takeCode();
   const key = readKey();
+
   if (key === null) {
     return { kind: "signed-out" };
   }
+
   if (code === null) {
     return { kind: "expired" };
   }
+
   return await lookUp({ code, credentials: { apiUrl, key } });
 };
 
@@ -152,26 +162,33 @@ const Approve = ({
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const platform = PLATFORMS[request.platform];
+
   const approve = async () => {
     setBusy(true);
     setProblem(null);
+
     const result = await approveSignInRequest(
       credentials,
       request.code
     ).finally(() => {
       setBusy(false);
     });
+
     if (result.ok) {
       onDone({ kind: "approved", request: result.value });
+
       return;
     }
+
     const next = refused(result, { code: request.code, credentials });
+
     if (next.kind === "failed") {
       setProblem(next.message);
     } else {
       onDone(next);
     }
   };
+
   return (
     <PairCard description={request.label} title={`Sign in ${platform.name}?`}>
       <p {...stylex.props(type.muted, type.sm, type.tabular)}>
@@ -209,6 +226,7 @@ const Failed = ({
   readonly pairing: Extract<Pairing, { kind: "failed" }>;
 }) => {
   const [busy, setBusy] = useState(false);
+
   const retry = async () => {
     setBusy(true);
     onDone(
@@ -217,6 +235,7 @@ const Failed = ({
       })
     );
   };
+
   return (
     <PairCard title="Sign in a device">
       <Problem message={message} />
@@ -231,10 +250,12 @@ const Pair = ({ loaded }: { readonly loaded: Pairing }) => {
   // The page starts at the loader's answer; approving or retrying moves it on.
   const [next, setPairing] = useState<Pairing | null>(null);
   const pairing = next ?? loaded;
+
   switch (pairing.kind) {
     case "asking": {
       return <Approve onDone={setPairing} pairing={pairing} />;
     }
+
     case "approved": {
       return (
         <PairCard
@@ -249,6 +270,7 @@ const Pair = ({ loaded }: { readonly loaded: Pairing }) => {
         </PairCard>
       );
     }
+
     case "expired": {
       return (
         <PairCard title="Sign in a device">
@@ -256,9 +278,11 @@ const Pair = ({ loaded }: { readonly loaded: Pairing }) => {
         </PairCard>
       );
     }
+
     case "failed": {
       return <Failed onDone={setPairing} pairing={pairing} />;
     }
+
     case "signed-out": {
       return (
         <PairCard title="Sign in a device">
@@ -272,8 +296,10 @@ const Pair = ({ loaded }: { readonly loaded: Pairing }) => {
         </PairCard>
       );
     }
+
     default: {
       const exhaustive: never = pairing;
+
       return exhaustive;
     }
   }

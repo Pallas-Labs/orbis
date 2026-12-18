@@ -26,6 +26,7 @@ export interface YtdlpOptions {
 
 const YTDLP_TIMEOUT_MS = 10 * 60 * 1000;
 const PROGRESS_POLL_MS = 500;
+
 // Matches MAX_AUDIO_BYTES in media-store.ts so both backends share one size bound.
 const MAX_FILESIZE = "2G";
 
@@ -39,11 +40,13 @@ const spawnRunner: YtdlpRunner = async (argv, signal) => {
     stdin: "ignore",
     stdout: "pipe",
   });
+
   const [stdout, stderr, code] = await Promise.all([
     new Response(proc.stdout).text(),
     new Response(proc.stderr).text(),
     proc.exited,
   ]);
+
   return { code, stderr, stdout };
 };
 
@@ -97,6 +100,7 @@ export class Ytdlp extends Context.Service<
   static layer(options: YtdlpOptions = {}): Layer.Layer<Ytdlp> {
     const bin = options.ytdlpBin;
     const run = options.ytdlpRun ?? spawnRunner;
+
     return Layer.effect(
       Ytdlp,
       Effect.gen(function* buildYtdlp() {
@@ -107,6 +111,7 @@ export class Ytdlp extends Context.Service<
             isConfigured: false,
           });
         }
+
         // A broken extractor is identifiable from the version alone.
         yield* Effect.tryPromise({
           catch: () => downloadFailed("yt-dlp could not run."),
@@ -120,6 +125,7 @@ export class Ytdlp extends Context.Service<
               ),
           })
         );
+
         const attempt = Effect.fn("Ytdlp.attempt")((
           sourceUrl: string,
           destination: string,
@@ -130,6 +136,7 @@ export class Ytdlp extends Context.Service<
         ) => {
           // yt-dlp strips a trailing `.part` from `-o`, so it writes here and the file moves after.
           const output = `${destination}.ytdl`;
+
           return Effect.tryPromise({
             catch: () =>
               downloadFailed(
@@ -147,6 +154,7 @@ export class Ytdlp extends Context.Service<
             Effect.raceFirst(
               Effect.sync(() => {
                 const { size } = Bun.file(output);
+
                 if (size > 0) {
                   onProgress(size, null);
                 }
@@ -179,6 +187,7 @@ export class Ytdlp extends Context.Service<
             )
           );
         });
+
         return Ytdlp.of({
           download: Effect.fn("Ytdlp.download")(function* download(
             sourceUrl: string,
@@ -195,13 +204,16 @@ export class Ytdlp extends Context.Service<
                   rm(`${destination}.ytdl`, { force: true }),
                 ]),
             }).pipe(Effect.ignore);
+
             // Cookies are a fallback for content that refuses anonymous access.
             const cookies = options.ytdlpCookies;
+
             // YouTube's default anonymous clients can be refused with a sign-in challenge
             // while the supported web_embedded client still serves the same audio, so one
             // alternate-client attempt follows the default before credentials are tried.
             const alternateClient =
               youTubeVideoId(sourceUrl) === null ? undefined : "web_embedded";
+
             const plan: readonly DownloadAttempt[] = [
               {},
               ...(alternateClient === undefined
@@ -211,8 +223,10 @@ export class Ytdlp extends Context.Service<
                 ? [{ cookies }]
                 : []),
             ];
+
             // The plan always starts with the anonymous default attempt.
             const [primary = {}, ...fallbacks] = plan;
+
             const runAttempt = (step: DownloadAttempt) =>
               attempt(
                 sourceUrl,
@@ -222,7 +236,9 @@ export class Ytdlp extends Context.Service<
                 step.cookies,
                 step.playerClient
               );
+
             let tried = runAttempt(primary);
+
             for (const fallback of fallbacks) {
               tried = tried.pipe(
                 Effect.matchEffect({
@@ -236,6 +252,7 @@ export class Ytdlp extends Context.Service<
                 })
               );
             }
+
             yield* tried.pipe(
               Effect.onExit((exit) =>
                 Exit.isSuccess(exit) ? Effect.void : removePartial

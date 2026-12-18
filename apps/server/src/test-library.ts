@@ -24,14 +24,18 @@ const decodeLibraryResponse = Schema.decodeUnknownSync(
     ),
   })
 );
+
 const Refusal = Schema.Struct({ message: Schema.String });
 const decodeRefusal = Schema.decodeUnknownSync(Refusal);
+
 const decodeQueueResponse = Schema.decodeUnknownSync(
   Schema.Struct({ queue: ListeningQueueSchema })
 );
+
 const decodeSavedSet = Schema.decodeUnknownSync(SavedSetSchema);
 
 export type App = ReturnType<typeof createApp>;
+
 export type Response = Awaited<ReturnType<typeof request>>;
 
 export type Queue = typeof ListeningQueueSchema.Type;
@@ -51,20 +55,25 @@ export const seedSets = async (
   seeds: readonly SetSeed[]
 ) => {
   const app = createApp({ databasePath });
+
   try {
     const health = await request(app, { method: "GET", url: "/health" });
     expect(health.statusCode).toBe(200);
   } finally {
     await app.dispose();
   }
+
   const database = new Database(databasePath);
+
   try {
     database.run("PRAGMA foreign_keys = ON");
+
     const insertSet = database.query(
       `INSERT INTO sets
         (id, url, title, source, tags, created_at, title_edited_by_user, download_state, duration_seconds)
         VALUES (?, ?, ?, 'youtube', '[]', ?, 1, ?, ?)`
     );
+
     for (const [index, seed] of seeds.entries()) {
       insertSet.run(
         seed.id,
@@ -95,9 +104,11 @@ export const withSeededApp = async (
 ) => {
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-queue-"));
   const databasePath = path.join(directory, "library.sqlite");
+
   try {
     await seedSets(databasePath, seeds);
     const app = createApp({ databasePath });
+
     try {
       await run(app);
     } finally {
@@ -123,11 +134,13 @@ export const setIn = (response: Response): SavedSet =>
 export const queueOf = async (app: App): Promise<Queue> => {
   const response = await request(app, { method: "GET", url: "/queue" });
   expect(response.statusCode).toBe(200);
+
   return queueIn(response);
 };
 
 export const order = async (app: App) => {
   const queue = await queueOf(app);
+
   return queue.entries.map((entry): string => entry.id);
 };
 
@@ -137,6 +150,7 @@ export const play = async (app: App, setId: string) => {
     payload: { setId },
     url: "/queue/active",
   });
+
   return { queue: queueIn(response), response };
 };
 
@@ -150,6 +164,7 @@ export const queueEntry = async (
     payload: { placement, setId },
     url: "/queue/entries",
   });
+
   return { queue: queueIn(response), response };
 };
 
@@ -165,6 +180,7 @@ export const complete = async (app: App, setId: string) => {
     payload: { setId },
     url: "/queue/completion",
   });
+
   return { queue: queueIn(response), response };
 };
 
@@ -174,6 +190,7 @@ export const putPosition = async (app: App, setId: string, seconds: number) => {
     payload: { seconds },
     url: `/sets/${setId}/position`,
   });
+
   return { response, set: setIn(response) };
 };
 
@@ -181,6 +198,7 @@ export const setsInLibrary = async (app: App): Promise<SavedSet[]> => {
   const response = await request(app, { method: "GET", url: "/sets" });
   expect(response.statusCode).toBe(200);
   const { sets } = decodeLibraryResponse(response.json());
+
   return sets ?? [];
 };
 
@@ -188,10 +206,12 @@ export const savedSet = async (app: App, id: string): Promise<SavedSet> => {
   const sets = await setsInLibrary(app);
   const found = sets.find((set) => set.id === id);
   expect(found).toBeDefined();
+
   // The expectation above fails the test when the Set is missing; this guard
   // narrows the type without an assertion.
   if (found === undefined) {
     throw new Error(`Set ${id} is in no library`);
   }
+
   return found;
 };

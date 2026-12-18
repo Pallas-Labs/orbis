@@ -14,6 +14,7 @@ export type DownloadState = Data.TaggedEnum<{
   Ready: { readonly bytes: number; readonly format: string };
   Failed: Record<never, never>;
 }>;
+
 const State = Data.taggedEnum<DownloadState>();
 
 type StoredState = (typeof sets.$inferSelect)["downloadState"];
@@ -168,9 +169,12 @@ export const moveDownload = Effect.fn("DownloadState.move")(function* applyMove(
     .set({ ...also, ...stateColumns(move.to) })
     .where(and(where, inArray(sets.downloadState, move.from)))
     .returning();
+
   const observe = yield* DownloadMoveObserver;
+
   for (const row of rows) {
     observe({ move: move.name, setId: row.id, state: row.downloadState });
   }
+
   return rows;
 });

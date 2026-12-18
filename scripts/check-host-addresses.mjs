@@ -50,6 +50,7 @@ export const check = (files, allow) => {
   const findings = files.flatMap(({ file, text }) =>
     scanText(text).map((finding) => ({ file, ...finding }))
   );
+
   return {
     findings: findings.filter(
       (finding) => !allow.some((entry) => isAllowed(finding, entry))
@@ -65,11 +66,13 @@ export const check = (files, allow) => {
 const readText = (file) => {
   try {
     const bytes = readFileSync(file);
+
     return bytes.subarray(0, 8192).includes(0) ? null : bytes.toString("utf-8");
   } catch (error) {
     if (error.code === "ENOENT") {
       return null;
     }
+
     throw error;
   }
 };
@@ -85,6 +88,7 @@ export const trackedFiles = (root) =>
     .split("\0")
     .flatMap((entry) => {
       const [stage, file] = entry.split("\t");
+
       if (
         file === undefined ||
         file === allowPath ||
@@ -92,45 +96,55 @@ export const trackedFiles = (root) =>
       ) {
         return [];
       }
+
       const text = readText(path.join(root, file));
+
       return text === null ? [] : [{ file, text }];
     });
 
 export const readAllow = (root) => {
   const file = path.join(root, allowPath);
   const allow = existsSync(file) ? JSON.parse(readFileSync(file, "utf-8")) : [];
+
   if (!Array.isArray(allow)) {
     throw new TypeError(
       `${allowPath}: must hold a list of { path, match, reason } entries.`
     );
   }
+
   const missing = allow.filter(
     (entry) => !(entry.path && entry.match && entry.reason?.trim())
   );
+
   if (missing.length > 0) {
     throw new Error(
       `${allowPath}: each entry needs path, match and reason: ${JSON.stringify(missing)}`
     );
   }
+
   return allow;
 };
 
 /// Prints what fails and returns the exit code.
 export const run = (root = repoRoot, say = console.error) => {
   const { findings, stale } = check(trackedFiles(root), readAllow(root));
+
   for (const { file, line, rule, match } of findings) {
     say(`${file}:${line} ${rule}: ${match}`);
   }
+
   for (const entry of stale) {
     say(
       `${allowPath}: ${entry.path} allows ${entry.match}, which is gone; remove the entry.`
     );
   }
+
   if (findings.length > 0) {
     say(
       `${findings.length} host detail(s) in tracked files. Use example.test, a documentation address, a placeholder such as <funnel-host>, or ~; or add an entry with its reason to ${allowPath}.`
     );
   }
+
   return findings.length > 0 || stale.length > 0 ? 1 : 0;
 };
 

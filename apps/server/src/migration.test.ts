@@ -24,6 +24,7 @@ const LEGACY_SCHEMA = `PRAGMA journal_mode = WAL;
 
 const writeLegacyDatabase = (databasePath: string) => {
   const database = new Database(databasePath, { create: true });
+
   try {
     database.run(LEGACY_SCHEMA);
     database
@@ -85,11 +86,14 @@ const writeVersionOneDatabase = (
   options: FixtureOptions = {}
 ) => {
   const database = new Database(databasePath, { create: true });
+
   try {
     database.run(VERSION_ONE_SCHEMA);
+
     const insertSet = database.query(
       "INSERT INTO sets (id, url, title, source, tags, created_at, creator, title_edited_by_user, listen_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
     );
+
     insertSet.run(
       "kept-set",
       "https://www.youtube.com/watch?v=uvwxyzabcde",
@@ -112,17 +116,22 @@ const writeVersionOneDatabase = (
       0,
       0
     );
+
     const insertPlaylist = database.query(
       "INSERT INTO playlists (id, name, created_at) VALUES (?, ?, ?)"
     );
+
     insertPlaylist.run("first-playlist", "First", "2026-02-03T00:00:00.000Z");
     insertPlaylist.run("second-playlist", "Second", "2026-02-04T00:00:00.000Z");
+
     const insertMembership = database.query(
       "INSERT INTO playlist_sets (playlist_id, set_id, position) VALUES (?, ?, ?)"
     );
+
     insertMembership.run("first-playlist", "provider-set", 0);
     insertMembership.run("first-playlist", "kept-set", 1);
     insertMembership.run("second-playlist", "kept-set", 0);
+
     if (options.withReverseIndex === true) {
       database.run(
         `CREATE INDEX ${REVERSE_INDEX} ON playlist_sets(set_id, playlist_id)`
@@ -136,11 +145,14 @@ const writeVersionOneDatabase = (
 // A version-0 database: the base tables, no extended columns, and no version marker.
 const writeVersionZeroDatabase = (databasePath: string) => {
   const database = new Database(databasePath, { create: true });
+
   try {
     database.run(LEGACY_SCHEMA);
+
     const insertSet = database.query(
       "INSERT INTO sets (id, url, title, source, tags, created_at) VALUES (?, ?, ?, ?, ?, ?)"
     );
+
     insertSet.run(
       "unmarked-set",
       "https://www.youtube.com/watch?v=qrstuvwxyza",
@@ -160,9 +172,11 @@ const writeVersionZeroDatabase = (databasePath: string) => {
     database
       .query("INSERT INTO playlists (id, name, created_at) VALUES (?, ?, ?)")
       .run("unmarked-playlist", "Unmarked", "2026-03-03T00:00:00.000Z");
+
     const insertMembership = database.query(
       "INSERT INTO playlist_sets (playlist_id, set_id, position) VALUES (?, ?, ?)"
     );
+
     insertMembership.run("unmarked-playlist", "unmarked-other", 0);
     insertMembership.run("unmarked-playlist", "unmarked-set", 1);
   } finally {
@@ -183,19 +197,23 @@ const decodeUserVersion = Schema.decodeUnknownSync(
 
 const readSchemaState = (databasePath: string): SchemaState => {
   const database = new Database(databasePath, { readonly: true });
+
   try {
     // SQLite answers PRAGMA user_version with exactly one row carrying an integer.
     const { user_version: version } = decodeUserVersion(
       database.query("PRAGMA user_version").get()
     );
+
     const indexes = database
       .query<{ name: string }, []>("PRAGMA index_list('playlist_sets')")
       .all();
+
     // Reading a missing index yields no rows rather than an error.
     const reverseIndexColumns = database
       .query<{ name: string }, []>(`PRAGMA index_info('${REVERSE_INDEX}')`)
       .all()
       .map((column) => column.name);
+
     return {
       indexCount: indexes.length,
       indexNames: indexes.map((index) => index.name),
@@ -223,9 +241,11 @@ const MEMBERSHIP_LOOKUP_PLAN = `EXPLAIN QUERY PLAN
 test("adds the membership index to a version-1 database without touching its data", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-migration-"));
   const databasePath = path.join(directory, "library.sqlite");
+
   try {
     writeVersionOneDatabase(databasePath);
     const app = createApp({ databasePath });
+
     try {
       const library = await request(app, { method: "GET", url: "/sets" });
       expect(library.statusCode).toBe(200);
@@ -288,6 +308,7 @@ test("adds the membership index to a version-1 database without touching its dat
         method: "GET",
         url: "/sets?playlistId=first-playlist",
       });
+
       expect(ordered.statusCode).toBe(200);
       expect(ordered.json()).toMatchObject({
         sets: [{ id: "provider-set" }, { id: "kept-set" }],
@@ -297,6 +318,7 @@ test("adds the membership index to a version-1 database without touching its dat
         method: "GET",
         url: "/playlists",
       });
+
       expect(playlists.statusCode).toBe(200);
       expect(playlists.json()).toMatchObject({
         playlists: [
@@ -307,6 +329,7 @@ test("adds the membership index to a version-1 database without touching its dat
     } finally {
       await app.dispose();
     }
+
     expectMigratedWithReverseIndex(readSchemaState(databasePath));
   } finally {
     await rm(directory, { force: true, recursive: true });
@@ -316,10 +339,12 @@ test("adds the membership index to a version-1 database without touching its dat
 test("adds the membership index to a database saved before any version marker", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-migration-"));
   const databasePath = path.join(directory, "library.sqlite");
+
   try {
     writeVersionZeroDatabase(databasePath);
     expect(readSchemaState(databasePath).version).toBe(0);
     const app = createApp({ databasePath });
+
     try {
       const library = await request(app, { method: "GET", url: "/sets" });
       expect(library.statusCode).toBe(200);
@@ -343,16 +368,19 @@ test("adds the membership index to a database saved before any version marker", 
           },
         ],
       });
+
       const ordered = await request(app, {
         method: "GET",
         url: "/sets?playlistId=unmarked-playlist",
       });
+
       expect(ordered.json()).toMatchObject({
         sets: [{ id: "unmarked-other" }, { id: "unmarked-set" }],
       });
     } finally {
       await app.dispose();
     }
+
     expectMigratedWithReverseIndex(readSchemaState(databasePath));
   } finally {
     await rm(directory, { force: true, recursive: true });
@@ -362,19 +390,23 @@ test("adds the membership index to a database saved before any version marker", 
 test("keeps one membership index across reopens", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-migration-"));
   const databasePath = path.join(directory, "library.sqlite");
+
   try {
     writeVersionOneDatabase(databasePath);
     let app = createApp({ databasePath });
+
     try {
       const library = await request(app, { method: "GET", url: "/sets" });
       expect(library.statusCode).toBe(200);
     } finally {
       await app.dispose();
     }
+
     const first = readSchemaState(databasePath);
     expectMigratedWithReverseIndex(first);
 
     app = createApp({ databasePath });
+
     try {
       const library = await request(app, { method: "GET", url: "/sets" });
       expect(library.json()).toMatchObject({
@@ -383,6 +415,7 @@ test("keeps one membership index across reopens", async () => {
     } finally {
       await app.dispose();
     }
+
     const second = readSchemaState(databasePath);
     expectMigratedWithReverseIndex(second);
     expect(second.indexCount).toBe(first.indexCount);
@@ -397,9 +430,11 @@ test("keeps one membership index across reopens", async () => {
 test("accepts a version-1 database that already carries the membership index", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-migration-"));
   const databasePath = path.join(directory, "library.sqlite");
+
   try {
     writeVersionOneDatabase(databasePath, { withReverseIndex: true });
     const app = createApp({ databasePath });
+
     try {
       const library = await request(app, { method: "GET", url: "/sets" });
       expect(library.statusCode).toBe(200);
@@ -409,6 +444,7 @@ test("accepts a version-1 database that already carries the membership index", a
     } finally {
       await app.dispose();
     }
+
     const state = readSchemaState(databasePath);
     expectMigratedWithReverseIndex(state);
     expect(
@@ -422,8 +458,10 @@ test("accepts a version-1 database that already carries the membership index", a
 test("keeps title ownership after the membership index migration", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-migration-"));
   const databasePath = path.join(directory, "library.sqlite");
+
   try {
     writeVersionOneDatabase(databasePath);
+
     const metadata = Metadata.layerOf({
       enrich: () =>
         Effect.succeed({
@@ -435,7 +473,9 @@ test("keeps title ownership after the membership index migration", async () => {
           title: "The provider's title",
         }),
     });
+
     const first = createApp({ databasePath });
+
     try {
       const library = await request(first, { method: "GET", url: "/sets" });
       expect(library.statusCode).toBe(200);
@@ -444,11 +484,13 @@ test("keeps title ownership after the membership index migration", async () => {
     }
 
     const app = createApp({ databasePath, metadata });
+
     try {
       const kept = await request(app, {
         method: "POST",
         url: "/sets/kept-set/metadata",
       });
+
       expect(kept.statusCode).toBe(200);
       expect(kept.json()).toMatchObject({
         title: "A kept title",
@@ -459,6 +501,7 @@ test("keeps title ownership after the membership index migration", async () => {
         method: "POST",
         url: "/sets/provider-set/metadata",
       });
+
       expect(placeholder.statusCode).toBe(200);
       expect(placeholder.json()).toMatchObject({
         title: "The provider's title",
@@ -475,20 +518,25 @@ test("keeps title ownership after the membership index migration", async () => {
 test("looks up playlist ids through the membership index", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-migration-"));
   const databasePath = path.join(directory, "library.sqlite");
+
   try {
     const app = createApp({ databasePath });
+
     try {
       const library = await request(app, { method: "GET", url: "/sets" });
       expect(library.statusCode).toBe(200);
     } finally {
       await app.dispose();
     }
+
     const database = new Database(databasePath, { readonly: true });
+
     try {
       const details = database
         .query<{ detail: string }, []>(MEMBERSHIP_LOOKUP_PLAN)
         .all()
         .map((row) => row.detail);
+
       expect(
         details.some(
           (detail) =>
@@ -512,6 +560,7 @@ test("applies the extended columns once and keeps them on a later open", async (
   const databasePath = path.join(directory, "library.sqlite");
   writeLegacyDatabase(databasePath);
   let app = createApp({ databasePath });
+
   try {
     const saved = await request(app, {
       method: "POST",
@@ -522,6 +571,7 @@ test("applies the extended columns once and keeps them on a later open", async (
       },
       url: "/sets",
     });
+
     expect(saved.statusCode).toBe(201);
     await app.dispose();
     app = createApp({ databasePath });
@@ -544,6 +594,7 @@ test("does not replace the title of a set saved before the column existed", asyn
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-migration-"));
   const databasePath = path.join(directory, "library.sqlite");
   writeLegacyDatabase(databasePath);
+
   const app = createApp({
     databasePath,
     metadata: Metadata.layerOf({
@@ -558,11 +609,13 @@ test("does not replace the title of a set saved before the column existed", asyn
         }),
     }),
   });
+
   try {
     const retried = await request(app, {
       method: "POST",
       url: "/sets/legacy-set/metadata",
     });
+
     expect(retried.statusCode).toBe(200);
     expect(retried.json()).toMatchObject({
       creator: "Some Channel",

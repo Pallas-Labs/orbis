@@ -31,6 +31,7 @@ const steps = [];
 const step = (name, detail = {}) => steps.push({ name, ...detail });
 
 const dataDirectory = await mkdtemp(path.join(tmpdir(), "orbis-pair-"));
+
 await writeFile(
   path.join(dataDirectory, "devices.json"),
   JSON.stringify({
@@ -39,24 +40,29 @@ await writeFile(
     version: 2,
   })
 );
+
 const api = startApi({
   dataDirectory,
   origin: webUrl,
   port: ports.device,
 });
+
 const web = startPreview({ apiUrl, port: ports.web });
 
 // Direct calls with no Origin, the way the TV makes them.
 const post = async (pathname, body, key) => {
   const headers = new Headers({ "content-type": "application/json" });
+
   if (key !== undefined) {
     headers.set("authorization", `Bearer ${key}`);
   }
+
   const response = await fetch(`${apiUrl}${pathname}`, {
     body: JSON.stringify(body),
     headers,
     method: "POST",
   });
+
   return { body: await response.json(), status: response.status };
 };
 
@@ -64,6 +70,7 @@ const startRequest = async (label) => {
   const started = await post("/sign-in/requests", { label, platform: "tvOS" });
   assert.equal(started.status, 201, JSON.stringify(started.body));
   assert.match(started.body.code, /^\d{6}$/u);
+
   return started.body;
 };
 
@@ -83,6 +90,7 @@ try {
     `${webUrl}/.well-known/apple-app-site-association`,
     { redirect: "manual" }
   );
+
   const associationBody = await association.text();
   assert.equal(association.status, 200);
   assert.ok(
@@ -105,6 +113,7 @@ try {
   step("a TV starts an Approval Request", { code: living.code });
 
   const browser = await chromium.launch({ headless: true });
+
   try {
     const context = await browser.newContext();
     const page = await context.newPage();
@@ -143,15 +152,19 @@ try {
       .getByRole("heading", { name: "Apple TV is signed in." })
       .waitFor();
     await page.screenshot({ path: path.join(artifacts, "pair-approved.png") });
+
     const collected = await post("/sign-in/requests/wait", {
       secret: living.secret,
     });
+
     assert.equal(collected.status, 200);
     assert.equal(collected.body.status, "approved");
     assert.ok(collected.body.key);
+
     const me = await fetch(`${apiUrl}/me`, {
       headers: { authorization: `Bearer ${collected.body.key}` },
     });
+
     assert.equal(me.status, 200);
     const person = await me.json();
     assert.equal(person.username, "host");
@@ -170,11 +183,13 @@ try {
     await page.getByRole("button", { name: "Cancel" }).click();
     await page.getByRole("heading", { name: "Library" }).waitFor();
     assert.equal(new URL(page.url()).pathname, "/");
+
     const stillWaiting = await post(
       "/me/sign-in-requests/find",
       { code: kitchen.code },
       hostKey
     );
+
     assert.equal(stillWaiting.status, 200);
     assert.equal(stillWaiting.body.label, "Orbis on Kitchen");
     step("Cancel goes home and leaves the request waiting", {
@@ -190,7 +205,9 @@ try {
       if (route.request().method() !== "POST") {
         return route.continue();
       }
+
       finds += 1;
+
       return finds === 1 ? route.abort("failed") : route.continue();
     });
     await openLink(page, hallway.code);
@@ -207,9 +224,11 @@ try {
     await page
       .getByRole("heading", { name: "Apple TV is signed in." })
       .waitFor();
+
     const retried = await post("/sign-in/requests/wait", {
       secret: hallway.secret,
     });
+
     assert.equal(retried.status, 200);
     assert.equal(retried.body.status, "approved");
     assert.ok(retried.body.key);
@@ -223,9 +242,11 @@ try {
     });
 
     let unknown = kitchen.code;
+
     while (unknown === kitchen.code) {
       unknown = String(randomInt(1_000_000)).padStart(6, "0");
     }
+
     await openLink(page, unknown);
     await page.getByRole("alert").getByText(expired).waitFor();
     assert.equal(page.url(), `${webUrl}/pair`);
@@ -259,6 +280,7 @@ try {
   } finally {
     await browser.close();
   }
+
   await writeFile(
     path.join(artifacts, "result.json"),
     `${JSON.stringify({ apiUrl, steps, webUrl }, null, 2)}\n`

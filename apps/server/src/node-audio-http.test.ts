@@ -17,6 +17,7 @@ const FAR_FUTURE_MS = Date.UTC(2100, 0, 1);
 /** A grant signed with the right secret but issued at another time. */
 const grantIssuedAt = (secret: Buffer, setId: string, at: number) => {
   setSystemTime(new Date(at));
+
   try {
     return issueStreamGrant(secret, setId, "host");
   } finally {
@@ -39,16 +40,19 @@ const decodeDelivery = Schema.decodeUnknownSync(
     sent: Schema.Int,
   })
 );
+
 /** The body-finish fields of a logged request, parsed rather than assumed. */
 const deliveryOf = (event: WideEvent | undefined) =>
   decodeDelivery(event?.audio);
 
 test("the audio node records one wide event per request, with the grant verdict and never the grant", async () => {
   const audioDir = await mkdtemp(path.join(tmpdir(), "orbis-node-events-"));
+
   const fixture = path.resolve(
     import.meta.dir,
     "../../../scripts/fixtures/ready-set.m4a"
   );
+
   await copyFile(fixture, path.join(audioDir, "fixture.m4a"));
   const { size } = Bun.file(fixture);
   const streamSecret = grantSecret(path.join(audioDir, "stream-grant.key"));
@@ -56,6 +60,7 @@ test("the audio node records one wide event per request, with the grant verdict 
   const expired = grantIssuedAt(streamSecret, "fixture", LONG_AGO_MS);
   const ahead = grantIssuedAt(streamSecret, "fixture", FAR_FUTURE_MS);
   const events: WideEvent[] = [];
+
   const audio = makeNodeAudioHandler({
     audioDir,
     logging: {
@@ -66,14 +71,18 @@ test("the audio node records one wide event per request, with the grant verdict 
     },
     streamSecret,
   });
+
   const refusalBytes = JSON.stringify({
     message: "Invalid stream grant.",
   }).length;
+
   const send = async (target: string, init?: RequestInit) => {
     const response = await audio(new Request(`http://node${target}`, init));
     await response.arrayBuffer();
+
     return response.status;
   };
+
   try {
     const statuses = [
       await send(`/api/sets/fixture/audio?grant=${grant}`),
@@ -92,6 +101,7 @@ test("the audio node records one wide event per request, with the grant verdict 
       await send(`/sets/fixture/audio?grant=${expired}`),
       await send(`/sets/fixture/audio?grant=${ahead}`),
     ];
+
     expect(statuses).toEqual([200, 206, 416, 404, 401, 401, 401, 401, 401]);
     expect(events.map((event) => event.ingress)).toEqual(
       statuses.map(() => "funnel-audio")
@@ -145,6 +155,7 @@ test("the audio node records one wide event per request, with the grant verdict 
     ]);
     expect(events.every((event) => event.duration !== undefined)).toBe(true);
     const logged = JSON.stringify(events);
+
     for (const secret of [grant, expired, ahead, "altered"]) {
       expect(logged).not.toContain(secret);
     }
@@ -155,13 +166,16 @@ test("the audio node records one wide event per request, with the grant verdict 
 
 test("the audio node checks grants before keys and serves full, ranged, and HEAD audio", async () => {
   const audioDir = await mkdtemp(path.join(tmpdir(), "orbis-node-audio-"));
+
   const fixture = path.resolve(
     import.meta.dir,
     "../../../scripts/fixtures/ready-set.m4a"
   );
+
   await copyFile(fixture, path.join(audioDir, "fixture.m4a"));
   const streamSecret = grantSecret(path.join(audioDir, "stream-grant.key"));
   const grant = issueStreamGrant(streamSecret, "fixture", "host");
+
   const server = await listen(
     makeNodeAudioHandler({ audioDir, streamSecret }),
     {
@@ -169,7 +183,9 @@ test("the audio node checks grants before keys and serves full, ranged, and HEAD
       port: 0,
     }
   );
+
   const url = new URL(`/sets/fixture/audio?grant=${grant}`, server.url);
+
   try {
     const full = await fetch(url);
     expect(full.status).toBe(200);
@@ -195,17 +211,22 @@ test("the audio node checks grants before keys and serves full, ranged, and HEAD
     expect(head.status).toBe(200);
     expect(Number(head.headers.get("content-length"))).toBe(bytes.length);
     expect(await head.text()).toBe("");
+
     const beyond = await fetch(url, {
       headers: { range: `bytes=${bytes.length}-` },
     });
+
     expect(beyond.status).toBe(416);
     expect(beyond.headers.get("content-range")).toBe(`bytes */${bytes.length}`);
     await beyond.text();
+
     const withKey = await fetch(url, {
       headers: { authorization: "Bearer invalid" },
     });
+
     expect(withKey.status).toBe(200);
     await withKey.arrayBuffer();
+
     const rejected = await Promise.all([
       fetch(new URL("/sets/fixture/audio", server.url), {
         headers: { authorization: "Bearer valid-looking" },
@@ -222,6 +243,7 @@ test("the audio node checks grants before keys and serves full, ranged, and HEAD
         headers: { authorization: "Bearer valid-looking" },
       }),
     ]);
+
     expect(rejected.map((response) => response.status)).toEqual([
       401, 401, 401, 401, 401,
     ]);
@@ -245,6 +267,7 @@ test("the audio node logs when each body left it, and how much, including a clie
   const streamSecret = grantSecret(path.join(audioDir, "stream-grant.key"));
   const grant = issueStreamGrant(streamSecret, "long", "host");
   const events: WideEvent[] = [];
+
   const server = await listen(
     makeNodeAudioHandler({
       audioDir,
@@ -258,8 +281,10 @@ test("the audio node logs when each body left it, and how much, including a clie
     }),
     { hostname: "127.0.0.1", port: 0 }
   );
+
   const url = new URL(`/sets/long/audio?grant=${grant}`, server.url);
   const flow = transcript();
+
   const logged = async (count: number) => {
     await waitUntil(() => events.length >= count, {
       message: "The node did not log the request",
@@ -267,17 +292,21 @@ test("the audio node logs when each body left it, and how much, including a clie
     const event = events[count - 1];
     const { aborted, bytes, lastByteMs, sent } = deliveryOf(event);
     let share = "fewer than the range";
+
     if (sent === bytes) {
       share = "the whole range";
     } else if (sent > bytes) {
       share = "more than the range";
     }
+
     return `log ${String(event?.status)} ${String(event?.outcome)}, aborted ${String(aborted)}, sent ${share}, lastByteMs ${lastByteMs >= 0 ? "set" : "missing"}`;
   };
+
   try {
     const whole = await fetch(url, {
       headers: { range: `bytes=${String(skipped)}-${String(size - 1)}` },
     });
+
     const body = await whole.arrayBuffer();
     const received = body.byteLength;
     flow.step(

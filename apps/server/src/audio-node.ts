@@ -48,6 +48,7 @@ const FAILING_RECONNECT_ATTEMPT = 5;
 
 export const startAudioNode = async (options: AudioNodeOptions) => {
   const mediaLayer = MediaStore.layer(options);
+
   const runtime = ManagedRuntime.make(
     DownloadBackends.layer.pipe(
       Layer.provide(Cobalt.layer(options)),
@@ -58,21 +59,25 @@ export const startAudioNode = async (options: AudioNodeOptions) => {
       Layer.provideMerge(tracingLayer(options.logging?.otlp))
     )
   );
+
   // Socket callbacks run outside a fiber, so they read the runtime's clock directly.
   const clock = await runtime.runPromise(Clock.Clock);
   const media = await runtime.runPromise(MediaStore);
   const backends = await runtime.runPromise(DownloadBackends);
   await runtime.runPromise(media.ensureDirectory);
+
   const metadata =
     options.ytdlpBin !== undefined && options.ytdlpBin !== ""
       ? ytDlpMetadata({ binPath: options.ytdlpBin })
       : undefined;
+
   let closed = false;
   let socket: WebSocket | undefined;
   /** Whether the current socket has sent its inventory; the Group closes a link that sends work first. */
   let inventorySent = false;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let attempt = 0;
+
   let active:
     | {
         command: Extract<NodeCommand, { kind: "start" }>;
@@ -80,15 +85,19 @@ export const startAudioNode = async (options: AudioNodeOptions) => {
         done: Promise<void>;
       }
     | undefined;
+
   let controls = Promise.resolve();
   const completed = new Map<string, NodeMessage>();
   const pending = new Map<string, Promise<void>>();
+
   const send = (message: NodeMessage) => {
     if (socket?.readyState === WebSocket.OPEN) {
       socket.send(JSON.stringify(message));
     }
   };
+
   const audioDir = options.audioDir ?? path.join(".", "audio");
+
   // A report made while the link is down, or before its inventory, is dropped. The file stays, and
   // the stored analyses sent after the inventory include it.
   const analysis =
@@ -108,16 +117,21 @@ export const startAudioNode = async (options: AudioNodeOptions) => {
           },
         })
       : undefined;
+
   const finish = (command: NodeCommand, message: NodeMessage) => {
     completed.set(`${command.kind}:${command.requestId}`, message);
     const oldest = completed.keys().next().value;
+
     if (completed.size > 256 && oldest !== undefined) {
       completed.delete(oldest);
     }
+
     send(message);
   };
+
   const stopDownload = async (setId?: string, requestId?: string) => {
     const current = active;
+
     if (
       current &&
       (setId === undefined || current.command.setId === setId) &&
@@ -127,46 +141,58 @@ export const startAudioNode = async (options: AudioNodeOptions) => {
       await current.done;
     }
   };
+
   const download = async (
     command: Extract<NodeCommand, { kind: "start" }>,
     signal: AbortSignal
   ) => {
     const { setId, requestId } = command;
     const tmp = media.partialPath(setId);
+
     // The Group's request id rides along, so one search follows a download across both.
     const job = startJobLog(
       { job: "audio-download", requestId, set: setId, source: command.source },
       options.logging
     );
+
     const attempts: LoggedRecord[] = [];
     let outcome: "success" | "failure" | "cancelled" = "cancelled";
     let failure: Error | undefined;
+
     try {
       const inventory = await runtime.runPromise(media.inventory(setId));
       const existing = inventory.find((file) => file.setId === setId);
+
       if (existing) {
         const message = decodeNodeMessage({
           ...existing,
           kind: "finished",
           requestId,
         });
+
         job.annotate({ existing: true });
         outcome = "success";
         finish(command, message);
+
         return;
       }
+
       let lastError = new Error("No download backend is configured.");
       let fetched = false;
+
       // The backends run in fallback order against one partial file, so each
       // attempt finishes before the next starts.
       const attemptBackend = async (
         rest: readonly BackendName[]
       ): Promise<void> => {
         const [backend, ...remaining] = rest;
+
         if (backend === undefined || signal.aborted) {
           return;
         }
+
         await rm(tmp, { force: true });
+
         try {
           await runtime.runPromise(
             job.within(
@@ -192,34 +218,45 @@ export const startAudioNode = async (options: AudioNodeOptions) => {
           attempts.push({ backend, ok: true });
           job.annotate({ backend });
           fetched = true;
+
           return;
         } catch (error) {
           lastError = error instanceof Error ? error : new Error(String(error));
+
           if (signal.aborted) {
             return;
           }
+
           attempts.push({
             backend,
             ok: false,
             reason: describeCause(lastError).message,
           });
         }
+
         await attemptBackend(remaining);
       };
+
       await attemptBackend(backends.forSource(command.source));
+
       if (!fetched) {
         throw lastError;
       }
+
       if (signal.aborted) {
         return;
       }
+
       const stored = await runtime.runPromise(
         job.within(media.storeDownloaded(setId, tmp))
       );
+
       if (signal.aborted) {
         await runtime.runPromise(media.removeFiles(setId));
+
         return;
       }
+
       outcome = "success";
       finish(
         command,
@@ -248,26 +285,35 @@ export const startAudioNode = async (options: AudioNodeOptions) => {
       job.finish(outcome, failure);
     }
   };
+
   const handle = async (command: NodeCommand) => {
     const key = `${command.kind}:${command.requestId}`;
     const previous = completed.get(key);
+
     if (previous) {
       send(previous);
+
       return;
     }
+
     const { setId, requestId } = command;
+
     switch (command.kind) {
       case "start": {
         if (active?.command.requestId === requestId) {
           return;
         }
+
         await stopDownload();
         // A new Download replaces the Set's audio, so an analysis of the old file must not report.
         await analysis?.cancel(setId);
+
         if (closed || socket?.readyState !== WebSocket.OPEN) {
           return;
         }
+
         const abort = new AbortController();
+
         const done = (async () => {
           try {
             await download(command, abort.signal);
@@ -279,28 +325,36 @@ export const startAudioNode = async (options: AudioNodeOptions) => {
             }
           }
         })();
+
         active = { abort, command, done };
+
         return;
       }
+
       case "cancel": {
         await stopDownload(setId, requestId);
         await analysis?.cancel(setId);
         await runtime.runPromise(media.removeFiles(setId));
         finish(command, { kind: "released", requestId, setId });
+
         return;
       }
+
       case "release": {
         await stopDownload(setId);
         await analysis?.cancel(setId);
         await runtime.runPromise(media.removeFiles(setId));
         finish(command, { kind: "released", requestId, setId });
+
         return;
       }
+
       case "read-details": {
         try {
           if (!metadata) {
             throw new Error("yt-dlp is not configured.");
           }
+
           const details = await Effect.runPromise(metadata.read(command.url));
           finish(command, { details, kind: "details", requestId, setId });
         } catch (error) {
@@ -311,26 +365,32 @@ export const startAudioNode = async (options: AudioNodeOptions) => {
             setId,
           });
         }
+
         return;
       }
+
       default: {
         const exhaustive: never = command;
+
         return exhaustive;
       }
     }
   };
+
   const connect = () => {
     if (closed) {
       return;
     }
+
     // SAFETY: Bun implements this headers overload; lib.dom only declares the browser overload.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see the SAFETY comment above.
-    const BunSocket = WebSocket as typeof WebSocket & {
-      new (url: string, options: Bun.WebSocketOptions): WebSocket;
-    };
+    const BunSocket = WebSocket as typeof WebSocket &
+      (new (url: string, options: Bun.WebSocketOptions) => WebSocket);
+
     const current = new BunSocket(options.groupUrl, {
       headers: { authorization: `Bearer ${options.nodeKey}` },
     });
+
     socket = current;
     inventorySent = false;
     // The Group can lose this socket without a close ever reaching the node, so
@@ -342,6 +402,7 @@ export const startAudioNode = async (options: AudioNodeOptions) => {
     // A long silence before a close points at an idle timeout; a short one, at a drop mid-traffic.
     let lastMessageAt = 0;
     let heartbeat: ReturnType<typeof setInterval> | undefined;
+
     const onOpen = async () => {
       opened = true;
       openedAt = clock.currentTimeMillisUnsafe();
@@ -350,16 +411,21 @@ export const startAudioNode = async (options: AudioNodeOptions) => {
         if (awaitingPong) {
           heartbeatTimedOut = true;
           current.close(4000, "Heartbeat timed out");
+
           return;
         }
+
         awaitingPong = true;
         current.send("ping");
       }, options.heartbeatMs ?? 30_000);
+
       try {
         const files = await runtime.runPromise(media.inventory());
+
         if (socket !== current || closed) {
           return;
         }
+
         send(
           decodeNodeMessage({
             files,
@@ -373,14 +439,18 @@ export const startAudioNode = async (options: AudioNodeOptions) => {
           options.logging
         );
         attempt = 0;
+
         // Every stored analysis goes again on each connect: the Group stores the newest, and a
         // report the last link lost arrives this way.
         const reportStored = async (rest: typeof files): Promise<void> => {
           const [file, ...remaining] = rest;
+
           if (file === undefined || socket !== current || closed) {
             return;
           }
+
           const stored = await readStoredAnalysis(audioDir, file.setId);
+
           if (stored !== undefined) {
             send({
               analysis: stored,
@@ -388,34 +458,44 @@ export const startAudioNode = async (options: AudioNodeOptions) => {
               setId: SetIdSchema.make(file.setId),
             });
           }
+
           await reportStored(remaining);
         };
+
         await reportStored(files);
       } catch {
         current.close();
       }
     };
+
     current.addEventListener("open", () => {
       void onOpen();
     });
     current.addEventListener("message", (event) => {
       lastMessageAt = clock.currentTimeMillisUnsafe();
+
       if (event.data === "pong") {
         awaitingPong = false;
+
         return;
       }
+
       try {
         const command = decodeNodeCommand(JSON.parse(String(event.data)));
         const key = `${command.kind}:${command.requestId}`;
+
         if (pending.has(key)) {
           return;
         }
+
         const preceding = controls;
+
         const work = (async () => {
           try {
             if (command.kind !== "read-details") {
               await preceding;
             }
+
             await handle(command);
           } catch {
             current.close();
@@ -423,9 +503,11 @@ export const startAudioNode = async (options: AudioNodeOptions) => {
             pending.delete(key);
           }
         })();
+
         if (command.kind !== "read-details") {
           controls = work;
         }
+
         pending.set(key, work);
       } catch {
         current.close(1008, "Invalid node command");
@@ -434,8 +516,10 @@ export const startAudioNode = async (options: AudioNodeOptions) => {
     current.addEventListener("error", () => {
       current.close();
     });
+
     const onClose = async (event: CloseEvent) => {
       clearInterval(heartbeat);
+
       // A connect that never opened is reported by the reconnect that follows it.
       if (opened) {
         const now = clock.currentTimeMillisUnsafe();
@@ -452,16 +536,20 @@ export const startAudioNode = async (options: AudioNodeOptions) => {
           options.logging
         );
       }
+
       await stopDownload();
       // oxlint-disable-next-line orbis/bounded-concurrency -- waits for work already started; it starts nothing.
       await Promise.allSettled(pending.values());
+
       if (closed) {
         return;
       }
+
       const delay = Math.min(
         30_000,
         (options.reconnectDelayMs ?? 500) * 2 ** Math.min(attempt, 6)
       );
+
       attempt += 1;
       logEvent(
         attempt >= FAILING_RECONNECT_ATTEMPT ? "error" : "info",
@@ -475,11 +563,14 @@ export const startAudioNode = async (options: AudioNodeOptions) => {
       );
       retry = setTimeout(connect, delay);
     };
+
     current.addEventListener("close", (event) => {
       void onClose(event);
     });
   };
+
   connect();
+
   return {
     close: async () => {
       closed = true;

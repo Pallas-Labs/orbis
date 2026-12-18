@@ -31,6 +31,7 @@ test("forwarded requests log the authenticated key label at the API without copy
   );
   const events: WideEvent[] = [];
   const forwardedEvents: WideEvent[] = [];
+
   const app = createApp({
     devicesPath,
     logging: {
@@ -40,15 +41,18 @@ test("forwarded requests log the authenticated key label at the API without copy
       silent: true,
     },
   });
+
   const upstream = Bun.serve({
     fetch: (request) => {
       const url = new URL(request.url);
       url.pathname = url.pathname.slice(4);
+
       return app.handler(new Request(url, request), "device");
     },
     hostname: "127.0.0.1",
     port: 0,
   });
+
   const forward = makeNodeHttpHandler({
     apiUrl: new URL("/api", upstream.url),
     audioDir: directory,
@@ -60,7 +64,9 @@ test("forwarded requests log the authenticated key label at the API without copy
     },
     streamSecret: Buffer.alloc(32),
   });
+
   const node = await listen(forward, { hostname: "127.0.0.1", port: 0 });
+
   try {
     const response = await fetch(new URL("/me", node.url), {
       headers: {
@@ -68,6 +74,7 @@ test("forwarded requests log the authenticated key label at the API without copy
         "x-orbis-key-label": "Spoofed label",
       },
     });
+
     expect(response.status).toBe(200);
     await response.text();
     expect(events.find((event) => event.path === "/me")).toMatchObject({
@@ -97,22 +104,28 @@ test("an audio node forwards API reads and keeps grant-only Range audio local", 
   const directory = await mkdtemp(
     path.join(tmpdir(), "orbis-audio-forwarding-")
   );
+
   const secret = Buffer.alloc(32, 23);
   await writeFile(
     path.join(directory, "fixture.m4a"),
     Buffer.from("0123456789")
   );
   const audioRequests: Headers[] = [];
+
   const upstream = Bun.serve({
     fetch: async (request) => {
       const { pathname } = new URL(request.url);
+
       if (request.method === "POST") {
         return Response.json({ body: await request.json(), path: pathname });
       }
+
       if (pathname === "/api/sets/fixture/audio") {
         audioRequests.push(new Headers(request.headers));
+
         return Response.json({ message: "Invalid API key." }, { status: 401 });
       }
+
       return Response.json({
         ingress: request.headers.get("x-orbis-ingress"),
         path: pathname,
@@ -121,6 +134,7 @@ test("an audio node forwards API reads and keeps grant-only Range audio local", 
     hostname: "127.0.0.1",
     port: 0,
   });
+
   const node = await listen(
     makeNodeHttpHandler({
       apiUrl: new URL("/api", upstream.url),
@@ -130,17 +144,20 @@ test("an audio node forwards API reads and keeps grant-only Range audio local", 
     }),
     { hostname: "127.0.0.1", port: 0 }
   );
+
   try {
     const me = await fetch(new URL("/api/me", node.url));
     expect(await me.json()).toEqual({
       ingress: "funnel-forward",
       path: "/api/me",
     });
+
     const saved = await fetch(new URL("/api/sets", node.url), {
       body: JSON.stringify({ url: "https://example.com/set" }),
       headers: { "content-type": "application/json" },
       method: "POST",
     });
+
     expect(await saved.json()).toEqual({
       body: { url: "https://example.com/set" },
       path: "/api/sets",
@@ -150,9 +167,11 @@ test("an audio node forwards API reads and keeps grant-only Range audio local", 
       ingress: "funnel-forward",
       path: "/api/",
     });
+
     const denied = await fetch(new URL("/api/sets/fixture/audio", node.url), {
       headers: { authorization: "Bearer client-key" },
     });
+
     expect(denied.status).toBe(401);
     expect(audioRequests).toHaveLength(1);
     expect(audioRequests[0]?.get("authorization")).toBe("Bearer client-key");

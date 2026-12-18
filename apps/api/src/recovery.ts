@@ -21,19 +21,25 @@ export const recoverHost = (request: Request, trustPath: string): Response => {
       status: 405,
     });
   }
+
   const keyId = nodeKeyId(request, trustPath);
+
   if (keyId instanceof Response) {
     keyId.headers.set("cache-control", "no-store");
+
     return keyId;
   }
+
   mutateTrustStore(
     trustPath,
     () => readTrustStrict(trustPath),
     (store) => {
       const host = store.people.find((person) => person.id === HOST_PERSON_ID);
+
       if (host && !host.removed) {
         return { value: undefined };
       }
+
       return {
         store: {
           ...store,
@@ -49,6 +55,7 @@ export const recoverHost = (request: Request, trustPath: string): Response => {
       };
     }
   );
+
   return Response.json(
     issueSignInCode(trustPath, HOST_PERSON_ID, wallClockMillis()),
     {

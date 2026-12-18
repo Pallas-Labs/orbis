@@ -24,20 +24,27 @@ const FRIEND_KEY = "friend-daily-token";
 const CODE = /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{8}$/u;
 
 const run = crypto.randomUUID();
+
 const artifact = path.resolve(
   import.meta.dir,
   "../../../.cache/api-recovery",
   run
 );
+
 await mkdir(artifact, { recursive: true });
+
 const bundle = await Bun.build({
   entrypoints: [path.join(import.meta.dir, "recovery-worker.ts")],
   external: ["cloudflare:workers", "node:*"],
   target: "browser",
 });
+
 assert.equal(bundle.success, true, String(bundle.logs));
+
 const [output] = bundle.outputs;
+
 assert.ok(output !== undefined);
+
 const miniflareOptions = {
   bindings: {
     AUDIO_NODE_URL: "https://audio.example",
@@ -49,29 +56,38 @@ const miniflareOptions = {
   durableObjectsPersist: path.join(artifact, "storage"),
   modules: workerModules(await output.text()),
 } satisfies MiniflareOptions;
+
 let runtime = new Miniflare(miniflareOptions);
+
 const call = (
   route: string,
   options: { method?: string; key?: string; body?: unknown } = {}
 ) => {
   const headers = new Headers({ "CF-Connecting-IP": "192.0.2.1" });
+
   if (options.key !== undefined) {
     headers.set("authorization", `Bearer ${options.key}`);
   }
+
   if (options.body !== undefined) {
     headers.set("content-type", "application/json");
   }
+
   return runtime.dispatchFetch(`http://orbis/api${route}`, {
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
     headers,
     method: options.method ?? "GET",
   });
 };
+
 const statusOf = async (response: ReturnType<typeof call>) => {
   const settled = await response;
+
   return settled.status;
 };
+
 const recover = (key?: string) => call("/recovery", { key, method: "POST" });
+
 const redeem = (code: string) =>
   call("/sign-in/code", {
     body: { code, label: "Recovered phone" },
@@ -86,6 +102,7 @@ try {
     missing: await statusOf(recover()),
     unknown: await statusOf(recover("not-a-key")),
   };
+
   assert.deepEqual(rejected, { daily: 403, missing: 403, unknown: 401 });
   const read = await call("/recovery", { key: NODE_KEY });
   assert.equal(read.status, 405);
@@ -114,6 +131,7 @@ try {
   assert.equal(nodeOnClient, 403);
 
   const address = await runtime.ready;
+
   const cli = async (env: Record<string, string | undefined>) => {
     const child = Bun.spawn(
       [
@@ -125,13 +143,16 @@ try {
       ],
       { cwd: artifact, env, stderr: "pipe", stdout: "pipe" }
     );
+
     const [stdout, stderr, exitCode] = await Promise.all([
       new Response(child.stdout).text(),
       new Response(child.stderr).text(),
       child.exited,
     ]);
+
     return { exitCode, stderr, stdout };
   };
+
   const { ORBIS_NODE_KEY: _unset, ...environment } = process.env;
   const withoutKey = await cli(environment);
   assert.equal(withoutKey.exitCode, 1);
@@ -139,9 +160,11 @@ try {
   const fromCli = await cli({ ...environment, ORBIS_NODE_KEY: NODE_KEY });
   assert.equal(fromCli.exitCode, 0, fromCli.stderr);
   assert.equal(fromCli.stdout.includes(NODE_KEY), false);
+
   const cliCode = /Sign-in Code for the Host: (?<code>\S+)/u.exec(
     fromCli.stdout
   )?.groups?.code;
+
   assert.ok(cliCode !== undefined);
   assert.match(cliCode, CODE);
   assert.match(fromCli.stdout, /Expires at /u);
@@ -168,9 +191,11 @@ try {
     )
   );
   const saved = await readFile(resultPath, "utf-8");
+
   for (const secret of [NODE_KEY, FRIEND_KEY, key, issued.code, cliCode]) {
     assert.equal(saved.includes(secret), false);
   }
+
   console.log(`Recovery journey passed. ${resultPath}`);
 } finally {
   await runtime.dispose();

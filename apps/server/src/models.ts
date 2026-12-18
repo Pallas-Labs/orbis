@@ -27,6 +27,7 @@ export const everystate = (args: readonly string[]): Run => {
     stderr: "pipe",
     stdout: "pipe",
   });
+
   return {
     exitCode: run.exitCode,
     output: `${run.stdout.toString()}${run.stderr.toString()}`,
@@ -135,7 +136,9 @@ export const runCheck = (check: Check): CheckResult => {
     `${check.config}.cfg`,
     `${check.spec}.tla`,
   ]);
+
   const result = decodeResult(run.output.trim().split("\n").at(-1) ?? "{}");
+
   return {
     distinct: result.distinct ?? 0,
     exitCode: run.exitCode,
@@ -170,9 +173,11 @@ const reportStage = (values: Values) => {
   if (ofPhone(values.outbox) !== noReport) {
     return ", save on the way";
   }
+
   if (ofPhone(values.reply) !== noReport) {
     return ", answer on the way";
   }
+
   return "";
 };
 
@@ -182,6 +187,7 @@ export const charts: readonly Chart[] = [
     file: "SetDownload.mmd",
     label: (values) => {
       const state = (values.state ?? "").replaceAll('"', "");
+
       return values.stored === "TRUE" ? `${state}, file on node` : state;
     },
     spec: "SetDownload",
@@ -194,6 +200,7 @@ export const charts: readonly Chart[] = [
     label: (values) => {
       const playing = ofPhone(values.playing) === "TRUE" ? "Playing" : "Paused";
       const offline = ofPhone(values.online) === "TRUE" ? "" : ", offline";
+
       return `${playing}${reportStage(values)}${offline}`;
     },
     spec: "PlaybackPosition",
@@ -205,11 +212,13 @@ export const charts: readonly Chart[] = [
     label: (values) => {
       const entries = (values.queue ?? "").replaceAll(/[<>\s]/gu, "");
       const count = entries === "" ? 0 : entries.split(",").length;
+
       if (values.active === "None") {
         return count === 0
           ? "Stopped, queue empty"
           : `Stopped, ${count} queued`;
       }
+
       return count === 1
         ? "Playing, nothing next"
         : `Playing, ${count - 1} next`;
@@ -224,11 +233,13 @@ const readDot = (dot: string) => {
   const states = new Map<string, Values>();
   const steps: { from: string; to: string; action: string }[] = [];
   let initial: string | undefined;
+
   for (const line of dot.split("\n")) {
     const step =
       /^(?<from>-?\d+) -> (?<to>-?\d+) \[label="(?<action>[^"]+)"/u.exec(
         line
       )?.groups;
+
     if (step) {
       steps.push({
         action: step.action ?? "",
@@ -237,32 +248,41 @@ const readDot = (dot: string) => {
       });
       continue;
     }
+
     const node =
       /^(?<id>-?\d+) \[label="(?<label>.*)"(?<filled>,style = filled)?\]/u.exec(
         line
       )?.groups;
+
     if (node?.id !== undefined) {
       const values: Record<string, string> = {};
+
       for (const part of (node.label ?? "").split(String.raw`\n`)) {
         const pair = /^\/\\\\ (?<name>\w+) = (?<value>.*)$/u.exec(part)?.groups;
+
         if (pair?.name !== undefined && pair.value !== undefined) {
           values[pair.name] = pair.value.replaceAll(String.raw`\"`, '"');
         }
       }
+
       states.set(node.id, values);
+
       if (node.filled !== undefined) {
         initial ??= node.id;
       }
     }
   }
+
   return { initial, states, steps };
 };
 
 /** Draws a chart: one state per label, one arrow per pair of labels, steps that stay hidden. */
 export const drawChart = (chart: Chart): string => {
   const folder = mkdtempSync(path.join(tmpdir(), "orbis-statechart-"));
+
   try {
     const dotFile = path.join(folder, "graph.dot");
+
     const run = everystate([
       "-dump",
       "dot,actionlabels",
@@ -271,15 +291,19 @@ export const drawChart = (chart: Chart): string => {
       `${chart.config}.cfg`,
       `${chart.spec}.tla`,
     ]);
+
     if (run.exitCode !== 0) {
       throw new Error(`everystate failed on ${chart.config}:\n${run.output}`);
     }
+
     const graph = readDot(readFileSync(dotFile, "utf-8"));
     const labelOf = (id: string) => chart.label(graph.states.get(id) ?? {});
     const arrows = new Map<string, Set<string>>();
+
     for (const step of graph.steps) {
       const from = labelOf(step.from);
       const to = labelOf(step.to);
+
       if (from !== to) {
         const key = `${from}\u0000${to}`;
         const actions = arrows.get(key) ?? new Set<string>();
@@ -287,18 +311,24 @@ export const drawChart = (chart: Chart): string => {
         arrows.set(key, actions);
       }
     }
+
     const labels = [
       ...new Set([...graph.states.keys()].map((id) => labelOf(id))),
     ];
+
     labels.sort();
     const idOf = (label: string) => `s${labels.indexOf(label)}`;
+
     const arrowLines = [...arrows.entries()].map(([key, actions]) => {
       const [from = "", to = ""] = key.split("\u0000");
       const names = [...actions];
       names.sort();
+
       return `  ${idOf(from)} --> ${idOf(to)}: ${names.join(", ")}`;
     });
+
     arrowLines.sort();
+
     const lines = [
       "---",
       `title: ${chart.title}`,
@@ -308,6 +338,7 @@ export const drawChart = (chart: Chart): string => {
       `  [*] --> ${idOf(labelOf(graph.initial ?? ""))}`,
       ...arrowLines,
     ];
+
     return `${lines.join("\n")}\n`;
   } finally {
     rmSync(folder, { force: true, recursive: true });

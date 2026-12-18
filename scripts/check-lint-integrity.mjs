@@ -38,6 +38,7 @@ const levelSeverity = (level) => {
   if (level === "error" || level === "deny" || level === 2) {
     return 2;
   }
+
   return level === "warn" || level === 1 ? 1 : 0;
 };
 
@@ -48,6 +49,7 @@ export const severityOf = (setting) =>
 /** Each rule setting, keyed by where it applies and the rule; a later setting wins, as in Oxlint. */
 export const ruleSettings = (config, scope = "root") => {
   const settings = new Map();
+
   for (const [index, preset] of (config.extends ?? []).entries()) {
     for (const [key, severity] of ruleSettings(
       preset,
@@ -56,18 +58,22 @@ export const ruleSettings = (config, scope = "root") => {
       settings.set(key, severity);
     }
   }
+
   for (const [rule, value] of Object.entries(config.rules ?? {})) {
     settings.set(`${scope}\t${rule}`, severityOf(value));
   }
+
   for (const override of config.overrides ?? []) {
     const where = `${scope} override ${JSON.stringify({
       excludeFiles: override.excludeFiles ?? [],
       files: override.files ?? [],
     })}`;
+
     for (const [rule, value] of Object.entries(override.rules ?? {})) {
       settings.set(`${where}\t${rule}`, severityOf(value));
     }
   }
+
   return settings;
 };
 
@@ -92,9 +98,11 @@ export const configFindings = (base, head) => {
   const before = ruleSettings(base);
   const after = ruleSettings(head);
   const findings = [];
+
   for (const [key, severity] of before) {
     const [where, rule] = key.split("\t");
     const now = after.get(key);
+
     if (severity > 0 && now === undefined) {
       findings.push({ file, message: `${rule} is gone from ${where}` });
     } else if (now !== undefined && now < severity) {
@@ -104,33 +112,40 @@ export const configFindings = (base, head) => {
       });
     }
   }
+
   for (const [key, severity] of after) {
     const [where, rule] = key.split("\t");
+
     if (severity === 0 && !before.has(key)) {
       findings.push({ file, message: `${rule} is turned off in ${where}` });
     }
   }
+
   const ignoredBefore = ignores(base);
+
   for (const pattern of ignores(head)) {
     if (!ignoredBefore.has(pattern)) {
       findings.push({ file, message: `ignorePatterns adds ${pattern}` });
     }
   }
+
   const pluginsAfter = pluginNames(head);
+
   for (const plugin of pluginNames(base)) {
     if (!pluginsAfter.has(plugin)) {
       findings.push({ file, message: `the JS plugin ${plugin} is gone` });
     }
   }
+
   return findings;
 };
 
 /** Every rule the config turns on somewhere. */
 export const enabledRules = (config) =>
   new Set(
-    [...ruleSettings(config)]
-      .filter(([, severity]) => severity > 0)
-      .map(([key]) => key.split("\t")[1] ?? "")
+    [...ruleSettings(config)].flatMap(([key, severity]) =>
+      severity > 0 ? [key.split("\t")[1] ?? ""] : []
+    )
   );
 
 // --- The rule baseline ---
@@ -160,9 +175,11 @@ export const checkSteps = (script) =>
     .filter((step) => step !== "")
     .flatMap((step) => {
       const words = step.split(/\s+/u);
+
       if (words[0] !== "turbo" || words[1] !== "run") {
         return [step];
       }
+
       return words.slice(2).filter((word) => !word.startsWith("-"));
     });
 
@@ -177,6 +194,7 @@ export const scriptFindings = (base, head) => {
   const baseCheck = base["package.json"]?.check ?? "";
   const headCheck = head["package.json"]?.check ?? "";
   const tasks = new Set(checkSteps(baseCheck));
+
   for (const step of tasks) {
     if (!checkSteps(headCheck).includes(step)) {
       findings.push({
@@ -185,24 +203,30 @@ export const scriptFindings = (base, head) => {
       });
     }
   }
+
   const isCheckScript = (name) =>
     ["check", "check:force", "ci"].includes(name) || tasks.has(name);
+
   for (const [file, scripts] of Object.entries(base)) {
     for (const [name, before] of Object.entries(scripts)) {
       if (!isCheckScript(name)) {
         continue;
       }
+
       const after = head[file]?.[name];
+
       if (after === undefined) {
         findings.push({ file, message: `the script ${name} is gone` });
         continue;
       }
+
       if (
         before.includes("--deny-warnings") &&
         !after.includes("--deny-warnings")
       ) {
         findings.push({ file, message: `${name} drops --deny-warnings` });
       }
+
       for (const flag of hidingFlags) {
         if (after.includes(flag) && !before.includes(flag)) {
           findings.push({ file, message: `${name} adds \`${flag}\`` });
@@ -210,6 +234,7 @@ export const scriptFindings = (base, head) => {
       }
     }
   }
+
   return findings;
 };
 
@@ -217,14 +242,17 @@ export const scriptFindings = (base, head) => {
 
 const sourceFile = /\.(?:[cm]?[jt]sx?)$/u;
 const testFile = /(?:\/__tests__\/|\/e2e\/|\.(?:test|spec)\.[cm]?[jt]sx?$)/u;
+
 // Fixtures hold deliberate findings for the rules' own tests.
 const fixtureDir = /(?:^|\/)fixtures\//u;
 
 /** Whether `index` falls inside a string that opens earlier on the line. */
 const insideString = (line, index) => {
   let quote;
+
   for (let position = 0; position < index; position += 1) {
     const char = line[position];
+
     if (quote !== undefined) {
       if (char === "\\") {
         position += 1;
@@ -235,13 +263,16 @@ const insideString = (line, index) => {
       quote = char;
     }
   }
+
   return quote !== undefined;
 };
 
 const lintDirective =
   /(?:\/\/|\/\*)\s*(?<kind>(?:oxlint|eslint)-disable(?:-next-line|-line)?|@effect-diagnostics(?:-next-line)?)(?<rest>[^\n]*?)(?:\*\/|$)/gu;
+
 const tsDirective =
   /\/\/\s*@ts-(?<kind>ignore|nocheck|expect-error)(?<rest>.*)$/gu;
+
 const skippedTest =
   /\b(?:it|test|describe|suite)(?:\.\w+)*\.(?<modifier>skip|only|todo)\s*\(/u;
 
@@ -250,11 +281,14 @@ export const lineFindings = (file, line, text, above) => {
   if (!sourceFile.test(file) || fixtureDir.test(file)) {
     return [];
   }
+
   const findings = [];
+
   for (const match of text.matchAll(lintDirective)) {
     if (insideString(text, match.index)) {
       continue;
     }
+
     if (!/(?:^|\s)--\s*\S/u.test(match.groups.rest)) {
       findings.push({
         file,
@@ -263,10 +297,12 @@ export const lineFindings = (file, line, text, above) => {
       });
     }
   }
+
   for (const match of text.matchAll(tsDirective)) {
     if (insideString(text, match.index)) {
       continue;
     }
+
     if (!/[A-Za-z]{3,}/u.test(match.groups.rest)) {
       findings.push({
         file,
@@ -275,7 +311,9 @@ export const lineFindings = (file, line, text, above) => {
       });
     }
   }
+
   const skipped = skippedTest.exec(text);
+
   if (
     testFile.test(file) &&
     skipped !== null &&
@@ -288,6 +326,7 @@ export const lineFindings = (file, line, text, above) => {
       message: `a test marked .${skipped.groups.modifier} with no \`// quarantine: PAL-N <why>\` above it`,
     });
   }
+
   return findings;
 };
 
@@ -296,24 +335,30 @@ export const addedLines = (diff) => {
   const added = [];
   let file = "";
   let line = 0;
+
   for (const text of diff.split("\n")) {
     if (text.startsWith("+++ ")) {
       file = text.startsWith("+++ b/") ? text.slice(6) : "";
       continue;
     }
+
     const hunk = /^@@ -\d+(?:,\d+)? \+(?<start>\d+)(?:,\d+)? @@/u.exec(text);
+
     if (hunk !== null) {
       line = Number(hunk.groups.start);
       continue;
     }
+
     if (file === "" || text.startsWith("--- ")) {
       continue;
     }
+
     if (text.startsWith("+")) {
       added.push({ file, line, text: text.slice(1) });
       line += 1;
     }
   }
+
   return added;
 };
 
@@ -333,9 +378,11 @@ const git = (args) => {
     encoding: "utf-8",
     maxBuffer: 256 * 1024 * 1024,
   });
+
   if (result.status !== 0) {
     throw new Error(`git ${args.join(" ")}: ${result.stderr.trim()}`);
   }
+
   return result.stdout;
 };
 
@@ -345,6 +392,7 @@ const showAt = (base, file) => {
     encoding: "utf-8",
     maxBuffer: 64 * 1024 * 1024,
   });
+
   return result.status === 0 ? result.stdout : undefined;
 };
 
@@ -352,6 +400,7 @@ const showAt = (base, file) => {
 const loadConfig = async (file) => {
   process.env.ORBIS_LINT_BASELINE = "off";
   const loaded = await import(`${pathToFileURL(file).href}?t=${Date.now()}`);
+
   return loaded.default;
 };
 
@@ -360,9 +409,11 @@ const loadConfigAt = async (rev) => {
   if (rev === undefined) {
     return await loadConfig(path.join(root, "oxlint.config.ts"));
   }
+
   if (showAt(rev, "oxlint.config.ts") === undefined) {
     return {};
   }
+
   // The commit's config with the files it imports, under `node_modules/.cache`: its packages
   // resolve from the repo's `node_modules`, and `oxlint .` and `oxfmt --check .`, which run beside
   // this check in `bun run check`, never read it. Each commit gets its own folder, because Bun
@@ -372,7 +423,9 @@ const loadConfigAt = async (rev) => {
     "node_modules/.cache",
     `lint-integrity-${process.pid}-${rev}`
   );
+
   mkdirSync(dir, { recursive: true });
+
   try {
     const paths = git([
       "ls-tree",
@@ -385,17 +438,21 @@ const loadConfigAt = async (rev) => {
     ])
       .split("\n")
       .filter((line) => line !== "");
+
     const archive = spawnSync(
       "git",
       ["archive", "--format=tar", rev, ...paths],
       { cwd: root, maxBuffer: 256 * 1024 * 1024 }
     );
+
     const untar = spawnSync("tar", ["-x", "-C", dir], {
       input: archive.stdout,
     });
+
     if (archive.status !== 0 || untar.status !== 0) {
       throw new Error(`cannot extract the config of ${rev}`);
     }
+
     return await loadConfig(path.join(dir, "oxlint.config.ts"));
   } finally {
     rmSync(dir, { force: true, recursive: true });
@@ -412,9 +469,11 @@ const baseConfigOf = async (base) => {
     return { config: await loadConfigAt(base), findings: [] };
   } catch (error) {
     const missing = missingModuleOf(String(error));
+
     if (missing === undefined) {
       throw error;
     }
+
     return {
       config: undefined,
       findings: [
@@ -428,10 +487,12 @@ const baseConfigOf = async (base) => {
 };
 
 const jsonAt = (text) => (text === undefined ? {} : JSON.parse(text));
+
 const readHead = (file) =>
   existsSync(path.join(root, file))
     ? readFileSync(path.join(root, file), "utf-8")
     : undefined;
+
 /** A file at a commit, or in the working tree when `rev` is undefined. */
 const readAt = (rev, file) =>
   rev === undefined ? readHead(file) : showAt(rev, file);
@@ -441,12 +502,15 @@ const scriptsAt = (base, rev) => {
   const files = git(["ls-files", "--", "package.json", "*/package.json"])
     .split("\n")
     .filter((file) => file !== "" && !file.includes("node_modules/"));
+
   const head = Object.fromEntries(
     files.map((file) => [file, jsonAt(readAt(rev, file)).scripts ?? {}])
   );
+
   const before = Object.fromEntries(
     files.map((file) => [file, jsonAt(showAt(base, file)).scripts ?? {}])
   );
+
   return { before, head };
 };
 
@@ -456,6 +520,7 @@ const scriptsAt = (base, rev) => {
  */
 const findingsAt = async (base, baseConfig, rev) => {
   let config;
+
   try {
     config = await loadConfigAt(rev);
   } catch (error) {
@@ -463,6 +528,7 @@ const findingsAt = async (base, baseConfig, rev) => {
       throw error;
     }
   }
+
   const configured =
     config === undefined
       ? []
@@ -475,15 +541,20 @@ const findingsAt = async (base, baseConfig, rev) => {
             enabledRules(baseConfig.config ?? config)
           ),
         ];
+
   // Each file is read once: at a commit, each read is a `git show`.
   const lines = new Map();
+
   const fileLines = (file) => {
     if (!lines.has(file)) {
       lines.set(file, (readAt(rev, file) ?? "").split("\n"));
     }
+
     return lines.get(file);
   };
+
   const scripts = scriptsAt(base, rev);
+
   return [
     ...configured,
     ...scriptFindings(scripts.before, scripts.head),
@@ -521,20 +592,25 @@ const findingKey = (finding) =>
  */
 export const unacceptedFindings = (findings, acceptedSets) => {
   const allowed = new Map();
+
   for (const set of acceptedSets) {
     const counts = new Map();
+
     for (const finding of set) {
       const key = findingKey(finding);
       counts.set(key, (counts.get(key) ?? 0) + 1);
     }
+
     for (const [key, count] of counts) {
       allowed.set(key, Math.max(allowed.get(key) ?? 0, count));
     }
   }
+
   return findings.filter((finding) => {
     const key = findingKey(finding);
     const left = allowed.get(key) ?? 0;
     allowed.set(key, left - 1);
+
     return left <= 0;
   });
 };
@@ -545,6 +621,7 @@ export const weakenedReasons = (trailers) =>
     .split("\n")
     .flatMap((line) => {
       const match = /^Lint-weakened:\s*(?<why>.*)$/iu.exec(line);
+
       return match === null ? [] : [match.groups.why.trim()];
     })
     .filter((why) => why !== "");
@@ -564,11 +641,14 @@ const acceptingCommits = (base) => {
     .map((record) => record.trim().split("\0"))
     .filter(([, why]) => (why ?? "").trim() !== "")
     .map(([rev, why]) => ({ rev, why: why.trim() }));
+
   const pending = process.env.ORBIS_COMMIT_MSG_FILE;
+
   const reasons =
     pending === undefined || pending === ""
       ? []
       : weakenedReasons(git(["interpret-trailers", "--parse", pending]));
+
   return reasons.length === 0
     ? committed
     : [...committed, { rev: undefined, why: reasons.join("; ") }];
@@ -580,6 +660,7 @@ const printFindings = (findings, print) => {
       finding.line === undefined
         ? finding.file
         : `${finding.file}:${finding.line}`;
+
     print(`${where}: ${finding.message}`);
   }
 };
@@ -590,12 +671,16 @@ const main = async () => {
   const baseConfig = await baseConfigOf(base);
   const findings = await findingsAt(base, baseConfig);
   console.log(`lint-integrity: compared with ${ref} at ${base.slice(0, 12)}`);
+
   if (findings.length === 0) {
     console.log("lint-integrity: no check is weaker");
+
     return 0;
   }
+
   const accepting = acceptingCommits(base);
   const acceptedSets = [];
+
   for (const { rev } of accepting) {
     acceptedSets.push(
       rev === undefined
@@ -604,21 +689,26 @@ const main = async () => {
           await findingsAt(base, baseConfig, rev)
     );
   }
+
   const open = unacceptedFindings(findings, acceptedSets);
   const accepted = findings.filter((finding) => !open.includes(finding));
+
   if (accepted.length > 0) {
     printFindings(accepted, console.log);
     console.log(
       `lint-integrity: accepted by Lint-weakened: ${accepting.map(({ why }) => why).join("; ")}`
     );
   }
+
   if (open.length === 0) {
     return 0;
   }
+
   printFindings(open, console.error);
   console.error(
     "lint-integrity: fix each finding above, or name why in a `Lint-weakened: <why>` trailer on the commit that adds it or a later one. A trailer accepts only the findings present at its commit."
   );
+
   return 1;
 };
 

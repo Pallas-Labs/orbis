@@ -95,9 +95,11 @@ const actionProblem = (result: ApiResult<unknown>): string | null => {
   if (result.ok) {
     return null;
   }
+
   if (result.failure === "limited") {
     return "The Download queue is full. Try again later.";
   }
+
   return FAILURE_MESSAGES[result.failure];
 };
 
@@ -116,19 +118,25 @@ const FriendSetRow = ({
   const player = usePlayer();
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+
   const act = async (run: () => Promise<ApiResult<unknown>>) => {
     setPending(true);
     const result = await run();
     setPending(false);
+
     // Saving a Set already in the Library is a conflict, and the result is the same.
     const settled =
       result.ok || result.failure === "conflict" ? null : actionProblem(result);
+
     setProblem(settled);
+
     if (settled === null) {
       await router.invalidate();
     }
   };
+
   const downloadable = canDownload(set);
+
   return (
     <li {...stylex.props(styles.setRow, layout.divided)}>
       {set.artworkUrl === null ? (
@@ -235,18 +243,23 @@ const ListenHistory = ({
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const listens = [...profile.listens, ...older];
+
   const showOlder = async (before: string) => {
     setPending(true);
     const page = await friendListens(credentials, profile.id, before);
     setPending(false);
+
     if (!page.ok) {
       setProblem(FAILURE_MESSAGES[page.failure]);
+
       return;
     }
+
     setProblem(null);
     setOlder((shown) => [...shown, ...page.value.listens]);
     setCursor(page.value.nextCursor);
   };
+
   return (
     <Section title="Listen History">
       {listens.length === 0 ? (
@@ -303,11 +316,13 @@ const FriendProfile = ({
   const { presence } = useLiveEvents();
   const progress = useDownloadProgress(credentials, profile.sets);
   const listening = presence.find((entry) => entry.personId === profile.id);
+
   const recent = [
     ...new Map(
       profile.listens.map((listen) => [listen.set.id, listen.set])
     ).values(),
   ].slice(0, RECENT_SETS);
+
   return (
     <main {...stylex.props(layout.stack6, layout.main)}>
       <div {...stylex.props(layout.stack1)}>
@@ -409,6 +424,7 @@ export const Route = createFileRoute("/_app/people/$id")({
   component: () => {
     const profile = Route.useLoaderData();
     const { session } = Route.useRouteContext();
+
     return profile === null ? (
       <NotVisible />
     ) : (
@@ -419,6 +435,7 @@ export const Route = createFileRoute("/_app/people/$id")({
   loader: async ({ context, params }): Promise<Profile | null> => {
     const { session } = context;
     const { id } = params;
+
     const [people, sets, playlists, listens, mine] = await Promise.all([
       listVisiblePeople(session),
       friendSets(session, id),
@@ -426,20 +443,26 @@ export const Route = createFileRoute("/_app/people/$id")({
       friendListens(session, id),
       listSets(session, {}),
     ]);
+
     const results = [people, sets, playlists, listens, mine];
+
     if (results.some((result) => !result.ok && result.status === 404)) {
       return null;
     }
+
     if (!people.ok || !sets.ok || !playlists.ok || !listens.ok || !mine.ok) {
       const failed = results.find((result) => !result.ok);
       throw new Error(
         FAILURE_MESSAGES[failed?.ok === false ? failed.failure : "failed"]
       );
     }
+
     const person = people.value.people.find((item) => item.id === id);
+
     if (person === undefined) {
       return null;
     }
+
     return {
       id,
       listens: listens.value.listens,

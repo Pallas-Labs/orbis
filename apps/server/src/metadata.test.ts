@@ -45,10 +45,12 @@ const startApp = async (
   extra: { details?: MetadataService["details"] } = {}
 ) => {
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-metadata-"));
+
   const app = createApp({
     databasePath: path.join(directory, "library.sqlite"),
     metadata: Metadata.layerOf({ enrich, ...extra }),
   });
+
   return {
     app,
     dispose: async () => {
@@ -67,11 +69,13 @@ const saveSet = (app: ReturnType<typeof createApp>, url: string) =>
 
 test("fills title, creator, artwork, and duration from the provider when the save omits a title", async () => {
   const server = await startApp(() => Effect.succeed(PROVIDER_RESULT));
+
   try {
     const saved = await saveSet(
       server.app,
       "https://www.youtube.com/watch?v=abcdefghijk"
     );
+
     expect(saved.statusCode).toBe(201);
     expect(saved.json()).toEqual({
       artworkLargeUrl: "https://example.test/artwork.jpg",
@@ -106,6 +110,7 @@ test("fills title, creator, artwork, and duration from the provider when the sav
 
 test("keeps the title the user supplied and asks no provider for it", async () => {
   const server = await startApp(() => Effect.fail(providerDown()));
+
   try {
     const saved = await request(server.app, {
       method: "POST",
@@ -116,6 +121,7 @@ test("keeps the title the user supplied and asks no provider for it", async () =
       },
       url: "/sets",
     });
+
     expect(saved.statusCode).toBe(201);
     expect(saved.json()).toMatchObject({
       creator: null,
@@ -131,11 +137,13 @@ test("keeps the title the user supplied and asks no provider for it", async () =
 
 test("records unknown creator, artwork, and duration after a failed enrichment", async () => {
   const server = await startApp(() => Effect.fail(providerDown()));
+
   try {
     const saved = await saveSet(
       server.app,
       "https://soundcloud.com/artist/track"
     );
+
     expect(saved.json()).toMatchObject({
       artworkLargeUrl: null,
       artworkUrl: null,
@@ -158,12 +166,15 @@ test("records unknown creator, artwork, and duration after a failed enrichment",
 test("retry replaces the temporary title that no user edited", async () => {
   let provider: Effect.Effect<EnrichedMetadata, MetadataError> =
     Effect.fail(providerDown());
+
   const server = await startApp(() => provider);
+
   try {
     const saved = await saveSet(
       server.app,
       "https://www.youtube.com/watch?v=abcdefghijk"
     );
+
     expect(saved.json().title).toBe("YouTube video");
     provider = Effect.succeed(PROVIDER_RESULT);
 
@@ -171,6 +182,7 @@ test("retry replaces the temporary title that no user edited", async () => {
       method: "POST",
       url: `/sets/${String(saved.json().id)}/metadata`,
     });
+
     expect(retried.statusCode).toBe(200);
     expect(retried.json()).toEqual({
       ...decodeSavedSet(saved.json()),
@@ -190,17 +202,21 @@ test("retry replaces the temporary title that no user edited", async () => {
 test("retry keeps the title a user edited and fills the rest in", async () => {
   let provider: Effect.Effect<EnrichedMetadata, MetadataError> =
     Effect.fail(providerDown());
+
   const server = await startApp(() => provider);
+
   try {
     const saved = await saveSet(
       server.app,
       "https://www.youtube.com/watch?v=abcdefghijk"
     );
+
     const edited = await request(server.app, {
       method: "PATCH",
       payload: { title: "Hand written" },
       url: `/sets/${String(saved.json().id)}/title`,
     });
+
     expect(edited.json()).toMatchObject({
       title: "Hand written",
       titleEditedByUser: true,
@@ -211,6 +227,7 @@ test("retry keeps the title a user edited and fills the rest in", async () => {
       method: "POST",
       url: `/sets/${String(saved.json().id)}/metadata`,
     });
+
     expect(retried.statusCode).toBe(200);
     expect(retried.json()).toEqual({
       ...edited.json(),
@@ -234,27 +251,34 @@ test("finds a set by creator through the existing text search", async () => {
         : { ...PROVIDER_RESULT, creator: "Grace Hopper" }
     )
   );
+
   try {
     const youtube = await saveSet(
       server.app,
       "https://www.youtube.com/watch?v=abcdefghijk"
     );
+
     await saveSet(server.app, "https://soundcloud.com/artist/track");
 
     const byCreator = await request(server.app, {
       method: "GET",
       url: "/sets?q=lovelace",
     });
+
     expect(byCreator.json().sets).toEqual([decodeSavedSet(youtube.json())]);
+
     const caseInsensitive = await request(server.app, {
       method: "GET",
       url: "/sets?q=HOPPER&source=soundcloud",
     });
+
     expect(caseInsensitive.json().sets).toHaveLength(1);
+
     const absent = await request(server.app, {
       method: "GET",
       url: "/sets?q=Turing",
     });
+
     expect(absent.json().sets).toEqual([]);
   } finally {
     await server.dispose();
@@ -270,6 +294,7 @@ const enrichWith = (options: MetadataOptions, input: EnrichInput) =>
   Effect.runPromise(
     Effect.gen(function* runEnrich() {
       const metadata = yield* Metadata;
+
       return yield* metadata.enrich(input);
     }).pipe(Effect.provide(Metadata.layer(options)))
   );
@@ -279,6 +304,7 @@ const reasonFrom = (options: MetadataOptions, input: EnrichInput) =>
     Effect.flip(
       Effect.gen(function* runEnrich() {
         const metadata = yield* Metadata;
+
         return yield* metadata.enrich(input);
       }).pipe(Effect.provide(Metadata.layer(options)))
     )
@@ -316,10 +342,12 @@ const YouTubeVideo = youTubeBody({
 
 test("reads the documented YouTube Data API fields into metadata", async () => {
   const requested: string[] = [];
+
   const metadata = await enrichWith(
     {
       fetch: (url) => {
         requested.push(url);
+
         return respondWith(YouTubeVideo)();
       },
       youTubeApiKey: "test-key",
@@ -349,6 +377,7 @@ test("fills the listing image and the page image from one payload", async () => 
       },
       { source: "youtube", url: "https://www.youtube.com/watch?v=abcdefghijk" }
     );
+
     return [metadata.artworkUrl, metadata.artworkLargeUrl];
   };
 
@@ -402,6 +431,7 @@ test("fills the listing image and the page image from one payload", async () => 
   const found = await Promise.all(
     ladder.map(([thumbnails]) => artworkOf(thumbnails))
   );
+
   expect(found).toEqual(
     ladder.map(([, listing, page]) => [
       `https://example.test/${listing}.jpg`,
@@ -413,10 +443,12 @@ test("fills the listing image and the page image from one payload", async () => 
 
 test("reads SoundCloud oEmbed and leaves the duration unknown", async () => {
   const requested: string[] = [];
+
   const metadata = await enrichWith(
     {
       fetch: (url) => {
         requested.push(url);
+
         return respondWith({
           author_name: "Grace Hopper",
           thumbnail_url: "https://example.test/hopper.jpg",
@@ -450,6 +482,7 @@ test("reports each provider failure with its own reason", async () => {
     { fetch: respondWith({ items: [] }) },
     youtube
   );
+
   expect(unconfigured.reason).toBe("not-configured");
   expect(unconfigured.message).toBe(
     "youtube enrichment is not configured on this server."
@@ -459,12 +492,14 @@ test("reports each provider failure with its own reason", async () => {
     { fetch: respondWith({ error: "quota" }, 403), youTubeApiKey: "test-key" },
     youtube
   );
+
   expect(refused.reason).toBe("provider-rejected");
 
   const missing = await reasonFrom(
     { fetch: respondWith({ items: [] }), youTubeApiKey: "test-key" },
     youtube
   );
+
   expect(missing.reason).toBe("provider-rejected");
   expect(missing.message).toBe("YouTube does not have this video.");
 
@@ -475,12 +510,14 @@ test("reports each provider failure with its own reason", async () => {
     },
     youtube
   );
+
   expect(unreadable.reason).toBe("unexpected-response");
 
   const idless = await reasonFrom(
     { fetch: respondWith(YouTubeVideo), youTubeApiKey: "test-key" },
     { source: "youtube", url: "https://www.youtube.com/" }
   );
+
   expect(idless.reason).toBe("unsupported-source");
 
   const offline = await reasonFrom(
@@ -490,12 +527,14 @@ test("reports each provider failure with its own reason", async () => {
     },
     youtube
   );
+
   expect(offline.reason).toBe("provider-unavailable");
 
   const unreachableSoundCloud = await reasonFrom(
     { fetch: () => Promise.reject(new Error("offline")) },
     { source: "soundcloud", url: "https://soundcloud.com/artist/track" }
   );
+
   expect(unreachableSoundCloud.reason).toBe("provider-unavailable");
 });
 
@@ -505,6 +544,7 @@ const waitFor = async <T extends object | null | undefined>(
   read: () => T
 ): Promise<T> => {
   await waitUntil(ready);
+
   return read();
 };
 
@@ -540,6 +580,7 @@ const enrichWithYtDlp = (read: YtDlpMetadataService["read"]) =>
     Effect.result(
       Effect.gen(function* run() {
         const metadata = yield* Metadata;
+
         return yield* metadata.enrich({
           source: "soundcloud",
           url: "https://soundcloud.com/a/b",
@@ -560,6 +601,7 @@ test("yt-dlp alone enriches a source whose provider is not configured", async ()
     Effect.result(
       Effect.gen(function* run() {
         const metadata = yield* Metadata;
+
         return yield* metadata.enrich({
           source: "youtube",
           url: "https://www.youtube.com/watch?v=abc",
@@ -571,10 +613,13 @@ test("yt-dlp alone enriches a source whose provider is not configured", async ()
       )
     )
   );
+
   expect(result._tag).toBe("Success");
+
   if (result._tag !== "Success") {
     return;
   }
+
   expect(result.success.title).toBe("yt-dlp title");
   expect(result.success.durationSeconds).toBe(999);
   expect(result.success.extras?.genre).toBe("House");
@@ -585,6 +630,7 @@ test("a working provider answers alone, so yt-dlp is not waited on", async () =>
     Effect.result(
       Effect.gen(function* run() {
         const metadata = yield* Metadata;
+
         return yield* metadata.enrich({
           source: "soundcloud",
           url: "https://soundcloud.com/a/b",
@@ -599,10 +645,13 @@ test("a working provider answers alone, so yt-dlp is not waited on", async () =>
       )
     )
   );
+
   expect(result._tag).toBe("Success");
+
   if (result._tag !== "Success") {
     return;
   }
+
   expect(result.success.title).toBe("Provider title");
   expect(result.success.extras).toBeUndefined();
 });
@@ -610,15 +659,18 @@ test("a working provider answers alone, so yt-dlp is not waited on", async () =>
 test("when the provider and yt-dlp both fail, the provider's reason is reported", async () => {
   const both = await enrichWithYtDlp(ytDlpDown);
   expect(both._tag).toBe("Failure");
+
   if (both._tag !== "Failure") {
     return;
   }
+
   expect(both.failure.reason).toBe("provider-rejected");
 });
 
 test("stores yt-dlp extras on the Set row but keeps them out of the API response", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-extras-"));
   const databasePath = path.join(directory, "library.sqlite");
+
   const app = createApp({
     databasePath,
     metadata: Metadata.layerOf({
@@ -626,20 +678,24 @@ test("stores yt-dlp extras on the Set row but keeps them out of the API response
       enrich: () => Effect.succeed(PROVIDER_RESULT),
     }),
   });
+
   try {
     const saved = await saveSet(
       app,
       "https://www.youtube.com/watch?v=abcdefghijk"
     );
+
     expect(saved.json()).not.toHaveProperty("genre");
     expect(saved.json()).not.toHaveProperty("sourceTags");
     const database = new Database(databasePath, { readonly: true });
+
     const readRow = () =>
       database
         .query<Record<string, string | null>, []>(
           "SELECT creator, creator_id, details_state, genre, source_tags, source_chapters FROM sets"
         )
         .get();
+
     const row = await waitFor(() => Boolean(readRow()?.creator_id), readRow);
     database.close();
     expect(row).toEqual({
@@ -660,11 +716,13 @@ test("a save answers without waiting for the details read", async () => {
   const server = await startApp(() => Effect.succeed(PROVIDER_RESULT), {
     details: () => Effect.never,
   });
+
   try {
     const saved = await saveSet(
       server.app,
       "https://www.youtube.com/watch?v=abcdefghijk"
     );
+
     expect(saved.statusCode).toBe(201);
   } finally {
     await server.dispose();
@@ -677,6 +735,7 @@ const detailsStateAfterSave = async (
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-details-state-"));
   const databasePath = path.join(directory, "library.sqlite");
   const jobs: unknown[] = [];
+
   const app = createApp({
     databasePath,
     logging: {
@@ -687,17 +746,21 @@ const detailsStateAfterSave = async (
     },
     metadata: Metadata.layerOf(metadata),
   });
+
   try {
     const saved = await saveSet(
       app,
       "https://www.youtube.com/watch?v=abcdefghijk"
     );
+
     expect(saved.json()).not.toHaveProperty("detailsState");
     const database = new Database(databasePath, { readonly: true });
+
     const readRow = () =>
       database
         .query<{ details_state: string }, []>("SELECT details_state FROM sets")
         .get();
+
     // Details the save already stored settle at once; otherwise the background details read
     // logs its event once it has written what it found, or found nothing to read.
     await waitUntil(
@@ -706,6 +769,7 @@ const detailsStateAfterSave = async (
     );
     const row = readRow();
     database.close();
+
     return row?.details_state;
   } finally {
     await app.dispose();
@@ -729,9 +793,11 @@ test("details_state becomes failed when the details read fails, and stays pendin
 
 test("skips the background details read when enrichment already stored the extras", async () => {
   let reads = 0;
+
   const state = await detailsStateAfterSave({
     details: () => {
       reads += 1;
+
       return Effect.succeed(DETAILS);
     },
     enrich: () =>
@@ -747,6 +813,7 @@ test("skips the background details read when enrichment already stored the extra
         },
       }),
   });
+
   expect(state).toBe("filled");
   expect(reads).toBe(0);
 });
@@ -767,6 +834,7 @@ test("a Set exposes its creator id and the library filters by it", async () => {
       }),
     {}
   );
+
   try {
     await saveSet(server.app, "https://www.youtube.com/watch?v=aaaaaaaaaaa");
     await saveSet(server.app, "https://www.youtube.com/watch?v=bbbbbbbbbbb");
@@ -777,10 +845,12 @@ test("a Set exposes its creator id and the library filters by it", async () => {
         .sets.map((set: { creatorId: string | null }) => set.creatorId)
         .toSorted()
     ).toEqual(["UC1", "UC2"]);
+
     const filtered = await request(server.app, {
       method: "GET",
       url: "/sets?creatorId=UC1",
     });
+
     expect(filtered.json().sets).toHaveLength(1);
     expect(filtered.json().sets[0].creatorId).toBe("UC1");
   } finally {

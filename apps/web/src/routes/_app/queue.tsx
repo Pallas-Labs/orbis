@@ -22,8 +22,10 @@ const Queue = () => {
   const player = usePlayer();
   const [problem, setProblem] = useState<string | null>(null);
   const active = queue?.entries.find((set) => set.id === queue.activeSetId);
+
   const upcoming =
     queue?.entries.filter((set) => set.id !== queue.activeSetId) ?? [];
+
   return (
     <main {...stylex.props(layout.stack6, layout.main)}>
       <h1 {...stylex.props(type.title)}>Listening Queue</h1>

@@ -27,19 +27,23 @@ export const backfillDetails = Effect.fn("backfillDetails")(
     const metadata = yield* Metadata;
 
     // bounded-read: a one-off backfill visits each Set it matches, and fills it so a rerun skips it.
-    const rows = yield* db
-      .select({ id: sets.id, source: sets.source, url: sets.url })
-      .from(sets)
-      // yt-dlp cannot read Apple Music; its album read fills those Sets (ADR 0021).
-      .where(
-        and(ne(sets.detailsState, "filled"), ne(sets.source, "apple-music"))
-      );
+    const rows = yield* (
+      db
+        .select({ id: sets.id, source: sets.source, url: sets.url })
+        .from(sets)
+        // yt-dlp cannot read Apple Music; its album read fills those Sets (ADR 0021).
+        .where(
+          and(ne(sets.detailsState, "filled"), ne(sets.source, "apple-music"))
+        )
+    );
 
     const results: Result.Result<void, unknown>[] = [];
+
     for (const [index, row] of rows.entries()) {
       if (index > 0 && options.delayMillis > 0) {
         yield* Effect.sleep(Duration.millis(options.delayMillis));
       }
+
       const result = yield* metadata
         .details({ source: row.source, url: row.url })
         .pipe(
@@ -54,6 +58,7 @@ export const backfillDetails = Effect.fn("backfillDetails")(
           ),
           Effect.result
         );
+
       results.push(result);
     }
 
@@ -76,27 +81,34 @@ const DEFAULT_DELAY_MILLIS = 1000;
  */
 const main = async () => {
   const binPath = process.env.ORBIS_YTDLP_BIN;
+
   if (binPath === undefined || !path.isAbsolute(binPath)) {
     console.error(
       "ORBIS_YTDLP_BIN must be set to the absolute path of the yt-dlp binary."
     );
+
     return 1;
   }
+
   const delay = Number(
     process.env.ORBIS_BACKFILL_DELAY_MS ?? DEFAULT_DELAY_MILLIS
   );
+
   if (!Number.isFinite(delay) || delay < 0) {
     console.error(
       "ORBIS_BACKFILL_DELAY_MS must be a number of milliseconds, 0 or more."
     );
+
     return 1;
   }
 
   const dataDirectory = path.resolve(process.env.ORBIS_DATA_DIR ?? "data");
+
   const database = databaseLayer({
     databasePath: path.join(dataDirectory, "library.sqlite"),
     migrationsFolder: path.resolve(import.meta.dir, "../drizzle"),
   });
+
   const layers = Layer.mergeAll(
     Library.layer,
     Metadata.layer({ ytDlp: ytDlpMetadata({ binPath }) })
@@ -111,6 +123,7 @@ const main = async () => {
       Effect.catch((error) =>
         Effect.sync(() => {
           console.error(`The backfill stopped: ${String(error)}`);
+
           return 1;
         })
       ),

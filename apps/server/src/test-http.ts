@@ -21,23 +21,29 @@ export const request = async (
 ) => {
   const headers: TestHeaders = { "x-orbis-test-auth": "fixture" };
   const init: RequestInit = { headers, method: options.method };
+
   if (options.payload !== undefined) {
     headers["content-type"] = "application/json";
     init.body = JSON.stringify(options.payload);
   }
+
   Object.assign(headers, options.headers);
+
   const base =
     options.host !== undefined && options.host !== ""
       ? `http://${options.host}`
       : "http://127.0.0.1:4310";
+
   const response = await app.handler(
     new Request(`${base}${options.url}`, init),
     options.accessMode ?? "device",
     options.clientAddress
   );
+
   // A request the API schema refuses answers with an empty body.
   const text = await response.text();
   const body = text === "" ? null : JSON.parse(text);
+
   return {
     headers: response.headers,
     json: () => body,
@@ -63,10 +69,12 @@ export const relativeTime = (at: number, origin: number): string => {
   const sign = elapsed < 0 ? "-" : "+";
   const minutes = Math.floor(Math.abs(elapsed) / 60_000);
   const seconds = (Math.abs(elapsed) % 60_000) / 1000;
+
   const parts = [
     minutes > 0 ? `${minutes}m` : "",
     seconds > 0 || minutes === 0 ? `${seconds}s` : "",
   ];
+
   return `${sign}${parts.join("")}`;
 };
 
@@ -80,16 +88,20 @@ export const transcript = () => {
   const placeholders = new Map<string, string>();
   const counts = new Map<string, number>();
   const lines: string[] = [];
+
   return {
     name: (kind: string, value: string) => {
       const known = placeholders.get(value);
+
       if (known !== undefined) {
         return known;
       }
+
       const count = (counts.get(kind) ?? 0) + 1;
       counts.set(kind, count);
       const placeholder = `<${kind} ${count}>`;
       placeholders.set(value, placeholder);
+
       return placeholder;
     },
     step: (step: string, answer: string) => {
@@ -111,14 +123,18 @@ export const runInOrder = async <Item>(
   run: (item: Item, index: number) => Promise<void>
 ): Promise<void> => {
   const iterator = items[Symbol.iterator]();
+
   const step = async (index: number): Promise<void> => {
     const next = iterator.next();
+
     if (next.done === true) {
       return;
     }
+
     await run(next.value, index);
     await step(index + 1);
   };
+
   await step(0);
 };
 
@@ -146,17 +162,21 @@ export const waitUntil = async (
     interval = 10,
     message = "The expected state did not arrive",
   } = options;
+
   const attempt = async (tryNumber: number): Promise<void> => {
     if (await check()) {
       return;
     }
+
     if (tryNumber >= attempts) {
       throw new Error(message);
     }
+
     // fixed-wait: the poll interval; the check ends the wait, not the clock.
     await Bun.sleep(interval);
     await attempt(tryNumber + 1);
   };
+
   await attempt(0);
 };
 
@@ -175,18 +195,24 @@ export const pollUntil = async <Value>(
     interval = 10,
     message = "The expected answer did not arrive",
   } = options;
+
   const attempt = async (tryNumber: number): Promise<Value> => {
     const answer = await check();
+
     if (answer !== null && answer !== undefined) {
       return answer;
     }
+
     if (tryNumber >= attempts) {
       throw new Error(message);
     }
+
     // fixed-wait: the poll interval; the check ends the wait, not the clock.
     await Bun.sleep(interval);
+
     return await attempt(tryNumber + 1);
   };
+
   return await attempt(0);
 };
 
@@ -199,22 +225,30 @@ export const pollUntil = async <Value>(
  */
 export const eventStream = (response: Response) => {
   const reader = response.body?.getReader();
+
   if (!reader) {
     throw new Error("The event response has no stream");
   }
+
   const decoder = new TextDecoder();
   let pending = "";
+
   const fill = async (): Promise<string | null> => {
     if (pending.includes("\n\n")) {
       return pending;
     }
+
     const chunk = await reader.read();
+
     if (chunk.done) {
       return null;
     }
+
     pending += decoder.decode(chunk.value, { stream: true });
+
     return await fill();
   };
+
   return {
     close: async (): Promise<void> => {
       try {
@@ -225,12 +259,15 @@ export const eventStream = (response: Response) => {
     },
     next: async (): Promise<string | null> => {
       const filled = await fill();
+
       if (filled === null) {
         return null;
       }
+
       const boundary = filled.indexOf("\n\n");
       const frame = filled.slice(0, boundary);
       pending = filled.slice(boundary + 2);
+
       return frame
         .split("\n")
         .filter((line) => line.startsWith("data:"))
@@ -247,6 +284,7 @@ export const statusLine = (
   response: Pick<TestResponse, "json" | "statusCode">
 ): string => {
   const body = response.json();
+
   return isRefusal(body)
     ? `${response.statusCode} "${body.message}"`
     : String(response.statusCode);

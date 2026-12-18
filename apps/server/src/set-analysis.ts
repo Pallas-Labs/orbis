@@ -16,16 +16,20 @@ export type SetAnalysisOutcome = "stored" | "unchanged" | "unknown-set";
 export const readSetAnalysis = Effect.fn("SetAnalysis.read")(
   function* readSetAnalysis(id: string) {
     const db = yield* Database;
+
     const [row] = yield* db
       .select({ analysis: setAnalysis.analysis })
       .from(setAnalysis)
       .where(eq(setAnalysis.setId, id))
       .limit(1);
+
     if (row === undefined) {
       return null;
     }
+
     // A row this version cannot read is no analysis, so the Set page still opens.
     const decoded = decodeStored(row.analysis);
+
     return decoded._tag === "Some" ? decoded.value : null;
   }
 );
@@ -38,23 +42,28 @@ export const readSetAnalysis = Effect.fn("SetAnalysis.read")(
 export const storeSetAnalysis = Effect.fn("SetAnalysis.store")(
   function* storeSetAnalysis(id: string, analysis: SetAnalysis) {
     const db = yield* Database;
+
     const [set] = yield* db
       .select({ id: sets.id, stored: setAnalysis.analysis })
       .from(sets)
       .leftJoin(setAnalysis, eq(setAnalysis.setId, sets.id))
       .where(eq(sets.id, id))
       .limit(1);
+
     if (set === undefined) {
       return "unknown-set" as const;
     }
+
     const row = {
       analysis: JSON.stringify(analysis),
       setId: id,
       updatedAt: DateTime.formatIso(yield* DateTime.now),
     };
+
     if (set.stored === row.analysis) {
       return "unchanged" as const;
     }
+
     yield* db
       .insert(setAnalysis)
       .values(row)
@@ -62,6 +71,7 @@ export const storeSetAnalysis = Effect.fn("SetAnalysis.store")(
         set: { analysis: row.analysis, updatedAt: row.updatedAt },
         target: setAnalysis.setId,
       });
+
     return "stored" as const;
   }
 );

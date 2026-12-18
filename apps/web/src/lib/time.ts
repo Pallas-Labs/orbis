@@ -4,6 +4,7 @@ export const timeLabel = (seconds: number): string => {
   const hours = Math.floor(whole / 3600);
   const minutes = Math.floor((whole % 3600) / 60);
   const remainder = String(whole % 60).padStart(2, "0");
+
   return hours === 0
     ? `${minutes}:${remainder}`
     : `${hours}:${String(minutes).padStart(2, "0")}:${remainder}`;

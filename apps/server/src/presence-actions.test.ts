@@ -38,6 +38,7 @@ const RETENTION_MS = 1500;
 const LEGACY_WINDOW_MS = 1500;
 const SETS = ["s1", "s2", "s3"];
 const PEOPLE = ["host", "a", "b", "c"];
+
 const KEYS = {
   "a-laptop": { personId: "a", scope: "daily" },
   "a-legacy": { personId: "a", scope: "daily" },
@@ -46,7 +47,9 @@ const KEYS = {
   "c-phone": { personId: "c", scope: "daily" },
   "host-node": { personId: "host", scope: "node" },
 } as const;
+
 type Key = keyof typeof KEYS;
+
 const artifactDirectory =
   process.env.ORBIS_PRESENCE_ARTIFACTS ??
   path.resolve(import.meta.dir, "../../../.cache/presence-actions");
@@ -54,10 +57,12 @@ const artifactDirectory =
 const decodeEvent = Schema.decodeUnknownSync(
   Schema.fromJsonString(QueueEventSchema)
 );
+
 const decodeResult = Schema.decodeUnknownSync(PresenceActionResultSchema);
 const decodeConflict = Schema.decodeUnknownSync(PresenceConflictSchema);
 
 type Entries = readonly { personId: string; setId: string }[];
+
 type Payload =
   | PresenceAction
   | { setId: string }
@@ -70,6 +75,7 @@ type Payload =
       sessionId?: string;
       setId: string;
     };
+
 type TranscriptEntry =
   | { at: number; transition: PresenceTransition }
   | { at: number; event: Entries; viewer: string }
@@ -81,6 +87,7 @@ type TranscriptEntry =
       route: string;
       status: number;
     };
+
 type Transcript = TranscriptEntry[];
 
 const seed = async (root: string) => {
@@ -108,13 +115,16 @@ const seed = async (root: string) => {
     })
   );
   const migrator = createApp({ databasePath, logging: { silent: true } });
+
   try {
     const health = await migrator.initialize();
     expect(health.status).toBe(200);
   } finally {
     await migrator.dispose();
   }
+
   const sqlite = new Database(databasePath);
+
   try {
     for (const [index, id] of SETS.entries()) {
       sqlite.run(
@@ -127,6 +137,7 @@ const seed = async (root: string) => {
           600 + index,
         ]
       );
+
       for (const personId of ["a", "b"]) {
         sqlite.run(
           "INSERT INTO library_entries (person_id, set_id, saved_at, tags) VALUES (?, ?, '2026-04-01T00:00:00.000Z', '[]')",
@@ -137,6 +148,7 @@ const seed = async (root: string) => {
   } finally {
     sqlite.close();
   }
+
   return databasePath;
 };
 
@@ -151,6 +163,7 @@ const harness = (databasePath: string, transcript: Transcript) => {
   // Presence reads this clock, and it moves only when a test advances it, so host load
   // cannot carry a renewal past its lease.
   const clock = { now: Date.parse("2026-04-02T00:00:00.000Z") };
+
   const journal = Layer.succeed(PresenceJournal, {
     record: (_tx, transition) =>
       Effect.sync(() => {
@@ -158,6 +171,7 @@ const harness = (databasePath: string, transcript: Transcript) => {
         transcript.push({ at: clock.now, transition });
       }),
   });
+
   const expectStatus = (
     action: PresenceAction,
     response: { body: unknown; status: number },
@@ -166,13 +180,16 @@ const harness = (databasePath: string, transcript: Transcript) => {
     if (response.status !== status) {
       const body =
         response.status === 409 ? decodeConflict(response.body) : response.body;
+
       throw new Error(
         `${action.kind} ${action.actionId} at ${clock.now}: expected HTTP ${status}, received ${response.status} ${JSON.stringify(body)}`
       );
     }
   };
+
   const start = () => {
     let wakeAt: number | null = null;
+
     const app = createApp({
       databasePath,
       logging: { silent: true },
@@ -184,10 +201,12 @@ const harness = (databasePath: string, transcript: Transcript) => {
           },
           set: (at) => {
             alarm.calls.push({ at });
+
             if (alarm.failNextSet) {
               alarm.failNextSet = false;
               throw new Error("alarm storage unavailable");
             }
+
             wakeAt = at;
           },
         },
@@ -198,22 +217,27 @@ const harness = (databasePath: string, transcript: Transcript) => {
       },
       presenceWindowMs: LEGACY_WINDOW_MS,
     });
+
     const listeners = startFixtureServer({
       app,
       port: 0,
       token: "seeded-test-fixture",
     });
+
     const stop = async () => {
       wakeAt = null;
       await listeners.stop();
     };
+
     const advance = async (ms: number) => {
       clock.now += ms;
+
       if (wakeAt !== null && wakeAt <= clock.now) {
         wakeAt = null;
         await app.expirePresence();
       }
     };
+
     const call = async (
       key: Key | "admin",
       route: string,
@@ -230,10 +254,13 @@ const harness = (databasePath: string, transcript: Transcript) => {
               authorization: `Bearer ${key}`,
               "content-type": "application/json",
             };
+
       const init: RequestInit = { headers, method };
+
       if (payload !== undefined) {
         init.body = JSON.stringify(payload);
       }
+
       const response = await fetch(new URL(route, listeners.url), init);
       const body: unknown = await response.json();
       transcript.push({
@@ -244,23 +271,32 @@ const harness = (databasePath: string, transcript: Transcript) => {
         route,
         status: response.status,
       });
+
       return { body, status: response.status };
     };
+
     const callStatus = async (...args: Parameters<typeof call>) => {
       const response = await call(...args);
+
       return response.status;
     };
+
     const act = (key: Key | "admin", action: Payload) =>
       call(key, "/presence/actions", "POST", action);
+
     const actStatus = async (key: Key | "admin", action: Payload) => {
       const response = await act(key, action);
+
       return response.status;
     };
+
     const accepted = async (key: Key, action: PresenceAction) => {
       const response = await act(key, action);
       expectStatus(action, response, 200);
+
       return decodeResult(response.body);
     };
+
     const refused = async (
       key: Key,
       action: PresenceAction,
@@ -270,17 +306,23 @@ const harness = (databasePath: string, transcript: Transcript) => {
       expectStatus(action, response, 409);
       expect(decodeConflict(response.body).reason).toBe(reason);
     };
+
     const watch = async (key: Key, viewer: string) => {
       const response = await fetch(new URL("/events", listeners.url), {
         headers: { authorization: `Bearer ${key}` },
       });
+
       const stream = eventStream(response);
+
       const read = async () => {
         const raw = await stream.next();
+
         if (raw === null) {
           throw new Error("The event stream closed");
         }
+
         const event = decodeEvent(raw);
+
         if (event.kind === "presence") {
           transcript.push({
             at: clock.now,
@@ -291,14 +333,18 @@ const harness = (databasePath: string, transcript: Transcript) => {
             viewer,
           });
         }
+
         return event;
       };
+
       // A frame counts only if it arrived after the previous assertion returned, so a
       // frame left over from an earlier step can never satisfy a later one.
       let lastReturn = Date.now();
       const frames: { at: number; consumed: boolean; entries: Entries }[] = [];
+
       const pump = async (): Promise<void> => {
         const event = await read();
+
         if (event.kind === "presence") {
           frames.push({
             at: Date.now(),
@@ -309,9 +355,12 @@ const harness = (databasePath: string, transcript: Transcript) => {
             })),
           });
         }
+
         await pump();
       };
+
       const pumping = pump().catch(() => null);
+
       return {
         close: async () => {
           await stream.close();
@@ -319,6 +368,7 @@ const harness = (databasePath: string, transcript: Transcript) => {
         },
         presence: async (accept: (entries: Entries) => boolean, ms = 6000) => {
           const since = lastReturn;
+
           const matching = () =>
             frames.find(
               (candidate) =>
@@ -326,20 +376,25 @@ const harness = (databasePath: string, transcript: Transcript) => {
                 candidate.at >= since &&
                 accept(candidate.entries)
             );
+
           await waitUntil(() => matching() !== undefined, {
             attempts: Math.ceil(ms / 10),
             message: "No matching presence event arrived",
           });
           const frame = matching();
+
           if (!frame) {
             throw new Error("No matching presence event arrived");
           }
+
           frame.consumed = true;
           lastReturn = Date.now();
+
           return frame.entries;
         },
       };
     };
+
     return {
       accepted,
       act,
@@ -353,11 +408,13 @@ const harness = (databasePath: string, transcript: Transcript) => {
       watch,
     };
   };
+
   return { alarm, clock, start, transitions };
 };
 
 const listening = (personId: string, setId: string) => (entries: Entries) =>
   entries.some((entry) => entry.personId === personId && entry.setId === setId);
+
 const absent = (personId: string) => (entries: Entries) =>
   entries.every((entry) => entry.personId !== personId);
 
@@ -375,6 +432,7 @@ const listenCount = async (
   setId: string
 ) => {
   const set = await call(key, `/sets/${setId}`);
+
   return decodeListenCount(set.body);
 };
 
@@ -385,6 +443,7 @@ test("explicit actions own live Presence through play, pause, resume, stale devi
   const { clock, start, transitions } = harness(databasePath, transcript);
   let server = start();
   const opened: { close: () => Promise<void> }[] = [];
+
   try {
     let viewer = await server.watch("c-phone", "c");
     opened.push(viewer);
@@ -397,6 +456,7 @@ test("explicit actions own live Presence through play, pause, resume, stale devi
       sessionId: "phone-s1",
       setId: s1,
     };
+
     expect(await server.actStatus("host-node", play1)).toBe(403);
     expect(
       await server.actStatus("a-phone", { ...play1, sessionId: undefined })
@@ -420,9 +480,11 @@ test("explicit actions own live Presence through play, pause, resume, stale devi
     expect(first.outcome).toBe("accepted");
     expect(first.session.state).toBe("playing");
     const generation1 = first.session.ownerGeneration;
+
     if (first.session.state !== "playing") {
       throw new Error("expected a playing session");
     }
+
     const firstDeadline = Date.parse(first.session.leaseExpiresAt);
     expect(firstDeadline - clock.now).toBe(LEASE_MS);
     await viewer.presence(listening("a", "s1"));
@@ -436,12 +498,15 @@ test("explicit actions own live Presence through play, pause, resume, stale devi
     let actionNumber = 1;
     let lastDeadline = firstDeadline;
     const transitionsBeforeRenewals = transitions.length;
+
     // Renewals run until the clock passes halfway through the first lease.
     const renew = async (): Promise<void> => {
       if (clock.now >= firstDeadline + LEASE_MS / 2) {
         return;
       }
+
       actionNumber += 1;
+
       const renewed = await server.accepted("a-phone", {
         actionId: `r${actionNumber}`,
         actionNumber,
@@ -449,9 +514,11 @@ test("explicit actions own live Presence through play, pause, resume, stale devi
         ownerGeneration: generation1,
         sessionId: "phone-s1",
       });
+
       if (renewed.session.state !== "playing") {
         throw new Error("a renewed session stays playing");
       }
+
       expect(Date.parse(renewed.session.leaseExpiresAt)).toBeGreaterThanOrEqual(
         lastDeadline
       );
@@ -459,6 +526,7 @@ test("explicit actions own live Presence through play, pause, resume, stale devi
       await server.advance(LEASE_MS / 4);
       await renew();
     };
+
     await renew();
     expect(transitions).toHaveLength(transitionsBeforeRenewals);
 
@@ -473,6 +541,7 @@ test("explicit actions own live Presence through play, pause, resume, stale devi
     expect(transitions).toHaveLength(transitionsBeforeRenewals);
 
     actionNumber += 1;
+
     const pause: PresenceAction = {
       actionId: "pause-1",
       actionNumber,
@@ -480,6 +549,7 @@ test("explicit actions own live Presence through play, pause, resume, stale devi
       ownerGeneration: generation1,
       sessionId: "phone-s1",
     };
+
     const paused = await server.accepted("a-phone", pause);
     expect(paused).toMatchObject({
       outcome: "accepted",
@@ -516,6 +586,7 @@ test("explicit actions own live Presence through play, pause, resume, stale devi
     });
 
     actionNumber += 1;
+
     const resumed = await server.accepted("a-phone", {
       actionId: "p2",
       actionNumber,
@@ -523,6 +594,7 @@ test("explicit actions own live Presence through play, pause, resume, stale devi
       sessionId: "phone-s1",
       setId: s1,
     });
+
     expect(resumed.session.state).toBe("playing");
     expect(resumed.session.ownerGeneration).toBeGreaterThan(generation1);
     const generation2 = resumed.session.ownerGeneration;
@@ -560,6 +632,7 @@ test("explicit actions own live Presence through play, pause, resume, stale devi
       sessionId: "laptop-s1",
       setId: s1,
     });
+
     expect(laptop.session.ownerGeneration).toBeGreaterThan(generation2);
     const generation3 = laptop.session.ownerGeneration;
     actionNumber += 1;
@@ -643,6 +716,7 @@ test("explicit actions own live Presence through play, pause, resume, stale devi
       sessionId: "laptop-s1",
       setId: s1,
     };
+
     const replayed = await server.accepted("a-laptop", replay);
     expect(replayed.outcome).toBe("accepted");
     expect(await server.accepted("a-laptop", replay)).toEqual({
@@ -661,6 +735,7 @@ test("explicit actions own live Presence through play, pause, resume, stale devi
 
     await server.advance(RETENTION_MS + 200);
     await server.refused("a-laptop", replay, "stale");
+
     const renewAfterPrune = await server.accepted("a-laptop", {
       actionId: "l7",
       actionNumber: 8,
@@ -668,6 +743,7 @@ test("explicit actions own live Presence through play, pause, resume, stale devi
       sessionId: "laptop-s1",
       setId: s1,
     });
+
     expect(renewAfterPrune.outcome).toBe("accepted");
     expect(renewAfterPrune.session.state).toBe("playing");
     const generation4 = renewAfterPrune.session.ownerGeneration;
@@ -715,6 +791,7 @@ test("explicit actions own live Presence through play, pause, resume, stale devi
       })
     ).toBe(200);
     await viewer.presence(listening("a", "s1"));
+
     const optedIn = await server.accepted("a-legacy", {
       actionId: "legacy-play",
       actionNumber: 1,
@@ -722,6 +799,7 @@ test("explicit actions own live Presence through play, pause, resume, stale devi
       sessionId: "legacy-s1",
       setId: s1,
     });
+
     await server.accepted("a-legacy", {
       actionId: "legacy-pause",
       actionNumber: 2,
@@ -762,12 +840,15 @@ test("Queue changes, lease expiry, revocation, the session cap, and removal clea
   const root = await mkdtemp(path.join(tmpdir(), "orbis-presence-queue-"));
   const transcript: Transcript = [];
   const databasePath = await seed(root);
+
   const { alarm, clock, start, transitions } = harness(
     databasePath,
     transcript
   );
+
   const server = start();
   const opened: { close: () => Promise<void> }[] = [];
+
   try {
     const viewer = await server.watch("c-phone", "c");
     opened.push(viewer);
@@ -778,6 +859,7 @@ test("Queue changes, lease expiry, revocation, the session cap, and removal clea
       })
     ).toBe(200);
     alarm.failNextSet = true;
+
     const owner = await server.accepted("a-phone", {
       actionId: "q1",
       actionNumber: 1,
@@ -785,10 +867,13 @@ test("Queue changes, lease expiry, revocation, the session cap, and removal clea
       sessionId: "race-s1",
       setId: s1,
     });
+
     await viewer.presence(listening("a", "s1"));
+
     if (owner.session.state !== "playing") {
       throw new Error("expected a playing session");
     }
+
     const ownerDeadline = Date.parse(owner.session.leaseExpiresAt);
     expect(alarm.calls).toEqual([{ at: ownerDeadline }]);
     expect(
@@ -808,6 +893,7 @@ test("Queue changes, lease expiry, revocation, the session cap, and removal clea
         setId: s1,
       }),
     ]);
+
     expect(queueChange.status).toBe(200);
     // The race may land before or after the queue change; a refusal names it.
     expect(
@@ -841,6 +927,7 @@ test("Queue changes, lease expiry, revocation, the session cap, and removal clea
     await viewer.presence(absent("a"));
 
     await server.advance(LEGACY_WINDOW_MS + 100);
+
     const second = await server.accepted("a-phone", {
       actionId: "q5",
       actionNumber: 1,
@@ -848,20 +935,25 @@ test("Queue changes, lease expiry, revocation, the session cap, and removal clea
       sessionId: "phone-s2",
       setId: s2,
     });
+
     if (second.session.state !== "playing") {
       throw new Error("expected a playing session");
     }
+
     await viewer.presence(listening("a", "s2"));
     expect(alarm.calls.at(-1)).toEqual({
       at: Date.parse(second.session.leaseExpiresAt),
     });
+
     // Playing s2 dropped s1 from the queue (PAL-2128); queue it again so the
     // completion below advances to it.
     const requeued = await server.call("a-phone", "/queue/entries", "POST", {
       placement: "end",
       setId: s1,
     });
+
     expect(requeued.status).toBe(201);
+
     const completion = await server.call(
       "a-phone",
       "/queue/completion",
@@ -870,6 +962,7 @@ test("Queue changes, lease expiry, revocation, the session cap, and removal clea
         setId: s2,
       }
     );
+
     expect(completion.status).toBe(200);
     expect(alarm.calls.at(-1)).toEqual({ at: null });
     await viewer.presence(absent("a"), 1000);
@@ -892,6 +985,7 @@ test("Queue changes, lease expiry, revocation, the session cap, and removal clea
       },
       "stale"
     );
+
     const advanced = await server.accepted("a-phone", {
       actionId: "q7",
       actionNumber: 1,
@@ -899,6 +993,7 @@ test("Queue changes, lease expiry, revocation, the session cap, and removal clea
       sessionId: "phone-s1-again",
       setId: s1,
     });
+
     await viewer.presence(listening("a", "s1"));
 
     const transitionsBeforeExpiry = transitions.length;
@@ -923,6 +1018,7 @@ test("Queue changes, lease expiry, revocation, the session cap, and removal clea
       },
       "stale"
     );
+
     const reacquired = await server.accepted("a-phone", {
       actionId: "q9",
       actionNumber: 3,
@@ -930,6 +1026,7 @@ test("Queue changes, lease expiry, revocation, the session cap, and removal clea
       sessionId: "phone-s1-again",
       setId: s1,
     });
+
     expect(reacquired.session.ownerGeneration).toBeGreaterThan(
       advanced.session.ownerGeneration
     );
@@ -954,6 +1051,7 @@ test("Queue changes, lease expiry, revocation, the session cap, and removal clea
     ).toBe(401);
 
     const ghost = new Database(databasePath);
+
     try {
       ghost.run(
         `INSERT INTO presence_sessions (key_id, session_id, person_id, set_id, state, owner_generation, action_number, lease_expires_at, updated_at)
@@ -963,6 +1061,7 @@ test("Queue changes, lease expiry, revocation, the session cap, and removal clea
     } finally {
       ghost.close();
     }
+
     await viewer.presence(listening("a", "s1"));
     expect(
       await server.callStatus("a-legacy", "/sets/s3/position", "PUT", {
@@ -977,11 +1076,13 @@ test("Queue changes, lease expiry, revocation, the session cap, and removal clea
     });
 
     const sqlite = new Database(databasePath);
+
     try {
       const insert = sqlite.prepare(
         `INSERT INTO presence_sessions (key_id, session_id, person_id, set_id, state, owner_generation, action_number, lease_expires_at, updated_at)
          VALUES ('b-phone', ?, 'b', 's1', 'superseded', 0, 0, NULL, 0)`
       );
+
       sqlite.transaction(() => {
         for (let index = 0; index < 10_000; index += 1) {
           insert.run(`old-${index}`);
@@ -990,6 +1091,7 @@ test("Queue changes, lease expiry, revocation, the session cap, and removal clea
     } finally {
       sqlite.close();
     }
+
     await server.advance(LEGACY_WINDOW_MS + 100);
     expect(
       await server.callStatus("b-phone", "/queue/active", "PUT", {
@@ -1007,6 +1109,7 @@ test("Queue changes, lease expiry, revocation, the session cap, and removal clea
       },
       "session-limit"
     );
+
     const resumedB = await server.accepted("b-phone", {
       actionId: "b2",
       actionNumber: 1,
@@ -1014,9 +1117,11 @@ test("Queue changes, lease expiry, revocation, the session cap, and removal clea
       sessionId: "old-42",
       setId: s1,
     });
+
     if (resumedB.session.state !== "playing") {
       throw new Error("expected a playing session");
     }
+
     await viewer.presence(listening("b", "s1"));
     expect(alarm.calls.at(-1)).toEqual({
       at: Date.parse(resumedB.session.leaseExpiresAt),
@@ -1033,6 +1138,7 @@ test("Queue changes, lease expiry, revocation, the session cap, and removal clea
       visibleSetBefore: "s1",
     });
     const remaining = new Database(databasePath, { readonly: true });
+
     try {
       expect(
         remaining
@@ -1063,6 +1169,7 @@ test("an action whose key row is gone is refused before it writes", async () => 
   const root = await mkdtemp(path.join(tmpdir(), "orbis-presence-revoked-"));
   const databasePath = await seed(root);
   const sqlite = new Database(databasePath);
+
   try {
     sqlite.run(
       "INSERT INTO queue_entries (person_id, set_id, position, is_active) VALUES ('a', 's1', 0, 1)"
@@ -1070,6 +1177,7 @@ test("an action whose key row is gone is refused before it writes", async () => 
   } finally {
     sqlite.close();
   }
+
   const presenceLayer = Presence.layer({ leaseMs: LEASE_MS }).pipe(
     Layer.provide(
       Layer.mergeAll(
@@ -1081,8 +1189,10 @@ test("an action whose key row is gone is refused before it writes", async () => 
       )
     )
   );
+
   const sessionsOf = (keyId: string) => {
     const rows = new Database(databasePath, { readonly: true });
+
     try {
       return rows
         .query(
@@ -1093,13 +1203,16 @@ test("an action whose key row is gone is refused before it writes", async () => 
       rows.close();
     }
   };
+
   const sweep = Effect.gen(function* expireNow() {
     const presence = yield* Presence;
     yield* presence.expire(Date.now());
   }).pipe(Effect.provide(presenceLayer), Effect.scoped);
+
   const play = (actionId: string, actionNumber: number) =>
     Effect.gen(function* actAsPhone() {
       const presence = yield* Presence;
+
       return yield* Effect.match(
         presence.act(
           { keyId: "a-phone", personId: "a" },
@@ -1119,16 +1232,19 @@ test("an action whose key row is gone is refused before it writes", async () => 
         }
       );
     }).pipe(Effect.provide(presenceLayer), Effect.scoped);
+
   try {
     expect(await Effect.runPromise(play("before-revoke", 1))).toEqual({
       outcome: "accepted",
     });
     const revoke = new Database(databasePath);
+
     try {
       revoke.run("DELETE FROM api_keys WHERE id = 'a-phone'");
     } finally {
       revoke.close();
     }
+
     const before = sessionsOf("a-phone");
     expect(before).toEqual([{ actionNumber: 1, state: "playing" }]);
     expect(await Effect.runPromise(play("after-revoke", 2))).toEqual({

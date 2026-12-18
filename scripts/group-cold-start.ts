@@ -32,9 +32,11 @@ const { positionals, values } = parseArgs({
     rounds: { default: "5", type: "string" },
   },
 });
+
 const [base] = positionals;
 const rounds = Number(values.rounds);
 const idleSeconds = Number(values.idle);
+
 if (
   base === undefined ||
   URL.parse(base) === null ||
@@ -46,6 +48,7 @@ if (
   console.error(usage);
   process.exit(2);
 }
+
 const health = `${base.replace(/\/+$/u, "")}/health`;
 
 /** One fresh connection per call, as a client that has been idle opens. */
@@ -63,15 +66,19 @@ const time = async (): Promise<Timing> => {
     ],
     { stderr: "inherit", stdout: "pipe" }
   );
+
   const [output, code] = await Promise.all([
     new Response(curl.stdout).text(),
     curl.exited,
   ]);
+
   if (code !== 0) {
     throw new Error(`curl exited ${code}`);
   }
+
   const [status, tls, tcp, ttfb] = output.trim().split(" ").map(Number);
   const group = /group;dur=(?<ms>\d+(?:\.\d+)?)/u.exec(output)?.groups?.ms;
+
   return {
     // http:// has no TLS step, so curl reports 0 for it.
     connect: tls === 0 ? (tcp ?? 0) : (tls ?? 0),
@@ -84,6 +91,7 @@ const time = async (): Promise<Timing> => {
 const p50 = (samples: readonly number[]) => {
   const sorted = samples.toSorted((left, right) => left - right);
   const middle = Math.floor(sorted.length / 2);
+
   return sorted.length % 2 === 1
     ? (sorted[middle] ?? 0)
     : ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2;
@@ -98,8 +106,10 @@ const summary = (label: string, timings: readonly Timing[]) => {
   const groups = timings.flatMap((timing) =>
     timing.group === null ? [] : [timing.group]
   );
+
   const group =
     groups.length === timings.length ? `, group ${seconds(p50(groups))} s` : "";
+
   return `${label} p50 ttfb ${seconds(p50(timings.map((timing) => timing.ttfb)))} s, server ${seconds(p50(timings.map((timing) => timing.ttfb - timing.connect)))} s${group}`;
 };
 
@@ -115,6 +125,7 @@ const runRounds = async (
   if (left === 0) {
     return;
   }
+
   const round = rounds - left + 1;
   console.log(`round ${round}: waiting ${idleSeconds} s`);
   await waitIdle();
@@ -130,8 +141,12 @@ const runRounds = async (
 console.log(
   `${health}: ${rounds} rounds, ${idleSeconds} s idle, started ${new Date().toISOString()}`
 );
+
 const cold: Timing[] = [];
 const warm: Timing[] = [];
+
 await runRounds(rounds, cold, warm);
+
 console.log(summary("cold", cold));
+
 console.log(summary("warm", warm));

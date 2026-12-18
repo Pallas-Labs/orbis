@@ -5,7 +5,7 @@ import path from "node:path";
 
 import { SOURCE_URL_MESSAGE } from "@orbis/contracts";
 import { REJECTED_SOURCE_URLS } from "@orbis/contracts/source-url-cases";
-import { Effect } from "effect";
+import { Effect, Order } from "effect";
 
 import { appleMusicRecordings, musicKitPem } from "./apple-music-recordings.js";
 import { hashToken } from "./identity.js";
@@ -16,6 +16,7 @@ import { messageIn, setsInLibrary } from "./test-library.js";
 import { Versos } from "./versos.js";
 
 const evidence = path.resolve(import.meta.dir, "../../../.cache/apple-music");
+
 const failures = [
   "a storefront or song link saves a second Set for the same album",
   "a playlist, artist, station, or bare song link is saved, or asks Apple",
@@ -86,10 +87,13 @@ interface Recording {
 const recordings = await appleMusicRecordings<Recording>();
 
 const ALBUM_URL = "https://music.apple.com/album/1046502556";
+
 const ALBUM_READ =
   "https://api.music.apple.com/v1/catalog/us/albums/1046502556?include=tracks";
+
 const NOT_IN_US_READ =
   "https://api.music.apple.com/v1/catalog/us/albums/1016775152?include=tracks";
+
 const ARTWORK =
   "https://is1-ssl.mzstatic.com/image/thumb/Music6/v4/cf/da/f3/cfdaf3eb-1944-e868-1feb-cedeef541eb6/0730003732423_1448.jpg/{w}x{h}bb.jpg";
 
@@ -341,23 +345,28 @@ const musicKitKey = async () => {
     true,
     ["sign", "verify"]
   );
+
   const privateKey = musicKitPem(
     await crypto.subtle.exportKey("pkcs8", pair.privateKey)
   );
+
   const verify = async (token: string) => {
     const [header = "", payload = "", signature = ""] = token.split(".");
+
     const valid = await crypto.subtle.verify(
       { hash: "SHA-256", name: "ECDSA" },
       pair.publicKey,
       fromBase64Url(signature),
       new TextEncoder().encode(`${header}.${payload}`)
     );
+
     return {
       claims: JSON.parse(new TextDecoder().decode(fromBase64Url(payload))),
       header: JSON.parse(new TextDecoder().decode(fromBase64Url(header))),
       valid,
     };
   };
+
   return { privateKey, verify };
 };
 
@@ -373,6 +382,7 @@ const withMusicVideo = (recording: Recording) => {
     id: "1046509999",
     type: "music-videos",
   });
+
   return body;
 };
 
@@ -387,8 +397,10 @@ const start = async (options: { configured?: boolean } = {}) => {
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-apple-music-"));
   const key = await musicKitKey();
   const asked: string[] = [];
+
   const reads: { readonly token: string | undefined; readonly url: string }[] =
     [];
+
   let answer: AppleAnswer = "recorded";
   let downloadJobs = 0;
   const devicesPath = path.join(directory, "devices.json");
@@ -414,6 +426,7 @@ const start = async (options: { configured?: boolean } = {}) => {
       version: 2,
     })
   );
+
   const app = createApp({
     audio: {
       audioDir: path.join(directory, "audio"),
@@ -421,6 +434,7 @@ const start = async (options: { configured?: boolean } = {}) => {
       cobaltUrl: "http://cobalt.test/",
       fetch: () => {
         downloadJobs += 1;
+
         return Promise.resolve(new Response(null, { status: 500 }));
       },
       startWorker: true,
@@ -439,25 +453,32 @@ const start = async (options: { configured?: boolean } = {}) => {
             },
       fetch: (url, signal, headers) => {
         reads.push({ token: headers?.authorization, url });
+
         if (answer === "refuse") {
           return Promise.resolve(new Response("{}", { status: 401 }));
         }
+
         if (answer === "rate-limit") {
           return Promise.resolve(new Response("{}", { status: 429 }));
         }
+
         if (answer === "hang") {
           const silence = Promise.withResolvers<Response>();
           signal.addEventListener("abort", () => {
             silence.reject(signal.reason);
           });
+
           return silence.promise;
         }
+
         const recording = recordings.get(url);
+
         if (!recording) {
           return Promise.reject(
             new Error(`No recorded Apple Music answer for ${url}`)
           );
         }
+
         return Promise.resolve(
           Response.json(
             answer === "music-video"
@@ -470,6 +491,7 @@ const start = async (options: { configured?: boolean } = {}) => {
       ytDlp: {
         read: () => {
           asked.push("yt-dlp");
+
           return Effect.die("yt-dlp is not asked about Apple Music Sets");
         },
       },
@@ -477,14 +499,17 @@ const start = async (options: { configured?: boolean } = {}) => {
     versos: Versos.layerOf({
       poll: () => {
         asked.push("versos poll");
+
         return Effect.die("Versos is not asked about Apple Music Sets");
       },
       request: () => {
         asked.push("versos request");
+
         return Effect.die("Versos is not asked about Apple Music Sets");
       },
     }),
   });
+
   return {
     answer: (next: AppleAnswer) => {
       answer = next;
@@ -504,17 +529,20 @@ const start = async (options: { configured?: boolean } = {}) => {
 
 test("an Apple Music album link saves once, read from the US catalog with the Host's key, with its songs as the Tracklist", async () => {
   const server = await start();
+
   try {
     const autoDownload = await request(server.app, {
       method: "PATCH",
       payload: { autoDownload: true },
       url: "/me",
     });
+
     expect(autoDownload.statusCode).toBe(200);
 
     const refusedLinks = REJECTED_SOURCE_URLS.filter((url) =>
       url.startsWith("https://music.apple.com/")
     );
+
     expect(refusedLinks.some((url) => url.includes("/playlist/"))).toBe(true);
     expect(refusedLinks.some((url) => url.includes("/artist/"))).toBe(true);
     expect(refusedLinks.some((url) => url.includes("/station/"))).toBe(true);
@@ -525,6 +553,7 @@ test("an Apple Music album link saves once, read from the US catalog with the Ho
         payload: { url },
         url: "/sets",
       });
+
       expect(refused.statusCode).toBe(400);
       expect(messageIn(refused)).toBe(SOURCE_URL_MESSAGE);
     });
@@ -537,6 +566,7 @@ test("an Apple Music album link saves once, read from the US catalog with the Ho
       },
       url: "/sets",
     });
+
     expect(saved.statusCode).toBe(201);
     const set = saved.json();
     expect(set).toMatchObject({
@@ -558,9 +588,11 @@ test("an Apple Music album link saves once, read from the US catalog with the Ho
 
     expect(server.reads.map((read) => read.url)).toEqual([ALBUM_READ]);
     const [read] = server.reads;
+
     const token = await server.verify(
       read?.token?.replace("Bearer ", "") ?? ""
     );
+
     expect(token.valid).toBe(true);
     expect(token.header).toEqual({ alg: "ES256", kid: "TESTKEY123" });
     expect(token.claims.iss).toBe("TEAM123");
@@ -570,6 +602,7 @@ test("an Apple Music album link saves once, read from the US catalog with the Ho
       method: "GET",
       url: `/sets/${id}/tracklist`,
     });
+
     expect(tracklist.json()).toEqual({ cues: EXPECTED_CUES, state: "ready" });
 
     const again = await request(server.app, {
@@ -577,6 +610,7 @@ test("an Apple Music album link saves once, read from the US catalog with the Ho
       payload: { url: "https://music.apple.com/us/album/1046502556" },
       url: "/sets",
     });
+
     expect(again.statusCode).toBe(409);
 
     const friend = await request(server.app, {
@@ -585,6 +619,7 @@ test("an Apple Music album link saves once, read from the US catalog with the Ho
       payload: { url: "https://music.apple.com/album/dj-kicks/1046502556" },
       url: "/sets",
     });
+
     expect(friend.statusCode).toBe(201);
     expect(friend.json()).toMatchObject({ id, tracklistState: "ready" });
     expect(server.reads).toHaveLength(1);
@@ -593,6 +628,7 @@ test("an Apple Music album link saves once, read from the US catalog with the Ho
       method: "POST",
       url: `/sets/${id}/audio/download`,
     });
+
     expect(download.statusCode).toBe(400);
     expect(messageIn(download)).toBe(
       "Apple Music audio plays through Apple Music and is never downloaded."
@@ -603,6 +639,7 @@ test("an Apple Music album link saves once, read from the US catalog with the Ho
       payload: { setId: id },
       url: "/queue/active",
     });
+
     expect(queued.statusCode).toBe(200);
     expect(queued.json().queue.activeSetId).toBe(id);
 
@@ -610,6 +647,7 @@ test("an Apple Music album link saves once, read from the US catalog with the Ho
       method: "GET",
       url: "/sets?source=apple-music",
     });
+
     expect(
       filtered.json().sets.map((entry: { id: string }) => entry.id)
     ).toEqual([id]);
@@ -619,37 +657,47 @@ test("an Apple Music album link saves once, read from the US catalog with the Ho
       payload: { setId: id },
       url: "/queue/completion",
     });
+
     expect(finished.json().queue.entries).toEqual([]);
+
     const removed = await request(server.app, {
       method: "DELETE",
       url: `/sets/${id}`,
     });
+
     expect(removed.statusCode).toBe(200);
+
     const friendRemoved = await request(server.app, {
       headers: server.friend,
       method: "DELETE",
       url: `/sets/${id}`,
     });
+
     expect(friendRemoved.statusCode).toBe(200);
+
     const resaved = await request(server.app, {
       method: "POST",
       payload: { url: ALBUM_URL },
       url: "/sets",
     });
+
     expect(resaved.statusCode).toBe(201);
     expect(resaved.json()).toMatchObject({ id, tracklistState: "ready" });
     // The last saver's removal let the Cues go, so the save read the album again.
     expect(server.reads).toHaveLength(2);
+
     const restored = await request(server.app, {
       method: "GET",
       url: `/sets/${id}/tracklist`,
     });
+
     expect(restored.json()).toEqual({ cues: EXPECTED_CUES, state: "ready" });
 
     const audio = await request(server.app, {
       method: "GET",
       url: `/sets/${id}/audio/state`,
     });
+
     expect(audio.json().state).toBe("none");
     expect(server.downloadJobs()).toBe(0);
     expect(server.asked).toEqual([]);
@@ -669,25 +717,30 @@ test("an Apple Music album link saves once, read from the US catalog with the Ho
 
 test("an album missing from the US catalog is refused and makes no Set", async () => {
   const server = await start();
+
   try {
     const link =
       "https://music.apple.com/jp/album/exit-trance-01-mixed-by-dj-uto/1016775152";
+
     const refused = await request(server.app, {
       method: "POST",
       payload: { url: link },
       url: "/sets",
     });
+
     expect(refused.statusCode).toBe(400);
     expect(messageIn(refused)).toBe(
       "This album is not in the US Apple Music catalog."
     );
     const library = await setsInLibrary(server.app);
     expect(library).toEqual([]);
+
     const friendLibrary = await request(server.app, {
       headers: server.friend,
       method: "GET",
       url: "/sets",
     });
+
     expect(friendLibrary.json().sets).toEqual([]);
 
     // No Set holds the refusal, so a later save asks Apple again.
@@ -697,6 +750,7 @@ test("an album missing from the US catalog is refused and makes no Set", async (
       payload: { url: link },
       url: "/sets",
     });
+
     expect(again.statusCode).toBe(400);
     expect(server.reads.map((read) => read.url)).toEqual([
       NOT_IN_US_READ,
@@ -714,21 +768,26 @@ test("an album missing from the US catalog is refused and makes no Set", async (
 
 test("a music video in the album is not a Cue and adds nothing to the length", async () => {
   const server = await start();
+
   try {
     server.answer("music-video");
+
     const saved = await request(server.app, {
       method: "POST",
       payload: { url: ALBUM_URL },
       url: "/sets",
     });
+
     expect(saved.json()).toMatchObject({
       durationSeconds: 4778,
       tracklistState: "ready",
     });
+
     const tracklist = await request(server.app, {
       method: "GET",
       url: `/sets/${String(saved.json().id)}/tracklist`,
     });
+
     expect(tracklist.json()).toEqual({ cues: EXPECTED_CUES, state: "ready" });
   } finally {
     await server.dispose();
@@ -737,13 +796,16 @@ test("a music video in the album is not a Cue and adds nothing to the length", a
 
 test("a refused or silent Apple Music read keeps the save, and both retries read the album again", async () => {
   const server = await start();
+
   try {
     server.answer("refuse");
+
     const refused = await request(server.app, {
       method: "POST",
       payload: { url: ALBUM_URL },
       url: "/sets",
     });
+
     expect(refused.statusCode).toBe(201);
     expect(refused.json()).toMatchObject({
       metadataState: "failed",
@@ -753,10 +815,12 @@ test("a refused or silent Apple Music read keeps the save, and both retries read
     const id = String(refused.json().id);
 
     server.answer("hang");
+
     const silent = await request(server.app, {
       method: "POST",
       url: `/sets/${id}/metadata`,
     });
+
     expect(silent.statusCode).toBe(200);
     expect(silent.json()).toMatchObject({
       metadataState: "failed",
@@ -764,10 +828,12 @@ test("a refused or silent Apple Music read keeps the save, and both retries read
     });
 
     server.answer("recorded");
+
     const retried = await request(server.app, {
       method: "POST",
       url: `/sets/${id}/tracklist/retry`,
     });
+
     expect(retried.json()).toEqual({ cues: EXPECTED_CUES, state: "ready" });
     const [afterRetry] = await setsInLibrary(server.app);
     expect(afterRetry).toMatchObject({
@@ -779,6 +845,7 @@ test("a refused or silent Apple Music read keeps the save, and both retries read
       method: "POST",
       url: `/sets/${id}/metadata`,
     });
+
     expect(metadataRetry.json()).toMatchObject({
       metadataState: "enriched",
       title: "DJ-Kicks (DJ Mix)",
@@ -802,12 +869,14 @@ test("a refused or silent Apple Music read keeps the save, and both retries read
 
 test("a Group without the MusicKit key saves the Set with failed metadata and never calls Apple", async () => {
   const server = await start({ configured: false });
+
   try {
     const saved = await request(server.app, {
       method: "POST",
       payload: { url: ALBUM_URL },
       url: "/sets",
     });
+
     expect(saved.statusCode).toBe(201);
     expect(saved.json()).toMatchObject({
       metadataState: "failed",
@@ -821,6 +890,7 @@ test("a Group without the MusicKit key saves the Set with failed metadata and ne
       method: "GET",
       url: "/apple-music/search?q=Seth%20Troxler",
     });
+
     expect(search.statusCode).toBe(503);
     expect(messageIn(search)).toBe(
       "Apple Music search is not set up on this server."
@@ -875,11 +945,14 @@ const answer = async (
   headers?: Record<string, string>
 ): Promise<Answer> => {
   const url = `/apple-music/search?${new URLSearchParams(query)}`;
+
   const response = await request(
     server.app,
     headers ? { headers, method: "GET", url } : { method: "GET", url }
   );
+
   expect(response.statusCode).toBe(200);
+
   return response.json();
 };
 
@@ -889,6 +962,7 @@ const search = async (
   headers?: Record<string, string>
 ) => {
   const { albums } = await answer(server, { q: words }, headers);
+
   return albums;
 };
 
@@ -896,6 +970,7 @@ const named = (album: FoundAlbum) => `${album.title} / ${album.creator}`;
 
 test("each recorded search shows Apple's labelled DJ mixes first, in Apple's order, from two US searches and one album read", async () => {
   const server = await start();
+
   try {
     await runInOrder(EXPECTED_DJ_MIXES, async ([words, mixes]) => {
       const before = server.reads.length;
@@ -920,20 +995,24 @@ test("each recorded search shows Apple's labelled DJ mixes first, in Apple's ord
       );
       const urls = albums.map((album) => album.url);
       expect(new Set(urls).size).toBe(urls.length);
+
       for (const url of urls) {
         expect(url).toMatch(/^https:\/\/music\.apple\.com\/album\/\d+$/u);
       }
+
       // The DJ Mix search adds only mixes: none of its strangers' singles reach All Albums.
       const typed = new Set(
         recordings
           .get(server.reads[before]?.url ?? "")
           ?.body.results?.albums?.data.map(({ id }) => id)
       );
+
       for (const album of albums) {
         expect(
           album.djMix || typed.has(album.url.split("/").at(-1) ?? "")
         ).toBe(true);
       }
+
       await record(`search-${words.toLowerCase().replaceAll(/\W+/gu, "-")}`, {
         albums: albums.map((album) => ({
           djMix: album.djMix,
@@ -954,12 +1033,15 @@ test("each recorded search shows Apple's labelled DJ mixes first, in Apple's ord
 
 test("a search marks the albums in the Person's Library, and choosing a result saves the same Set a shared link names", async () => {
   const server = await start();
+
   try {
     const before = await search(server, "Seth Troxler");
     expect(before.some((album) => album.inLibrary)).toBe(false);
+
     const chosen = before.find(
       (album) => named(album) === "DJ-Kicks (DJ Mix) / Seth Troxler"
     );
+
     expect(chosen?.url).toBe(ALBUM_URL);
 
     const saved = await request(server.app, {
@@ -967,12 +1049,14 @@ test("a search marks the albums in the Person's Library, and choosing a result s
       payload: { url: chosen?.url },
       url: "/sets",
     });
+
     expect(saved.statusCode).toBe(201);
     expect(saved.json()).toMatchObject({
       metadataState: "enriched",
       title: "DJ-Kicks (DJ Mix)",
       url: ALBUM_URL,
     });
+
     const shared = await request(server.app, {
       method: "POST",
       payload: {
@@ -980,6 +1064,7 @@ test("a search marks the albums in the Person's Library, and choosing a result s
       },
       url: "/sets",
     });
+
     expect(shared.statusCode).toBe(409);
 
     const after = await search(server, "Seth Troxler");
@@ -999,20 +1084,24 @@ test("a search marks the albums in the Person's Library, and choosing a result s
 
 test("a blank search is refused before Apple is asked, and a refused search asks to try again", async () => {
   const server = await start();
+
   try {
     const blank = await request(server.app, {
       method: "GET",
       url: "/apple-music/search?q=%20%20",
     });
+
     expect(blank.statusCode).toBe(400);
     expect(messageIn(blank)).toBe("Type what to find on Apple Music.");
     expect(server.reads).toEqual([]);
 
     server.answer("rate-limit");
+
     const limited = await request(server.app, {
       method: "GET",
       url: "/apple-music/search?q=Carl%20Cox",
     });
+
     expect(limited.statusCode).toBe(503);
     expect(messageIn(limited)).toBe(
       "Apple Music is not answering. Try the search again."
@@ -1024,6 +1113,7 @@ test("a blank search is refused before Apple is asked, and a refused search asks
 
 test("a series search names its series as the Top Result, and each group counts the DJ mixes the search marks with it", async () => {
   const server = await start();
+
   try {
     const kicks = await answer(server, { q: "DJ-Kicks" });
     expect(kicks.top).toEqual({ kind: "series", name: "DJ-Kicks" });
@@ -1049,11 +1139,13 @@ test("a series search names its series as the Top Result, and each group counts 
           (album) => album.djMix || album.series === null || album.series === ""
         )
       ).toBe(true);
+
       const kinds = [
         [found.groups.djs, (album: FoundAlbum) => album.creator],
         [found.groups.labels, (album: FoundAlbum) => album.recordLabel],
         [found.groups.series, (album: FoundAlbum) => album.series],
       ] as const;
+
       for (const [list, nameOf] of kinds) {
         for (const group of list) {
           expect(
@@ -1061,6 +1153,7 @@ test("a series search names its series as the Top Result, and each group counts 
           ).toBe(group.albumCount);
         }
       }
+
       expect(
         found.groups.djs.map((group) => group.name.toLowerCase())
       ).not.toContain("various artists");
@@ -1090,15 +1183,19 @@ test("a series search names its series as the Top Result, and each group counts 
 
 test("a search narrowed to a series, DJ, or label answers only that group's DJ mixes, newest first", async () => {
   const server = await start();
+
   try {
     const whole = await answer(server, { q: "DJ-Kicks" });
+
     const narrowed = await answer(server, {
       q: "DJ-Kicks",
       series: "DJ-Kicks",
     });
+
     const series = whole.groups.series.find(
       (group) => group.name === "DJ-Kicks"
     );
+
     expect(narrowed.albums.length).toBe(series?.albumCount ?? -1);
     expect(
       narrowed.albums.every(
@@ -1107,7 +1204,7 @@ test("a search narrowed to a series, DJ, or label answers only that group's DJ m
     ).toBe(true);
     const released = narrowed.albums.map((album) => album.releasedAt ?? "");
     const newestFirst = [...released];
-    newestFirst.sort((a, b) => b.localeCompare(a));
+    newestFirst.sort((a, b) => Order.String(b, a));
     expect(released).toEqual(newestFirst);
     expect(narrowed.groups).toEqual(whole.groups);
     const blank = await answer(server, { q: "DJ-Kicks", series: " " });
@@ -1118,14 +1215,17 @@ test("a search narrowed to a series, DJ, or label answers only that group's DJ m
       label: "!k7 records",
       q: "DJ-Kicks",
     });
+
     expect(byLabel.albums.length).toBe(
       whole.groups.labels.find((group) => group.name === "!K7 Records")
         ?.albumCount ?? -1
     );
+
     const byDj = await answer(server, {
       creator: "Seth Troxler",
       q: "Seth Troxler",
     });
+
     expect(byDj.albums.length).toBeGreaterThan(0);
     expect(
       byDj.albums.every(
@@ -1146,6 +1246,7 @@ test("a search narrowed to a series, DJ, or label answers only that group's DJ m
 
 test("each found song starts at the sum of the song lengths before it, and the last song ends at the album's length", async () => {
   const server = await start();
+
   try {
     const lengths = new Map(
       [...recordings.values()].flatMap((recording) =>
@@ -1164,6 +1265,7 @@ test("each found song starts at the sum of the song lengths before it, and the l
         )
       )
     );
+
     let checked = 0;
     let unknown = 0;
     await runInOrder(EXPECTED_DJ_MIXES, async ([words]) => {
@@ -1172,6 +1274,7 @@ test("each found song starts at the sum of the song lengths before it, and the l
         expect(album.songs.length).toBe(album.songCount);
         expect(album.songs.length).toBe(songLengths.length);
         let before: number | null = 0;
+
         for (const [index, song] of album.songs.entries()) {
           expect(song.startSeconds).toBe(
             before === null ? null : Math.round(before)
@@ -1179,6 +1282,7 @@ test("each found song starts at the sum of the song lengths before it, and the l
           const length = songLengths[index] ?? null;
           before = before === null || length === null ? null : before + length;
         }
+
         unknown += before === null ? 1 : 0;
         expect(album.durationSeconds).toBe(
           before === null ? null : Math.round(before)
@@ -1222,6 +1326,7 @@ test("each found song starts at the sum of the song lengths before it, and the l
 
 test("the same words within 10 minutes, or words that differ only in case or spaces, ask Apple once", async () => {
   const server = await start();
+
   try {
     await search(server, "DJ-Kicks");
     const asked = server.reads.length;
@@ -1236,10 +1341,12 @@ test("the same words within 10 minutes, or words that differ only in case or spa
 
     // A refused search is not kept: once Apple answers again, the same words find albums.
     server.answer("rate-limit");
+
     const limited = await request(server.app, {
       method: "GET",
       url: "/apple-music/search?q=Defected",
     });
+
     expect(limited.statusCode).toBe(503);
     server.answer("recorded");
     const defected = await search(server, "Defected");

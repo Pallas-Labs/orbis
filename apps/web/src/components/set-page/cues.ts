@@ -14,11 +14,14 @@ export const currentCue = <Item extends Cue>(
   if (seconds === null) {
     return null;
   }
+
   let current: Item | null = null;
+
   for (const cue of cues) {
     if (cue.startSeconds !== null && cue.startSeconds <= seconds) {
       current = cue;
     }
   }
+
   return current;
 };

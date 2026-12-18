@@ -14,18 +14,25 @@ const artifact = path.resolve(
   "../../../.cache/api-grants",
   crypto.randomUUID()
 );
+
 await mkdir(artifact, { recursive: true });
+
 const bundle = await Bun.build({
   entrypoints: [path.join(import.meta.dir, "worker.ts")],
   external: ["cloudflare:workers", "node:*"],
   target: "browser",
 });
+
 assert.equal(bundle.success, true, String(bundle.logs));
+
 const [output] = bundle.outputs;
+
 assert.ok(output !== undefined);
+
 const secret = Buffer.from("ab".repeat(32), "hex");
 const groupUrl = new URL("http://127.0.0.1:0/api");
 const audioDirectory = path.join(artifact, "audio");
+
 const node = Bun.serve({
   fetch: makeNodeHttpHandler({
     apiUrl: groupUrl,
@@ -35,6 +42,7 @@ const node = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
 });
+
 const runtime = new Miniflare({
   bindings: {
     AUDIO_NODE_URL: node.url.origin,
@@ -46,16 +54,20 @@ const runtime = new Miniflare({
   durableObjectsPersist: path.join(artifact, "storage"),
   modules: workerModules(await output.text()),
 });
+
 const upstream = Bun.serve({
   fetch: (request) =>
     runtime.dispatchFetch(new Request(request, { redirect: "manual" })),
   hostname: "127.0.0.1",
   port: 0,
 });
+
 groupUrl.host = upstream.url.host;
+
 try {
   const seeded = await runtime.dispatchFetch("http://orbis/api/__seed");
   assert.equal(seeded.status, 200);
+
   const savedResponse = await runtime.dispatchFetch("http://orbis/api/sets", {
     body: JSON.stringify({
       tags: [],
@@ -68,6 +80,7 @@ try {
     },
     method: "POST",
   });
+
   assert.equal(savedResponse.status, 201, await savedResponse.clone().text());
   const saved = await savedResponse.json();
   await mkdir(audioDirectory);
@@ -80,6 +93,7 @@ try {
   const ready = await runtime.dispatchFetch("http://orbis/api/__ready");
   assert.equal(ready.status, 200);
   const grant = issueStreamGrant(secret, saved.id, "host");
+
   const audio = (value: string, authorization?: string) =>
     runtime.dispatchFetch(
       `http://orbis/api/sets/${saved.id}/audio?grant=${encodeURIComponent(value)}`,
@@ -88,11 +102,13 @@ try {
         redirect: "manual",
       }
     );
+
   const response = await audio(grant, "Bearer invalid-key");
   assert.equal(response.status, 302, await response.clone().text());
   const location = new URL(response.headers.get("location") ?? "");
   assert.equal(location.origin, node.url.origin);
   assert.equal(location.searchParams.get("grant"), grant);
+
   const keyed = await runtime.dispatchFetch(
     `http://orbis/api/sets/${saved.id}/audio`,
     {
@@ -100,7 +116,9 @@ try {
       redirect: "manual",
     }
   );
+
   assert.equal(keyed.status, 302);
+
   const invisible = await runtime.dispatchFetch(
     `http://orbis/api/sets/${saved.id}/audio`,
     {
@@ -108,12 +126,15 @@ try {
       redirect: "manual",
     }
   );
+
   assert.equal(invisible.status, 404);
   const legacyAudioUrl = new URL(`api/sets/${saved.id}/audio`, node.url);
+
   const legacy = await fetch(legacyAudioUrl, {
     headers: { authorization: "Bearer smoke-token", range: "bytes=0-127" },
     redirect: "manual",
   });
+
   assert.equal(
     legacy.status,
     302,
@@ -121,22 +142,28 @@ try {
   );
   const legacyLocation = new URL(legacy.headers.get("location") ?? "");
   assert.equal(legacyLocation.origin, node.url.origin);
+
   const ranged = await fetch(legacyLocation, {
     headers: { range: "bytes=0-127" },
   });
+
   assert.equal(ranged.status, 206);
   const rangedBytes = await ranged.arrayBuffer();
   assert.equal(rangedBytes.byteLength, 128);
+
   const legacyInvisible = await fetch(legacyAudioUrl, {
     headers: { authorization: "Bearer outsider-token" },
     redirect: "manual",
   });
+
   assert.equal(legacyInvisible.status, 404);
   legacyAudioUrl.searchParams.set("grant", "invalid");
+
   const legacyInvalidGrant = await fetch(legacyAudioUrl, {
     headers: { authorization: "Bearer smoke-token" },
     redirect: "manual",
   });
+
   assert.equal(legacyInvalidGrant.status, 401);
   await runInOrder(
     [

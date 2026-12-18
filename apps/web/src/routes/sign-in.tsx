@@ -29,6 +29,7 @@ const signInRoute = getRouteApi("/sign-in");
 const SignIn = () => {
   const { apiUrl } = signInRoute.useRouteContext();
   const { notice } = signInRoute.useSearch();
+
   return (
     <main {...stylex.props(layout.centered)}>
       <Card xstyle={cardSize.narrow}>

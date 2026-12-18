@@ -20,6 +20,7 @@ const WIDTH = 1200;
 const HEIGHT = 630;
 const PADDING = 72;
 const MARK_SIZE = 34;
+
 /** Where the card and the text block center, below the Orbis mark. */
 const CONTENT_MIDDLE = (PADDING + MARK_SIZE + HEIGHT - PADDING) / 2 + 12;
 
@@ -31,11 +32,13 @@ const TINT: Rgb = [165, 77, 255];
 
 // oxlint-disable-next-line orbis/no-module-level-mutable-state -- holds two fonts parsed synchronously from bundled bytes: a completed value that is the same for every request.
 let fonts: { readonly bold: Font; readonly medium: Font } | null = null;
+
 const loadFonts = () => {
   fonts ??= {
     bold: loadFont(INTER_DISPLAY_BOLD),
     medium: loadFont(INTER_MEDIUM),
   };
+
   return fonts;
 };
 
@@ -73,18 +76,23 @@ const glowCanvas = (artwork: Bitmap): Bitmap => {
     WIDTH / 10,
     HEIGHT / 10
   );
+
   boxBlur(small.data, small.width, small.height, 3, 4);
+
   const canvas = resample(
     small,
     { height: small.height, width: small.width, x: 0, y: 0 },
     WIDTH,
     HEIGHT
   );
+
   const { data } = canvas;
   const [paperRed, paperGreen, paperBlue] = PAPER;
+
   for (let row = 0; row < HEIGHT; row += 1) {
     // Darker toward the bottom, like the app's scrim, so the text reads on bright Artwork.
     const keep = 0.5 - (row / HEIGHT) * 0.18;
+
     for (
       let pixel = row * WIDTH * 3;
       pixel < (row + 1) * WIDTH * 3;
@@ -101,6 +109,7 @@ const glowCanvas = (artwork: Bitmap): Bitmap => {
         paperBlue + (luma + (blue - luma) * 1.4 - paperBlue) * keep;
     }
   }
+
   return canvas;
 };
 
@@ -108,14 +117,18 @@ const glowCanvas = (artwork: Bitmap): Bitmap => {
 const paintTint = (canvas: Bitmap) => {
   const { data } = canvas;
   const reach = 1000;
+
   for (let row = 0; row < HEIGHT; row += 1) {
     for (let column = 0; column < WIDTH; column += 1) {
       const distance = Math.hypot(column - 260, row + 160) / reach;
+
       const strength =
         distance < 0.5
           ? 0.3 - distance * 0.38
           : Math.max(0, 0.11 * (1 - (distance - 0.5) / 0.5));
+
       const pixel = (row * WIDTH + column) * 3;
+
       for (let channel = 0; channel < 3; channel += 1) {
         data[pixel + channel] =
           (PAPER[channel] ?? 0) +
@@ -155,6 +168,7 @@ const paintCard = (canvas: Bitmap, artwork: Bitmap, source: SetSource) => {
     x,
     y
   );
+
   const inner = roundedRectangle(
     x + 1,
     y + 1,
@@ -162,17 +176,21 @@ const paintCard = (canvas: Bitmap, artwork: Bitmap, source: SetSource) => {
     height - 2,
     radius - 1
   );
+
   // The inner outline, wound the other way, cuts the fill down to a 1px ring.
   const reversed: number[] = [];
+
   for (let index = inner.length - 2; index >= 0; index -= 2) {
     reversed.push(inner[index] ?? 0, inner[index + 1] ?? 0);
   }
+
   fill(
     canvas,
     [roundedRectangle(x, y, width, height, radius), reversed],
     [255, 255, 255],
     0.12
   );
+
   return width;
 };
 
@@ -195,38 +213,48 @@ export const renderShareImage = async (
   card: ShareCard
 ): Promise<Uint8Array> => {
   const { bold, medium } = loadFonts();
+
   const canvas = card.artwork
     ? glowCanvas(card.artwork)
     : createCanvas(WIDTH, HEIGHT);
+
   let textLeft = PADDING;
+
   if (card.artwork) {
     textLeft = PADDING + paintCard(canvas, card.artwork, card.source) + 56;
   } else {
     paintTint(canvas);
   }
+
   paintMark(canvas, bold);
   const textWidth = WIDTH - PADDING - textLeft;
   const sizes = card.artwork ? [64, 56, 48] : [84, 72, 60];
   const creatorSize = card.artwork ? 30 : 36;
   const smallest = sizes.at(-1) ?? 48;
+
   const fitted = sizes
     .map((size) => ({ size, ...wrap(bold, size, card.title, textWidth, 3) }))
     .find((candidate) => !candidate.truncated) ?? {
     size: smallest,
     ...wrap(bold, smallest, card.title, textWidth, 3),
   };
+
   const lineHeight = Math.round(fitted.size * 1.12);
+
   const creator =
     card.creator !== null && card.creator !== ""
       ? (wrap(medium, creatorSize, card.creator, textWidth, 1).lines[0] ?? "")
       : "";
+
   const creatorBlock = creator === "" ? 0 : 20 + creatorSize * 1.2;
   const blockHeight = fitted.lines.length * lineHeight + creatorBlock;
   let baseline = CONTENT_MIDDLE - blockHeight / 2 + fitted.size * 0.86;
+
   for (const line of fitted.lines) {
     paintText(canvas, bold, fitted.size, line, textLeft, baseline, INK);
     baseline += lineHeight;
   }
+
   if (creator !== "") {
     paintText(
       canvas,
@@ -238,5 +266,6 @@ export const renderShareImage = async (
       MUTED
     );
   }
+
   return await encodePng(canvas);
 };

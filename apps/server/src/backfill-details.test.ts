@@ -35,19 +35,23 @@ const DETAILS: SourceDetails = {
 /// Three Sets: one without details, one that will fail, one that already has them.
 const seed = async (databasePath: string) => {
   const app = createApp({ databasePath });
+
   try {
     const library = await request(app, { method: "GET", url: "/sets" });
     expect(library.statusCode).toBe(200);
   } finally {
     await app.dispose();
   }
+
   const database = new Sqlite(databasePath);
+
   try {
     const insert = database.query(
       `INSERT INTO sets
         (id, url, title, source, tags, created_at, title_edited_by_user, metadata_state, source_tags, details_state)
        VALUES (?, ?, 'Named', 'youtube', '[]', '2026-02-01T00:00:00.000Z', 1, 'enriched', ?, ?)`
     );
+
     insert.run("needs", url("needsneeds1"), null, "pending");
     insert.run("fails", url("failsfails1"), null, "failed");
     insert.run("done", url("donedone111"), "[]", "filled");
@@ -58,6 +62,7 @@ const seed = async (databasePath: string) => {
 
 const readTags = (databasePath: string) => {
   const database = new Sqlite(databasePath);
+
   try {
     return database
       .query<{ id: string; source_tags: string | null }, []>(
@@ -72,15 +77,18 @@ const readTags = (databasePath: string) => {
 test("fills missing details, continues past a failure, and skips finished Sets", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-details-"));
   const databasePath = path.join(directory, "library.sqlite");
+
   try {
     await seed(databasePath);
     const asked: string[] = [];
     const database = databaseLayer({ databasePath, migrationsFolder });
+
     const layers = Layer.mergeAll(
       Library.layer,
       Metadata.layerOf({
         details: (input) => {
           asked.push(input.url);
+
           return input.url === url("failsfails1")
             ? Effect.fail(
                 new MetadataError({

@@ -15,8 +15,10 @@ test("the audio route records why it refused, without the grant", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-audio-events-"));
   const databasePath = path.join(directory, "library.sqlite");
   const events: WideEvent[] = [];
+
   try {
     await seedSets(databasePath, [{ downloadState: "queued", id: "pending" }]);
+
     const app = createApp({
       databasePath,
       logging: {
@@ -26,7 +28,9 @@ test("the audio route records why it refused, without the grant", async () => {
         silent: true,
       },
     });
+
     const forged = issueStreamGrant(randomBytes(32), "pending", "host");
+
     try {
       const statuses = [
         await request(app, { method: "GET", url: "/sets/absent/audio" }),
@@ -40,13 +44,16 @@ test("the audio route records why it refused, without the grant", async () => {
           url: "/sets/pending/audio?grant=truncated",
         }),
       ].map((response) => response.statusCode);
+
       expect(statuses).toEqual([404, 404, 401, 401]);
     } finally {
       await app.dispose();
     }
+
     const audioEvents = events.filter((event) =>
       String(event.path).endsWith("/audio")
     );
+
     expect(audioEvents.map((event) => event.audio)).toEqual([
       {
         person: "host",

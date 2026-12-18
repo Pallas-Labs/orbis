@@ -36,6 +36,7 @@ const withTrustStore = async (
       version: 1,
     })
   );
+
   return {
     app: createApp({
       databasePath: path.join(directory, "library.sqlite"),
@@ -48,14 +49,17 @@ const withTrustStore = async (
 
 test("device ingress rejects spoofed loopback authorities and invalid credentials", async () => {
   const token = crypto.randomUUID();
+
   const { app, directory, devicesPath } = await withTrustStore([
     { id: "fixture", label: "Fixture", token },
   ]);
+
   const deviceGet = {
     accessMode: "device",
     method: "GET",
     url: "/sets",
   } as const;
+
   // The last variant spoofs the Host header while the URL authority stays loopback.
   const spoofed = [
     { authority: "127.0.0.1:4310", host: "localhost" },
@@ -66,18 +70,21 @@ test("device ingress rejects spoofed loopback authorities and invalid credential
     { authority: TAILNET_HOST, host: "localhost" },
     { authority: TAILNET_HOST, host: "127.0.0.1:4310" },
   ];
+
   const loopbackHosts = [
     "localhost",
     "127.0.0.1",
     "localhost:4310",
     "127.0.0.1:4310",
   ];
+
   try {
     const unauthenticated = await Promise.all(
       spoofed.map(({ authority, host }) =>
         request(app, { ...deviceGet, headers: { host }, host: authority })
       )
     );
+
     expect(unauthenticated.map((response) => response.statusCode)).toEqual(
       spoofed.map(() => 403)
     );
@@ -91,6 +98,7 @@ test("device ingress rejects spoofed loopback authorities and invalid credential
         })
       )
     );
+
     expect(invalidTokens.map((response) => response.statusCode)).toEqual(
       spoofed.map(() => 401)
     );
@@ -105,6 +113,7 @@ test("device ingress rejects spoofed loopback authorities and invalid credential
         })
       )
     );
+
     expect(invalidLocal.map((response) => response.statusCode)).toEqual(
       loopbackHosts.map(() => 401)
     );
@@ -113,6 +122,7 @@ test("device ingress rejects spoofed loopback authorities and invalid credential
       ...deviceGet,
       headers: { authorization: `Bearer ${token}` },
     });
+
     expect(paired.statusCode).toBe(200);
 
     mutateTrustStore(
@@ -120,24 +130,30 @@ test("device ingress rejects spoofed loopback authorities and invalid credential
       () => readTrustStrict(devicesPath),
       (store) => ({ store: { ...store, keys: [] }, value: undefined })
     );
+
     const revoked = await request(app, {
       ...deviceGet,
       headers: { authorization: `Bearer ${token}` },
     });
+
     expect(revoked.statusCode).toBe(401);
 
     await writeFile(devicesPath, "{invalid");
+
     const corrupt = await request(app, {
       ...deviceGet,
       headers: { authorization: `Bearer ${token}` },
     });
+
     expect(corrupt.statusCode).toBe(401);
 
     await rm(`${devicesPath}.migrated`);
+
     const missing = await request(app, {
       ...deviceGet,
       headers: { authorization: `Bearer ${token}` },
     });
+
     expect(missing.statusCode).toBe(401);
   } finally {
     await app.dispose();
@@ -149,6 +165,7 @@ test("accepts a paired device over the tailnet address and reads the library", a
   const { app, directory } = await withTrustStore([
     { id: "iphone", label: "iPhone 17 Pro", token: "token-for-iphone" },
   ]);
+
   try {
     const saved = await request(app, {
       headers: { authorization: "Bearer token-for-iphone" },
@@ -161,6 +178,7 @@ test("accepts a paired device over the tailnet address and reads the library", a
       },
       url: "/sets",
     });
+
     expect(saved.statusCode).toBe(201);
 
     const library = await request(app, {
@@ -169,6 +187,7 @@ test("accepts a paired device over the tailnet address and reads the library", a
       method: "GET",
       url: "/sets",
     });
+
     expect(library.statusCode).toBe(200);
     expect(library.json()).toMatchObject({
       sets: [{ title: "Saved from the tailnet" }],
@@ -183,12 +202,14 @@ test("rejects the tailnet address without a paired device", async () => {
   const { app, directory } = await withTrustStore([
     { id: "iphone", label: "iPhone 17 Pro", token: "token-for-iphone" },
   ]);
+
   try {
     const missing = await request(app, {
       host: TAILNET_HOST,
       method: "GET",
       url: "/sets",
     });
+
     expect(missing.statusCode).toBe(403);
     expect(missing.json()).toEqual({
       message: "Only local app requests are allowed.",
@@ -200,6 +221,7 @@ test("rejects the tailnet address without a paired device", async () => {
       method: "GET",
       url: "/sets",
     });
+
     expect(wrongToken.statusCode).toBe(401);
     expect(wrongToken.json()).toEqual({
       message: "This device is not paired with your library.",
@@ -211,6 +233,7 @@ test("rejects the tailnet address without a paired device", async () => {
       method: "GET",
       url: "/sets",
     });
+
     expect(malformed.statusCode).toBe(401);
   } finally {
     await app.dispose();
@@ -220,10 +243,12 @@ test("rejects the tailnet address without a paired device", async () => {
 
 test("fails closed when the trust store is missing or unreadable", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-identity-"));
+
   const app = createApp({
     databasePath: path.join(directory, "library.sqlite"),
     devicesPath: path.join(directory, "absent.json"),
   });
+
   try {
     const remote = await request(app, {
       headers: { authorization: "Bearer any-token" },
@@ -231,6 +256,7 @@ test("fails closed when the trust store is missing or unreadable", async () => {
       method: "GET",
       url: "/sets",
     });
+
     expect(remote.statusCode).toBe(401);
 
     const local = await request(app, { method: "GET", url: "/sets" });
@@ -245,6 +271,7 @@ test("accepts either enrolled device and reflects an enrolment without a restart
   const { app, devicesPath, directory } = await withTrustStore([
     { id: "iphone", label: "iPhone 17 Pro", token: "token-for-iphone" },
   ]);
+
   try {
     const first = await request(app, {
       headers: { authorization: "Bearer token-for-iphone" },
@@ -252,6 +279,7 @@ test("accepts either enrolled device and reflects an enrolment without a restart
       method: "GET",
       url: "/sets",
     });
+
     expect(first.statusCode).toBe(200);
 
     const beforeEnrolment = await request(app, {
@@ -260,6 +288,7 @@ test("accepts either enrolled device and reflects an enrolment without a restart
       method: "GET",
       url: "/sets",
     });
+
     expect(beforeEnrolment.statusCode).toBe(401);
 
     mutateTrustStore(
@@ -291,6 +320,7 @@ test("accepts either enrolled device and reflects an enrolment without a restart
       method: "GET",
       url: "/sets",
     });
+
     expect(afterEnrolment.statusCode).toBe(200);
   } finally {
     await app.dispose();
@@ -302,6 +332,7 @@ test("migration preserves digests and identities and ignores a recreated JSON fi
   const { app, devicesPath, directory } = await withTrustStore([
     { id: "iphone", label: "iPhone", token: "migration-token" },
   ]);
+
   try {
     const stored = readTrustStrict(devicesPath);
     expect(stored.keys[0]).toMatchObject({
@@ -312,12 +343,14 @@ test("migration preserves digests and identities and ignores a recreated JSON fi
     expect(await Bun.file(`${devicesPath}.migrated`).exists()).toBe(true);
     expect(await Bun.file(devicesPath).exists()).toBe(false);
     await writeFile(devicesPath, JSON.stringify({ devices: [], version: 1 }));
+
     const response = await request(app, {
       accessMode: "device",
       headers: { authorization: "Bearer migration-token" },
       method: "GET",
       url: "/me",
     });
+
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject({ id: "host" });
   } finally {
@@ -353,6 +386,7 @@ test("an existing trust database drops Invites and keeps the passcode across res
   const databasePath = path.join(directory, "library.sqlite");
   const devicesPath = path.join(directory, "devices.json");
   const database = new Database(databasePath, { create: true });
+
   try {
     database.run(PRE_PASSCODE_TRUST);
     database
@@ -363,37 +397,46 @@ test("an existing trust database drops Invites and keeps the passcode across res
   } finally {
     database.close();
   }
+
   const host = { authorization: "Bearer pre-passcode-admin" };
   let generated = "";
   // Without a file database, only the trust adapter upgrades the trust file.
   const first = createApp({ devicesPath });
+
   try {
     const removed = await request(first, {
       headers: host,
       method: "DELETE",
       url: "/admin/people/friend",
     });
+
     expect(removed.statusCode).toBe(200);
+
     const opened = await request(first, {
       headers: host,
       method: "POST",
       url: "/admin/passcode",
     });
+
     expect(opened.statusCode).toBe(200);
     generated = decodeGroupPasscode(opened.json()).passcode ?? "";
   } finally {
     await first.dispose();
   }
+
   const second = createApp({ devicesPath });
+
   try {
     const read = await request(second, {
       headers: host,
       method: "GET",
       url: "/admin/passcode",
     });
+
     expect(read.json()).toEqual({ passcode: generated });
     expect(generated).not.toBe("");
     const upgraded = new Database(databasePath, { readonly: true });
+
     try {
       expect(
         upgraded
@@ -414,6 +457,7 @@ test("a key stored as admin reports Presence after the upgrade and keeps Host po
   const databasePath = path.join(directory, "library.sqlite");
   const devicesPath = path.join(directory, "devices.json");
   const database = new Database(databasePath, { create: true });
+
   try {
     database.run(PRE_PASSCODE_TRUST);
     database
@@ -424,10 +468,12 @@ test("a key stored as admin reports Presence after the upgrade and keeps Host po
   } finally {
     database.close();
   }
+
   // Without key-use writes, nothing rewrites the trust tables, so only the
   // upgrade itself can turn the stored admin key into a daily one.
   const app = createApp({ databasePath, devicesPath, recordKeyUse: false });
   const host = { authorization: "Bearer pre-passcode-iphone" };
+
   try {
     const saved = await request(app, {
       headers: host,
@@ -435,16 +481,20 @@ test("a key stored as admin reports Presence after the upgrade and keeps Host po
       payload: { tags: [], url: "https://www.youtube.com/watch?v=abcdefghijk" },
       url: "/sets",
     });
+
     expect(saved.statusCode).toBe(201);
     const set = decodeIdOnly(saved.json());
+
     const position = await request(app, {
       headers: host,
       method: "PUT",
       payload: { seconds: 30 },
       url: `/sets/${set.id}/position`,
     });
+
     expect(position.statusCode).toBe(200);
     const library = new Database(databasePath);
+
     try {
       library
         .query(
@@ -454,13 +504,16 @@ test("a key stored as admin reports Presence after the upgrade and keeps Host po
     } finally {
       library.close();
     }
+
     const queued = await request(app, {
       headers: host,
       method: "PUT",
       payload: { setId: set.id },
       url: "/queue/active",
     });
+
     expect(queued.statusCode).toBe(200);
+
     const played = await request(app, {
       headers: host,
       method: "POST",
@@ -473,15 +526,19 @@ test("a key stored as admin reports Presence after the upgrade and keeps Host po
       },
       url: "/presence/actions",
     });
+
     expect(played.statusCode).toBe(200);
     expect(played.json()).toMatchObject({ outcome: "accepted" });
+
     const people = await request(app, {
       headers: host,
       method: "GET",
       url: "/admin/people",
     });
+
     expect(people.statusCode).toBe(200);
     const upgraded = new Database(databasePath, { readonly: true });
+
     try {
       expect(
         upgraded.query("SELECT DISTINCT scope FROM api_keys").all()

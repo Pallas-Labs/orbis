@@ -67,9 +67,11 @@ const decodeKind = Schema.decodeUnknownSync(PageKindSchema);
 const results = Effect.gen(function* printResults() {
   // @effect-diagnostics-next-line unstableApiUsage:off -- PAL-3276 experiment: PersistedQueue and its SQL store have no stable form yet
   const sql = yield* SqlClient.SqlClient;
+
   // bounded-read: a dev-only report over one experiment's rows.
   const rows =
     yield* sql`SELECT job_id, kind, state, host, attempts, seconds, input_tokens, output_tokens, detail, url FROM page_read_result ORDER BY updated_at LIMIT 500`;
+
   yield* Console.log(JSON.stringify(rows, null, 1));
 });
 
@@ -94,10 +96,13 @@ const main = async (command: string | undefined, args: readonly string[]) => {
         Effect.provide(store)
       )
     );
+
     return 0;
   }
+
   if (command === "work") {
     const host = decodeHost(args[0]);
+
     const one = workOne(host).pipe(
       Effect.tap((outcome) =>
         Console.log(JSON.stringify(outcome).slice(0, 400))
@@ -109,6 +114,7 @@ const main = async (command: string | undefined, args: readonly string[]) => {
       Effect.ignore,
       Effect.andThen(Effect.sleep(PAGE_SPACING))
     );
+
     await Effect.runPromise(
       ensureResults.pipe(
         Effect.andThen(
@@ -125,15 +131,20 @@ const main = async (command: string | undefined, args: readonly string[]) => {
         Effect.provide(Layer.mergeAll(browserLayer(host), modelLayer(), store))
       )
     );
+
     return 0;
   }
+
   if (command === "results") {
     await Effect.runPromise(
       ensureResults.pipe(Effect.andThen(results), Effect.provide(store))
     );
+
     return 0;
   }
+
   console.error("usage: cli.ts offer|work|results");
+
   return 2;
 };
 

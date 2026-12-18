@@ -24,26 +24,31 @@ interface CyclicNote {
 
 const collect = () => {
   const events: WideEvent[] = [];
+
   const logging: LoggingOptions = {
     onEvent: (event) => {
       events.push(event);
     },
     silent: true,
   };
+
   return { events, logging };
 };
 
 const firstEvent = (events: readonly WideEvent[]): WideEvent => {
   const [event] = events;
+
   if (event === undefined) {
     throw new Error("expected a logged event");
   }
+
   return event;
 };
 
 test("keeps the query string and any source link out of the event", async () => {
   const { events, logging } = collect();
   const app = createApp({ logging });
+
   try {
     await request(app, {
       method: "GET",
@@ -62,12 +67,14 @@ test("keeps the query string and any source link out of the event", async () => 
 test("logs a rejected request once, without the claimed device token", async () => {
   const { events, logging } = collect();
   const app = createApp({ logging });
+
   try {
     const response = await request(app, {
       headers: { authorization: "Bearer super-secret-device-token" },
       method: "GET",
       url: "/health",
     });
+
     expect(response.statusCode).toBe(401);
     expect(events).toHaveLength(1);
     const event = firstEvent(events);
@@ -83,6 +90,7 @@ test("logs a rejected request once, without the claimed device token", async () 
 test("emits nothing for a passing health check", async () => {
   const { events, logging } = collect();
   const app = createApp({ logging });
+
   try {
     const response = await request(app, { method: "GET", url: "/health" });
     expect(response.statusCode).toBe(200);
@@ -94,6 +102,7 @@ test("emits nothing for a passing health check", async () => {
 
 test("logs a failed health check once", async () => {
   const { events, logging } = collect();
+
   const { handler, dispose } = HttpRouter.toWebHandler(
     HttpRouter.add(
       "GET",
@@ -102,6 +111,7 @@ test("logs a failed health check once", async () => {
     ),
     { disableLogger: true, middleware: makeRequestLogMiddleware(logging) }
   );
+
   try {
     const response = await handler(new Request("http://127.0.0.1:4310/health"));
     expect(response.status).toBe(503);
@@ -120,6 +130,7 @@ test("logs a failed health check once", async () => {
 test("gives a request event its fields and the IDs of its trace", async () => {
   const { events, logging } = collect();
   const app = createApp({ logging });
+
   try {
     const response = await request(app, { method: "GET", url: "/sets" });
     expect(response.statusCode).toBe(200);
@@ -167,11 +178,13 @@ test("gives a background job's event the IDs of its own span", async () => {
 test("redacts credential-shaped values before they reach a listener", () => {
   const { events, logging } = collect();
   configureLogging(logging);
+
   const logger = startRequestLog({
     method: "POST",
     path: "/sets",
     requestId: "redaction-check",
   });
+
   logger.set({ note: "upstream rejected Bearer sk-live-abcdefghijklmnop" });
   finishRequestLog(logger, { outcome: "success", status: 201 }, logging);
   expect(events).toHaveLength(1);
@@ -182,6 +195,7 @@ test("redacts credential-shaped values before they reach a listener", () => {
 
 test("records why a route died, without its credentials or stack", async () => {
   const { events, logging } = collect();
+
   const routes = Layer.mergeAll(
     HttpRouter.add(
       "GET",
@@ -195,10 +209,12 @@ test("records why a route died, without its credentials or stack", async () => {
       })
     )
   );
+
   const { handler, dispose } = HttpRouter.toWebHandler(routes, {
     disableLogger: true,
     middleware: makeRequestLogMiddleware(logging),
   });
+
   try {
     const response = await handler(new Request("http://127.0.0.1:4310/boom"));
     expect(response.status).toBe(500);
@@ -213,6 +229,7 @@ test("records why a route died, without its credentials or stack", async () => {
       name: "TypeError",
     });
     const serialized = JSON.stringify(event);
+
     for (const secret of ["1.host.abc", "tok-123", "bearer-456", "    at "]) {
       expect(serialized).not.toContain(secret);
     }
@@ -223,6 +240,7 @@ test("records why a route died, without its credentials or stack", async () => {
 
 test("redacts credential fields nested in a logged object", async () => {
   const { events, logging } = collect();
+
   const routes = Layer.mergeAll(
     HttpRouter.add(
       "GET",
@@ -233,14 +251,17 @@ test("redacts credential fields nested in a logged object", async () => {
           password: "hunter2-opaque-value",
           session: { token: "abc123opaquevalue" },
         });
+
         return HttpServerResponse.jsonUnsafe({ ok: true });
       })
     )
   );
+
   const { handler, dispose } = HttpRouter.toWebHandler(routes, {
     disableLogger: true,
     middleware: makeRequestLogMiddleware(logging),
   });
+
   try {
     await handler(new Request("http://127.0.0.1:4310/secret-object"));
     const folded = JSON.stringify(firstEvent(events).logs);
@@ -255,6 +276,7 @@ test("redacts credential fields nested in a logged object", async () => {
 
 test("redacts a credential annotation and bounds oversized values", async () => {
   const { events, logging } = collect();
+
   const routes = Layer.mergeAll(
     HttpRouter.add(
       "GET",
@@ -268,14 +290,17 @@ test("redacts a credential annotation and bounds oversized values", async () => 
             huge: "x".repeat(10_000),
           })
         );
+
         return HttpServerResponse.jsonUnsafe({ ok: true });
       })
     )
   );
+
   const { handler, dispose } = HttpRouter.toWebHandler(routes, {
     disableLogger: true,
     middleware: makeRequestLogMiddleware(logging),
   });
+
   try {
     await handler(new Request("http://127.0.0.1:4310/secret-annotation"));
     const serialized = JSON.stringify(firstEvent(events).logs);

@@ -30,6 +30,7 @@ const journeys = [
   "join",
   "timeout",
 ];
+
 const concurrency = Math.min(
   4,
   Math.max(1, Math.floor(availableParallelism() / 2))
@@ -38,11 +39,13 @@ const concurrency = Math.min(
 /// Runs one journey and returns its name when it fails.
 const run = async (name) => {
   const started = performance.now();
+
   const child = spawn(
     process.execPath,
     [path.join(import.meta.dirname, `${name}.mjs`)],
     { stdio: ["ignore", "pipe", "pipe"] }
   );
+
   const output = [];
   child.stdout.on("data", (chunk) => {
     output.push(chunk);
@@ -56,19 +59,23 @@ const run = async (name) => {
   console.log(
     `[e2e] ${name}: ${code === 0 ? "passed" : `exited ${code}`} in ${seconds} s`
   );
+
   return code === 0 ? [] : [name];
 };
 
 /// Takes journeys off the shared queue until it is empty. Recursive rather than a loop, so each
 /// journey is a separate await.
 const queue = [...journeys];
+
 const lane = async () => {
   const name = queue.shift();
+
   return name ? [...(await run(name)), ...(await lane())] : [];
 };
 
 const lanes = await Promise.all(Array.from({ length: concurrency }, lane));
 const failed = lanes.flat();
+
 if (failed.length > 0) {
   console.error(`[e2e] failed: ${failed.join(", ")}`);
   process.exit(1);

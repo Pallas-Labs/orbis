@@ -124,14 +124,18 @@ export const AppleMusicSearch = ({
   const search = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     const words = formText(new FormData(event.currentTarget), "q");
+
     if (words.trim() === "") {
       setProblem("Type what to find on Apple Music.");
       setAlbums(null);
+
       return;
     }
+
     setPending(true);
     const result = await searchAppleMusic(credentials, words);
     setPending(false);
+
     if (result.ok) {
       setProblem(null);
       setAlbums(result.value.albums);
@@ -147,8 +151,10 @@ export const AppleMusicSearch = ({
     setSaving((current) => {
       const next = new Set(current);
       next.delete(album.url);
+
       return next;
     });
+
     // A Set already in the Library is saved all the same.
     if (result.ok || result.failure === "conflict") {
       setProblem(null);
@@ -158,11 +164,14 @@ export const AppleMusicSearch = ({
             found.url === album.url ? { ...found, inLibrary: true } : found
           ) ?? null
       );
+
       if (result.ok) {
         await router.invalidate();
       }
+
       return;
     }
+
     setProblem(problemFor(result));
   };
 
@@ -170,7 +179,9 @@ export const AppleMusicSearch = ({
     albums === null || allAlbums
       ? albums
       : albums.filter((album) => album.djMix);
+
   let empty: string | null = null;
+
   if (albums?.length === 0) {
     empty = "Apple Music has no albums for these words.";
   } else if (albums !== null && shown?.length === 0) {

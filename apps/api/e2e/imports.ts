@@ -13,22 +13,29 @@ const artifact = path.resolve(
   "../../../.cache/api-imports",
   crypto.randomUUID()
 );
+
 await mkdir(artifact, { recursive: true });
+
 const bundle = await Bun.build({
   entrypoints: [path.join(import.meta.dir, "imports-worker.ts")],
   external: ["cloudflare:workers", "node:*"],
   target: "browser",
 });
+
 assert.equal(bundle.success, true, String(bundle.logs));
+
 const [output] = bundle.outputs;
 const script = await output?.text();
+
 assert.ok(output !== undefined);
 
 const PAGE = 50;
+
 const videoIds = Array.from(
   { length: 60 },
   (_, n) => `e2e${String(n).padStart(8, "0")}`
 );
+
 const watchUrls = videoIds.map((id) => `https://www.youtube.com/watch?v=${id}`);
 
 /** The Data API for one 60-track playlist. `holdSecondPage` leaves page two unanswered. */
@@ -37,6 +44,7 @@ const dataApi =
   (request: Request): Promise<Response> => {
     const url = new URL(request.url);
     const resource = url.pathname.split("/").at(-1);
+
     if (resource === "playlists") {
       return Promise.resolve(
         Response.json({
@@ -49,15 +57,20 @@ const dataApi =
         })
       );
     }
+
     if (resource === "playlistItems") {
       const start = Number(url.searchParams.get("pageToken") ?? "0");
+
       if (start > 0) {
         const held = holdSecondPage();
+
         if (held) {
           return held;
         }
       }
+
       const next = start + PAGE;
+
       return Promise.resolve(
         Response.json({
           items: videoIds
@@ -68,7 +81,9 @@ const dataApi =
         })
       );
     }
+
     const ids = url.searchParams.get("id")?.split(",") ?? [];
+
     return Promise.resolve(
       Response.json({
         items: ids.map((id) => ({
@@ -118,9 +133,11 @@ const Snapshot = Schema.Struct({
   members: Schema.Array(Schema.String),
   sets: Schema.Number,
 });
+
 const decodeSnapshot = Schema.decodeUnknownSync(Snapshot);
 
 const transcript: unknown[] = [];
+
 const call = async (
   runtime: Miniflare,
   route: string,
@@ -136,6 +153,7 @@ const call = async (
     },
     method,
   });
+
   const text = await response.text();
   transcript.push({
     at: Date.now(),
@@ -144,31 +162,40 @@ const call = async (
     status: response.status,
     text: text.slice(0, 1000),
   });
+
   return { status: response.status, text };
 };
+
 const snapshot = async (runtime: Miniflare) => {
   const response = await call(runtime, "/__imports");
   assert.equal(response.status, 200, response.text);
+
   return decodeSnapshot(JSON.parse(response.text));
 };
 
 const secondPageAsked = Promise.withResolvers<boolean>();
+
 let runtime = new Miniflare(
   options(
     dataApi(() => {
       secondPageAsked.resolve(true);
+
       // Never answered: the Group is torn down while it waits.
       return Promise.withResolvers<Response>().promise;
     })
   )
 );
+
 try {
   const seeded = await call(runtime, "/__seed-imports");
   assert.equal(seeded.status, 200);
+
   const accepted = await call(runtime, "/playlists/import", "POST", {
     url: "https://music.youtube.com/playlist?list=PLworkerMix",
   });
+
   assert.equal(accepted.status, 202, accepted.text);
+
   const started = Schema.decodeUnknownSync(PlaylistImportSchema)(
     JSON.parse(accepted.text)
   );
@@ -207,9 +234,11 @@ try {
 
   const status = await call(runtime, `/playlists/imports/${started.id}`);
   assert.equal(status.status, 200, status.text);
+
   const done = Schema.decodeUnknownSync(PlaylistImportSchema)(
     JSON.parse(status.text)
   );
+
   assert.equal(done.state.kind, "done");
 
   await writeFile(

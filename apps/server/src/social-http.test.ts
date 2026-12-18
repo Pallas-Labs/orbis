@@ -32,10 +32,12 @@ test("People see a friend's full Library only while both sides allow it", async 
       version: 2,
     })
   );
+
   const app = createApp({
     databasePath: path.join(directory, "library.sqlite"),
     devicesPath,
   });
+
   const call = (
     who: "a" | "b",
     method: string,
@@ -50,28 +52,38 @@ test("People see a friend's full Library only while both sides allow it", async 
       payload,
       url,
     });
+
   const status = async (...args: Parameters<typeof call>) => {
     const response = await call(...args);
+
     return response.statusCode;
   };
+
   const body = async (...args: Parameters<typeof call>) => {
     const response = await call(...args);
+
     return response.json();
   };
+
   try {
     const first = await call("b", "POST", "/sets", {
       url: "https://www.youtube.com/watch?v=abcdefghijk",
     });
+
     const second = await call("b", "POST", "/sets", {
       url: "https://www.youtube.com/watch?v=lmnopqrstuv",
     });
+
     expect(first.statusCode).toBe(201);
     expect(second.statusCode).toBe(201);
+
     const playlist = await call("b", "POST", "/playlists", {
       name: "Late night",
     });
+
     expect(playlist.statusCode).toBe(201);
     const playlistId = playlist.json().id;
+
     const members = await request(app, {
       accessMode: "device",
       headers: { authorization: `Bearer ${tokens.b}` },
@@ -80,10 +92,13 @@ test("People see a friend's full Library only while both sides allow it", async 
       payload: { setIds: [second.json().id, first.json().id] },
       url: `/playlists/${playlistId}/sets`,
     });
+
     expect(members.statusCode).toBe(200);
+
     const outside = await call("a", "POST", "/sets", {
       url: "https://www.youtube.com/watch?v=zyxwvutsrqp",
     });
+
     expect(outside.statusCode).toBe(201);
     const sqlite = new SqliteDatabase(path.join(directory, "library.sqlite"));
     sqlite
@@ -96,9 +111,11 @@ test("People see a friend's full Library only while both sides allow it", async 
       .run(playlistId, outside.json().id);
     // Newer than the Listens this test records below, whenever it runs.
     const tomorrow = "2100-01-01T00:00:00.000Z";
+
     const insertListen = sqlite.query(
       "INSERT INTO listens (person_id, set_id, started_at, finished_at) VALUES ('b', ?, ?, NULL)"
     );
+
     insertListen.run(outside.json().id, tomorrow);
     // Older than every other Listen: a second play of a Set gets its own row.
     insertListen.run(first.json().id, "2000-01-01T00:00:00.000Z");
@@ -214,10 +231,12 @@ test("A Person lists their See and Appear filters for everyone they could see", 
       version: 2,
     })
   );
+
   const app = createApp({
     databasePath: path.join(directory, "library.sqlite"),
     devicesPath,
   });
+
   const call = (
     who: "a" | "b" | "c",
     method: string,
@@ -232,15 +251,20 @@ test("A Person lists their See and Appear filters for everyone they could see", 
       payload,
       url,
     });
+
   const status = async (...args: Parameters<typeof call>) => {
     const response = await call(...args);
+
     return response.statusCode;
   };
+
   const filters = async (who: "a" | "b" | "c") => {
     const response = await call(who, "GET", "/people/filters");
     expect(response.statusCode).toBe(200);
+
     return response.json();
   };
+
   try {
     expect(await filters("a")).toEqual({ people: [] });
     expect(await status("a", "PATCH", "/me", { social: true })).toBe(200);

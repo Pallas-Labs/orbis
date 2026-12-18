@@ -19,6 +19,7 @@ import { mkdir, mkdtemp, readdir, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { Order } from "effect";
 import { chromium } from "playwright";
 
 import { keyRecord, runInOrder, waitFor, waitUntil } from "../e2e/helpers.mjs";
@@ -28,15 +29,18 @@ const root = path.resolve(web, "../..");
 const args = process.argv.slice(2);
 const outIndex = args.indexOf("--out");
 const out = outIndex === -1 ? undefined : args[outIndex + 1];
+
 const builds = args
   .filter((_, index) => index !== outIndex && index !== outIndex + 1)
   .map((arg) => {
     const split = arg.indexOf("=");
+
     return {
       dist: path.resolve(arg.slice(split + 1)),
       name: arg.slice(0, split),
     };
   });
+
 if (!out || builds.length === 0 || builds.some(({ name }) => !name)) {
   throw new Error("Usage: font-diff.mjs --out <dir> name=<dist> ...");
 }
@@ -45,6 +49,7 @@ const apiPort = 4591;
 const webPort = 3591;
 const apiUrl = `http://127.0.0.1:${apiPort}`;
 const webUrl = `http://127.0.0.1:${webPort}`;
+
 const keys = {
   bob: randomBytes(24).toString("base64url"),
   host: randomBytes(24).toString("base64url"),
@@ -71,32 +76,39 @@ const api = async (pathname, key, init = {}) => {
     },
     signal: AbortSignal.timeout(30_000),
   });
+
   if (!response.ok) {
     throw new Error(`${pathname} answered ${response.status}`);
   }
+
   return await response.json();
 };
 
 // A failed run must not leave a server holding the ports. Each server runs in
 // its own process group, because `bun x vite` starts vite as a child.
 const children = new Set();
+
 process.on("exit", () => {
   for (const child of children) {
     process.kill(-child.pid, "SIGKILL");
   }
 });
+
 const start = (command, options) => {
   const child = spawn("bun", command, {
     ...options,
     detached: true,
     stdio: "ignore",
   });
+
   children.add(child);
   child.once("exit", () => {
     children.delete(child);
   });
+
   return child;
 };
+
 // Stops a server's process group, and waits until its port refuses, because
 // vite outlives the bun process that started it by a moment.
 const stop = async (child, url) => {
@@ -104,9 +116,11 @@ const stop = async (child, url) => {
     process.kill(-child.pid);
     await once(child, "exit");
   }
+
   await waitUntil(async () => {
     try {
       await fetch(url, { signal: AbortSignal.timeout(5000) });
+
       return false;
     } catch {
       return true;
@@ -132,6 +146,7 @@ const startApi = async () => {
       version: 2,
     })
   );
+
   const child = start(["apps/web/e2e/api-server.ts"], {
     cwd: root,
     env: {
@@ -141,7 +156,9 @@ const startApi = async () => {
       ORBIS_FIXTURE_PORT: String(apiPort),
     },
   });
+
   await waitFor(`${apiUrl}/health`);
+
   return child;
 };
 
@@ -155,6 +172,7 @@ const startWeb = async (dist) => {
     );
     await writeFile(path.join(dist, "package.json"), '{"type":"module"}\n');
   }
+
   const child = start(
     [
       "x",
@@ -170,12 +188,15 @@ const startWeb = async (dist) => {
     ],
     { cwd: web, env: { ...process.env, ORBIS_API_URL: apiUrl } }
   );
+
   await waitFor(webUrl);
+
   return child;
 };
 
 const stylesheet = async (dist) => {
   const files = await readdir(path.join(dist, "client/assets"));
+
   return `/assets/${files.find((file) => /^styles-.+\.css$/u.test(file))}`;
 };
 
@@ -187,6 +208,7 @@ const settle = async (page) => {
     requestAnimationFrame(() => {
       requestAnimationFrame(resolve);
     });
+
     return promise;
   });
 };
@@ -195,6 +217,7 @@ const settle = async (page) => {
 // heading and, where the page names one, a text its data draws.
 const shown = async (page, text) => {
   await page.locator("h1").first().waitFor();
+
   if (text) {
     await page.getByText(text).first().waitFor();
   }
@@ -204,10 +227,12 @@ const shown = async (page, text) => {
 const fontUse = (page) =>
   page.evaluate(() => {
     const uses = new Map();
+
     const visit = (node) => {
       for (const child of node.childNodes) {
         if (child.nodeType === Node.TEXT_NODE && child.data.trim() !== "") {
           const style = getComputedStyle(child.parentElement);
+
           const key = [
             style.fontFamily.split(",")[0],
             style.fontWeight,
@@ -217,21 +242,26 @@ const fontUse = (page) =>
             style.fontVariationSettings,
             style.hyphens,
           ].join(" | ");
+
           uses.set(key, `${uses.get(key) ?? ""}${child.data}`);
         }
+
         if (child.nodeType === Node.ELEMENT_NODE) {
           visit(child);
+
           if (child.shadowRoot) {
             visit(child.shadowRoot);
           }
         }
       }
     };
+
     visit(document.body);
+
     return Object.fromEntries(
       [...uses].map(([key, text]) => [
         key,
-        [...new Set(text)].toSorted((a, b) => a.localeCompare(b)).join(""),
+        [...new Set(text)].toSorted(Order.String).join(""),
       ])
     );
   });
@@ -250,22 +280,27 @@ const compare = (page, first, second) =>
           const canvas = new OffscreenCanvas(image.width, image.height);
           const context = canvas.getContext("2d");
           context.drawImage(image, 0, 0);
+
           return context.getImageData(0, 0, image.width, image.height);
         })
       );
+
       if (left.width !== right.width || left.height !== right.height) {
         return {
           differing: -1,
           size: `${left.width}x${left.height} vs ${right.width}x${right.height}`,
         };
       }
+
       const diff = new ImageData(left.width, left.height);
       let differing = 0;
+
       for (let index = 0; index < left.data.length; index += 4) {
         const same = [0, 1, 2, 3].every(
           (channel) =>
             left.data[index + channel] === right.data[index + channel]
         );
+
         differing += same ? 0 : 1;
         const faded = 255 - (255 - left.data[index]) / 4;
         diff.data.set(
@@ -273,12 +308,15 @@ const compare = (page, first, second) =>
           index
         );
       }
+
       if (differing === 0) {
         return { differing };
       }
+
       const canvas = new OffscreenCanvas(left.width, left.height);
       canvas.getContext("2d").putImageData(diff, 0, 0);
       const blob = await canvas.convertToBlob({ type: "image/png" });
+
       return {
         differing,
         png: new Uint8Array(await blob.arrayBuffer()).toBase64(),
@@ -301,14 +339,17 @@ const seed = async () => {
   await api(`/sets/${sets[0].id}/audio/download`, keys.host, {
     method: "POST",
   });
+
   const playlist = await api("/playlists", keys.host, {
     body: JSON.stringify({ name: "Ünïcode “Mix” – 東京" }),
     method: "POST",
   });
+
   await api(`/playlists/${playlist.id}/sets`, keys.host, {
     body: JSON.stringify({ setIds: sets.map((set) => set.id) }),
     method: "PUT",
   });
+
   return { playlist, sets };
 };
 
@@ -333,6 +374,7 @@ const pages = ({ playlist, sets }) => [
       });
       await page.waitForFunction(() => {
         const audio = document.querySelector("audio");
+
         return !audio.seeking && audio.currentTime === 7;
       });
     },
@@ -373,12 +415,15 @@ const open = async (browser, entry) => {
     reducedMotion: "reduce",
     viewport: { height: 900, width: 1280 },
   });
+
   if (entry.who) {
     await context.addInitScript((key) => {
       localStorage.setItem("orbis.apiKey", key);
     }, keys[entry.who]);
   }
+
   const page = await context.newPage();
+
   return { context, page };
 };
 
@@ -410,9 +455,11 @@ const pictures = async (browser, list, sheets) => {
     // answer the others' stylesheets and fonts.
     await context.route("**/assets/**", async (request) => {
       const name = path.basename(new URL(request.request().url()).pathname);
+
       const build = builds.find(({ dist }) =>
         existsSync(path.join(dist, "client/assets", name))
       );
+
       await (build
         ? request.fulfill({
             path: path.join(build.dist, "client/assets", name),
@@ -452,7 +499,9 @@ const pictures = async (browser, list, sheets) => {
         shots[builds[0].name],
         shots[key]
       );
+
       differences[key] = result;
+
       if (png) {
         await writeFile(
           path.join(out, entry.name, `${key}-diff.png`),
@@ -467,6 +516,7 @@ const pictures = async (browser, list, sheets) => {
     };
     await context.close();
   });
+
   return results;
 };
 
@@ -488,23 +538,29 @@ const fontBytes = async (browser, list) => {
     };
     await context.close();
   });
+
   return results;
 };
 
 await mkdir(out, { recursive: true });
+
 const apiServer = await startApi();
 const browser = await chromium.launch({ headless: true });
 const report = { bytes: {}, pages: {} };
+
 try {
   const list = pages(await seed());
+
   const sheets = Object.fromEntries(
     // oxlint-disable-next-line orbis/bounded-concurrency -- reads one stylesheet for each of the two builds it compares.
     await Promise.all(
       builds.map(async ({ dist, name }) => [name, await stylesheet(dist)])
     )
   );
+
   await runInOrder(builds, async (build) => {
     const server = await startWeb(build.dist);
+
     try {
       report.bytes[build.name] = await fontBytes(browser, list);
     } finally {
@@ -512,6 +568,7 @@ try {
     }
   });
   const server = await startWeb(builds[0].dist);
+
   try {
     report.pages = await pictures(browser, list, sheets);
   } finally {
@@ -521,27 +578,36 @@ try {
   await browser.close();
   await stop(apiServer, `${apiUrl}/health`);
 }
+
 await writeFile(
   path.join(out, "report.json"),
   `${JSON.stringify(report, null, 2)}\n`
 );
 
 const lines = [`Pictures and report in ${out}`, "", "Differing pixels:"];
+
 for (const [name, { differences }] of Object.entries(report.pages)) {
   const text = Object.entries(differences)
     .map(([key, { differing, size }]) => `${key} ${size ?? differing}`)
     .join(", ");
+
   lines.push(`${name}: ${text}`);
 }
+
 lines.push("", "Font bytes per page:");
+
 for (const name of Object.keys(report.pages)) {
   const text = builds
     .map((build) => `${build.name} ${report.bytes[build.name][name].bytes}`)
     .join(", ");
+
   lines.push(`${name}: ${text}`);
 }
+
 console.log(lines.join("\n"));
+
 const moved = Object.values(report.pages).some(({ differences }) =>
   Object.values(differences).some(({ differing }) => differing !== 0)
 );
+
 process.exitCode = moved ? 1 : 0;

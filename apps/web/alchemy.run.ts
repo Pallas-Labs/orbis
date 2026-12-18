@@ -15,6 +15,7 @@ import { stagePlan } from "./infra/stage.ts";
 
 // `alchemy dev` runs both Workers on this machine with no Cloudflare login; see infra/dev.ts.
 const dev = usesLocalState(process.env);
+
 const audioNodeUrl = dev
   ? Config.String("AUDIO_NODE_URL").pipe(Config.withDefault(DEV_AUDIO_NODE_URL))
   : Config.String("AUDIO_NODE_URL");
@@ -46,6 +47,7 @@ const SECRETS = [
 
 const readSecret = Effect.fn(function* readSecret(name: string) {
   const value = yield* Config.option(Config.String(name));
+
   return value.pipe(Option.filter((text) => text !== ""));
 });
 
@@ -58,22 +60,27 @@ export default Alchemy.Stack(
   Effect.gen(function* deployWeb() {
     const secrets: Record<string, Redacted.Redacted> = {};
     const kept: string[] = [];
+
     const made = devSecrets({
       dev,
       random: () => randomBytes(32).toString("hex"),
     });
+
     for (const name of SECRETS) {
       const value = Option.orElse(yield* readSecret(name), () =>
         Option.fromNullishOr(made[name])
       );
+
       if (Option.isSome(value)) {
         secrets[name] = Redacted.make(value.value);
       } else {
         kept.push(name);
       }
     }
+
     // Only prod claims the hostname and the zone route; see infra/stage.ts.
     const plan = stagePlan(yield* Alchemy.Stage);
+
     const api = yield* Cloudflare.Worker("Api", {
       compatibility: { date: "2026-07-30", flags: ["nodejs_compat"] },
       env: {
@@ -97,6 +104,7 @@ export default Alchemy.Stack(
       },
       routes: [...plan.routes],
     });
+
     const web = yield* Cloudflare.Website.Vite("Web", {
       ...plan.web,
       env: {
@@ -104,12 +112,14 @@ export default Alchemy.Stack(
         ORBIS_AUDIO_URL: audioNodeUrl,
       },
     });
+
     // An unset secret keeps the value already on Cloudflare, so a deploy needs
     // only the secrets it changes. A dev run has no Worker on Cloudflare to keep
     // a value from, and the local runtime refuses an inherit binding.
     for (const name of dev ? [] : kept) {
       yield* api.bind`${name}`({ bindings: [{ name, type: "inherit" }] });
     }
+
     return {
       api: api.url,
       url: web.url,

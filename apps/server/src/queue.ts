@@ -73,6 +73,7 @@ const placedAfter = (
   after: string | null
 ) => {
   const at = after === null ? -1 : ids.indexOf(after);
+
   return at === -1
     ? [...ids, id]
     : [...ids.slice(0, at + 1), id, ...ids.slice(at + 1)];
@@ -90,12 +91,16 @@ const played =
   (rows: readonly QueueRow[]): QueueChange => {
     const ids = rows.map((row) => row.setId);
     const at = ids.indexOf(id);
+
     if (at !== -1) {
       return { activeSetId: id, ids: ids.slice(at) };
     }
+
     const activeSetId = activeIn(rows);
+
     const ahead =
       activeSetId === null ? ids : ids.slice(ids.indexOf(activeSetId) + 1);
+
     return { activeSetId: id, ids: [id, ...ahead] };
   };
 
@@ -107,10 +112,13 @@ const inserted =
   (id: string, placement: QueuePlacement) =>
   (rows: readonly QueueRow[]): QueueChange | null => {
     const activeSetId = activeIn(rows);
+
     if (activeSetId === id) {
       return null;
     }
-    const rest = rows.map((row) => row.setId).filter((setId) => setId !== id);
+
+    const rest = rows.flatMap((row) => (row.setId === id ? [] : [row.setId]));
+
     return {
       activeSetId,
       ids:
@@ -135,10 +143,13 @@ const completed =
   (id: string) =>
   (rows: readonly QueueRow[]): QueueChange | null => {
     const at = rows.findIndex((row) => row.isActive && row.setId === id);
+
     if (at === -1) {
       return null;
     }
+
     const ids = rows.map((row) => row.setId);
+
     return {
       activeSetId: ids[at + 1] ?? null,
       finished: id,
@@ -200,6 +211,7 @@ export class Queue extends Context.Service<
     const read = Effect.gen(function* readQueue() {
       const rows = yield* execute(queueRows(db, personId));
       const active = activeIn(rows);
+
       return {
         activeSetId: active === null ? null : SetIdSchema.make(active),
         entries: yield* library.byIds(rows.map((row) => row.setId)),
@@ -225,6 +237,7 @@ export class Queue extends Context.Service<
           )
           .orderBy(desc(listens.id))
           .limit(1);
+
         if (latest) {
           yield* tx
             .update(listens)
@@ -249,26 +262,32 @@ export class Queue extends Context.Service<
           Effect.gen(function* changeQueueTransaction() {
             const rows = yield* queueRows(tx, personId);
             const next = decide(rows);
+
             if (next === null) {
               return null;
             }
+
             const at = DateTime.formatIso(yield* DateTime.now);
             yield* presence.queueActivated(tx, personId, next.activeSetId);
             yield* tx
               .delete(queueEntries)
               .where(eq(queueEntries.personId, personId));
+
             const entries = next.ids.map((setId, position) => ({
               isActive: setId === next.activeSetId,
               personId,
               position,
               setId,
             }));
+
             for (const batch of insertBatches(queueEntries, entries)) {
               yield* tx.insert(queueEntries).values(batch);
             }
+
             if (next.finished !== undefined) {
               yield* finishListen(tx, next.finished, at);
             }
+
             if (
               next.activeSetId !== null &&
               next.activeSetId !== activeIn(rows)
@@ -277,15 +296,18 @@ export class Queue extends Context.Service<
                 .insert(listens)
                 .values({ personId, setId: next.activeSetId, startedAt: at });
             }
+
             return rows
               .map((row) => row.setId)
               .filter((setId) => !next.ids.includes(setId));
           })
         )
       );
+
       if (left === null) {
         return;
       }
+
       yield* presence.afterCommit;
       // A Set that left the queue may have been kept only by it. Its audio goes after the
       // commit: a release that fails leaves the queue and its Listens whole.
@@ -300,14 +322,17 @@ export class Queue extends Context.Service<
       id: string
     ) {
       const [set] = yield* library.byIds([id]);
+
       if (!set) {
         return yield* Effect.fail(
           new LibraryError({ message: "Set not found.", statusCode: 404 })
         );
       }
+
       if (!isPlayableSet(set)) {
         return yield* Effect.fail(notPlayable());
       }
+
       return set;
     });
 
@@ -315,6 +340,7 @@ export class Queue extends Context.Service<
       Effect.gen(function* playSet() {
         yield* playable(id);
         yield* change(played(id));
+
         return yield* read.pipe(Effect.tap(notify));
       })
     );
@@ -324,6 +350,7 @@ export class Queue extends Context.Service<
         Effect.gen(function* insertEntry() {
           yield* playable(id);
           yield* change(inserted(id, placement));
+
           return yield* read.pipe(Effect.tap(notify));
         })
     );
@@ -332,13 +359,16 @@ export class Queue extends Context.Service<
     const replaceWithSets = Effect.fn("Queue.replaceWithSets")(
       (members: readonly SavedSet[], shuffled: boolean) =>
         Effect.gen(function* replaceQueueWithSets() {
-          const playableIds = members
-            .filter(isPlayableSet)
-            .map((set) => set.id);
+          const playableIds = members.flatMap((set) =>
+            isPlayableSet(set) ? [set.id] : []
+          );
+
           const ids = shuffled
             ? yield* Random.shuffle(playableIds)
             : playableIds;
+
           yield* change(replaced(ids));
+
           return yield* read.pipe(Effect.tap(notify));
         })
     );
@@ -362,6 +392,7 @@ export class Queue extends Context.Service<
               )
               .limit(1)
           );
+
           if (!playlist) {
             return yield* Effect.fail(
               new LibraryError({
@@ -370,6 +401,7 @@ export class Queue extends Context.Service<
               })
             );
           }
+
           const memberIds = yield* execute(
             db
               .select({ setId: playlistSets.setId })
@@ -378,9 +410,11 @@ export class Queue extends Context.Service<
               .orderBy(asc(playlistSets.position))
               .limit(MAX_SETS_PER_PLAYLIST)
           );
+
           const members = yield* library.byIds(
             memberIds.map((member) => member.setId)
           );
+
           return yield* replaceWithSets(members, playlistOrder === "shuffled");
         })
     );
@@ -392,6 +426,7 @@ export class Queue extends Context.Service<
       ) =>
         Effect.gen(function* replaceQueueFromCollection() {
           const members = yield* library.collectionSets(collectionId);
+
           return yield* replaceWithSets(
             members,
             collectionOrder === "shuffled"
@@ -408,6 +443,7 @@ export class Queue extends Context.Service<
       ) =>
         Effect.gen(function* replaceQueueFromHeavyRotation() {
           const members = yield* library.heavyRotation(range);
+
           return yield* replaceWithSets(members, rotationOrder === "shuffled");
         })
     );
@@ -420,6 +456,7 @@ export class Queue extends Context.Service<
           yield* library.setPlaybackPosition(id, 0);
           yield* change(completed(id));
         }
+
         return yield* read.pipe(Effect.tap(notify));
       })
     );

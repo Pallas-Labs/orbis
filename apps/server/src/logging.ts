@@ -70,6 +70,7 @@ const REDACTED_KEYS = REDACTED_PATHS.map((path) =>
  */
 const isCredentialKey = (key: string): boolean => {
   const normalized = key.toLowerCase();
+
   return REDACTED_KEYS.some((word) => normalized.includes(word));
 };
 
@@ -127,6 +128,7 @@ export const otlpFromEnvironment = (
   component: OtlpOptions["component"]
 ): OtlpOptions | undefined => {
   const url = process.env.ORBIS_OTLP_LOGS_URL;
+
   return url === undefined || url === "" ? undefined : { component, url };
 };
 
@@ -138,9 +140,7 @@ export interface RequestCompletion {
 }
 
 /** Absorbs events in silent mode: evlog warns when silent output has no drain. */
-const discardEvent = (context: DrainContext): void => {
-  void context;
-};
+const discardEvent = (_context: DrainContext): void => undefined;
 
 /** Events queued for the collector, sent in batches of up to 50 or every 5 seconds. */
 // oxlint-disable-next-line orbis/no-module-level-mutable-state -- the process's one drain pipeline, set by configureLogging at startup so flushTelemetry can empty it before exit.
@@ -168,7 +168,9 @@ const otlpDrain = (otlp: OtlpOptions) => {
       serviceName: "orbis",
     })
   );
+
   otlpBatches = batches;
+
   return (context: DrainContext): void => {
     batches(context);
     otlp.waitUntil?.(batches.settled());
@@ -201,23 +203,30 @@ export const configureLogging = (options: LoggingOptions = {}): void => {
     environment: options.environment ?? "development",
     service: "orbis",
   };
+
   const redact = { paths: REDACTED_PATHS };
   // isTTY is typed boolean but is undefined when stdout is not a terminal, and
   // a non-terminal must say so: evlog reads a missing `pretty` as pretty.
   const pretty = options.pretty ?? process.stdout.isTTY ?? false;
+
   // A collector replaces the console. Bun runs tests with NODE_ENV=test, so an
   // unconfigured suite stays quiet too.
   const silent =
     options.silent ??
     (options.otlp !== undefined || process.env.NODE_ENV === "test");
+
   if (options.otlp !== undefined) {
     initLogger({ drain: otlpDrain(options.otlp), env, pretty, redact, silent });
+
     return;
   }
+
   if (silent) {
     initLogger({ drain: discardEvent, env, pretty, redact, silent });
+
     return;
   }
+
   initLogger({ env, pretty, redact });
 };
 
@@ -257,16 +266,20 @@ const levelFor = (completion: RequestCompletion): EventLevel => {
   if (completion.outcome === "failure") {
     return "error";
   }
+
   // A client that left, or a person who canceled, is expected.
   if (completion.outcome === "cancelled") {
     return "info";
   }
+
   if (completion.status !== undefined && completion.status >= 500) {
     return "error";
   }
+
   if (completion.status !== undefined && completion.status >= 400) {
     return "warn";
   }
+
   return "info";
 };
 
@@ -281,10 +294,12 @@ export const finishRequestLog = (
   logger.setLevel(
     LEVEL_RANK[raised] > LEVEL_RANK[outcomeLevel] ? raised : outcomeLevel
   );
+
   const event =
     completion.status === undefined
       ? logger.emit({ outcome: completion.outcome })
       : logger.emit({ outcome: completion.outcome, status: completion.status });
+
   if (event !== null) {
     options.onEvent?.(event);
   }
@@ -300,6 +315,7 @@ const responseStatus = (cause: Cause.Cause<unknown>): number | undefined => {
       return reason.defect.status;
     }
   }
+
   return undefined;
 };
 
@@ -307,6 +323,7 @@ export const outcomeForStatus = (status: number): RequestOutcome => {
   if (status >= 500) {
     return "failure";
   }
+
   return status >= 400 ? "rejected" : "success";
 };
 
@@ -315,9 +332,12 @@ const describeExit = (
 ): RequestCompletion => {
   if (Exit.isSuccess(exit)) {
     const { status } = exit.value;
+
     return { outcome: outcomeForStatus(status), status };
   }
+
   const status = responseStatus(exit.cause);
+
   if (!Exit.hasFails(exit) && Exit.hasInterrupts(exit)) {
     // A bare interruption carries no response of its own: report it as
     // cancelled rather than inventing a status it never produced.
@@ -325,8 +345,10 @@ const describeExit = (
       ? { outcome: "cancelled" }
       : { outcome: "cancelled", status };
   }
+
   // A real defect with no response is the 500 the router will send.
   const failureStatus = status ?? 500;
+
   return { outcome: outcomeForStatus(failureStatus), status: failureStatus };
 };
 
@@ -347,12 +369,15 @@ export const annotateWideEvent = (fields: LoggedRecord): Effect.Effect<void> =>
 export const raiseWideEventLevel = (level: EventLevel): Effect.Effect<void> =>
   Effect.withFiber((fiber) => {
     const logger = currentWideEvent(fiber.context);
+
     if (logger !== null) {
       const current = raisedLevels.get(logger) ?? "info";
+
       if (LEVEL_RANK[level] > LEVEL_RANK[current]) {
         raisedLevels.set(logger, level);
       }
     }
+
     return Effect.void;
   });
 
@@ -363,10 +388,12 @@ export const raiseWideEventLevel = (level: EventLevel): Effect.Effect<void> =>
 const recordTrace: Effect.Effect<void> = Effect.withFiber((fiber) => {
   const logger = currentWideEvent(fiber.context);
   const span = Context.getOption(fiber.context, Tracer.ParentSpan);
+
   if (logger !== null && Option.isSome(span)) {
     const { spanId, traceId } = span.value;
     logger.set({ spanId, traceId });
   }
+
   return Effect.void;
 });
 
@@ -382,6 +409,7 @@ export const logEvent = (
   const logger = createLogger({ ...fields });
   logger.setLevel(level);
   const event = logger.emit();
+
   if (event !== null) {
     options.onEvent?.(event);
   }
@@ -397,6 +425,7 @@ const levelOf = (logLevel: LogLevel.LogLevel): "info" | "warn" | "error" => {
   if (logLevel === "Error" || logLevel === "Fatal") {
     return "error";
   }
+
   return logLevel === "Warn" ? "warn" : "info";
 };
 
@@ -449,52 +478,67 @@ const sanitizeLoggedValue = (
   budget: SanitizeBudget
 ): LoggedValue => {
   budget.remaining -= 1;
+
   if (budget.remaining <= 0) {
     return DROPPED_VALUE;
   }
+
   if (value === undefined) {
     return undefined;
   }
+
   if (isText(value)) {
     return value.length > MAX_LOGGED_VALUE_CHARACTERS
       ? `${value.slice(0, MAX_LOGGED_VALUE_CHARACTERS)}…`
       : value;
   }
+
   if (isNumber(value) || isBoolean(value)) {
     return value;
   }
+
   if (value === null) {
     return null;
   }
+
   if (depth >= MAX_LOGGED_VALUE_DEPTH) {
     return DROPPED_VALUE;
   }
+
   if (Array.isArray(value)) {
     const items: LoggedValue[] = [];
     const limit = Math.min(value.length, MAX_LOGGED_VALUE_ENTRIES);
+
     for (let index = 0; index < limit; index += 1) {
       items.push(sanitizeLoggedValue(value[index], depth + 1, budget));
     }
+
     if (value.length > limit) {
       items.push(`…+${value.length - limit}`);
     }
+
     return items;
   }
+
   if (!isObject(value)) {
     return DROPPED_VALUE;
   }
+
   const record: { [key: string]: LoggedValue } = {};
   let count = 0;
+
   for (const [key, entry] of Object.entries(value)) {
     if (count >= MAX_LOGGED_VALUE_ENTRIES) {
       record["…"] = "more";
       break;
     }
+
     count += 1;
     record[key] = isCredentialKey(key)
       ? REDACTED_VALUE
       : sanitizeLoggedValue(entry, depth + 1, budget);
   }
+
   return record;
 };
 
@@ -510,23 +554,28 @@ const sanitizedMessage = (
 const sanitizedEntry = (options: Logger.Options<unknown>): LoggedRecord => {
   const budget: SanitizeBudget = { remaining: MAX_LOGGED_VALUE_NODES };
   const { message } = options;
+
   const text = (
     Array.isArray(message)
       ? message.map((part) => sanitizedMessage(part, budget))
       : [sanitizedMessage(message, budget)]
   ).join(" ");
+
   const annotations = options.fiber.getRef(References.CurrentLogAnnotations);
   const safeAnnotations: { [key: string]: LoggedValue } = {};
   let annotationCount = 0;
+
   for (const [key, value] of Object.entries(annotations)) {
     if (annotationCount >= MAX_LOGGED_VALUE_ENTRIES) {
       break;
     }
+
     annotationCount += 1;
     safeAnnotations[key] = isCredentialKey(key)
       ? REDACTED_VALUE
       : sanitizeLoggedValue(value, 0, budget);
   }
+
   return {
     ...safeAnnotations,
     level: levelOf(options.logLevel),
@@ -547,14 +596,19 @@ const sanitizedEntry = (options: Logger.Options<unknown>): LoggedRecord => {
 export const effectLogBridge: Logger.Logger<unknown, void> = Logger.make(
   (options: Logger.Options<unknown>) => {
     const requestLog = currentWideEvent(options.fiber.context);
+
     if (requestLog === null) {
       logEvent(levelOf(options.logLevel), sanitizedEntry(options));
+
       return;
     }
+
     const seen = lineCounts.get(requestLog) ?? 0;
+
     if (seen >= MAX_LOGGED_LINES) {
       return;
     }
+
     lineCounts.set(requestLog, seen + 1);
     requestLog.set({ logs: [sanitizedEntry(options)] });
   }
@@ -568,6 +622,7 @@ export interface LoggedCause {
 
 const QUERY_STRING = /\?[^\s"'<>]*/gu;
 const BEARER_CREDENTIAL = /\bbearer\s+\S+/giu;
+
 const CREDENTIAL_PAIR =
   /\b(?<key>[\w-]*(?:authorization|cookie|grant|password|secret|token)[\w-]*)\s*[:=]\s*[^\s,;&]+/giu;
 
@@ -581,6 +636,7 @@ const cleanErrorText = (text: string): string => {
     .replaceAll(QUERY_STRING, "?[redacted]")
     .replaceAll(BEARER_CREDENTIAL, "Bearer [redacted]")
     .replaceAll(CREDENTIAL_PAIR, "$<key>=[redacted]");
+
   return cleaned.length > MAX_LOGGED_VALUE_CHARACTERS
     ? `${cleaned.slice(0, MAX_LOGGED_VALUE_CHARACTERS)}…`
     : cleaned;
@@ -596,9 +652,11 @@ export const describeCause = (value: UnparsedFailure): LoggedCause => {
       name: value._tag,
     };
   }
+
   if (value instanceof Error) {
     return { message: cleanErrorText(value.message), name: value.name };
   }
+
   return { message: "", name: "unknown" };
 };
 
@@ -612,6 +670,7 @@ const deathCause = (cause: Cause.Cause<unknown>): LoggedCause | undefined => {
     if (Cause.isFailReason(reason)) {
       return { message: "", name: describeCause(reason.error).name };
     }
+
     if (
       Cause.isDieReason(reason) &&
       !HttpServerResponse.isHttpServerResponse(reason.defect)
@@ -619,6 +678,7 @@ const deathCause = (cause: Cause.Cause<unknown>): LoggedCause | undefined => {
       return describeCause(reason.defect);
     }
   }
+
   return undefined;
 };
 
@@ -670,14 +730,17 @@ export const makeRequestLogMiddleware =
       const request = yield* HttpServerRequest.HttpServerRequest;
       const path = safeRequestPath(request.url);
       const requestId = crypto.randomUUID();
+
       const logger = startRequestLog({
         method: request.method,
         path,
         requestId,
       });
+
       const traced = isHealthCheck(request.method, path)
         ? Effect.withTracerEnabled(httpEffect, false)
         : httpEffect;
+
       return yield* Effect.andThen(recordTrace, traced).pipe(
         Effect.provideService(EvlogLogger, logger),
         Effect.provideService(References.CurrentLoggers, requestLoggers),
@@ -685,18 +748,23 @@ export const makeRequestLogMiddleware =
         Effect.onExit((exit) =>
           Effect.sync(() => {
             const completion = describeExit(exit);
+
             if (
               isRoutineHealthCheck(request.method, path, completion, logger)
             ) {
               logger.discard();
+
               return;
             }
+
             const cause = Exit.isFailure(exit)
               ? deathCause(exit.cause)
               : undefined;
+
             if (cause !== undefined) {
               logger.set({ cause });
             }
+
             finishRequestLog(logger, completion, options);
           })
         )
@@ -714,13 +782,16 @@ const cleanSpanExit = (
   if (Exit.isSuccess(exit) || Cause.hasInterruptsOnly(exit.cause)) {
     return exit;
   }
+
   const { message, name } = deathCause(exit.cause) ?? {
     message: "",
     name: "unknown",
   };
+
   const failure = new Error(message);
   failure.name = name;
   failure.stack = `${name}: ${message}`;
+
   return Exit.fail(failure);
 };
 
@@ -733,6 +804,7 @@ const withCleanFailures = (tracer: Tracer.Tracer): Tracer.Tracer =>
       span.end = (endTime, exit) => {
         end(endTime, cleanSpanExit(exit));
       };
+
       return span;
     },
   });
@@ -763,8 +835,10 @@ export const tracingLayer = (
             },
             url: `${otlpBase(otlp)}/v1/traces`,
           });
+
           // @effect-diagnostics-next-line unstableApiUsage:off -- PAL-3999: Effect's OTLP exporter has no stable form yet
           flushSpans = (yield* OtlpExporter.Flusher).flush;
+
           return withCleanFailures(tracer);
         })
       ).pipe(
@@ -804,6 +878,7 @@ export const startJobLog = (
   options: LoggingOptions = {}
 ): JobLog => {
   const logger = createLogger({ ...context });
+
   return {
     annotate: (fields) => {
       logger.set(fields);
@@ -813,6 +888,7 @@ export const startJobLog = (
         const { message } = describeCause(failure);
         logger.set({ reason: message === "" ? "unknown" : message });
       }
+
       finishRequestLog(logger, { outcome }, options);
     },
     within: (effect) =>
@@ -834,6 +910,7 @@ export const withWideEvent =
   <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
     Effect.suspend(() => {
       const job = startJobLog(context, options);
+
       return job.within(Effect.andThen(recordTrace, effect)).pipe(
         Effect.onExit((exit) =>
           Effect.sync(() => {
@@ -853,6 +930,7 @@ export const withWideEvent =
 /** The start of a tool's error output, where the identifying line usually is, within the value bound. */
 export const outputHead = (text: string): string => {
   const trimmed = text.trim();
+
   return trimmed.length > MAX_LOGGED_VALUE_CHARACTERS
     ? `${trimmed.slice(0, MAX_LOGGED_VALUE_CHARACTERS - 1)}…`
     : trimmed;
@@ -861,6 +939,7 @@ export const outputHead = (text: string): string => {
 /** The end of a tool's error output, where the cause usually is, within the value bound. */
 export const outputTail = (text: string): string => {
   const trimmed = text.trim();
+
   return trimmed.length > MAX_LOGGED_VALUE_CHARACTERS
     ? `…${trimmed.slice(-(MAX_LOGGED_VALUE_CHARACTERS - 1))}`
     : trimmed;

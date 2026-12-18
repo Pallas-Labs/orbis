@@ -41,6 +41,7 @@ const revisePrompt = (input: ReviseTitleInput) =>
 
 const unavailable = (message: string) =>
   new TitleReviserError({ message, reason: "model-unavailable" });
+
 const unexpected = (message: string) =>
   new TitleReviserError({ message, reason: "unexpected-response" });
 
@@ -52,6 +53,7 @@ export const layerWithModel = <R>(
     TitleReviser,
     Effect.gen(function* layer() {
       const languageModel = yield* LanguageModel.LanguageModel;
+
       const revise = Effect.fn("TitleReviser.revise")(function* reviseTitle(
         input: ReviseTitleInput
       ) {
@@ -74,14 +76,18 @@ export const layerWithModel = <R>(
               )
             )
           );
+
         const title = response.value.title.trim();
+
         if (title === "") {
           return yield* Effect.fail(
             unexpected("The title model returned an empty title.")
           );
         }
+
         return title;
       });
+
       return TitleReviser.of({ revise });
     })
   ).pipe(Layer.provide(model));

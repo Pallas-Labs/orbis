@@ -22,11 +22,14 @@ const devicePort = await freePort();
 const webPort = await freePort();
 const apiUrl = `http://127.0.0.1:${devicePort}`;
 const webUrl = `http://127.0.0.1:${webPort}`;
+
 const keys = {
   bob: randomBytes(24).toString("base64url"),
   host: randomBytes(24).toString("base64url"),
 };
+
 const setIds = {};
+
 const sets = [
   { title: "Alpha", url: "https://www.youtube.com/watch?v=aaaaaaaaaaa" },
   { title: "Bravo", url: "https://www.youtube.com/watch?v=bbbbbbbbbbb" },
@@ -34,6 +37,7 @@ const sets = [
 ];
 
 const dataDirectory = await mkdtemp(path.join(tmpdir(), "orbis-playlists-"));
+
 await writeFile(
   path.join(dataDirectory, "devices.json"),
   JSON.stringify({
@@ -72,11 +76,13 @@ await writeFile(
     version: 2,
   })
 );
+
 const api = startApi({
   dataDirectory,
   origin: webUrl,
   port: devicePort,
 });
+
 const web = startPreview({ apiUrl, port: webPort });
 
 const order = async (page) => {
@@ -86,11 +92,13 @@ const order = async (page) => {
     .evaluateAll((buttons) =>
       buttons.map((button) => button.getAttribute("aria-label"))
     );
+
   return labels.map((label) => label.slice("Move ".length, -" up".length));
 };
 
 const steps = [];
 const step = (name, detail = {}) => steps.push({ name, ...detail });
+
 try {
   await Promise.all([waitFor(`${apiUrl}/health`, api), waitFor(webUrl, web)]);
   await mkdir(artifacts, { recursive: true });
@@ -104,22 +112,27 @@ try {
       },
       method: "POST",
     });
+
     assert.equal(saved.status, 201);
     const { id } = await saved.json();
     setIds[set.title] = id;
+
     if (set.title !== "Alpha") {
       const download = await fetch(`${apiUrl}/sets/${id}/audio/download`, {
         headers: { authorization: `Bearer ${keys.host}` },
         method: "POST",
       });
+
       assert.equal(download.status, 202);
     }
   });
   step("the Host has three Sets", { titles: sets.map((set) => set.title) });
 
   const browser = await chromium.launch({ headless: true });
+
   try {
     const violations = [];
+
     const openBrowser = async (who) => {
       const context = await browser.newContext();
       const page = await context.newPage();
@@ -135,8 +148,10 @@ try {
       });
       await signInWithKey(page, webUrl, keys[who]);
       await page.getByRole("heading", { name: "Library" }).waitFor();
+
       return page;
     };
+
     const expectOrder = async (page, titles) => {
       await waitUntil(
         async () =>
@@ -144,6 +159,7 @@ try {
         `the Playlists page never showed ${titles.join(", ")}`
       );
     };
+
     const shot = (page, name) =>
       page.screenshot({ fullPage: true, path: path.join(artifacts, name) });
 
@@ -216,6 +232,7 @@ try {
     await expectOrder(host, ["Charlie", "Bravo"]);
     await shot(host, "playlist.png");
     step("a reload and a deep link open the same Playlist");
+
     const playPlaylist = async (page, who, titles) => {
       await page
         .getByRole("button", { exact: true, name: "Play Playlist" })
@@ -224,6 +241,7 @@ try {
       await player.waitFor();
       await page.waitForFunction((id) => {
         const audio = document.querySelector("audio");
+
         return (
           audio !== null &&
           audio.currentSrc.includes(`/sets/${id}/audio`) &&
@@ -231,9 +249,11 @@ try {
           audio.currentTime > 0
         );
       }, setIds[titles[0]]);
+
       const response = await fetch(`${apiUrl}/queue`, {
         headers: { authorization: `Bearer ${keys[who]}` },
       });
+
       assert.equal(response.status, 200);
       const { queue } = await response.json();
       assert.deepEqual(
@@ -244,6 +264,7 @@ try {
       await shot(page, `${who}-playing-playlist.png`);
       await page.evaluate(() => document.querySelector("audio")?.pause());
     };
+
     await playPlaylist(host, "host", ["Charlie", "Bravo"]);
     step(
       "the creator plays the Playlist in order through real audio and the server queue"
@@ -305,9 +326,11 @@ try {
         await route.fulfill({ body: "", response, status: 503 });
       });
       await page.goto(url);
+
       const alert = page.getByRole("alert").filter({
         hasText: "Orbis could not complete the request. Try again.",
       });
+
       await alert.waitFor();
       await page.getByRole("button", { name: "Try again" }).waitFor();
       assert.ok(failedRequests > 0, `${name} request must fail`);
@@ -320,6 +343,7 @@ try {
       await shot(page, `${name}-recovered.png`);
       step(`${name} request recovers`);
     };
+
     await expectRequestRecovery({
       endpoint: `${apiUrl}/playlists/shared`,
       name: "shared-playlists",
@@ -427,6 +451,7 @@ try {
   } finally {
     await browser.close();
   }
+
   await writeFile(
     path.join(artifacts, "result.json"),
     `${JSON.stringify({ apiUrl, steps, webUrl }, null, 2)}\n`

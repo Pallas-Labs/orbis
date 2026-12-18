@@ -41,17 +41,24 @@ const audioRange = (
   if (header === null || header === undefined || header === "") {
     return null;
   }
+
   const match = /^bytes=(?<first>[0-9]*)-(?<last>[0-9]*)$/u.exec(header.trim());
+
   if (!match?.groups) {
     return null;
   }
+
   const { first = "", last = "" } = match.groups;
+
   if (first === "" && last === "") {
     return null;
   }
+
   let start = first === "" ? size - Number(last) : Number(first);
+
   const end =
     first === "" || last === "" ? size - 1 : Math.min(Number(last), size - 1);
+
   if (
     !Number.isSafeInteger(start) ||
     !Number.isSafeInteger(end) ||
@@ -59,10 +66,13 @@ const audioRange = (
   ) {
     return { unsatisfiable: true };
   }
+
   start = Math.max(start, 0);
+
   if (start >= size) {
     return { unsatisfiable: true };
   }
+
   return { length: Math.min(end, size - 1) - start + 1, offset: start };
 };
 
@@ -71,15 +81,18 @@ const audioFileResponse = (file: AudioFile, range: AudioRange | null) => {
     "accept-ranges": "bytes",
     "content-type": file.contentType,
   };
+
   if (!range) {
     return HttpServerResponse.raw(Bun.file(file.path), { headers });
   }
+
   if ("unsatisfiable" in range) {
     return HttpServerResponse.empty({
       headers: { "content-range": `bytes */${file.bytes}` },
       status: 416,
     });
   }
+
   return HttpServerResponse.raw(
     Bun.file(file.path).slice(range.offset, range.offset + range.length),
     {
@@ -102,7 +115,9 @@ const gitCommit = () => {
       stderr: "ignore",
       stdout: "pipe",
     });
+
     const commit = run.stdout.toString().trim();
+
     return run.exitCode === 0 && /^[0-9a-f]{40}$/u.test(commit)
       ? commit
       : unknownCommit;
@@ -110,7 +125,9 @@ const gitCommit = () => {
     return unknownCommit;
   }
 };
+
 const namedCommit = commitFromEnvironment(process.env);
+
 const hostBuild = buildInfo(
   namedCommit === unknownCommit ? gitCommit() : namedCommit
 );
@@ -149,18 +166,22 @@ export const createApp = (
 ) => {
   useNonblockingTrustStorage();
   const databasePath = options.databasePath ?? ":memory:";
+
   const devicesPath =
     options.devicesPath ??
     (databasePath === ":memory:"
       ? undefined
       : path.join(path.dirname(databasePath), "devices.json"));
+
   const trustPath = databasePath === ":memory:" ? devicesPath : databasePath;
+
   if (devicesPath !== undefined && devicesPath !== "") {
     migrateTrustStore(
       devicesPath,
       databasePath === ":memory:" ? devicesPath : databasePath
     );
   }
+
   return createPortableApp({
     ...options,
     audio: Audio.layer({ ...options.audio, logging: options.logging }),

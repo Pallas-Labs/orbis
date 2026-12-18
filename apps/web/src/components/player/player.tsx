@@ -33,10 +33,12 @@ const styles = stylex.create({
 
 // Report the Playback Position this often while playing, plus on pause and seek.
 const REPORT_EVERY_MS = 15_000;
+
 // Renew the 30-second Presence lease this often while audio plays (ADR 0019).
 const RENEW_EVERY_MS = 15_000;
 
 type PresenceKind = "play" | "pause" | "stop" | "renew";
+
 type PresenceState = "idle" | "playing" | "paused" | "stopped";
 
 /** Which local states each action leaves, and the state it enters. */
@@ -165,11 +167,15 @@ export const PlayerProvider = ({
     send: () => Promise<ApiResult<Value>>
   ): Promise<ApiResult<Value>> => {
     const previous = written.current;
+
     const sent = (async () => {
       await previous;
+
       return await send();
     })();
+
     written.current = sent;
+
     return await sent;
   };
 
@@ -186,6 +192,7 @@ export const PlayerProvider = ({
   const save = (setId: SetId, seconds: number) => {
     void write(async () => {
       const saved = await reportPosition(credentials, setId, seconds);
+
       if (saved.ok && savedPosition.current?.setId === setId) {
         savedPosition.current = {
           seconds: saved.value.playbackPositionSeconds,
@@ -195,6 +202,7 @@ export const PlayerProvider = ({
         resend.current = window.setTimeout(() => {
           resend.current = null;
           const audio = audioRef.current;
+
           if (
             audio !== null &&
             audio.paused &&
@@ -206,6 +214,7 @@ export const PlayerProvider = ({
           }
         }, REPORT_EVERY_MS);
       }
+
       return saved;
     });
   };
@@ -214,33 +223,43 @@ export const PlayerProvider = ({
   const act = (kind: PresenceKind) => {
     const session = presence.current;
     const move = PRESENCE_MOVES[kind];
+
     if (session === null || !move.from.includes(session.state)) {
       return;
     }
+
     session.state = move.to;
+
     if (kind === "play") {
       lastRenew.current = Date.now();
     }
+
     const previous = presenceSent.current;
     presenceSent.current = (async () => {
       await previous;
       const { ownerGeneration } = session;
+
       const fields = {
         actionId: crypto.randomUUID(),
         actionNumber: session.actionNumber + 1,
         sessionId: session.sessionId,
       };
+
       let action: PresenceAction | null = null;
+
       if (kind === "play") {
         action = { ...fields, kind, setId: session.setId };
       } else if (ownerGeneration !== null) {
         action = { ...fields, kind, ownerGeneration };
       }
+
       if (!presenceRoute.current || action === null) {
         return;
       }
+
       session.actionNumber = fields.actionNumber;
       const sent = await sendPresence(credentials, action);
+
       if (sent.ok) {
         session.ownerGeneration = sent.value.session.ownerGeneration;
       } else if (sent.status === 404) {
@@ -258,13 +277,17 @@ export const PlayerProvider = ({
     intent = playIntent.current
   ): Promise<ApiResult<unknown>> => {
     const src = await streamUrl(credentials, set.id);
+
     if (intent !== playIntent.current) {
       return { ok: true, value: undefined };
     }
+
     if (!src.ok) {
       setProblem(FAILURE_MESSAGES[src.failure]);
+
       return src;
     }
+
     act("stop");
     presence.current = {
       actionNumber: 0,
@@ -287,6 +310,7 @@ export const PlayerProvider = ({
     setDuration(null);
     setPaused(true);
     setPlaying({ attempt, set, src: src.value, startAt });
+
     return src;
   };
 
@@ -298,18 +322,24 @@ export const PlayerProvider = ({
     if (intent !== playIntent.current) {
       return { ok: true, value: undefined };
     }
+
     if (!played.ok) {
       return played;
     }
+
     const { activeSetId, entries } = played.value.queue;
     const active = entries.find((entry) => entry.id === activeSetId);
+
     if (!active) {
       setPlaying(null);
+
       return played;
     }
+
     // Another Set takes the player, and the `<audio>` element of the one playing goes with no
     // pause event. Its place is saved here, or it would resume up to 15 s early.
     const audio = audioRef.current;
+
     if (
       playing !== null &&
       playing.set.id !== active.id &&
@@ -318,12 +348,14 @@ export const PlayerProvider = ({
     ) {
       save(playing.set.id, audio.currentTime);
     }
+
     return await start(active, (playing?.attempt ?? 0) + 1, startAt, intent);
   };
 
   const play = async (set: SavedSet) => {
     playIntent.current += 1;
     const intent = playIntent.current;
+
     return await activate(await playSet(credentials, set.id), intent);
   };
 
@@ -331,29 +363,36 @@ export const PlayerProvider = ({
     playIntent.current += 1;
     const intent = playIntent.current;
     const audio = audioRef.current;
+
     if (playing?.set.id === set.id && audio !== null && audio.readyState > 0) {
       // An explicit start time wins over the service's position, so this play reads nothing.
       resumable.current = false;
       resumeRead.current += 1;
       audio.currentTime = seconds;
       setElapsed(seconds);
+
       try {
         await audio.play();
+
         return { ok: true, value: undefined } as const;
       } catch {
         if (intent !== playIntent.current) {
           return { ok: true, value: undefined } as const;
         }
+
         setProblem("The audio could not play.");
+
         return { failure: "failed", ok: false } as const;
       }
     }
+
     return await activate(await playSet(credentials, set.id), intent, seconds);
   };
 
   const playFromPlaylist = async (playlistId: string) => {
     playIntent.current += 1;
     const intent = playIntent.current;
+
     return await activate(await playPlaylist(credentials, playlistId), intent);
   };
 
@@ -362,6 +401,7 @@ export const PlayerProvider = ({
 
   const report = (event: SyntheticEvent<HTMLAudioElement>) => {
     const seconds = event.currentTarget.currentTime;
+
     if (playing !== null && Number.isFinite(seconds)) {
       save(playing.set.id, seconds);
     }
@@ -379,15 +419,19 @@ export const PlayerProvider = ({
   // there, then plays. A read that fails plays from the element's own place.
   const resume = (event: SyntheticEvent<HTMLAudioElement>) => {
     const audio = event.currentTarget;
+
     if (holding.current) {
       // Play again during the read: the read already plays when it answers. Sound now would
       // report the old place before the read, and the read would then find that old place.
       audio.pause();
+
       return;
     }
+
     if (playing === null || !resumable.current) {
       return;
     }
+
     resumable.current = false;
     holding.current = true;
     audio.pause();
@@ -398,13 +442,17 @@ export const PlayerProvider = ({
       // The pause's save goes first, so the read answers after it.
       await written.current;
       const answer = await readQueue(credentials);
+
       if (audioRef.current !== audio) {
         return;
       }
+
       const entry = answer.ok
         ? answer.value.queue.entries.find((candidate) => candidate.id === setId)
         : undefined;
+
       const known = savedPosition.current;
+
       if (
         read === resumeRead.current &&
         entry !== undefined &&
@@ -419,6 +467,7 @@ export const PlayerProvider = ({
         audio.currentTime = entry.playbackPositionSeconds;
         setElapsed(entry.playbackPositionSeconds);
       }
+
       if (holding.current) {
         holding.current = false;
         await audio.play().catch(() => {
@@ -432,6 +481,7 @@ export const PlayerProvider = ({
   // resume read's own move to a newer place is not the person's seek: it saves nothing here.
   const leave = () => {
     const seconds = lastTime.current;
+
     if (playing !== null && seconds !== null && !holding.current) {
       save(playing.set.id, seconds);
     }
@@ -441,16 +491,21 @@ export const PlayerProvider = ({
     if (holding.current) {
       return;
     }
+
     const { currentTime, seeking } = event.currentTarget;
+
     if (!seeking) {
       lastTime.current = currentTime;
     }
+
     setElapsed(Math.floor(currentTime));
     const now = Date.now();
+
     if (now - lastReport.current >= REPORT_EVERY_MS) {
       lastReport.current = now;
       report(event);
     }
+
     if (now - lastRenew.current >= RENEW_EVERY_MS) {
       lastRenew.current = now;
       act("renew");
@@ -462,6 +517,7 @@ export const PlayerProvider = ({
     if (holding.current) {
       return;
     }
+
     resumable.current = true;
     act("pause");
     report(event);
@@ -469,27 +525,35 @@ export const PlayerProvider = ({
 
   const finish = async () => {
     act("stop");
+
     if (playing === null) {
       return;
     }
+
     // The save of 0 goes after the pause's save of the last second. The completion resets the
     // place only of the active Set, so a Set that is no longer active needs this save.
     const { id } = playing.set;
     const intent = playIntent.current;
     save(id, 0);
+
     const completed = await write(
       async () => await completeSet(credentials, id)
     );
+
     // A Set the person chose while the completion was out keeps the player.
     if (intent !== playIntent.current) {
       return;
     }
+
     if (!completed.ok) {
       setProblem(FAILURE_MESSAGES[completed.failure]);
+
       return;
     }
+
     const { activeSetId, entries } = completed.value.queue;
     const next = entries.find((entry) => entry.id === activeSetId);
+
     if (next) {
       await start(next, playing.attempt + 1);
     } else {
@@ -501,6 +565,7 @@ export const PlayerProvider = ({
   // actions as the bar's own controls.
   const seek = (seconds: number) => {
     const audio = audioRef.current;
+
     if (audio !== null && audio.readyState > 0) {
       audio.currentTime = seconds;
       setElapsed(Math.floor(seconds));
@@ -509,13 +574,17 @@ export const PlayerProvider = ({
 
   const toggle = () => {
     const audio = audioRef.current;
+
     if (audio === null) {
       return;
     }
+
     if (!audio.paused) {
       audio.pause();
+
       return;
     }
+
     void (async () => {
       try {
         await audio.play();

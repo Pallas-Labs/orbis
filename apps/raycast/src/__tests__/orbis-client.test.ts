@@ -3,6 +3,7 @@ import { beforeEach, expect, test } from "bun:test";
 import { installRaycastApi, resetRaycast } from "./raycast-api";
 
 installRaycastApi();
+
 beforeEach(resetRaycast);
 
 const orbisClient = await import("../orbis-client");
@@ -20,6 +21,7 @@ test("aborts the request at the timeout and names it", async () => {
       init.signal?.addEventListener("abort", () => {
         outcome.reject(init.signal?.reason);
       });
+
       return outcome.promise;
     },
     preferences,
@@ -37,6 +39,7 @@ test("trims the trailing slash from the configured service URL", async () => {
   await saveSourceUrl("https://youtu.be/abcdefghijk", {
     fetch: (input) => {
       urls.push(input);
+
       return Promise.resolve(new Response(null, { status: 201 }));
     },
     preferences: { ...preferences, serviceUrl: "https://orbis.test/" },
@@ -50,6 +53,7 @@ test("keeps a path on the configured service URL", async () => {
   await saveSourceUrl("https://youtu.be/abcdefghijk", {
     fetch: (input) => {
       urls.push(input);
+
       return Promise.resolve(new Response(null, { status: 201 }));
     },
     preferences: {

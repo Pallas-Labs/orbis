@@ -149,18 +149,22 @@ const useCues = (credentials: Credentials, setId: SetId): readonly Cue[] => {
     cues: [],
     setId,
   });
+
   useEffect(() => {
     let current = true;
     void (async () => {
       const result = await getTracklist(credentials, setId);
+
       if (current && result.ok) {
         setCues({ cues: result.value.cues, setId });
       }
     })();
+
     return () => {
       current = false;
     };
   }, [credentials, setId]);
+
   return cues.setId === setId ? cues.cues : [];
 };
 
@@ -198,6 +202,7 @@ export const PlayerBar = ({
   const creator = set.creator ?? "Unknown creator";
   const length = duration ?? set.durationSeconds ?? 0;
   const artworkUrl = set.artworkUrl ?? set.artworkLargeUrl;
+
   return (
     <section aria-label="Audio player" {...stylex.props(styles.dock)}>
       {problem === null ? null : (

@@ -13,6 +13,7 @@ export interface ListensCursor {
 const CursorJson = Schema.fromJsonString(
   Schema.Tuple([Schema.String, Schema.Int])
 );
+
 const decodeCursorJson = Schema.decodeUnknownOption(CursorJson);
 const encodeCursorJson = Schema.encodeSync(CursorJson);
 

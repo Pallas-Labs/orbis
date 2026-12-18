@@ -22,6 +22,7 @@ const bodyText = (body: RequestInit["body"]): string => {
   if (body instanceof Uint8Array) {
     return new TextDecoder().decode(body);
   }
+
   return Predicate.isString(body) ? body : "";
 };
 
@@ -39,9 +40,12 @@ export const mockFetch = (handler: FetchHandler) => {
       headers: Object.fromEntries(new Headers(init.headers).entries()),
       url: input instanceof Request ? input.url : input.toString(),
     };
+
     requests.push(request);
+
     return Promise.resolve(handler(request, init));
   };
+
   // Raycast's fetch carries a preconnect hint; pass the original's through.
   globalThis.fetch = Object.assign(implementation, {
     preconnect: fetch.preconnect,

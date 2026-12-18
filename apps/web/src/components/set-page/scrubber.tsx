@@ -88,6 +88,7 @@ export const Scrubber = ({
   const end = Math.max(max, 1);
   const at = Math.min(Math.max(value, 0), end);
   const fraction = `${(at / end) * 100}%`;
+
   return (
     <div {...stylex.props(styles.root, sizes[size])}>
       <div {...stylex.props(styles.track, trackSizes[size])}>

@@ -7,7 +7,9 @@ import type { ApiResult, Credentials } from "@/lib/orbis";
 type LiveEvent = typeof QueueEventSchema.Type;
 
 export type ListeningQueue = Extract<LiveEvent, { kind: "queue" }>["queue"];
+
 export type Presence = Extract<LiveEvent, { kind: "presence" }>["presence"];
+
 export type ChangeTopic = Extract<LiveEvent, { kind: "changed" }>["topic"];
 
 export interface LiveEventHandlers {
@@ -34,6 +36,7 @@ export const readLiveEvents = async (
         const events = yield* client.events.subscribe({
           query: { changes: "1" },
         });
+
         handlers.onOpen();
         yield* events.pipe(
           Stream.runForEach((event) =>

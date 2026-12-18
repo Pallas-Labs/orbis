@@ -20,6 +20,7 @@ const ORIGIN = "http://127.0.0.1:4310";
 const SOURCE_LINK = "https://www.youtube.com/watch?v=goodArtwork";
 const PROVIDER_TITLE = "Peggy Gou & Friends | Boiler Room Seoul";
 const CREATOR = "Boiler Room";
+
 /** Everything a Library holds about the Set beyond its shared facts. */
 const PRIVATE = {
   override: "Kept for the drive to Busan",
@@ -27,6 +28,7 @@ const PRIVATE = {
   tags: ["warmup-pick", "rooftop"],
   usernames: ["marguerite", "theodora"],
 };
+
 const ARTWORK = await Bun.file(
   path.join(import.meta.dir, "fixtures/share-artwork.jpg")
 ).bytes();
@@ -39,11 +41,13 @@ const startArtworkHost = (recovered: ReadonlySet<string> = new Set()) =>
   Bun.serve({
     async fetch(request) {
       const [, video = ""] = new URL(request.url).pathname.split("/");
+
       if (video === "goodArtwork" || recovered.has(video)) {
         return new Response(ARTWORK, {
           headers: { "content-type": "image/jpeg" },
         });
       }
+
       if (video === "slowArtwork") {
         // Good Artwork, sent only once the image has stopped waiting for it.
         const { promise: abandoned, resolve } = Promise.withResolvers<true>();
@@ -55,16 +59,21 @@ const startArtworkHost = (recovered: ReadonlySet<string> = new Set()) =>
           { once: true }
         );
         await abandoned;
+
         return new Response(ARTWORK);
       }
+
       if (video === "hugeArtwork") {
         const huge = new Uint8Array(5 * 1024 * 1024);
         huge.set(ARTWORK);
+
         return new Response(huge);
       }
+
       if (video === "corruptJpeg") {
         return new Response(Uint8Array.of(0xff, 0xd8, 0xff, 0xe0, 1, 2, 3));
       }
+
       return new Response("missing", { status: 404 });
     },
     hostname: "127.0.0.1",
@@ -106,6 +115,7 @@ const startApp = async (
     })
   );
   const events: WideEvent[] = [];
+
   const app = createApp({
     databasePath,
     devicesPath,
@@ -118,6 +128,7 @@ const startApp = async (
     metadata: Metadata.layerOf({
       enrich: ({ url }) => {
         const video = new URL(url).searchParams.get("v");
+
         return Effect.succeed({
           artworkLargeUrl:
             video === "localFileXX"
@@ -133,6 +144,7 @@ const startApp = async (
     }),
     shareArtworkTimeoutMs,
   });
+
   const call = async (
     token: string,
     method: string,
@@ -151,9 +163,12 @@ const startApp = async (
       "device",
       "198.51.100.7"
     );
+
     expect(response.status).toBeLessThan(300);
+
     return await response.json();
   };
+
   const open = (
     url: string,
     headers: Record<string, string> = {},
@@ -164,6 +179,7 @@ const startApp = async (
       "device",
       "198.51.100.7"
     );
+
   /** The Set's current preview image path, as its share page's og:image names it. */
   const imagePath = async (id: string) => {
     const response = await open(`/share/sets/${id}/page`);
@@ -175,13 +191,16 @@ const startApp = async (
         "u"
       )
     );
+
     return image.slice(ORIGIN.length);
   };
+
   /** How many image requests drew the image rather than reusing one. */
   const renders = () =>
     events.filter((event) =>
       Bun.deepMatch({ share: { image: "rendered" } }, event)
     ).length;
+
   return {
     call,
     databasePath,
@@ -197,12 +216,15 @@ const startApp = async (
 
 const paeth = (left: number, up: number, upLeft: number) => {
   const estimate = left + up - upLeft;
+
   const [toLeft = 0, toUp = 0, toUpLeft = 0] = [left, up, upLeft].map((value) =>
     Math.abs(estimate - value)
   );
+
   if (toLeft <= toUp && toLeft <= toUpLeft) {
     return left;
   }
+
   return toUp <= toUpLeft ? up : upLeft;
 };
 
@@ -219,13 +241,16 @@ const readPng = (png: Uint8Array) => {
   const raw = inflateSync(png.subarray(41, 41 + view.getUint32(33)));
   const stride = width * 3;
   const pixels = new Uint8Array(stride * height);
+
   for (let row = 0; row < height; row += 1) {
     const filter = raw[row * (stride + 1)];
+
     for (let index = 0; index < stride; index += 1) {
       const at = row * stride + index;
       const left = index >= 3 ? (pixels[at - 3] ?? 0) : 0;
       const up = row > 0 ? (pixels[at - stride] ?? 0) : 0;
       const upLeft = row > 0 && index >= 3 ? (pixels[at - stride - 3] ?? 0) : 0;
+
       const predicted = [
         0,
         left,
@@ -233,20 +258,24 @@ const readPng = (png: Uint8Array) => {
         Math.floor((left + up) / 2),
         paeth(left, up, upLeft),
       ][filter ?? 0];
+
       pixels[at] =
         ((raw[row * (stride + 1) + 1 + index] ?? 0) + (predicted ?? 0)) % 256;
     }
   }
+
   return { height, pixels, width };
 };
 
 test("an Orbis Link shows the Set's shared facts and nothing from any Library", async () => {
   const artworkHost = startArtworkHost();
   const server = await startApp(artworkHost.url.origin);
+
   try {
     const saved = await server.call(HOST_TOKEN, "POST", "/sets", {
       url: SOURCE_LINK,
     });
+
     const { id } = saved;
     await server.call(HOST_TOKEN, "PATCH", `/sets/${id}/title`, {
       title: PRIVATE.override,
@@ -254,15 +283,19 @@ test("an Orbis Link shows the Set's shared facts and nothing from any Library", 
     await server.call(HOST_TOKEN, "PATCH", `/sets/${id}/tags`, {
       tags: PRIVATE.tags,
     });
+
     const playlist = await server.call(HOST_TOKEN, "POST", "/playlists", {
       name: PRIVATE.playlist,
     });
+
     await server.call(HOST_TOKEN, "PUT", `/playlists/${playlist.id}/sets`, {
       setIds: [id],
     });
+
     const friendSaved = await server.call(FRIEND_TOKEN, "POST", "/sets", {
       url: SOURCE_LINK,
     });
+
     expect(friendSaved.id).toBe(id);
     const sqlite = new SqliteDatabase(server.databasePath);
     sqlite
@@ -360,10 +393,12 @@ test("an Orbis Link shows the Set's shared facts and nothing from any Library", 
 test("an Orbis Link answers without a key, under any spelling the router accepts, and never counts as a failed key", async () => {
   const artworkHost = startArtworkHost();
   const server = await startApp(artworkHost.url.origin);
+
   try {
     const { id } = await server.call(HOST_TOKEN, "POST", "/sets", {
       url: SOURCE_LINK,
     });
+
     const spellings = [
       `/share/sets/${id}`,
       `/share/sets/${id}/`,
@@ -373,20 +408,26 @@ test("an Orbis Link answers without a key, under any spelling the router accepts
       `/share/sets/${id}/page/`,
       `/share/sets/${id}//PAGE`,
     ];
+
     const answers = await Promise.all(
       spellings.map(async (spelling) => {
         const response = await server.open(spelling);
+
         return [spelling, response.status] as const;
       })
     );
+
     expect(answers).toEqual(spellings.map((spelling) => [spelling, 200]));
     const unknown = crypto.randomUUID();
+
     const missing = await Promise.all(
       ["", "/page", "/image.png"].map(async (suffix) => {
         const response = await server.open(`/share/sets/${unknown}${suffix}`);
+
         return [suffix, response.status, await response.json()] as const;
       })
     );
+
     expect(missing).toEqual(
       ["", "/page", "/image.png"].map((suffix) => [
         suffix,
@@ -394,11 +435,13 @@ test("an Orbis Link answers without a key, under any spelling the router accepts
         { message: "Set not found." },
       ])
     );
+
     const attempts = await Promise.all(
       Array.from({ length: 30 }, () =>
         server.open(`/share/sets/${id}`, { authorization: "Bearer wrong" })
       )
     );
+
     expect(attempts.map((response) => response.status)).toEqual(
       Array.from({ length: 30 }, () => 200)
     );
@@ -420,20 +463,25 @@ test("the preview image is a 1200x630 PNG that draws the Artwork, and draws with
   // The slow host answers only once the image stops waiting, so its Set draws on a service
   // with a short deadline; the others keep the default one.
   const hurried = await startApp(artworkHost.url.origin, 50);
+
   try {
     type App = Awaited<ReturnType<typeof startApp>>;
+
     const draw = async (app: App, video: string) => {
       const saved = await app.call(HOST_TOKEN, "POST", "/sets", {
         url: `https://www.youtube.com/watch?v=${video}`,
       });
+
       const response = await app.open(await app.imagePath(saved.id));
       expect(response.status).toBe(200);
       expect(response.headers.get("content-type")).toBe("image/png");
+
       return {
         cache: response.headers.get("cache-control"),
         image: readPng(await response.bytes()),
       };
     };
+
     const videos = [
       "goodArtwork",
       "brokenImage",
@@ -441,22 +489,27 @@ test("the preview image is a 1200x630 PNG that draws the Artwork, and draws with
       "corruptJpeg",
       "localFileXX",
     ];
+
     const drawn = [
       ...(await Promise.all(videos.map((video) => draw(server, video)))),
       await draw(hurried, "slowArtwork"),
     ];
+
     // A preview drawn without its Artwork may only be a provider's passing failure, so only
     // the drawn one is kept for good.
     expect(drawn.map(({ cache }) => cache)).toEqual([
       "public, max-age=31536000, immutable",
       ...Array.from({ length: 5 }, () => "public, max-age=3600"),
     ]);
+
     for (const { image } of drawn) {
       expect([image.width, image.height]).toEqual([1200, 630]);
     }
+
     const [good, ...fallbacks] = drawn.map(({ image }) =>
       Buffer.from(image.pixels).toString("base64")
     );
+
     // The slow host's good Artwork joins the fallbacks only because of the deadline.
     expect(new Set(fallbacks).size).toBe(1);
     expect(fallbacks[0]).not.toBe(good);
@@ -470,25 +523,31 @@ test("the preview image is a 1200x630 PNG that draws the Artwork, and draws with
 test("the preview image draws once per Set content version, however often and however it is asked for", async () => {
   const artworkHost = startArtworkHost();
   const server = await startApp(artworkHost.url.origin);
+
   try {
     const { id } = await server.call(HOST_TOKEN, "POST", "/sets", {
       url: SOURCE_LINK,
     });
+
     const current = await server.imagePath(id);
     const unversioned = await server.open(`/share/sets/${id}/image.png`);
+
     const guessed = await server.open(
       `/share/sets/${id}/image.png?v=${crypto.randomUUID().slice(0, 16)}`
     );
+
     for (const stale of [unversioned, guessed]) {
       expect(stale.status).toBe(302);
       expect(stale.headers.get("location")).toBe(`${ORIGIN}${current}`);
       expect(stale.headers.get("cache-control")).toBe("no-store");
     }
+
     expect(server.renders()).toBe(0);
 
     const cold = await Promise.all(
       Array.from({ length: 5 }, () => server.open(current))
     );
+
     expect(cold.map((response) => response.status)).toEqual([
       200, 200, 200, 200, 200,
     ]);
@@ -544,10 +603,12 @@ test("the preview image asks the Artwork host again for a version it drew withou
   const recovered = new Set<string>();
   const artworkHost = startArtworkHost(recovered);
   const server = await startApp(artworkHost.url.origin);
+
   try {
     const { id } = await server.call(HOST_TOKEN, "POST", "/sets", {
       url: "https://www.youtube.com/watch?v=flakyArtwrk",
     });
+
     const current = await server.imagePath(id);
     const failed = await server.open(current);
     expect(failed.status).toBe(200);
@@ -579,10 +640,12 @@ test("the preview image asks the Artwork host again for a version it drew withou
 test("the preview image of a Set with no Artwork draws once", async () => {
   const artworkHost = startArtworkHost();
   const server = await startApp(artworkHost.url.origin);
+
   try {
     const { id } = await server.call(HOST_TOKEN, "POST", "/sets", {
       url: SOURCE_LINK,
     });
+
     const sqlite = new SqliteDatabase(server.databasePath);
     sqlite
       .query(

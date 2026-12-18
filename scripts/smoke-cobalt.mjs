@@ -12,12 +12,16 @@ import { hostname, tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { Data, Order } from "effect";
+
 /* oxlint-disable func-style, anti-slop/no-runtime-typeof -- plain .mjs script: function declarations keep helpers readable and typeof guards untrusted JSON */
 
 export const COBALT_IMAGE =
   "ghcr.io/imputnet/cobalt:11@sha256:df14a3b3fe4390d4e1c2d4761ed58981d34aa5fc82d0df2091bab890e7dfaa8b";
+
 export const COBALT_IMAGE_INDEX_DIGEST =
   "sha256:63186dd68afd57ce3bb1f62cc4c139f5fa95b9c3e87a3cf5c6e4c7a570523f62";
+
 export const COBALT_VERSION = "11";
 export const DURATION_LIMIT_SECONDS = 21_600;
 export const DEFAULT_MAX_BYTES = 2 * 1024 ** 3;
@@ -32,24 +36,23 @@ export const AUDIO_BITRATES = ["320", "256", "128", "96", "64", "8"];
 export const DEFAULT_AUDIO_FORMAT = "best";
 
 const INVALID_API_KEY = "00000000-0000-4000-8000-000000000001";
+
 const AUTH_ERROR_CODES = new Set([
   "error.api.auth.key.invalid",
   "error.api.auth.key.missing",
   "error.api.auth.key.not_found",
   "error.api.auth.not_configured",
 ]);
+
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
+
 const MAX_JSON_BODY_BYTES = 1024 * 1024;
 const CHILD_KILL_GRACE_MS = 1000;
 
-export class SmokeError extends Error {
+export class SmokeError extends Data.TaggedError("SmokeError") {
   constructor(code, { detail, status = "failed" } = {}) {
-    super(code);
-    this.name = "SmokeError";
-    this.code = code;
-    this.status = status;
-    this.detail = detail;
+    super({ code, detail, message: code, status });
   }
 }
 
@@ -85,25 +88,30 @@ Options:
 
 function requireValue(argv, index, flag) {
   const value = argv[index + 1];
+
   if (!value || value.startsWith("--")) {
     throw new SmokeError(`${flag} needs a value`, { status: "usage" });
   }
+
   return value;
 }
 
 function parsePositiveInteger(value, flag) {
   const number = Number(value);
+
   if (!Number.isSafeInteger(number) || number <= 0) {
     throw new SmokeError(`${flag} must be a positive integer`, {
       status: "usage",
     });
   }
+
   return number;
 }
 
 function parseSample(value) {
   const firstSeparator = value.indexOf("|");
   const lastSeparator = value.lastIndexOf("|");
+
   if (
     firstSeparator <= 0 ||
     lastSeparator <= firstSeparator ||
@@ -118,6 +126,7 @@ function parseSample(value) {
   const source = value.slice(0, firstSeparator).toLowerCase();
   const url = value.slice(firstSeparator + 1, lastSeparator);
   const expectedDurationSeconds = Number(value.slice(lastSeparator + 1));
+
   if (
     !Number.isFinite(expectedDurationSeconds) ||
     expectedDurationSeconds <= 0
@@ -156,74 +165,90 @@ export function parseArgs(argv) {
 
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
+
     switch (argument) {
       case "--help":
       case "-h": {
         return { help: true };
       }
+
       case "--endpoint": {
         options.endpoint = requireValue(argv, index, argument);
         index += 1;
         break;
       }
+
       case "--api-key-env": {
         options.apiKeyEnv = requireValue(argv, index, argument);
         index += 1;
         break;
       }
+
       case "--api-key-stdin": {
         options.apiKeyStdin = true;
         break;
       }
+
       case "--sample": {
         options.samples.push(parseSample(requireValue(argv, index, argument)));
         index += 1;
         break;
       }
+
       case "--audio-format": {
         const value = requireValue(argv, index, argument);
+
         if (!AUDIO_FORMATS.includes(value)) {
           throw new SmokeError(
             `${argument} must be one of: ${AUDIO_FORMATS.join(", ")}`,
             { status: "usage" }
           );
         }
+
         options.audioFormat = value;
         index += 1;
         break;
       }
+
       case "--audio-bitrate": {
         const value = requireValue(argv, index, argument);
+
         if (!AUDIO_BITRATES.includes(value)) {
           throw new SmokeError(
             `${argument} must be one of: ${AUDIO_BITRATES.join(", ")}`,
             { status: "usage" }
           );
         }
+
         options.audioBitrate = value;
         index += 1;
         break;
       }
+
       case "--keep-output": {
         options.keepOutput = requireValue(argv, index, argument);
         index += 1;
         break;
       }
+
       case "--invalid-url": {
         options.invalidUrl = requireValue(argv, index, argument);
         index += 1;
         break;
       }
+
       case "--report": {
         options.report = requireValue(argv, index, argument);
         index += 1;
         break;
       }
+
       case "--operator-host": {
         options.operatorHost = requireValue(argv, index, argument);
         index += 1;
         break;
       }
+
       case "--processing-timeout-ms": {
         options.processingTimeoutMs = parsePositiveInteger(
           requireValue(argv, index, argument),
@@ -232,6 +257,7 @@ export function parseArgs(argv) {
         index += 1;
         break;
       }
+
       case "--download-timeout-ms": {
         options.downloadTimeoutMs = parsePositiveInteger(
           requireValue(argv, index, argument),
@@ -240,6 +266,7 @@ export function parseArgs(argv) {
         index += 1;
         break;
       }
+
       case "--probe-timeout-ms": {
         options.probeTimeoutMs = parsePositiveInteger(
           requireValue(argv, index, argument),
@@ -248,6 +275,7 @@ export function parseArgs(argv) {
         index += 1;
         break;
       }
+
       case "--max-bytes": {
         options.maxBytes = parsePositiveInteger(
           requireValue(argv, index, argument),
@@ -256,6 +284,7 @@ export function parseArgs(argv) {
         index += 1;
         break;
       }
+
       case "--duration-tolerance-seconds": {
         options.durationToleranceSeconds = parsePositiveInteger(
           requireValue(argv, index, argument),
@@ -264,6 +293,7 @@ export function parseArgs(argv) {
         index += 1;
         break;
       }
+
       case "--interrupt-after-bytes": {
         options.interruptAfterBytes = parsePositiveInteger(
           requireValue(argv, index, argument),
@@ -272,21 +302,25 @@ export function parseArgs(argv) {
         index += 1;
         break;
       }
+
       case "--ffprobe-bin": {
         options.ffprobeBin = requireValue(argv, index, argument);
         index += 1;
         break;
       }
+
       case "--ffmpeg-bin": {
         options.ffmpegBin = requireValue(argv, index, argument);
         index += 1;
         break;
       }
+
       case "--temp-root": {
         options.tempRoot = requireValue(argv, index, argument);
         index += 1;
         break;
       }
+
       default: {
         throw new SmokeError(`unknown option: ${argument}`);
       }
@@ -296,24 +330,30 @@ export function parseArgs(argv) {
   if (options.apiKeyEnv && options.apiKeyStdin) {
     throw new SmokeError("choose --api-key-env or --api-key-stdin, not both");
   }
+
   if (!options.apiKeyEnv && !options.apiKeyStdin) {
     throw new SmokeError("supply --api-key-env or --api-key-stdin");
   }
+
   if (
     options.apiKeyEnv &&
     !/^[A-Za-z_][A-Za-z0-9_]*$/u.test(options.apiKeyEnv)
   ) {
     throw new SmokeError("--api-key-env must name an environment variable");
   }
+
   if (!options.endpoint) {
     throw new SmokeError("--endpoint is required");
   }
+
   if (!options.invalidUrl) {
     throw new SmokeError("--invalid-url is required");
   }
+
   if (!options.report) {
     throw new SmokeError("--report is required");
   }
+
   if (options.samples.length === 0) {
     throw new SmokeError("at least one --sample is required");
   }
@@ -328,11 +368,13 @@ function isHostForDomain(host, domain) {
 
 function sourceForUrl(rawUrl) {
   let parsed;
+
   try {
     parsed = new URL(rawUrl);
   } catch {
     return;
   }
+
   if (
     !["http:", "https:"].includes(parsed.protocol) ||
     parsed.username ||
@@ -340,10 +382,13 @@ function sourceForUrl(rawUrl) {
   ) {
     return;
   }
+
   const host = parsed.hostname.toLowerCase();
+
   if (isHostForDomain(host, "youtube.com") || host === "youtu.be") {
     return "youtube";
   }
+
   if (isHostForDomain(host, "soundcloud.com")) {
     return "soundcloud";
   }
@@ -353,7 +398,9 @@ function safeExtension(filename) {
   if (typeof filename !== "string") {
     return "unknown";
   }
+
   const extension = path.extname(filename).replace(/^\./u, "").toLowerCase();
+
   return /^[a-z0-9]{1,8}$/u.test(extension) ? extension : "unknown";
 }
 
@@ -368,19 +415,23 @@ function publicPathname(parsed) {
 
 function sampleIdentity(sample) {
   const parsed = new URL(sample.url);
+
   return `${sample.source}://${parsed.hostname.toLowerCase()}${publicPathname(parsed) || "/"}`;
 }
 
 function validateEndpoint(rawEndpoint) {
   let endpoint;
+
   try {
     endpoint = new URL(rawEndpoint);
   } catch {
     throw new SmokeError("--endpoint must be a valid HTTP(S) URL");
   }
+
   if (!["http:", "https:"].includes(endpoint.protocol)) {
     throw new SmokeError("--endpoint must use HTTP or HTTPS");
   }
+
   if (
     endpoint.username ||
     endpoint.password ||
@@ -391,19 +442,23 @@ function validateEndpoint(rawEndpoint) {
       "--endpoint must not contain credentials, query, or hash"
     );
   }
+
   if (endpoint.pathname !== "/" && endpoint.pathname !== "") {
     throw new SmokeError("--endpoint must point to the Cobalt API root");
   }
+
   return `${endpoint.origin}/`;
 }
 
 function validateExternalUrl(rawUrl, label) {
   let parsed;
+
   try {
     parsed = new URL(rawUrl);
   } catch {
     throw new SmokeError(`${label} must be a valid HTTP(S) URL`);
   }
+
   if (
     !["http:", "https:"].includes(parsed.protocol) ||
     parsed.username ||
@@ -411,12 +466,14 @@ function validateExternalUrl(rawUrl, label) {
   ) {
     throw new SmokeError(`${label} must be an HTTP(S) URL without credentials`);
   }
+
   return parsed;
 }
 
 function validateOptions(options) {
   options.endpoint = validateEndpoint(options.endpoint);
   const invalidUrl = validateExternalUrl(options.invalidUrl, "--invalid-url");
+
   if (sourceForUrl(invalidUrl.href)) {
     throw new SmokeError(
       "--invalid-url must not be a YouTube or SoundCloud URL"
@@ -429,59 +486,75 @@ function validateOptions(options) {
         `sample source must be one of: ${EXPECTED_SERVICES.join(", ")}`
       );
     }
+
     validateExternalUrl(sample.url, "sample URL");
+
     if (sourceForUrl(sample.url) !== sample.source) {
       throw new SmokeError(
         `sample URL does not match its declared ${sample.source} source`
       );
     }
+
     if (sample.expectedDurationSeconds > DURATION_LIMIT_SECONDS) {
       throw new SmokeError(
         `sample duration cannot exceed ${DURATION_LIMIT_SECONDS} seconds`
       );
     }
+
     sample.identity = sampleIdentity(sample);
   }
 
   options.invalidUrl = invalidUrl.href;
   options.operatorHost = options.operatorHost.trim();
+
   if (!options.operatorHost) {
     throw new SmokeError("--operator-host cannot be empty");
   }
+
   if (options.report !== "-") {
     options.report = path.resolve(options.report);
   }
+
   if (options.tempRoot) {
     options.tempRoot = path.resolve(options.tempRoot);
   }
+
   if (options.keepOutput) {
     options.keepOutput = path.resolve(options.keepOutput);
   }
+
   return options;
 }
 
 export async function readApiKey(options) {
   let key;
+
   if (options.apiKeyEnv) {
     key = process.env[options.apiKeyEnv];
   } else {
     const chunks = [];
+
     for await (const chunk of process.stdin) {
       chunks.push(chunk);
     }
+
     key = Buffer.concat(
       chunks.map((chunk) =>
         Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
       )
     ).toString("utf-8");
   }
+
   key = key?.trim();
+
   if (!key) {
     throw new SmokeError("the supplied API key is empty");
   }
+
   if (!UUID_PATTERN.test(key)) {
     throw new SmokeError("the supplied API key is not a UUIDv4 key");
   }
+
   return key;
 }
 
@@ -507,21 +580,25 @@ function resultFromError(error) {
       ? resultBlocked(error.code)
       : resultFailed(error.code);
   }
+
   return resultFailed("unexpected_failure");
 }
 
 async function withDeadline(parentSignal, timeoutMs, operation) {
   const controller = new AbortController();
   let timedOut = false;
+
   const timer = setTimeout(() => {
     timedOut = true;
     controller.abort();
   }, timeoutMs);
+
   timer.unref?.();
 
   const abortFromParent = () => {
     controller.abort();
   };
+
   if (parentSignal.aborted) {
     abortFromParent();
   } else {
@@ -534,12 +611,15 @@ async function withDeadline(parentSignal, timeoutMs, operation) {
     if (error instanceof SmokeError) {
       throw error;
     }
+
     if (parentSignal.aborted) {
       throw new SmokeError("interrupted");
     }
+
     if (timedOut) {
       throw new SmokeError("timeout");
     }
+
     throw new SmokeError("network_error");
   } finally {
     clearTimeout(timer);
@@ -555,15 +635,20 @@ async function readBoundedText(response) {
   const decoder = new TextDecoder();
   const chunks = [];
   let bytes = 0;
+
   // Leaving this loop cancels the stream, so an oversized body stops arriving at once.
   for await (const chunk of response.body) {
     bytes += chunk.byteLength;
+
     if (bytes > MAX_JSON_BODY_BYTES) {
       throw new SmokeError("response_too_large");
     }
+
     chunks.push(decoder.decode(chunk, { stream: true }));
   }
+
   chunks.push(decoder.decode());
+
   return chunks.join("");
 }
 
@@ -576,28 +661,36 @@ async function cancelResponse(response) {
 async function requestJson(url, init, parentSignal, timeoutMs) {
   return await withDeadline(parentSignal, timeoutMs, async (signal) => {
     const response = await fetch(url, { ...init, redirect: "manual", signal });
+
     if (response.status >= 300 && response.status < 400) {
       await cancelResponse(response);
+
       return { httpStatus: response.status, redirect: true };
     }
+
     const contentLength = Number(response.headers.get("content-length"));
+
     if (Number.isFinite(contentLength) && contentLength > MAX_JSON_BODY_BYTES) {
       await cancelResponse(response);
       throw new SmokeError("response_too_large");
     }
+
     const text = await readBoundedText(response);
     let payload;
+
     try {
       payload = JSON.parse(text);
     } catch {
       throw new SmokeError("malformed_response");
     }
+
     return { httpStatus: response.status, payload, redirect: false };
   });
 }
 
 function safeCobaltCode(payload) {
   const code = payload?.error?.code;
+
   return typeof code === "string" && /^[a-z0-9._-]+$/iu.test(code)
     ? code
     : "cobalt_error_unknown";
@@ -607,26 +700,33 @@ function statusReason(status) {
   if (typeof status !== "string" || !status) {
     return "malformed_response";
   }
+
   const normalized = status.toLowerCase().replaceAll(/[^a-z0-9]+/gu, "_");
+
   return `unexpected_status_${normalized}`;
 }
 
 function validateTunnelUrl(rawUrl, endpointOrigin) {
   let tunnelUrl;
+
   try {
     tunnelUrl = new URL(rawUrl);
   } catch {
     throw new SmokeError("malformed_tunnel_url");
   }
+
   if (tunnelUrl.username || tunnelUrl.password) {
     throw new SmokeError("tunnel_contains_credentials");
   }
+
   if (tunnelUrl.origin !== endpointOrigin) {
     throw new SmokeError("tunnel_origin_mismatch");
   }
+
   if (tunnelUrl.pathname !== "/tunnel") {
     throw new SmokeError("tunnel_path_invalid");
   }
+
   return tunnelUrl.href;
 }
 
@@ -643,9 +743,11 @@ async function processRequest({
     Accept: "application/json",
     "Content-Type": "application/json",
   };
+
   if (apiKey) {
     headers.Authorization = `Api-Key ${apiKey}`;
   }
+
   const body = {
     alwaysProxy: true,
     audioFormat,
@@ -653,9 +755,11 @@ async function processRequest({
     localProcessing: "disabled",
     url: sourceUrl,
   };
+
   if (audioBitrate) {
     body.audioBitrate = audioBitrate;
   }
+
   const response = await requestJson(
     endpointUrl(endpoint, "/"),
     {
@@ -674,6 +778,7 @@ async function processRequest({
       reason: "unexpected_redirect",
     };
   }
+
   if (
     !response.payload ||
     typeof response.payload !== "object" ||
@@ -685,6 +790,7 @@ async function processRequest({
       reason: "malformed_response",
     };
   }
+
   if (response.payload.status === "error") {
     return {
       code: safeCobaltCode(response.payload),
@@ -692,6 +798,7 @@ async function processRequest({
       kind: "cobalt_error",
     };
   }
+
   if (response.httpStatus < 200 || response.httpStatus >= 300) {
     return {
       httpStatus: response.httpStatus,
@@ -699,6 +806,7 @@ async function processRequest({
       reason: `http_error_${response.httpStatus}`,
     };
   }
+
   if (response.payload.status !== "tunnel") {
     return {
       httpStatus: response.httpStatus,
@@ -706,6 +814,7 @@ async function processRequest({
       reason: statusReason(response.payload.status),
     };
   }
+
   if (typeof response.payload.url !== "string") {
     return {
       httpStatus: response.httpStatus,
@@ -733,6 +842,7 @@ async function processRequest({
         reason: error.code,
       };
     }
+
     return {
       httpStatus: response.httpStatus,
       kind: "failure",
@@ -748,14 +858,18 @@ async function fetchInstanceInfo(options, parentSignal) {
     parentSignal,
     options.processingTimeoutMs
   );
+
   if (response.redirect) {
     throw new SmokeError("unexpected_redirect");
   }
+
   if (response.httpStatus !== 200) {
     throw new SmokeError(`health_http_${response.httpStatus}`);
   }
+
   const cobalt = response.payload?.cobalt;
   const services = cobalt?.services;
+
   if (
     !cobalt ||
     typeof cobalt !== "object" ||
@@ -764,11 +878,12 @@ async function fetchInstanceInfo(options, parentSignal) {
   ) {
     throw new SmokeError("malformed_response");
   }
+
   return {
     apiUrl: typeof cobalt.url === "string" ? cobalt.url : null,
     services: services
       .map((service) => service.toLowerCase())
-      .toSorted((a, b) => a.localeCompare(b)),
+      .toSorted(Order.String),
     version: typeof cobalt.version === "string" ? cobalt.version : null,
   };
 }
@@ -776,6 +891,7 @@ async function fetchInstanceInfo(options, parentSignal) {
 function sameOrigin(rawUrl, endpoint) {
   try {
     const parsed = new URL(rawUrl);
+
     return (
       !parsed.username &&
       !parsed.password &&
@@ -790,6 +906,7 @@ function checkReportedApiUrl(reportedUrl, endpoint) {
   if (typeof reportedUrl !== "string") {
     return resultFailed("api_url_missing");
   }
+
   return sameOrigin(reportedUrl, endpoint)
     ? resultPassed({ observedApiUrl: new URL(reportedUrl).origin })
     : resultFailed("api_url_mismatch");
@@ -799,6 +916,7 @@ function checkServices(services) {
   if (!services) {
     return resultBlocked("instance_info_unavailable");
   }
+
   return JSON.stringify(services) === JSON.stringify(EXPECTED_SERVICES)
     ? resultPassed({ observedServices: services })
     : resultFailed("service_scope_mismatch", { observedServices: services });
@@ -821,6 +939,7 @@ async function checkAuthorization(
       sourceUrl: sample.url,
       timeoutMs: options.processingTimeoutMs,
     });
+
     if (
       response.kind === "cobalt_error" &&
       AUTH_ERROR_CODES.has(response.code)
@@ -830,9 +949,11 @@ async function checkAuthorization(
         httpStatus: response.httpStatus,
       });
     }
+
     if (response.httpStatus === 401 || response.httpStatus === 403) {
       return resultPassed({ httpStatus: response.httpStatus });
     }
+
     return resultFailed(`${label}_not_rejected`, {
       errorCode: response.code,
       httpStatus: response.httpStatus,
@@ -853,12 +974,14 @@ async function checkInvalidSource(sample, apiKey, options, parentSignal) {
       sourceUrl: options.invalidUrl,
       timeoutMs: options.processingTimeoutMs,
     });
+
     if (response.kind === "cobalt_error") {
       return resultPassed({
         errorCode: response.code,
         httpStatus: response.httpStatus,
       });
     }
+
     return resultFailed("invalid_source_accepted", {
       httpStatus: response.httpStatus,
     });
@@ -871,6 +994,7 @@ async function keepAcceptedFile(filePath, directory, name) {
   await mkdir(directory, { recursive: true });
   const target = path.join(directory, name);
   await copyFile(filePath, target);
+
   return target;
 }
 
@@ -886,19 +1010,24 @@ async function downloadTunnel(
     options.downloadTimeoutMs,
     async (signal) => {
       const response = await fetch(tunnelUrl, { redirect: "manual", signal });
+
       if (response.status >= 300 && response.status < 400) {
         await cancelResponse(response);
         throw new SmokeError("unexpected_redirect");
       }
+
       if (response.status !== 200) {
         await cancelResponse(response);
         throw new SmokeError(`tunnel_http_${response.status}`);
       }
+
       const contentLength = Number(response.headers.get("content-length"));
+
       if (Number.isFinite(contentLength) && contentLength > options.maxBytes) {
         await cancelResponse(response);
         throw new SmokeError("max_size_exceeded");
       }
+
       if (!response.body) {
         throw new SmokeError("empty_response");
       }
@@ -906,23 +1035,30 @@ async function downloadTunnel(
       let file;
       let bytes = 0;
       let completed = false;
+
       try {
         file = await open(filePath, "wx");
+
         // Leaving this loop cancels the stream, so a refused or interrupted transfer stops arriving.
         for await (const value of response.body) {
           if (bytes + value.byteLength > options.maxBytes) {
             throw new SmokeError("max_size_exceeded");
           }
+
           await file.write(value);
           bytes += value.byteLength;
+
           if (interruptAfterBytes && bytes >= interruptAfterBytes) {
             throw new SmokeError("interrupted_transfer");
           }
         }
+
         if (bytes === 0) {
           throw new SmokeError("empty_response");
         }
+
         completed = true;
+
         return {
           bytes,
           contentType: response.headers.get("content-type") ?? "unknown",
@@ -930,6 +1066,7 @@ async function downloadTunnel(
       } finally {
         // The handle is the write's only cleanup, so the one promise is named at the call.
         await Promise.allSettled([file?.close()]);
+
         if (!completed) {
           await rm(filePath, { force: true });
         }
@@ -940,12 +1077,15 @@ async function downloadTunnel(
 
 function runCommand(command, args, signal, toolName) {
   const { promise, resolve, reject } = Promise.withResolvers();
+
   const child = spawn(command, args, {
     stdio: ["ignore", "pipe", "ignore"],
   });
+
   let stdout = "";
   let settled = false;
   let killTimer;
+
   const abort = () => {
     child.kill("SIGTERM");
     killTimer = setTimeout(() => {
@@ -953,22 +1093,28 @@ function runCommand(command, args, signal, toolName) {
     }, CHILD_KILL_GRACE_MS);
     killTimer.unref?.();
   };
+
   const finish = (settle, value) => {
     if (settled) {
       return;
     }
+
     settled = true;
     signal.removeEventListener("abort", abort);
+
     if (killTimer) {
       clearTimeout(killTimer);
     }
+
     settle(value);
   };
+
   if (signal.aborted) {
     abort();
   } else {
     signal.addEventListener("abort", abort, { once: true });
   }
+
   child.stdout.setEncoding("utf-8");
   child.stdout.on("data", (chunk) => {
     if (stdout.length < MAX_JSON_BODY_BYTES) {
@@ -986,6 +1132,7 @@ function runCommand(command, args, signal, toolName) {
   child.once("close", (code) => {
     finish(resolve, { code, stdout });
   });
+
   return promise;
 }
 
@@ -1009,23 +1156,29 @@ async function probeAudio(filePath, options, parentSignal) {
         "ffprobe"
       )
   );
+
   if (result.code !== 0) {
     throw new SmokeError("ffprobe_failed");
   }
 
   let data;
+
   try {
     data = JSON.parse(result.stdout);
   } catch {
     throw new SmokeError("ffprobe_invalid_output");
   }
+
   const audioStream = data.streams?.find(
     (stream) => stream?.codec_type === "audio"
   );
+
   const duration = Number(data.format?.duration ?? audioStream?.duration);
+
   if (!audioStream || !Number.isFinite(duration) || duration <= 0) {
     throw new SmokeError("audio_stream_invalid");
   }
+
   return {
     codec:
       typeof audioStream.codec_name === "string"
@@ -1063,6 +1216,7 @@ async function decodeAudio(filePath, options, parentSignal) {
         "ffmpeg"
       )
   );
+
   if (result.code !== 0) {
     throw new SmokeError("audio_decode_failed");
   }
@@ -1079,6 +1233,7 @@ async function runSample(
   const startedAt = performance.now();
   const filePrefix = `${String(index + 1).padStart(2, "0")}-${sample.source}`;
   let filePath;
+
   try {
     const processing = await processRequest({
       apiKey,
@@ -1089,6 +1244,7 @@ async function runSample(
       sourceUrl: sample.url,
       timeoutMs: options.processingTimeoutMs,
     });
+
     if (processing.kind !== "tunnel") {
       return {
         httpStatus: processing.httpStatus,
@@ -1101,18 +1257,22 @@ async function runSample(
         status: "failed",
       };
     }
+
     filePath = path.join(
       tempDirectory,
       `${filePrefix}.${processing.filenameExtension}`
     );
+
     const download = await downloadTunnel(
       processing.tunnelUrl,
       filePath,
       options,
       parentSignal
     );
+
     const probe = await probeAudio(filePath, options, parentSignal);
     await decodeAudio(filePath, options, parentSignal);
+
     const keptOutput = options.keepOutput
       ? await keepAcceptedFile(
           filePath,
@@ -1122,9 +1282,11 @@ async function runSample(
           }.${processing.filenameExtension}`
         )
       : undefined;
+
     const difference = Math.abs(
       probe.durationSeconds - sample.expectedDurationSeconds
     );
+
     if (difference > options.durationToleranceSeconds) {
       return {
         bytes: download.bytes,
@@ -1137,6 +1299,7 @@ async function runSample(
         status: "failed",
       };
     }
+
     return {
       audioFormat: probe.format,
       bytes: download.bytes,
@@ -1156,6 +1319,7 @@ async function runSample(
     };
   } catch (error) {
     const result = resultFromError(error);
+
     return {
       identity: sample.identity,
       reason: result.reason,
@@ -1177,6 +1341,7 @@ async function runInterruption(
   tempDirectory
 ) {
   const filePath = path.join(tempDirectory, `interrupt-${sample.source}.audio`);
+
   try {
     const processing = await processRequest({
       apiKey,
@@ -1187,11 +1352,13 @@ async function runInterruption(
       sourceUrl: sample.url,
       timeoutMs: options.processingTimeoutMs,
     });
+
     if (processing.kind !== "tunnel") {
       return resultFailed(
         processing.kind === "cobalt_error" ? processing.code : processing.reason
       );
     }
+
     try {
       await downloadTunnel(
         processing.tunnelUrl,
@@ -1200,6 +1367,7 @@ async function runInterruption(
         parentSignal,
         options.interruptAfterBytes
       );
+
       return resultFailed("interruption_not_triggered");
     } catch (error) {
       if (
@@ -1208,6 +1376,7 @@ async function runInterruption(
       ) {
         return resultFromError(error);
       }
+
       return resultPassed({ cancelledAfterBytes: options.interruptAfterBytes });
     }
   } catch (error) {
@@ -1219,15 +1388,19 @@ async function runInterruption(
 
 function coverageResult(samples, source, predicate) {
   const matching = samples.filter(predicate);
+
   if (matching.length === 0) {
     return resultBlocked(`${source}_sample_missing`);
   }
+
   if (matching.some((sample) => sample.status === "passed")) {
     return resultPassed({ sampleCount: matching.length });
   }
+
   if (matching.some((sample) => sample.status === "blocked")) {
     return resultBlocked(`${source}_sample_blocked`);
   }
+
   return resultFailed(`${source}_sample_failed`);
 }
 
@@ -1238,12 +1411,15 @@ function overallStatus(report) {
     report.interruption,
     ...Object.values(report.coverage),
   ];
+
   if (results.some((result) => result?.status === "failed")) {
     return "failed";
   }
+
   if (results.some((result) => result?.status === "blocked")) {
     return "blocked";
   }
+
   return "passed";
 }
 
@@ -1254,9 +1430,11 @@ export async function runSmoke(
 ) {
   const temporaryParent = options.tempRoot ?? tmpdir();
   await mkdir(temporaryParent, { recursive: true });
+
   const tempDirectory = await mkdtemp(
     path.join(temporaryParent, "orbis-cobalt-trial-")
   );
+
   const report = {
     checks: {},
     coverage: {},
@@ -1279,6 +1457,7 @@ export async function runSmoke(
 
   try {
     let instance;
+
     try {
       instance = await fetchInstanceInfo(options, parentSignal);
       report.deployment.observedVersion = instance.version ?? "unknown";
@@ -1291,11 +1470,13 @@ export async function runSmoke(
       ? checkReportedApiUrl(instance.apiUrl, options.endpoint)
       : resultBlocked("instance_info_unavailable");
     report.checks.serviceScope = checkServices(instance?.services);
+
     if (instance?.services) {
       report.deployment.observedServices = instance.services;
     }
 
     const [firstSample] = options.samples;
+
     if (instance && firstSample) {
       report.checks.missingApiKey = await checkAuthorization(
         "missing_api_key",
@@ -1322,6 +1503,7 @@ export async function runSmoke(
         if (parentSignal.aborted) {
           break;
         }
+
         const sample = options.samples[index];
         report.samples.push(
           // eslint-disable-next-line no-await-in-loop -- Samples are intentionally processed in order to keep reports stable.
@@ -1339,6 +1521,7 @@ export async function runSmoke(
       const longSample = options.samples.find(
         (sample) => sample.expectedDurationSeconds > 3 * 60 * 60
       );
+
       report.interruption = longSample
         ? await runInterruption(
             longSample,
@@ -1377,6 +1560,7 @@ export async function runSmoke(
         options.samples[index]?.expectedDurationSeconds > 3 * 60 * 60
     );
     report.overall = overallStatus(report);
+
     return report;
   } finally {
     await rm(tempDirectory, { force: true, recursive: true });
@@ -1385,10 +1569,13 @@ export async function runSmoke(
 
 export async function writeReport(report, reportPath) {
   const serialized = `${JSON.stringify(report, null, 2)}\n`;
+
   if (reportPath === "-") {
     process.stdout.write(serialized);
+
     return;
   }
+
   await mkdir(path.dirname(reportPath), { recursive: true });
   await writeFile(reportPath, serialized, { mode: 0o600 });
   await chmod(reportPath, 0o600);
@@ -1396,47 +1583,60 @@ export async function writeReport(report, reportPath) {
 
 export async function main(argv = process.argv.slice(2)) {
   let options;
+
   try {
     options = parseArgs(argv);
   } catch (error) {
     if (error instanceof SmokeError) {
       console.error(`Usage error: ${error.message}`);
       console.error(usage());
+
       return 2;
     }
+
     throw error;
   }
+
   if (options.help) {
     console.log(usage());
+
     return 0;
   }
 
   let apiKey;
+
   try {
     apiKey = await readApiKey(options);
   } catch (error) {
     if (error instanceof SmokeError) {
       console.error(`Usage error: ${error.message}`);
+
       return 2;
     }
+
     throw error;
   }
 
   const controller = new AbortController();
+
   const abort = () => {
     controller.abort();
   };
+
   process.once("SIGINT", abort);
   process.once("SIGTERM", abort);
+
   try {
     const report = await runSmoke(options, apiKey, controller.signal);
     await writeReport(report, options.report);
+
     if (options.report === "-") {
       console.error(`Cobalt trial ${report.overall}.`);
     } else {
       console.log(`Cobalt trial ${report.overall}.`);
       console.log(`Report: ${options.report}`);
     }
+
     return report.overall === "passed" ? 0 : 1;
   } finally {
     process.removeListener("SIGINT", abort);

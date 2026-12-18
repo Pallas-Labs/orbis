@@ -23,15 +23,19 @@ import { runTimesInOrder } from "../apps/server/src/test-http.js";
 const { values } = parseArgs({
   options: { out: { type: "string" }, serve: { type: "boolean" } },
 });
+
 if (values.out === undefined || values.out === "") {
   throw new Error("Pass --out <directory>.");
 }
+
 const out = path.resolve(values.out);
+
 await mkdir(out, { recursive: true });
 
 const artwork = await Bun.file(
   path.join(import.meta.dir, "../apps/server/src/fixtures/share-artwork.jpg")
 ).bytes();
+
 const artworkHost = Bun.serve({
   fetch: () =>
     new Response(artwork, { headers: { "content-type": "image/jpeg" } }),
@@ -42,6 +46,7 @@ const artworkHost = Bun.serve({
 const directory = await mkdtemp(path.join(tmpdir(), "orbis-share-preview-"));
 const token = "share-preview-key";
 const devicesPath = path.join(directory, "devices.json");
+
 await writeFile(
   devicesPath,
   JSON.stringify({
@@ -60,7 +65,9 @@ await writeFile(
     version: 2,
   })
 );
+
 const timings: LoggedRecord[] = [];
+
 const app = createApp({
   databasePath: path.join(directory, "library.sqlite"),
   devicesPath,
@@ -84,12 +91,15 @@ const app = createApp({
       }),
   }),
 });
+
 const server = Bun.serve({
   fetch: async (request) => await app.handler(request, "device", "127.0.0.1"),
   hostname: "127.0.0.1",
   port: 0,
 });
+
 const base = server.url.origin;
+
 const saved = await fetch(`${base}/sets`, {
   body: JSON.stringify({ url: "https://www.youtube.com/watch?v=fredAgainBR" }),
   headers: {
@@ -99,29 +109,40 @@ const saved = await fetch(`${base}/sets`, {
   method: "POST",
   signal: AbortSignal.timeout(30_000),
 });
+
 if (saved.status !== 201) {
   throw new Error(`Saving the fixture Set failed: ${await saved.text()}`);
 }
+
 const { id } = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.String }))(
   await saved.json()
 );
+
 const page = await fetch(`${base}/share/sets/${id}/page`, {
   signal: AbortSignal.timeout(30_000),
 });
+
 await writeFile(path.join(out, "share-page.html"), await page.text());
+
 let png = new Uint8Array();
+
 await runTimesInOrder(10, async () => {
   const image = await fetch(`${base}/share/sets/${id}/image.png`, {
     signal: AbortSignal.timeout(30_000),
   });
+
   png = await image.bytes();
 });
+
 await writeFile(path.join(out, "share-image.png"), png);
+
 await writeFile(
   path.join(out, "bun-timings.json"),
   `${JSON.stringify(timings, null, 2)}\n`
 );
+
 console.log(JSON.stringify({ address: base, id, out, ready: true }));
+
 if (values.serve !== true) {
   await server.stop(true);
   await artworkHost.stop(true);

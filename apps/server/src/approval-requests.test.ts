@@ -63,6 +63,7 @@ const WAIT_MS = 1000;
 const decodeStarted = Schema.decodeUnknownSync(StartedApprovalRequestSchema);
 const decodeWait = Schema.decodeUnknownSync(ApprovalWaitSchema);
 const decodeRequest = Schema.decodeUnknownSync(ApprovalRequestSchema);
+
 const decodeMe = Schema.decodeUnknownSync(
   Schema.Struct({ username: Schema.String })
 );
@@ -88,6 +89,7 @@ const setup = async () => {
   const events: WideEvent[] = [];
   const holdMs: number[] = [];
   const holds: { count: number; resolve: (value: true) => void }[] = [];
+
   const app = createApp({
     approvalWaitMs: WAIT_MS,
     databasePath: path.join(directory, "library.sqlite"),
@@ -100,6 +102,7 @@ const setup = async () => {
     },
     observeApprovalWait: (ms) => {
       holdMs.push(ms);
+
       for (const hold of holds) {
         if (holdMs.length >= hold.count) {
           hold.resolve(true);
@@ -108,20 +111,26 @@ const setup = async () => {
     },
     signInCodeNow: () => clock.now,
   });
+
   const store = () => readTrustStrict(devicesPath);
+
   const cleanup = async () => {
     await app.dispose();
     await rm(directory, { force: true, recursive: true });
   };
+
   /** Resolves once `count` waits have started holding. */
   const held = (count: number) => {
     const { promise, resolve } = Promise.withResolvers<true>();
     holds.push({ count, resolve });
+
     if (holdMs.length >= count) {
       resolve(true);
     }
+
     return promise;
   };
+
   return { app, cleanup, clock, events, held, holdMs, store };
 };
 
@@ -150,14 +159,17 @@ const send = async (
     payload: options.payload,
     url,
   });
+
   return {
     body: response.json(),
     cacheControl: response.headers.get("cache-control"),
     status: response.statusCode,
   };
 };
+
 const statusOf = async (answer: Promise<Answer>) => {
   const settled = await answer;
+
   return settled.status;
 };
 
@@ -166,35 +178,45 @@ const start = (app: App, client = TV, label = "Living room TV") =>
     client,
     payload: { label, platform: "tvOS" },
   });
+
 const started = async (app: App, client = TV) => {
   const response = await start(app, client);
   expect(response.status).toBe(201);
+
   return decodeStarted(response.body);
 };
+
 const wait = (app: App, secret: string, client = TV) =>
   send(app, "/sign-in/requests/wait", { client, payload: { secret } });
+
 const find = (app: App, code: string, client = PHONE, key = FRIEND_DAILY) =>
   send(app, "/me/sign-in-requests/find", { client, key, payload: { code } });
+
 const approve = (app: App, code: string, client = PHONE, key = FRIEND_DAILY) =>
   send(app, "/me/sign-in-requests/approve", {
     client,
     key,
     payload: { code },
   });
+
 const said = (answer: Answer) =>
   statusLine({ json: () => answer.body, statusCode: answer.status });
+
 const approvedKey = (answer: Answer) => {
   expect(answer.status).toBe(200);
   expect(answer.cacheControl).toBe("no-store");
   const result = decodeWait(answer.body);
+
   if (result.status !== "approved") {
     throw new Error(`expected approved, got ${result.status}`);
   }
+
   return result;
 };
 
 test("starting returns a 6-digit code, a secret, and a 2-minute expiry, none of them cached", async () => {
   const { app, cleanup, clock } = await setup();
+
   try {
     const response = await start(app);
     expect(response.status).toBe(201);
@@ -209,6 +231,7 @@ test("starting returns a 6-digit code, a secret, and a 2-minute expiry, none of 
         started(app, `198.51.100.${Math.floor(index / 3)}`)
       )
     );
+
     const all = [first, ...live];
     expect(new Set(all.map((pairing) => pairing.code)).size).toBe(20);
     expect(new Set(all.map((pairing) => pairing.secret)).size).toBe(20);
@@ -221,6 +244,7 @@ test.each(["", "   ", "x".repeat(101)])(
   "a device name %p is refused",
   async (label) => {
     const { app, cleanup } = await setup();
+
     try {
       expect(await statusOf(start(app, TV, label))).toBe(400);
     } finally {
@@ -233,6 +257,7 @@ test("transcript: a TV is approved, signs in once, and its request expires after
   const { app, cleanup, clock } = await setup();
   const origin = clock.now;
   const t = transcript();
+
   try {
     const startAnswer = await start(app);
     const pairing = decodeStarted(startAnswer.body);
@@ -260,6 +285,7 @@ test("transcript: a TV is approved, signs in once, and its request expires after
         ? `${said(collected)}, approved as ${result.person.username}, key ${t.name("key", result.key)}`
         : `${said(collected)}, ${result.status}`
     );
+
     if (result.status === "approved") {
       const me = await app.handler(
         new Request("http://orbis.example.test/me", {
@@ -268,6 +294,7 @@ test("transcript: a TV is approved, signs in once, and its request expires after
         "device",
         TV
       );
+
       const person = decodeMe(await me.json());
       t.step(
         `GET /me with ${t.name("key", result.key)}`,
@@ -279,6 +306,7 @@ test("transcript: a TV is approved, signs in once, and its request expires after
       6,
       "0"
     );
+
     t.step(`find ${t.name("wrong code", wrong)}`, said(await find(app, wrong)));
     t.step(`wait ${secret} again`, said(await wait(app, pairing.secret)));
     t.step(`find ${code} again`, said(await find(app, pairing.code)));
@@ -327,15 +355,19 @@ test("transcript: a TV is approved, signs in once, and its request expires after
 
 test("a wait holds until its wait time and answers pending, and an open wait answers approved at once with a key for the approver", async () => {
   const { app, cleanup, clock, held, holdMs, store } = await setup();
+
   try {
     const unapproved = await started(app);
     const pairing = await started(app);
     const answered: string[] = [];
+
     const track = async (name: string, answer: Promise<Answer>) => {
       const settled = await answer;
       answered.push(name);
+
       return settled;
     };
+
     // Each wait is holding before the next step, so the approval below wakes an open wait.
     const pendingWait = track("pending", wait(app, unapproved.secret));
     await held(1);
@@ -371,6 +403,7 @@ test("a wait holds until its wait time and answers pending, and an open wait ans
       personId: "friend",
       scope: "daily",
     });
+
     const me = await app.handler(
       new Request("http://orbis.example.test/me", {
         headers: { authorization: `Bearer ${result.key}` },
@@ -378,6 +411,7 @@ test("a wait holds until its wait time and answers pending, and an open wait ans
       "device",
       TV
     );
+
     expect(me.status).toBe(200);
     expect(await me.json()).toMatchObject({ id: "friend", username: "Friend" });
   } finally {
@@ -387,13 +421,16 @@ test("a wait holds until its wait time and answers pending, and an open wait ans
 
 test("an approved request hands out its key once, and its code cannot be used again", async () => {
   const { app, cleanup, store } = await setup();
+
   try {
     const pairing = await started(app);
     expect(await statusOf(approve(app, pairing.code))).toBe(200);
+
     const concurrent = await Promise.all([
       statusOf(wait(app, pairing.secret)),
       statusOf(wait(app, pairing.secret)),
     ]);
+
     expect(new Set(concurrent)).toEqual(new Set([200, 404]));
     expect(await statusOf(wait(app, pairing.secret))).toBe(404);
     expect(await statusOf(find(app, pairing.code))).toBe(404);
@@ -411,28 +448,35 @@ test.each([
   "%s asks a signed-out caller to sign in and refuses a node key",
   async (_name, url) => {
     const { app, cleanup } = await setup();
+
     try {
       const pairing = await started(app);
+
       const signedOut = await send(app, url, {
         client: PHONE,
         payload: { code: pairing.code },
       });
+
       expect(signedOut.status).toBe(401);
       expect(signedOut.body).toEqual({
         message: "Sign in to approve a device.",
       });
+
       const node = send(app, url, {
         client: PHONE,
         key: NODE,
         payload: { code: pairing.code },
       });
+
       expect(await statusOf(node)).toBe(403);
       expect(await statusOf(find(app, pairing.code))).toBe(200);
+
       const other = await app.handler(
         new Request("http://orbis.example.test/me"),
         "device",
         PHONE
       );
+
       expect(other.status).toBe(403);
     } finally {
       await cleanup();
@@ -442,10 +486,13 @@ test.each([
 
 test("wrong codes and secrets count as failed sign-in attempts, and the waiting device never does", async () => {
   const { app, cleanup } = await setup();
+
   try {
     const pairing = await started(app);
+
     const wrong = (attempt: number) =>
       String((Number(pairing.code) + attempt + 1) % 1_000_000).padStart(6, "0");
+
     const statuses: number[] = [];
     await runTimesInOrder(21, async (attempt) => {
       const guess = attempt % 2 === 0 ? find : approve;
@@ -476,6 +523,7 @@ test("wrong codes and secrets count as failed sign-in attempts, and the waiting 
 
 test("after 2 minutes a request cannot be found, approved, or collected", async () => {
   const { app, cleanup, clock } = await setup();
+
   try {
     const pairing = await started(app);
     clock.now += TWO_MINUTES - 1;
@@ -491,6 +539,7 @@ test("after 2 minutes a request cannot be found, approved, or collected", async 
 
 test("one client holds 3 live requests and the Group holds 20", async () => {
   const { app, cleanup, clock } = await setup();
+
   try {
     await runInOrder(
       ["2001:db8:1:2::1", "2001:db8:1:2::2", "2001:db8:1:2::3"],
@@ -519,6 +568,7 @@ test("one client holds 3 live requests and the Group holds 20", async () => {
 
 test("no log event carries the code, the secret, or the key", async () => {
   const { app, cleanup, events } = await setup();
+
   try {
     const pairing = await started(app);
     const pending = await wait(app, pairing.secret);

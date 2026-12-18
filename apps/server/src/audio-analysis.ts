@@ -63,11 +63,13 @@ export const makeAudioAnalysis = (options: AudioAnalysisOptions) => {
   let tail = Promise.resolve();
   let closed = false;
   const jobs = new Set<AnalysisJob>();
+
   /** One run of `orbis-analyze`: the analysis it wrote, or the reason it has none. */
   const analyse = async (
     job: AnalysisJob
   ): Promise<SetAnalysis | Error | "cancelled"> => {
     let timedOut = false;
+
     const proc = Bun.spawn(
       [
         "nice",
@@ -79,65 +81,86 @@ export const makeAudioAnalysis = (options: AudioAnalysisOptions) => {
       ],
       { stderr: "pipe", stdout: "ignore" }
     );
+
     job.proc = proc;
+
     const timer = setTimeout(() => {
       timedOut = true;
       proc.kill();
     }, options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+
     try {
       const [code, stderr] = await Promise.all([
         proc.exited,
         new Response(proc.stderr).text(),
       ]);
+
       if (job.cancelled) {
         return "cancelled";
       }
+
       if (timedOut) {
         return new Error("orbis-analyze timed out.");
       }
+
       if (code !== 0) {
         const last = stderr.trim().split("\n").at(-1) ?? "";
+
         return new Error(`orbis-analyze exited ${code}: ${last.slice(0, 300)}`);
       }
+
       const stored = await readStoredAnalysis(options.audioDir, job.setId);
+
       if (job.cancelled) {
         return "cancelled";
       }
+
       return stored ?? new Error("orbis-analyze wrote no readable analysis.");
     } finally {
       clearTimeout(timer);
       job.proc = undefined;
     }
   };
+
   // No await may come between the `cancelled` check and the spawn in `analyse`: `cancel` waits only
   // for a job that has started, and trusts any other job to see `cancelled` before it spawns.
   const run = async (job: AnalysisJob) => {
     if (job.cancelled) {
       return;
     }
+
     job.started = true;
+
     const log = startJobLog(
       { job: "audio-analysis", set: job.setId },
       options.logging
     );
+
     const startedAt = wallClockMillis();
     let outcome: SetAnalysis | Error | "cancelled";
+
     try {
       outcome = await analyse(job);
     } catch (error) {
       outcome = error instanceof Error ? error : new Error(String(error));
     }
+
     log.annotate({
       seconds: Math.round((wallClockMillis() - startedAt) / 1000),
     });
+
     if (outcome === "cancelled" || job.cancelled) {
       log.finish("cancelled");
+
       return;
     }
+
     if (outcome instanceof Error) {
       log.finish("failure", outcome);
+
       return;
     }
+
     log.annotate({
       medianBpm: outcome.medianBpm,
       sections: outcome.sections.length,
@@ -145,21 +168,26 @@ export const makeAudioAnalysis = (options: AudioAnalysisOptions) => {
     log.finish("success");
     options.report(job.setId, outcome);
   };
+
   /** Stops each matching job: a queued one never starts, and the running one is killed and awaited. */
   const stop = async (matches: (job: AnalysisJob) => boolean) => {
     let running: AnalysisJob | undefined;
+
     for (const job of jobs) {
       if (matches(job)) {
         job.cancelled = true;
         job.proc?.kill();
+
         // The queue runs one job at a time, so at most one matching job has started.
         if (job.started) {
           running = job;
         }
       }
     }
+
     await running?.settled;
   };
+
   return {
     /**
      * Stops the Set's analysis and waits until its program has exited and its run has ended, so
@@ -178,7 +206,9 @@ export const makeAudioAnalysis = (options: AudioAnalysisOptions) => {
       if (closed) {
         return;
       }
+
       const previous = tail;
+
       const job: AnalysisJob = {
         audioPath,
         cancelled: false,
@@ -186,6 +216,7 @@ export const makeAudioAnalysis = (options: AudioAnalysisOptions) => {
         settled: Promise.resolve(),
         started: false,
       };
+
       job.settled = (async () => {
         try {
           await previous;

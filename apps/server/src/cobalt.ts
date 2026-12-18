@@ -14,6 +14,7 @@ const CobaltTunnel = Schema.Struct({
   status: Schema.Literal("tunnel"),
   url: Schema.String,
 });
+
 const decodeCobaltTunnelEffect = Schema.decodeUnknownEffect(CobaltTunnel);
 
 const CobaltErrorStatus = Schema.Struct({ status: Schema.Literal("error") });
@@ -22,6 +23,7 @@ const isCobaltErrorStatus = Schema.is(CobaltErrorStatus);
 const CobaltProviderCode = Schema.Struct({
   error: Schema.Struct({ code: Schema.String }),
 });
+
 const isCobaltProviderCode = Schema.is(CobaltProviderCode);
 
 type CobaltRequestFailure =
@@ -58,6 +60,7 @@ const failRequest = (failure: CobaltRequestFailure) => {
     cobaltProviderCode: "code" in failure ? failure.code : undefined,
     cobaltStatus: "status" in failure ? failure.status : undefined,
   };
+
   return Effect.logWarning("cobalt request failed").pipe(
     Effect.annotateLogs(annotations),
     Effect.andThen(Effect.fail(downloadFailed(FAILURE_REASONS[failure.kind])))
@@ -85,9 +88,11 @@ export class Cobalt extends Context.Service<
 >()("@orbis/Cobalt") {
   static layer(options: CobaltOptions = {}): Layer.Layer<Cobalt> {
     const fetchFn = options.fetch ?? fetch;
+
     const configured =
       (options.cobaltUrl?.length ?? 0) > 0 &&
       (options.cobaltApiKey?.length ?? 0) > 0;
+
     return Layer.succeed(
       Cobalt,
       Cobalt.of({
@@ -100,16 +105,19 @@ export class Cobalt extends Context.Service<
             catch: fetchError,
             try: async () => await fetchFn(url, { signal }),
           });
+
           if (!response.ok || !response.body) {
             return yield* Effect.fail(
               downloadFailed("The audio stream ended before it began.")
             );
           }
+
           return response;
         }),
         requestTunnel: Effect.fn("Cobalt.requestTunnel")(
           function* requestTunnel(sourceUrl: string, signal: AbortSignal) {
             const timeout = AbortSignal.timeout(COBALT_TIMEOUT_MS);
+
             const response = yield* Effect.tryPromise({
               catch: (error): CobaltRequestFailure =>
                 timeout.aborted ||
@@ -126,6 +134,7 @@ export class Cobalt extends Context.Service<
                   timeout,
                   signal,
                 ]);
+
                 return await fetchFn(`${options.cobaltUrl}`, {
                   body: JSON.stringify({
                     alwaysProxy: true,
@@ -144,17 +153,21 @@ export class Cobalt extends Context.Service<
                 });
               },
             }).pipe(Effect.catch(failRequest));
+
             // A body that is not JSON reads as null, like an empty answer.
             const cobaltResponse: unknown = yield* Effect.tryPromise({
               catch: () => downloadFailed("Cobalt sent no JSON."),
               try: async () => {
                 const json: unknown = await response.json();
+
                 return json;
               },
             }).pipe(Effect.orElseSucceed(() => null));
+
             const code = isCobaltProviderCode(cobaltResponse)
               ? safeProviderCode(cobaltResponse.error.code)
               : "cobalt_error_unknown";
+
             if (!response.ok) {
               return yield* failRequest({
                 code,
@@ -162,6 +175,7 @@ export class Cobalt extends Context.Service<
                 status: response.status,
               });
             }
+
             if (isCobaltErrorStatus(cobaltResponse)) {
               return yield* failRequest({
                 code,
@@ -169,6 +183,7 @@ export class Cobalt extends Context.Service<
                 status: response.status,
               });
             }
+
             const tunneled = yield* decodeCobaltTunnelEffect(
               cobaltResponse
             ).pipe(
@@ -179,6 +194,7 @@ export class Cobalt extends Context.Service<
                 })
               )
             );
+
             return tunneled.url;
           }
         ),

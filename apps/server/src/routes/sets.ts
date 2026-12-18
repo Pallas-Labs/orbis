@@ -43,12 +43,15 @@ const audioDelivery = (response: HttpServerResponse.HttpServerResponse) => {
   if (response.status !== 302) {
     return { result: "served" };
   }
+
   const location = response.headers.location ?? "";
+
   // The origin alone: the redirect's query string carries the grant.
   return { node: URL.parse(location)?.origin ?? null, result: "redirected" };
 };
 
 const Tags = TagsPayload.fields.tags;
+
 const Filters = Schema.Struct({
   creatorId: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(100))),
   playlistId: Schema.String.check(Schema.isMaxLength(100)),
@@ -58,6 +61,7 @@ const Filters = Schema.Struct({
   ),
   tags: Tags,
 });
+
 const decodeFiltersEffect = Schema.decodeUnknownEffect(Filters);
 
 export const setGroup = ({
@@ -83,10 +87,13 @@ export const setGroup = ({
           Effect.gen(function* requestPersonalDownload() {
             const personal = yield* Library;
             const current = yield* personal.find(params.id);
+
             if (current.source === "apple-music") {
               return yield* Effect.fail(appleMusicDownloadRefused());
             }
+
             const result = yield* audio.requestDownload(params.id);
+
             return { ...result, set: yield* personal.find(params.id) };
           }).pipe(
             Effect.tap(() => announce("set", readsSet(params.id))),
@@ -106,6 +113,7 @@ export const setGroup = ({
           Effect.gen(function* personalAudioState() {
             const personal = yield* Library;
             yield* personal.find(params.id);
+
             return yield* audio.audioState(params.id);
           })
         )
@@ -113,6 +121,7 @@ export const setGroup = ({
       .handleRaw("audioGrant", ({ params }) =>
         Effect.gen(function* grantAudio() {
           const caller = yield* SetCaller;
+
           const result = yield* Effect.match(audio.audioFile(params.id), {
             onFailure: failureResponse,
             onSuccess: () =>
@@ -120,6 +129,7 @@ export const setGroup = ({
                 url: `/sets/${encodeURIComponent(params.id)}/audio?grant=${issueStreamGrant(streamSecret, params.id, caller.person.id)}`,
               }),
           });
+
           return result;
         })
       )
@@ -130,9 +140,11 @@ export const setGroup = ({
             person: caller.person.id,
             set: params.id,
           });
+
           return yield* Effect.match(
             Effect.gen(function* personalAudioFile() {
               const personal = yield* Library;
+
               const set = yield* personal.find(params.id).pipe(
                 Effect.tapError(() =>
                   annotateAudio({
@@ -141,7 +153,9 @@ export const setGroup = ({
                   })
                 )
               );
+
               yield* annotateAudio({ downloadState: set.downloadState });
+
               return yield* audio
                 .audioFile(params.id)
                 .pipe(
@@ -177,6 +191,7 @@ export const setGroup = ({
             const personal = yield* Library;
             yield* personal.find(params.id);
             yield* audio.cancelDownload(params.id);
+
             return yield* personal.find(params.id);
           }).pipe(Effect.tap(() => announce("set", readsSet(params.id))))
         )
@@ -186,21 +201,26 @@ export const setGroup = ({
           Effect.gen(function* saveSet() {
             const input =
               yield* HttpServerRequest.schemaBodyJson(SaveSetPayload);
+
             const url = yield* expandShortLink(
               input.url,
               options.shortLinkFetch
             );
+
             const caller = yield* SetCaller;
             const personal = yield* Library;
             const albumRead = yield* readAlbumBeforeSave(url);
+
             const saved = yield* personal.save({
               tags: [...(input.tags ?? [])],
               title: input.title ?? "",
               url,
             });
+
             yield* Effect.logInfo("set saved").pipe(
               Effect.annotateLogs({ set: saved.id, source: saved.source })
             );
+
             if (albumRead !== null) {
               return yield* autoDownloadSaved(
                 yield* enrichSavedSet(
@@ -211,6 +231,7 @@ export const setGroup = ({
                 caller.person
               );
             }
+
             // An Apple Music read brings the Tracklist with it, so a Set that has one needs
             // no read, and one that lost it (its last saver removed it) reads the album again.
             if (saved.source === "apple-music") {
@@ -221,10 +242,13 @@ export const setGroup = ({
                 caller.person
               );
             }
+
             if (saved.titleEditedByUser || saved.metadataState === "enriched") {
               yield* fillDetails(saved);
+
               return yield* autoDownloadSaved(saved, caller.person);
             }
+
             return yield* autoDownloadSaved(
               yield* enrichSavedSet(saved, personal),
               caller.person
@@ -236,9 +260,11 @@ export const setGroup = ({
         withFailureResponse(
           Effect.gen(function* readSetPage() {
             const set = yield* (yield* Library).find(params.id);
+
             const analysis = yield* readSetAnalysis(params.id).pipe(
               Effect.provideService(Database, db)
             );
+
             return { ...set, analysis };
           })
         )
@@ -248,6 +274,7 @@ export const setGroup = ({
           Effect.gen(function* retrySetMetadata() {
             const personal = yield* Library;
             const set = yield* personal.find(params.id);
+
             return yield* enrichSavedSet(set, personal);
           }).pipe(Effect.tap(() => announce("set", readsSet(params.id))))
         )
@@ -257,6 +284,7 @@ export const setGroup = ({
           Effect.gen(function* getSetTracklist() {
             const personal = yield* Library;
             yield* resumeTracklist(yield* personal.find(params.id));
+
             return yield* readTracklist(params.id).pipe(
               Effect.provideService(Database, db)
             );
@@ -268,13 +296,16 @@ export const setGroup = ({
           Effect.gen(function* retrySetTracklist() {
             const personal = yield* Library;
             const saved = yield* personal.find(params.id);
+
             // An Apple Music Tracklist is the album's songs, so the retry reads the album.
             if (saved.source === "apple-music") {
               yield* enrichSavedSet(saved, personal);
+
               return yield* readTracklist(params.id).pipe(
                 Effect.provideService(Database, db)
               );
             }
+
             // A pending Tracklist resumes its stalled run or details read; a running one starts
             // nothing new. Any other state is a refresh: the source is read again and Versos
             // scans it.
@@ -285,6 +316,7 @@ export const setGroup = ({
             } else {
               yield* startTracklist(params.id, "refresh");
             }
+
             return yield* readTracklist(params.id).pipe(
               Effect.provideService(Database, db)
             );
@@ -296,7 +328,9 @@ export const setGroup = ({
           Effect.gen(function* updateSetTitle() {
             const input =
               yield* HttpServerRequest.schemaBodyJson(UpdateTitlePayload);
+
             const personal = yield* Library;
+
             return yield* personal.updateTitle(params.id, input.title);
           }).pipe(Effect.tap(() => announceForCaller("library", ownDevices)))
         )
@@ -306,6 +340,7 @@ export const setGroup = ({
           Effect.gen(function* removePersonalSet() {
             const personal = yield* Library;
             const queue = yield* Queue;
+
             return yield* personal
               .remove(params.id)
               .pipe(Effect.tap(queue.notify));
@@ -317,23 +352,29 @@ export const setGroup = ({
           Effect.gen(function* listSets() {
             const params = new URL(request.url, "http://localhost")
               .searchParams;
+
             const rawFilters: RawFilters = {
               playlistId: params.get("playlistId") ?? "",
               q: params.get("q") ?? "",
               tags: params.getAll("tag"),
             };
+
             if (params.has("creatorId")) {
               rawFilters.creatorId = params.get("creatorId");
             }
+
             if (params.has("source")) {
               rawFilters.source = params.get("source");
             }
+
             const filters = yield* decodeFiltersEffect(rawFilters);
             const personal = yield* Library;
+
             const sets = yield* personal.list({
               ...filters,
               tags: [...filters.tags],
             });
+
             return { sets };
           })
         )

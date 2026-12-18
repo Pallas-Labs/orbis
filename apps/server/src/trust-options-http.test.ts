@@ -26,6 +26,7 @@ test("devicesPath without a file database preserves key authentication across ap
     })
   );
   const app = createApp({ devicesPath });
+
   try {
     const response = await request(app, {
       accessMode: "device",
@@ -33,6 +34,7 @@ test("devicesPath without a file database preserves key authentication across ap
       method: "GET",
       url: "/me",
     });
+
     expect(response.statusCode).toBe(200);
     expect(await readFile(`${devicesPath}.migrated`, "utf-8")).toContain(
       hashToken(token)
@@ -40,7 +42,9 @@ test("devicesPath without a file database preserves key authentication across ap
   } finally {
     await app.dispose();
   }
+
   const restarted = createApp({ databasePath: ":memory:", devicesPath });
+
   try {
     const response = await request(restarted, {
       accessMode: "device",
@@ -48,6 +52,7 @@ test("devicesPath without a file database preserves key authentication across ap
       method: "GET",
       url: "/me",
     });
+
     expect(response.statusCode).toBe(200);
   } finally {
     await restarted.dispose();

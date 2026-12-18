@@ -27,6 +27,7 @@ import type { App, Queue } from "./test-library.js";
 const runs = { numRuns: 40, seed: 3325 } as const;
 
 const PLAYABLE = ["a", "b", "c", "d", "e", "f"] as const;
+
 /** A Set with no Retained Audio, which the queue refuses. */
 const SILENT = "n";
 const SEEDS = [...ready(PLAYABLE), { downloadState: "none", id: SILENT }];
@@ -56,7 +57,9 @@ const createPlaylist = async (app: App, name: string) => {
     payload: { name },
     url: "/playlists",
   });
+
   expect(created.statusCode).toBe(201);
+
   return String(created.json().id);
 };
 
@@ -70,6 +73,7 @@ const setMembers = async (
     payload: { setIds: ids },
     url: `/playlists/${playlistId}/sets`,
   });
+
   expect(members.statusCode).toBe(200);
 };
 
@@ -83,6 +87,7 @@ const send = async (app: App, playlistId: string, step: Action) => {
         url: "/queue/active",
       });
     }
+
     case "next":
     case "end": {
       return await request(app, {
@@ -91,6 +96,7 @@ const send = async (app: App, playlistId: string, step: Action) => {
         url: "/queue/entries",
       });
     }
+
     case "complete": {
       return await request(app, {
         method: "POST",
@@ -98,14 +104,17 @@ const send = async (app: App, playlistId: string, step: Action) => {
         url: "/queue/completion",
       });
     }
+
     case "playlist": {
       await setMembers(app, playlistId, step.ids);
+
       return await request(app, {
         method: "PUT",
         payload: { order: "shuffled", playlistId },
         url: "/queue/playlist",
       });
     }
+
     default: {
       return step satisfies never;
     }
@@ -142,17 +151,22 @@ const checkStep = (
 ) => {
   const was = idsOf(before);
   const now = idsOf(after);
+
   // Only playing or queueing a Set names a Set the queue must refuse.
   const refused =
     step.kind !== "playlist" && step.kind !== "complete" && step.id === SILENT;
+
   expect(answer.statusCode >= 400).toBe(refused);
   // A refusal changes nothing, and its answer holds no queue.
   expect(refused ? before : after).toEqual(after);
+
   if (refused) {
     return;
   }
+
   expect(queueIn(answer)).toEqual(after);
   checkQueueRules(after);
+
   switch (step.kind) {
     case "play": {
       // PAL-2128: the Set playing is first, and nothing ahead of it was dropped.
@@ -160,20 +174,26 @@ const checkStep = (
         after.activeSetId,
         now[0],
       ]).toEqual([step.id, step.id]);
+
       const ahead = aheadOf(was, before.activeSetId, step.id).filter(
         (id) => id !== step.id
       );
+
       expect(now.slice(1)).toEqual(ahead);
+
       return;
     }
+
     case "playlist": {
       // PAL-1792: the queue is exactly the Playlist's playable members, first one playing.
       const playable = step.ids.filter((id) => id !== SILENT);
       expect(now).toHaveLength(playable.length);
       expect(new Set(now)).toEqual(new Set(playable));
       expect<string | null>(after.activeSetId).toBe(now[0] ?? null);
+
       return;
     }
+
     case "next":
     case "end": {
       expect<string | null>(after.activeSetId).toBe(before.activeSetId);
@@ -184,16 +204,20 @@ const checkStep = (
           was.filter((id) => id !== step.id)
         )
       ).toBe(true);
+
       return;
     }
+
     case "complete": {
       const finished = before.activeSetId === step.id;
       expect(now).toEqual(finished ? was.filter((id) => id !== step.id) : was);
       expect<string | null>(after.activeSetId).toBe(
         finished ? (was[was.indexOf(step.id) + 1] ?? null) : before.activeSetId
       );
+
       return;
     }
+
     default: {
       step satisfies never;
     }
@@ -203,12 +227,14 @@ const checkStep = (
 test("PAL-2128, PAL-1792: every queue action keeps what lies ahead and nothing behind", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-queue-property-"));
   const databasePath = path.join(directory, "library.sqlite");
+
   try {
     await seedSets(databasePath, SEEDS);
     const app = createApp({ databasePath });
     // Each run starts from an empty queue written past the app, so no queue action under test
     // takes part in the reset.
     const database = new Sqlite(databasePath);
+
     try {
       const shuffled = await createPlaylist(app, "Shuffled");
       await fc.assert(

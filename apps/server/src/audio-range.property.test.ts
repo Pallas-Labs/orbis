@@ -35,9 +35,11 @@ const satisfied = (first: number | null, last: number | null, size: number) => {
       ? null
       : { end: size - 1, start: Math.max(size - last, 0) };
   }
+
   if (first >= size || (last !== null && last < first)) {
     return null;
   }
+
   return { end: Math.min(last ?? size - 1, size - 1), start: first };
 };
 
@@ -45,9 +47,11 @@ test("85648920: every byte range answers the bytes it names, or a 416", async ()
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-ranges-"));
   const databasePath = path.join(directory, "library.sqlite");
   const audioDir = path.join(directory, "audio");
+
   try {
     await seedSets(databasePath, [{ downloadState: "ready", id: "s" }]);
     const database = new Sqlite(databasePath);
+
     try {
       database.run(
         "UPDATE sets SET retained_audio_format = 'mp3' WHERE id = 's'"
@@ -55,8 +59,10 @@ test("85648920: every byte range answers the bytes it names, or a 416", async ()
     } finally {
       database.close();
     }
+
     await mkdir(audioDir);
     const app = createApp({ audio: { audioDir }, databasePath });
+
     try {
       await fc.assert(
         fc.asyncProperty(
@@ -72,6 +78,7 @@ test("85648920: every byte range answers the bytes it names, or a 416", async ()
             .filter(([, first, last]) => first !== null || last !== null),
           async ([bytes, first, last]) => {
             await writeFile(path.join(audioDir, "s.mp3"), bytes);
+
             const answer = await app.handler(
               new Request("http://127.0.0.1:4310/sets/s/audio", {
                 headers: {
@@ -81,6 +88,7 @@ test("85648920: every byte range answers the bytes it names, or a 416", async ()
               }),
               "device"
             );
+
             const wanted = satisfied(first, last, bytes.length);
             const body = new Uint8Array(await answer.arrayBuffer());
             expect({

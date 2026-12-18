@@ -42,15 +42,20 @@ const call = (
   });
 
 const decodeDevice = Schema.decodeUnknownSync(DeviceSchema);
+
 const decodeDevices = Schema.decodeUnknownSync(
   Schema.Struct({ devices: Schema.Array(DeviceSchema) })
 );
+
 const statusOf = async (response: ReturnType<typeof call>) => {
   const { statusCode } = await response;
+
   return statusCode;
 };
+
 const devicesOf = async (response: ReturnType<typeof call>) => {
   const listed = await response;
+
   return decodeDevices(listed.json()).devices;
 };
 
@@ -58,6 +63,7 @@ const setup = async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-devices-"));
   const databasePath = path.join(directory, "library.sqlite");
   const devicesPath = path.join(directory, "devices.json");
+
   const admin = storedKey(
     "legacy-admin",
     "host",
@@ -65,6 +71,7 @@ const setup = async () => {
     "admin",
     "Recovery"
   );
+
   const node = storedKey("vanta-node", "host", NODE_TOKEN, "node", "Vanta");
   await writeFile(
     devicesPath,
@@ -75,6 +82,7 @@ const setup = async () => {
   const alice = addPerson(devicesPath, "alice");
   const aliceKey = addKey(devicesPath, alice.id, { label: "Alice phone" });
   const app = createApp({ databasePath, devicesPath });
+
   return {
     admin,
     aliceKey,
@@ -91,6 +99,7 @@ const setup = async () => {
 
 test("a Person lists only their own device keys and sees which one is current", async () => {
   const { admin, aliceKey, app, cleanup, laptop, node, phone } = await setup();
+
   try {
     const listed = await call(app, laptop.token, "GET", "/me/devices");
     expect(listed.statusCode).toBe(200);
@@ -128,6 +137,7 @@ test("a Person lists only their own device keys and sees which one is current", 
     const adminView = await devicesOf(
       call(app, ADMIN_TOKEN, "GET", "/me/devices")
     );
+
     expect(
       adminView.filter((device) => device.current).map((device) => device.id)
     ).toEqual([admin.id]);
@@ -135,6 +145,7 @@ test("a Person lists only their own device keys and sees which one is current", 
     const phoneView = await devicesOf(
       call(app, phone.token, "GET", "/me/devices")
     );
+
     expect(
       phoneView.filter((device) => device.current).map((device) => device.id)
     ).toEqual([phone.id]);
@@ -158,6 +169,7 @@ test("a Person lists only their own device keys and sees which one is current", 
 
 test("a Person revokes their other device and that key stops working", async () => {
   const { admin, app, cleanup, laptop, phone } = await setup();
+
   try {
     const revoked = await call(
       app,
@@ -165,6 +177,7 @@ test("a Person revokes their other device and that key stops working", async () 
       "DELETE",
       `/me/devices/${phone.id}`
     );
+
     expect(revoked.statusCode).toBe(200);
     expect(revoked.json()).toEqual({
       addedAt: phone.addedAt,
@@ -174,16 +187,20 @@ test("a Person revokes their other device and that key stops working", async () 
       lastUsedAt: null,
     });
     expect(await statusOf(call(app, phone.token, "GET", "/me"))).toBe(401);
+
     const listed = await devicesOf(
       call(app, laptop.token, "GET", "/me/devices")
     );
+
     expect(listed.map((device) => device.id)).toEqual([admin.id, laptop.id]);
+
     const again = await call(
       app,
       laptop.token,
       "DELETE",
       `/me/devices/${phone.id}`
     );
+
     expect(again.statusCode).toBe(404);
   } finally {
     await cleanup();
@@ -192,6 +209,7 @@ test("a Person revokes their other device and that key stops working", async () 
 
 test("revoking the current device signs it out", async () => {
   const { app, cleanup, laptop, phone } = await setup();
+
   try {
     const revoked = await call(
       app,
@@ -199,6 +217,7 @@ test("revoking the current device signs it out", async () => {
       "DELETE",
       `/me/devices/${laptop.id}`
     );
+
     expect(revoked.statusCode).toBe(200);
     expect(decodeDevice(revoked.json()).current).toBe(true);
     expect(await statusOf(call(app, laptop.token, "GET", "/me/devices"))).toBe(
@@ -212,6 +231,7 @@ test("revoking the current device signs it out", async () => {
 
 test("a Person cannot revoke another Person's key or a node key", async () => {
   const { aliceKey, app, cleanup, laptop, node } = await setup();
+
   try {
     const otherPerson = await call(
       app,
@@ -219,12 +239,14 @@ test("a Person cannot revoke another Person's key or a node key", async () => {
       "DELETE",
       `/me/devices/${aliceKey.id}`
     );
+
     const missing = await call(
       app,
       laptop.token,
       "DELETE",
       "/me/devices/does-not-exist"
     );
+
     expect(otherPerson.statusCode).toBe(404);
     expect(otherPerson.json()).toEqual(missing.json());
     expect(await statusOf(call(app, aliceKey.token, "GET", "/me"))).toBe(200);
@@ -235,6 +257,7 @@ test("a Person cannot revoke another Person's key or a node key", async () => {
       "DELETE",
       `/me/devices/${node.id}`
     );
+
     expect(nodeKey.statusCode).toBe(404);
     expect(nodeKey.json()).toEqual(missing.json());
   } finally {
@@ -244,6 +267,7 @@ test("a Person cannot revoke another Person's key or a node key", async () => {
 
 test("the Devices routes need a Person's key", async () => {
   const { admin, app, cleanup, phone } = await setup();
+
   try {
     const statuses = await Promise.all([
       call(app, null, "GET", "/me/devices"),
@@ -255,16 +279,19 @@ test("the Devices routes need a Person's key", async () => {
       request(app, { method: "GET", url: "/me/devices" }),
       request(app, { method: "DELETE", url: `/me/devices/${phone.id}` }),
     ]);
+
     expect(statuses.map((response) => response.statusCode)).toEqual([
       403, 403, 401, 401, 403, 403, 403, 403,
     ]);
     expect(await statusOf(call(app, phone.token, "GET", "/me"))).toBe(200);
+
     const fromAdmin = await call(
       app,
       ADMIN_TOKEN,
       "DELETE",
       `/me/devices/${admin.id}`
     );
+
     expect(fromAdmin.statusCode).toBe(200);
     expect(await statusOf(call(app, ADMIN_TOKEN, "GET", "/me"))).toBe(401);
   } finally {

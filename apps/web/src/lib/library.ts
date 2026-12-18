@@ -22,15 +22,19 @@ export const listSets = async (
   filters: LibraryFilters
 ) => {
   const query: SetsQuery = {};
+
   if (filters.q !== undefined) {
     query.q = filters.q;
   }
+
   if (filters.source !== undefined) {
     query.source = filters.source;
   }
+
   if (filters.tag !== undefined) {
     query.tag = [filters.tag];
   }
+
   return await callOrbis(credentials, (client) => client.sets.list({ query }));
 };
 

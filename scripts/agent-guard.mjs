@@ -12,19 +12,23 @@ import path from "node:path";
 /** The Bash command in a PreToolUse input, or null for another tool or bad input. */
 const bashCommand = (input) => {
   let hook;
+
   try {
     hook = JSON.parse(input);
   } catch {
     return null;
   }
+
   if (hook?.tool_name !== "Bash") {
     return null;
   }
+
   return String(hook.tool_input?.command ?? "");
 };
 
 // Shell characters that end a word and stand as a word of their own.
 const operators = new Set([";", "&", "|", "(", ")", "<", ">"]);
+
 // In double quotes, a backslash escapes only these.
 const escapedInDoubleQuotes = new Set(["$", "`", '"', "\\", "\n"]);
 
@@ -36,6 +40,7 @@ const readQuoted = (command, i) => {
   const close = double ? '"' : "'";
   let j = i + (ansi ? 2 : 1);
   let text = "";
+
   while (j < command.length && command[j] !== close) {
     if (
       command[j] === "\\" &&
@@ -43,9 +48,11 @@ const readQuoted = (command, i) => {
     ) {
       j += 1;
     }
+
     text += command[j] ?? "";
     j += 1;
   }
+
   return { next: j + 1, text };
 };
 
@@ -56,18 +63,23 @@ const readQuoted = (command, i) => {
 const shellWords = (command) => {
   const words = [];
   let word = null;
+
   const add = (text) => {
     word = (word ?? "") + text;
   };
+
   const end = () => {
     if (word !== null) {
       words.push(word);
       word = null;
     }
   };
+
   let i = 0;
+
   while (i < command.length) {
     const c = command[i];
+
     if (c === "\\") {
       add(command[i + 1] === "\n" ? "" : (command[i + 1] ?? ""));
       i += 2;
@@ -81,16 +93,20 @@ const shellWords = (command) => {
       i = next;
     } else if (/\s/u.test(c) || operators.has(c)) {
       end();
+
       if (operators.has(c)) {
         words.push(c);
       }
+
       i += 1;
     } else {
       add(c);
       i += 1;
     }
   }
+
   end();
+
   return words;
 };
 
@@ -100,13 +116,16 @@ const messageOptions = new Set(["--body", "--file", "--message", "--title"]);
 /** The words with each message value blanked, so only options and commands remain. */
 const withoutData = (words) => {
   const out = [];
+
   for (let i = 0; i < words.length; i += 1) {
     const word = words[i];
     const long = /^(?<name>--[\w-]+)=/u.exec(word)?.groups?.name;
+
     // A short-option cluster: the first m or F takes the rest of the word, or the next word.
     const short = /^-(?<flags>[a-zA-Z]*?)(?<option>[mF])(?<value>.*)$/u.exec(
       word
     )?.groups;
+
     if (long !== undefined && messageOptions.has(long)) {
       out.push(`${long}=''`);
     } else if (messageOptions.has(word)) {
@@ -114,6 +133,7 @@ const withoutData = (words) => {
       i += 1;
     } else if (short !== undefined && !word.startsWith("--")) {
       out.push(`-${short.flags}${short.option}`);
+
       if (short.value === "") {
         out.push("''");
         i += 1;
@@ -122,6 +142,7 @@ const withoutData = (words) => {
       out.push(word);
     }
   }
+
   return out.join(" ");
 };
 
@@ -175,10 +196,13 @@ const rules = [
 /** Why the hook refuses `command`, or null when it passes. */
 export const refusal = (command) => {
   const code = stripData(command);
+
   if (!gitCommand.test(code) && !/\bLEFTHOOK|\bHUSKY/u.test(code)) {
     return null;
   }
+
   const hit = rules.find(([pattern]) => pattern.test(code));
+
   return hit === undefined
     ? null
     : `agent-guard: ${hit[1]}. The hooks run \`bun run check\` on each commit, the fence every change passes (lefthook.yml). Drop the flag, read the hook's output and fix the failure; a hook that cannot pass goes to Parth.`;
@@ -187,10 +211,13 @@ export const refusal = (command) => {
 /** The hook's stdout for one PreToolUse input. */
 export const decide = (input) => {
   const command = bashCommand(input);
+
   if (command === null) {
     return "";
   }
+
   const reason = refusal(command);
+
   return reason === null
     ? ""
     : JSON.stringify({

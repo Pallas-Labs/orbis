@@ -132,6 +132,7 @@ const sizes = stylex.create({
 });
 
 type ButtonVariant = keyof typeof variants;
+
 type ButtonSize = keyof typeof sizes;
 
 interface ButtonLook {
@@ -174,4 +175,5 @@ const Button = ({
 );
 
 export { Button, buttonLook };
+
 export type { ButtonLook };

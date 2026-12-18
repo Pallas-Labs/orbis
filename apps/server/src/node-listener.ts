@@ -42,14 +42,17 @@ const incomingRequest = (
   signal: AbortSignal
 ): Request => {
   const headers = new Headers();
+
   for (let index = 0; index + 1 < incoming.rawHeaders.length; index += 2) {
     headers.append(
       incoming.rawHeaders[index] ?? "",
       incoming.rawHeaders[index + 1] ?? ""
     );
   }
+
   const method = incoming.method ?? "GET";
   const hasBody = method !== "GET" && method !== "HEAD";
+
   return new Request(new URL(incoming.url ?? "/", origin), {
     body: hasBody ? requestBody(incoming) : null,
     headers,
@@ -67,15 +70,21 @@ const writeResponse = async (
       outgoing.setHeader(name, value);
     }
   }
+
   const cookies = response.headers.getSetCookie();
+
   if (cookies.length > 0) {
     outgoing.setHeader("set-cookie", cookies);
   }
+
   outgoing.writeHead(response.status);
+
   if (response.body === null) {
     outgoing.end();
+
     return;
   }
+
   await pipeline(Readable.from(response.body), outgoing);
 };
 
@@ -91,10 +100,12 @@ const respond = async (
       departed.abort();
     }
   });
+
   try {
     const response = await handler(
       incomingRequest(incoming, origin, departed.signal)
     );
+
     await writeResponse(response, outgoing);
   } catch {
     // A client that left mid-body ends the pipeline early; that is not a failure to report.
@@ -121,13 +132,16 @@ export const listen = async (
   options: { readonly hostname: string; readonly port: number }
 ): Promise<NodeListener> => {
   const origin = `http://${options.hostname}`;
+
   const server = createServer((incoming, outgoing) => {
     void respond(handler, origin, incoming, outgoing);
   });
+
   server.listen(options.port, options.hostname);
   await once(server, "listening");
   // An IP listener's address is `{ address, family, port }`; only a pipe answers a string.
   const { port } = decodeTcpAddress(server.address());
+
   return {
     stop: async () => {
       server.closeAllConnections();

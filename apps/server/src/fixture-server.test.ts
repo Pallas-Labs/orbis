@@ -26,17 +26,20 @@ test("the disposable HTTP fixture requires its key and accepts one exact Origin"
       version: 2,
     })
   );
+
   const app = createApp({
     databasePath: path.join(directory, "library.sqlite"),
     devicesPath: path.join(directory, "devices.json"),
     logging: { silent: true },
   });
+
   const fixture = startFixtureServer({
     allowedOrigin: "http://127.0.0.1:3371",
     app,
     port: 0,
     token,
   });
+
   try {
     const open = await fetch(new URL("/sets", fixture.url));
     expect(open.status).toBe(403);
@@ -44,6 +47,7 @@ test("the disposable HTTP fixture requires its key and accepts one exact Origin"
     const spoofedHost = await fetch(new URL("/sets", fixture.url), {
       headers: { host: "localhost:4310" },
     });
+
     expect(spoofedHost.status).toBe(403);
 
     const wrongOrigin = await fetch(new URL("/sets", fixture.url), {
@@ -52,6 +56,7 @@ test("the disposable HTTP fixture requires its key and accepts one exact Origin"
         origin: "http://127.0.0.1:3372",
       },
     });
+
     expect(wrongOrigin.status).toBe(403);
 
     const preflight = await fetch(new URL("/sets", fixture.url), {
@@ -62,6 +67,7 @@ test("the disposable HTTP fixture requires its key and accepts one exact Origin"
       },
       method: "OPTIONS",
     });
+
     expect(preflight.status).toBe(204);
     expect(preflight.headers.get("access-control-allow-origin")).toBe(
       "http://127.0.0.1:3371"
@@ -73,6 +79,7 @@ test("the disposable HTTP fixture requires its key and accepts one exact Origin"
         origin: "http://127.0.0.1:3371",
       },
     });
+
     expect(keyed.status).toBe(200);
     expect(keyed.headers.get("access-control-allow-origin")).toBe(
       "http://127.0.0.1:3371"

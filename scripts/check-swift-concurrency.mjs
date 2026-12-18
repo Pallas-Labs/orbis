@@ -21,13 +21,18 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import { Order } from "effect";
+
 const repoRoot = path.resolve(import.meta.dirname, "..");
+
 const baselinePath = path.join(
   repoRoot,
   "scripts",
   "swift-concurrency.baseline.json"
 );
+
 const modelRoots = ["apps/apple/Orbis", "apps/apple/OrbisKit/Sources"];
+
 const testRoots = [
   "apps/apple/OrbisTests",
   "apps/apple/OrbisUITests",
@@ -51,6 +56,7 @@ const PATTERNS = {
 /** The Swift source with comments and string contents blanked to spaces; newlines kept. */
 export const blankNonCode = (source) => {
   const out = [...source];
+
   const blank = (from, to) => {
     for (let j = from; j < to; j += 1) {
       if (out[j] !== "\n") {
@@ -58,9 +64,12 @@ export const blankNonCode = (source) => {
       }
     }
   };
+
   let i = 0;
+
   while (i < source.length) {
     const two = source.slice(i, i + 2);
+
     if (two === "//") {
       const end = source.indexOf("\n", i);
       const stop = end === -1 ? source.length : end;
@@ -70,14 +79,17 @@ export const blankNonCode = (source) => {
       // Swift block comments nest.
       let depth = 0;
       let j = i;
+
       while (j < source.length) {
         const pair = source.slice(j, j + 2);
+
         if (pair === "/*") {
           depth += 1;
           j += 2;
         } else if (pair === "*/") {
           depth -= 1;
           j += 2;
+
           if (depth === 0) {
             break;
           }
@@ -85,6 +97,7 @@ export const blankNonCode = (source) => {
           j += 1;
         }
       }
+
       blank(i, j);
       i = j;
     } else if (source.startsWith('"""', i)) {
@@ -94,15 +107,18 @@ export const blankNonCode = (source) => {
       i = stop + 3;
     } else if (source[i] === '"') {
       let j = i + 1;
+
       while (j < source.length && source[j] !== '"' && source[j] !== "\n") {
         j += source[j] === "\\" ? 2 : 1;
       }
+
       blank(i + 1, j);
       i = j + 1;
     } else {
       i += 1;
     }
   }
+
   return out.join("");
 };
 
@@ -111,6 +127,7 @@ export const scanSource = (source, file, rule) => {
   const code = blankNonCode(source);
   const lines = source.split("\n");
   const findings = [];
+
   for (const match of code.matchAll(PATTERNS[rule])) {
     const line = code.slice(0, match.index).split("\n").length;
     findings.push({
@@ -121,6 +138,7 @@ export const scanSource = (source, file, rule) => {
       text: lines[line - 1].trim(),
     });
   }
+
   return findings;
 };
 
@@ -132,9 +150,11 @@ const keyOf = (file, rule, text) => `${file}\t${rule}\t${text}`;
 
 const countKeys = (keys) => {
   const counts = new Map();
+
   for (const key of keys) {
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
+
   return counts;
 };
 
@@ -148,10 +168,12 @@ const baselineKeys = (baseline) =>
 /** Findings beyond what the baseline lists for their file, rule and line text. */
 export const newFindings = (findings, baseline) => {
   const allowed = countKeys(baselineKeys(baseline));
+
   return findings.filter(({ file, rule, text }) => {
     const key = keyOf(file, rule, text);
     const left = allowed.get(key) ?? 0;
     allowed.set(key, left - 1);
+
     return left <= 0;
   });
 };
@@ -161,13 +183,17 @@ export const staleFindings = (findings, baseline) => {
   const found = countKeys(
     findings.map(({ file, rule, text }) => keyOf(file, rule, text))
   );
+
   return baselineKeys(baseline).flatMap((key) => {
     const left = found.get(key) ?? 0;
     found.set(key, left - 1);
+
     if (left > 0) {
       return [];
     }
+
     const [file, rule, text] = key.split("\t");
+
     return [{ file, rule, text }];
   });
 };
@@ -175,13 +201,15 @@ export const staleFindings = (findings, baseline) => {
 /** The baseline object for a set of findings: file → rule → line texts, sorted. */
 export const baselineOf = (findings) => {
   const files = new Map();
+
   for (const { file, rule, text } of findings) {
     const rules = files.get(file) ?? {};
     rules[rule] = [...(rules[rule] ?? []), text];
     files.set(file, rules);
   }
+
   return Object.fromEntries(
-    [...files].toSorted(([a], [b]) => a.localeCompare(b))
+    [...files].toSorted(([a], [b]) => Order.String(a, b))
   );
 };
 
@@ -189,9 +217,11 @@ const swiftFiles = (dir) =>
   existsSync(dir)
     ? readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
         const full = path.join(dir, entry.name);
+
         if (entry.isDirectory()) {
           return swiftFiles(full);
         }
+
         return entry.isFile() && entry.name.endsWith(".swift") ? [full] : [];
       })
     : [];
@@ -205,10 +235,12 @@ export const scanRepo = (root = repoRoot) => {
     .flatMap((dir) => swiftFiles(path.join(root, dir)))
     .flatMap((file) => {
       const source = readFileSync(file, "utf-8");
+
       return declaresObservable(source)
         ? scanSource(source, relative(root, file), "unstructured-task")
         : [];
     });
+
   const tests = testRoots
     .flatMap((dir) => swiftFiles(path.join(root, dir)))
     .flatMap((file) =>
@@ -218,6 +250,7 @@ export const scanRepo = (root = repoRoot) => {
         "wall-clock-sleep"
       )
     );
+
   return [...models, ...tests];
 };
 
@@ -227,43 +260,55 @@ const writeBaseline = (baseline) => {
 
 const main = () => {
   const findings = scanRepo();
+
   const baseline = existsSync(baselinePath)
     ? JSON.parse(readFileSync(baselinePath, "utf-8"))
     : {};
+
   const offenders = newFindings(findings, baseline);
+
   if (offenders.length > 0) {
     for (const finding of offenders) {
       console.error(
         `${finding.file}:${finding.line} ${finding.rule}: ${finding.message}\n  ${finding.text}`
       );
     }
+
     console.error(
       `\nswift concurrency: ${offenders.length} new finding(s) beyond scripts/swift-concurrency.baseline.json`
     );
     process.exitCode = 1;
+
     return;
   }
+
   const stale = staleFindings(findings, baseline);
+
   if (process.argv.includes("--update-baseline")) {
     const next = baselineOf(findings);
     writeBaseline(next);
     console.log(
       `swift concurrency: baseline written, ${stale.length} finding(s) dropped, ${findings.length} left in ${Object.keys(next).length} files`
     );
+
     return;
   }
+
   if (stale.length > 0) {
     for (const { file, rule, text } of stale) {
       console.error(
         `${file}: the baseline lists a ${rule} finding that is gone\n  ${text}`
       );
     }
+
     console.error(
       "\nswift concurrency: the baseline only shrinks; run `node scripts/check-swift-concurrency.mjs --update-baseline` to drop these"
     );
     process.exitCode = 1;
+
     return;
   }
+
   console.log(
     `swift concurrency: ok, ${findings.length} known finding(s) held at the baseline`
   );

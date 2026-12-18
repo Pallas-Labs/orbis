@@ -16,10 +16,12 @@ const styles = stylex.create({
 /** A route whose data could not load, with a retry that re-runs its loaders. */
 export const RouteProblem = ({ error }: ErrorComponentProps) => {
   const router = useRouter();
+
   // Invalidating re-runs beforeLoad and the loaders; resetting alone would not.
   const retry = async () => {
     await router.invalidate();
   };
+
   return (
     <main {...stylex.props(layout.centered, layout.stack4)}>
       <p {...stylex.props(type.error, styles.message, type.sm)} role="alert">

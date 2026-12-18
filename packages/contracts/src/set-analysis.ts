@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 
 const Seconds = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
+
 // 30 s windows over 16 hours: longer than any Set the node keeps.
 const MAX_WINDOWS = 1920;
 const MAX_SECTIONS = 64;
@@ -35,4 +36,5 @@ export const SetAnalysisSchema = Schema.Struct({
     Schema.isMaxLength(MAX_SECTIONS)
   ),
 });
+
 export type SetAnalysis = typeof SetAnalysisSchema.Type;

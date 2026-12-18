@@ -78,19 +78,24 @@ const grantAccess = (
   if (mode !== "device" || request.method !== "GET") {
     return null;
   }
+
   const url = new URL(request.url);
   const match = /^\/sets\/(?<id>[^/]+)\/audio$/u.exec(url.pathname);
+
   if (match?.groups?.id === undefined || !url.searchParams.has("grant")) {
     return null;
   }
+
   const set = decodeURIComponent(match.groups.id);
   const verdict = checkStreamGrant(secret, set, url.searchParams.get("grant"));
+
   const person =
     verdict.kind === "valid"
       ? store.people.find(
           (candidate) => candidate.id === verdict.personId && !candidate.removed
         )
       : undefined;
+
   if (person) {
     return {
       decision: { keyId: null, kind: "accepted", person },
@@ -98,6 +103,7 @@ const grantAccess = (
       set,
     };
   }
+
   return {
     decision: {
       kind: "rejected",
@@ -121,20 +127,26 @@ const forwardedResponse = (
 ) => {
   if (request.headers.get("x-orbis-ingress") === "funnel-forward") {
     const key = store.keys.find((record) => record.id === keyId);
+
     if (key) {
       response.headers.set("x-orbis-key-label", encodeURIComponent(key.label));
     }
   }
+
   return response;
 };
 
 const PRESENCE_WINDOW_MS = 30_000;
+
 const tooManyAttempts = () =>
   Response.json({ message: TOO_MANY_ATTEMPTS }, { status: 429 });
+
 /** Sign-in payloads are a few short strings, so 16 KiB leaves ample room. */
 const OPEN_ROUTE_BODY_LIMIT = 16 * 1024;
+
 const bodyTooLarge = () =>
   Response.json({ message: "The request body is too large." }, { status: 413 });
+
 /**
  * The request with its body read into memory, or null once the body passes
  * `OPEN_ROUTE_BODY_LIMIT`. A route open to anyone stops reading there, so one
@@ -144,19 +156,24 @@ const boundedBody = async (request: Request): Promise<Request | null> => {
   if (Number(request.headers.get("content-length")) > OPEN_ROUTE_BODY_LIMIT) {
     return null;
   }
+
   if (request.body === null) {
     return request;
   }
+
   const body = await readCapped(request.body, OPEN_ROUTE_BODY_LIMIT);
+
   if (body === null) {
     return null;
   }
+
   return new Request(request.url, {
     body,
     headers: request.headers,
     method: request.method,
   });
 };
+
 /**
  * Routes a new device calls before it has a key (ADR 0020). They run whatever
  * the Authorization header says, so a key cannot skip the failed-key limit.
@@ -172,10 +189,12 @@ const OPEN_ROUTES: ReadonlyMap<string, "counted" | "counts-failures"> = new Map(
     ["/sign-in/requests/wait", "counts-failures"],
   ]
 );
+
 const APPROVER_ROUTES: ReadonlySet<string> = new Set([
   "/me/sign-in-requests/approve",
   "/me/sign-in-requests/find",
 ]);
+
 /**
  * The router also matches a path with repeated or trailing slashes, other
  * casing, or percent-encoding, so the route lookups see the same
@@ -185,16 +204,19 @@ const APPROVER_ROUTES: ReadonlySet<string> = new Set([
 const routePath = (url: string): string => {
   const raw = new URL(url).pathname;
   let decoded: string;
+
   try {
     decoded = decodeURIComponent(raw);
   } catch {
     decoded = raw;
   }
+
   return decoded
     .toLowerCase()
     .replaceAll(/\/+/gu, "/")
     .replace(/(?<=.)\/$/u, "");
 };
+
 /** A signed-out approver gets 401, so the app knows to sign in first. */
 const refusalFor = (
   request: Request,
@@ -205,11 +227,14 @@ const refusalFor = (
   APPROVER_ROUTES.has(routePath(request.url))
     ? { message: "Sign in to approve a device.", statusCode: 401 }
     : decision;
+
 /** An Orbis Link's routes, which anyone may read without a key (ADR 0023). */
 const SHARE_ROUTE = /^\/share\/sets\/[^/]+(?:\/page|\/image\.png)?$/u;
+
 const isShareRoute = (request: Request): boolean =>
   (request.method === "GET" || request.method === "HEAD") &&
   SHARE_ROUTE.test(routePath(request.url));
+
 /** Keeps a proxy from buffering the frames of an event stream. */
 const withOrigin = (response: Response): Response => {
   if (
@@ -219,33 +244,43 @@ const withOrigin = (response: Response): Response => {
     response.headers.set("cache-control", "no-cache, no-transform");
     response.headers.set("x-accel-buffering", "no");
   }
+
   return response;
 };
+
 export const createPortableApp = (options: PortableAppOptions) => {
   configureLogging(options.logging);
   const build = options.build ?? buildInfo();
   const { trustPath } = options;
   const { streamSecret } = options;
   const attempts = makeAttemptLimiter();
+
   const relayPlayback = makePlaybackDiagnosticsRelay(
     options.playbackDiagnostics
   );
+
   const signInCodeNow = options.signInCodeNow ?? wallClockMillis;
+
   const approvals = makeApprovalRequests(
     signInCodeNow,
     options.approvalLifetimeMs
   );
+
   const approvalWaitMs = options.approvalWaitMs ?? 25_000;
   const { database } = options;
+
   const libraryOptions = {
     people: () => readTrustRegistry(trustPath).store.people,
     releaseAudio: options.releaseAudio,
   };
+
   const libraryLayer = Library.forPersonLayer("host", libraryOptions).pipe(
     Layer.provide(database)
   );
+
   const queueSignalsLayer = QueueSignals.layer;
   const presenceNow = options.presence?.now ?? wallClockMillis;
+
   const presenceLayer = Presence.layer({
     ...options.presence,
     legacyReportWindowMs: options.presenceWindowMs ?? PRESENCE_WINDOW_MS,
@@ -253,14 +288,17 @@ export const createPortableApp = (options: PortableAppOptions) => {
     Layer.provide(database),
     Layer.provide(options.presence?.journal ?? PresenceJournal.unrecorded)
   );
+
   let presenceService: typeof Presence.Service | null = null;
   let importerService: typeof PlaylistImporter.Service | null = null;
+
   let recordAnalysis:
     | ((
         setId: string,
         analysis: SetAnalysis
       ) => Effect.Effect<SetAnalysisOutcome>)
     | null = null;
+
   const routes = Layer.effectDiscard(
     Effect.gen(function* registerRoutes() {
       const deps = yield* makeRouteDeps({
@@ -276,6 +314,7 @@ export const createPortableApp = (options: PortableAppOptions) => {
         streamSecret,
         trustPath,
       });
+
       ({
         importer: importerService,
         presence: presenceService,
@@ -314,6 +353,7 @@ export const createPortableApp = (options: PortableAppOptions) => {
                           access.person.id,
                           libraryOptions
                         );
+
                         const personalQueue = yield* Queue.forPerson(
                           access.person.id
                         ).pipe(
@@ -322,10 +362,12 @@ export const createPortableApp = (options: PortableAppOptions) => {
                           Effect.provideService(Presence, presence),
                           Effect.provideService(Library, personalLibrary)
                         );
+
                         return yield* Effect.provideService(
                           Effect.gen(function* callerRequest() {
                             const request =
                               yield* HttpServerRequest.HttpServerRequest;
+
                             if (
                               request.headers["x-orbis-ingress"] ===
                               "funnel-forward"
@@ -335,10 +377,12 @@ export const createPortableApp = (options: PortableAppOptions) => {
                               ).store.keys.find(
                                 (record) => record.id === access.keyId
                               );
+
                               yield* annotateForwardedRequest(
                                 key?.label ?? null
                               );
                             }
+
                             return yield* effect;
                           }),
                           SetCaller,
@@ -358,6 +402,7 @@ export const createPortableApp = (options: PortableAppOptions) => {
       );
     })
   );
+
   const app = HttpRouter.toWebHandler(
     routes.pipe(
       Layer.provide(options.audio),
@@ -383,6 +428,7 @@ export const createPortableApp = (options: PortableAppOptions) => {
       middleware: makeRequestLogMiddleware(options.logging),
     }
   );
+
   /**
    * A sign-in attempt counts toward the failed-key limit before it runs. A
    * client over the limit is refused before any lookup, so it cannot spend a
@@ -396,10 +442,13 @@ export const createPortableApp = (options: PortableAppOptions) => {
     if (counting === "counted" && attempts.signInAttempt(client)) {
       return tooManyAttempts();
     }
+
     const bounded = await boundedBody(request);
+
     if (bounded === null) {
       return bodyTooLarge();
     }
+
     return await app.handler(
       bounded,
       // SAFETY: the sign-in handlers read no caller-bound service.
@@ -409,6 +458,7 @@ export const createPortableApp = (options: PortableAppOptions) => {
       >
     );
   };
+
   const shareRoute = async (request: Request): Promise<Response> =>
     await app.handler(
       request,
@@ -416,6 +466,7 @@ export const createPortableApp = (options: PortableAppOptions) => {
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see the SAFETY comment above.
       Context.empty() as Context.Context<Library | Queue | ClientAddress>
     );
+
   const initialize = async () =>
     await app.handler(
       new Request("http://orbis.internal/health"),
@@ -423,10 +474,12 @@ export const createPortableApp = (options: PortableAppOptions) => {
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see the SAFETY comment above.
       Context.empty() as Context.Context<Library | Queue | ClientAddress>
     );
+
   return {
     dispose: app.dispose,
     expirePresence: async (): Promise<void> => {
       await initialize();
+
       if (presenceService) {
         await Effect.runPromise(presenceService.expire(presenceNow()));
       }
@@ -438,23 +491,29 @@ export const createPortableApp = (options: PortableAppOptions) => {
     ): Promise<Response> => {
       const host = request.headers.get("host") ?? new URL(request.url).host;
       const authorization = request.headers.get("authorization");
+
       const open =
         request.method === "POST"
           ? OPEN_ROUTES.get(routePath(request.url))
           : undefined;
+
       if (open !== undefined) {
         return await openRoute(request, clientAddress, open);
       }
+
       if (isShareRoute(request)) {
         return await shareRoute(request);
       }
+
       const registry = readTrustRegistry(trustPath);
+
       const logRefusal = (status: number, fields: LoggedRecord) => {
         const logger = startRequestLog({
           method: request.method,
           path: safeRequestPath(request.url),
           requestId: crypto.randomUUID(),
         });
+
         logger.set(fields);
         finishRequestLog(
           logger,
@@ -462,12 +521,14 @@ export const createPortableApp = (options: PortableAppOptions) => {
           options.logging
         );
       };
+
       const streamAccess = grantAccess(
         request,
         mode,
         registry.store,
         streamSecret
       );
+
       if (rejectedStreamGrant(request, streamAccess)) {
         logRefusal(401, {
           audio: {
@@ -477,10 +538,12 @@ export const createPortableApp = (options: PortableAppOptions) => {
             set: streamAccess?.set ?? null,
           },
         });
+
         return withOrigin(
           Response.json({ message: "Invalid stream grant." }, { status: 401 })
         );
       }
+
       const decision =
         streamAccess?.decision ??
         decideAccess({
@@ -490,6 +553,7 @@ export const createPortableApp = (options: PortableAppOptions) => {
           mode,
           store: registry.store,
         });
+
       if (
         mode === "device" &&
         authorization !== null &&
@@ -499,6 +563,7 @@ export const createPortableApp = (options: PortableAppOptions) => {
       ) {
         return withOrigin(tooManyAttempts());
       }
+
       if (decision.kind === "rejected") {
         const refusal = refusalFor(request, decision);
         // A damaged trust store refuses every device. Without `trustStore` the
@@ -507,6 +572,7 @@ export const createPortableApp = (options: PortableAppOptions) => {
           reason: refusal.message,
           trustStore: registry.storeError,
         });
+
         return withOrigin(
           Response.json(
             { message: refusal.message },
@@ -514,6 +580,7 @@ export const createPortableApp = (options: PortableAppOptions) => {
           )
         );
       }
+
       if (options.recordKeyUse !== false) {
         await Effect.runPromise(
           trustOperation(() => {
@@ -521,6 +588,7 @@ export const createPortableApp = (options: PortableAppOptions) => {
           }).pipe(Effect.ignore)
         );
       }
+
       const response = await app.handler(
         request,
         // SAFETY: SetAccess provides the caller-bound Library and Queue before handlers read them.
@@ -530,6 +598,7 @@ export const createPortableApp = (options: PortableAppOptions) => {
           Context.add(ClientAddress, clientAddress)
         ) as Context.Context<Library | Queue | SetCaller | ClientAddress>
       );
+
       return withOrigin(
         forwardedResponse(request, response, registry.store, decision.keyId)
       );
@@ -543,12 +612,14 @@ export const createPortableApp = (options: PortableAppOptions) => {
       analysis: SetAnalysis
     ): Promise<SetAnalysisOutcome> => {
       await initialize();
+
       return recordAnalysis
         ? await Effect.runPromise(recordAnalysis(setId, analysis))
         : "unknown-set";
     },
     resumeImports: async (): Promise<void> => {
       await initialize();
+
       if (importerService) {
         await Effect.runPromise(importerService.resume);
       }

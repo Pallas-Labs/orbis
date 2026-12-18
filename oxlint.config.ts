@@ -7,8 +7,10 @@ import { cherryPickedPlugins } from "./lint-plugins/cherry-picked.mjs";
 import ruleBaseline from "./scripts/lint-rules.baseline.json" with { type: "json" };
 
 const TEST_FILES = ["**/*.{test,spec}.{ts,tsx,js,jsx,mts,cts,mjs,cjs}"];
+
 // Test journeys and fixtures that drive the app from outside, like tests.
 const TEST_CODE = [...TEST_FILES, "**/e2e/**", "**/evals/**"];
+
 // Code that runs inside a server process, a Worker isolate or a browser tab.
 const RUNTIME_SOURCES = ["apps/*/src/**", "packages/*/src/**"];
 
@@ -101,6 +103,49 @@ export default defineConfig({
         "enfect/effect-promise-vs-trypromise": "error",
         "enfect/no-cause-in-http-response": "error",
         "enfect/prefer-redacted-config": "error",
+      },
+    },
+    {
+      // Effect's rewrite and native-API rules (PAL-3932). Each names a shorter Effect form or an
+      // Effect service for a native API, so they hold in tests and scripts too. Two of the set,
+      // missing-effect-service-dependency and schema-union-of-literals, read Effect v3 APIs only,
+      // so they could never report here and stay out.
+      files: ["apps/**", "packages/**", "scripts/**"],
+      plugins: correctness.plugins,
+      rules: {
+        "effect/noDynamicImports": "error",
+        "effect/noLocaleCompare": "error",
+        "effecttsgo/acquire-release-disposable": "error",
+        "effecttsgo/catch-all-tag-dispatch-to-catch-tag": "error",
+        "effecttsgo/catch-die-to-or-die": "error",
+        "effecttsgo/catch-if-tag-to-catch-tag": "error",
+        "effecttsgo/catch-to-ignore": "error",
+        "effecttsgo/catch-to-or-else-succeed": "error",
+        "effecttsgo/effect-map-flatten": "error",
+        "effecttsgo/effect-map-void": "error",
+        "effecttsgo/effect-succeed-with-undefined": "error",
+        "effecttsgo/effect-succeed-with-void": "error",
+        "effecttsgo/extends-native-error": "error",
+        "effecttsgo/flat-map-identity-to-flatten": "error",
+        "effecttsgo/flat-map-to-map": "error",
+        "effecttsgo/flat-map-to-tap": "error",
+        "effecttsgo/global-random-in-effect": "error",
+        "effecttsgo/map-const-to-as": "error",
+        "effecttsgo/multiple-catch-tag": "error",
+        "effecttsgo/nested-effect-gen-yield": "error",
+        "effecttsgo/process-env-in-effect": "error",
+        "effecttsgo/provide-layer-succeed-to-provide-service": "error",
+        "effecttsgo/race-first-with-sleep-to-timeout": "error",
+        "effecttsgo/redundant-or-die": "error",
+        "effecttsgo/redundant-schema-tag-identifier": "error",
+        "effecttsgo/result-match-to-from-result": "error",
+        "effecttsgo/run-of-exit-to-run-exit": "error",
+        "effecttsgo/schema-struct-with-tag": "error",
+        "effecttsgo/suspend-fail-to-fail-sync": "error",
+        "effecttsgo/sync-to-succeed": "error",
+        "effecttsgo/timeout-catch-tag-to-timeout-or-else": "error",
+        "effecttsgo/unnecessary-pipe": "error",
+        "effecttsgo/unnecessary-pipe-chain": "error",
       },
     },
     {

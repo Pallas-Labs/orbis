@@ -11,16 +11,19 @@ import path from "node:path";
 
 const argument = (name) => {
   const index = process.argv.indexOf(`--${name}`);
+
   return index === -1 ? undefined : process.argv[index + 1];
 };
 
 const address = argument("address") ?? process.env.ORBIS_SERVICE_ADDRESS;
 const tokenFile = argument("token-file");
 let tokenFromFile;
+
 if (tokenFile) {
   const contents = await readFile(tokenFile, "utf-8");
   tokenFromFile = contents.trim();
 }
+
 const token =
   argument("token") ?? process.env.ORBIS_DEVICE_TOKEN ?? tokenFromFile;
 

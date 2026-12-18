@@ -12,8 +12,10 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 const root = path.resolve(import.meta.dirname, "..");
+
 const argument = (name, fallback) => {
   const index = process.argv.indexOf(`--${name}`);
+
   return index === -1 ? fallback : Number(process.argv[index + 1]);
 };
 
@@ -25,6 +27,7 @@ const dataDirectory = mkdtempSync(path.join(tmpdir(), "orbis-perf-"));
 const port = 48_000 + Math.floor(Math.random() * 1000);
 const base = `http://127.0.0.1:${port}`;
 const token = randomBytes(32).toString("base64url");
+
 const server = spawn("bun", ["scripts/fixture.ts"], {
   cwd: root,
   env: {
@@ -44,6 +47,7 @@ const waitForService = async (deadline = Date.now() + 30_000) => {
     if (Date.now() > deadline) {
       throw new Error(`the service never answered at ${base}`);
     }
+
     await sleep(200);
     await waitForService(deadline);
   }
@@ -55,16 +59,21 @@ const sampleOnce = async (headers, index, samples, record) => {
   if (index >= sampleCount) {
     return;
   }
+
   const started = performance.now();
+
   const response = await fetch(`${base}/sets`, {
     headers,
     signal: AbortSignal.timeout(30_000),
   });
+
   const body = await response.json();
   samples.push(performance.now() - started);
+
   if (index === 0) {
     record(body.sets.length);
   }
+
   await sampleOnce(headers, index + 1, samples, record);
 };
 
@@ -73,12 +82,14 @@ const percentile = (sorted, fraction) =>
 
 try {
   await waitForService();
+
   const headers = {
     authorization: `Bearer ${token}`,
     "content-type": "application/json",
   };
 
   const seedStarted = performance.now();
+
   const seeds = Array.from(
     { length: total },
     async (_, n) =>
@@ -93,6 +104,7 @@ try {
         signal: AbortSignal.timeout(60_000),
       })
   );
+
   // oxlint-disable-next-line orbis/bounded-concurrency -- the probe seeds a disposable loopback service that this script starts and stops.
   await Promise.all(seeds);
   const seededSeconds = (performance.now() - seedStarted) / 1000;

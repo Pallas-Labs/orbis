@@ -75,28 +75,36 @@ const RenameDialog = ({
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+
   const rename = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     const name = formField(new FormData(event.currentTarget), "name");
+
     if (name === "") {
       setProblem("Enter a Playlist name.");
+
       return;
     }
+
     setPending(true);
     const result = await renamePlaylist(credentials, playlist.id, name);
     setPending(false);
+
     if (!result.ok) {
       setProblem(
         result.failure === "conflict"
           ? "You already have a Playlist with this name."
           : FAILURE_MESSAGES[result.failure]
       );
+
       return;
     }
+
     setProblem(null);
     setOpen(false);
     await router.invalidate();
   };
+
   return (
     <Dialog onOpenChange={setOpen} open={open}>
       <DialogTrigger render={<Button variant="outline" />}>
@@ -140,16 +148,21 @@ const DeleteDialog = ({
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+
   const remove = async () => {
     setPending(true);
     const result = await deletePlaylist(credentials, playlist.id);
+
     if (!result.ok) {
       setPending(false);
       setProblem(FAILURE_MESSAGES[result.failure]);
+
       return;
     }
+
     await navigate({ to: "/playlists" });
   };
+
   return (
     <AlertDialog onOpenChange={setOpen} open={open}>
       <AlertDialogTrigger render={<Button variant="outline" />}>
@@ -195,14 +208,17 @@ const PlaylistPage = ({
   const player = usePlayer();
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+
   const play = async () => {
     setPending(true);
     const result = await player.playPlaylist(playlist.id);
     setPending(false);
     setProblem(result.ok ? null : FAILURE_MESSAGES[result.failure]);
   };
+
   const creator = playlist.role === "creator";
   const count = `${playlist.sets.length} ${playlist.sets.length === 1 ? "Set" : "Sets"}`;
+
   return (
     <main {...stylex.props(layout.stack6, layout.main)}>
       <Link
@@ -262,12 +278,14 @@ export const Route = createFileRoute("/_app/playlists/$id")({
   component: () => {
     const { session } = Route.useRouteContext();
     const data = Route.useLoaderData();
+
     return <PlaylistPage credentials={session} {...data} />;
   },
   errorComponent: RouteProblem,
   loader: async ({ context, params }) => {
     const { session } = context;
     const playlist = await readPlaylist(session, params.id);
+
     if (!playlist.ok) {
       throw new Error(
         playlist.status === 404
@@ -275,21 +293,27 @@ export const Route = createFileRoute("/_app/playlists/$id")({
           : FAILURE_MESSAGES[playlist.failure]
       );
     }
+
     const creator = playlist.value.role === "creator";
+
     const [library, collaboration, people] = await Promise.all([
       listSets(session, {}),
       creator ? readCollaboration(session, params.id) : null,
       creator ? listPeople(session) : null,
     ]);
+
     if (!library.ok) {
       throw new Error(FAILURE_MESSAGES[library.failure]);
     }
+
     if (collaboration !== null && !collaboration.ok) {
       throw new Error(FAILURE_MESSAGES[collaboration.failure]);
     }
+
     if (people !== null && !people.ok) {
       throw new Error(FAILURE_MESSAGES[people.failure]);
     }
+
     return {
       collaboration: collaboration?.value ?? null,
       library: library.value.sets,

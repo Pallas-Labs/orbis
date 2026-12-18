@@ -27,21 +27,28 @@ const Event = Schema.Union([
     presence: Schema.Array(Schema.Unknown),
   }),
 ]);
+
 const decodeEventJson = Schema.decodeUnknownSync(Schema.fromJsonString(Event));
 
 const frames = (response: Response) => {
   const stream = eventStream(response);
+
   const nextFrame = async () => {
     const raw = await stream.next();
+
     if (raw === null) {
       throw new Error("The event stream closed");
     }
+
     return decodeEventJson(raw);
   };
+
   const attempt = async (): Promise<ReturnType<typeof decodeEventJson>> => {
     const event = await nextFrame();
+
     return event.kind === "presence" ? await attempt() : event;
   };
+
   return {
     close: () => stream.close(),
     /** The next frame that is not a Presence frame, which this suite leaves to its own test. */
@@ -73,12 +80,15 @@ test("live Queue snapshots stay personal and reconnect to current state", async 
       version: 2,
     })
   );
+
   const listeners = startFixtureServer({
     app: createApp({ databasePath, logging: { silent: true } }),
     port: 0,
     token: "seeded-test-fixture",
   });
+
   const address = listeners.url;
+
   const call = (
     key: string,
     route: string,
@@ -97,12 +107,16 @@ test("live Queue snapshots stay personal and reconnect to current state", async 
       },
       method,
     };
+
     if (payload !== undefined) {
       init.body = JSON.stringify(payload);
     }
+
     return fetch(new URL(route, address), init);
   };
+
   const opened: ReturnType<typeof frames>[] = [];
+
   try {
     const unpaired = await fetch(new URL("/events", address));
     expect(unpaired.status).toBe(403);
@@ -122,10 +136,12 @@ test("live Queue snapshots stay personal and reconnect to current state", async 
       kind: "queue",
       queue: { activeSetId: null, entries: [] },
     });
+
     const saved = await call("a2", "/sets", "POST", {
       title: "Remote playlist Set",
       url: "https://www.youtube.com/watch?v=abcdefghijk",
     });
+
     expect(saved.status).toBe(201);
     const set = decodeIdOnly(await saved.json());
     const db = new Database(databasePath);
@@ -134,23 +150,31 @@ test("live Queue snapshots stay personal and reconnect to current state", async 
       [set.id]
     );
     db.close();
+
     const playlistResponse = await call("a2", "/playlists", "POST", {
       name: "Remote picks",
     });
+
     const playlist = decodeIdOnly(await playlistResponse.json());
+
     const members = await call("a2", `/playlists/${playlist.id}/sets`, "PUT", {
       setIds: [set.id],
     });
+
     expect(members.status).toBe(200);
+
     const start = await call("a2", "/queue/playlist", "PUT", {
       playlistId: playlist.id,
     });
+
     expect(start.status).toBe(200);
     const changed = await a.next();
     expect(changed.kind).toBe("queue");
+
     if (changed.kind !== "queue") {
       throw new Error("Expected Queue snapshot");
     }
+
     expect<string | null>(changed.queue.activeSetId).toBe(set.id);
     expect(changed.queue.entries.map((entry): string => entry.id)).toEqual([
       set.id,
@@ -158,12 +182,14 @@ test("live Queue snapshots stay personal and reconnect to current state", async 
     const peer = frames(await call("a2", "/events"));
     opened.push(peer);
     expect(await peer.next()).toEqual(changed);
+
     // Person b's own Queue change is the barrier: had a's change reached b's stream, it
     // would arrive before b's own snapshot.
     const own = await call("b1", "/sets", "POST", {
       title: "Person b's Set",
       url: "https://www.youtube.com/watch?v=bbbbbbbbbbb",
     });
+
     expect(own.status).toBe(201);
     const ownSet = decodeIdOnly(await own.json());
     const ownDb = new Database(databasePath);
@@ -172,21 +198,27 @@ test("live Queue snapshots stay personal and reconnect to current state", async 
       [ownSet.id]
     );
     ownDb.close();
+
     const ownActive = await call("b1", "/queue/active", "PUT", {
       setId: ownSet.id,
     });
+
     expect(ownActive.status).toBe(200);
     const bFrame = await b.next();
+
     const quiet =
       bFrame.kind === "queue" && bFrame.queue.activeSetId === ownSet.id;
+
     expect(quiet).toBe(true);
     await a.close();
     const reconnected = frames(await call("a1", "/events"));
     opened.push(reconnected);
     expect(await reconnected.next()).toEqual(changed);
+
     const finish = await call("a2", "/queue/completion", "POST", {
       setId: set.id,
     });
+
     expect(finish.status).toBe(200);
     const completed = await reconnected.next();
     expect(completed).toEqual({

@@ -12,25 +12,34 @@ import { Metadata } from "../apps/server/src/metadata.js";
 
 const required = (name: string): string => {
   const value = process.env[name];
+
   if (value === undefined || value === "") {
     throw new Error(`${name} is required.`);
   }
+
   return value;
 };
 
 const dataDirectory = required("ORBIS_FIXTURE_DATA_DIR");
+
 const token =
   process.env.ORBIS_FIXTURE_TOKEN ?? randomBytes(32).toString("base64url");
+
 const settingsToken =
   process.env.ORBIS_FIXTURE_SETTINGS_TOKEN ??
   randomBytes(32).toString("base64url");
+
 const devicesPath = path.join(dataDirectory, "devices.json");
 const databasePath = path.join(dataDirectory, "library.sqlite");
+
 await mkdir(dataDirectory, { recursive: true });
+
 if ((await Bun.file(devicesPath).exists()) === true) {
   throw new Error("ORBIS_FIXTURE_DATA_DIR must not contain devices.json.");
 }
+
 const addedAt = new Date().toISOString();
+
 await writeFile(
   devicesPath,
   JSON.stringify({
@@ -66,12 +75,16 @@ await writeFile(
     version: 2,
   })
 );
+
 const audioFile = process.env.ORBIS_FIXTURE_AUDIO_FILE;
 const fixtureAudioFile = audioFile !== undefined && audioFile !== "";
+
 const cobaltUrl = fixtureAudioFile
   ? "http://cobalt.fixture.test/"
   : process.env.ORBIS_COBALT_URL;
+
 const fixtureAudio = fixtureAudioFile ? Bun.file(audioFile) : undefined;
+
 /**
  * The Data API as the lane sees it: one public playlist, answered from memory the way Google
  * would, so an import journey needs no network and no key. It has 60 entries, more than one
@@ -79,6 +92,7 @@ const fixtureAudio = fixtureAudioFile ? Bun.file(audioFile) : undefined;
  * single save without provider metadata, as it was before this fake.
  */
 const LANE_PAGE = 50;
+
 /**
  * A journey that must act while an import runs holds the playlist's second page. A read of that
  * page waits until the journey lets go, or until the service gives up on it and asks again, so
@@ -86,16 +100,19 @@ const LANE_PAGE = 50;
  * runs straight through. `heldReads` counts the reads that waited.
  */
 const LANE_HOLD = "/lane/playlist-hold";
+
 interface PageHold {
   held: boolean;
   heldReads: number;
   release: PromiseWithResolvers<boolean>;
 }
+
 const pageHold: PageHold = {
   held: false,
   heldReads: 0,
   release: Promise.withResolvers<boolean>(),
 };
+
 /** Ends when the hold is let go, or when the service abandons the read. */
 const heldPage = async (signal: AbortSignal) => {
   pageHold.heldReads += 1;
@@ -106,6 +123,7 @@ const heldPage = async (signal: AbortSignal) => {
   await Promise.race([pageHold.release.promise, abandoned.promise]);
   signal.throwIfAborted();
 };
+
 const LANE_PLAYLIST = {
   entries: [
     ["laneMix0001", "Sunrise on the Pier", "Avery Coast"],
@@ -116,12 +134,14 @@ const LANE_PLAYLIST = {
     ["laneMix0005", "Last Light Session", "Harbour Unit"],
     ...Array.from({ length: 54 }, (_, index) => {
       const n = String(index + 6).padStart(4, "0");
+
       return [`laneMix${n}`, `Lane Track ${n}`, "Lane Artist"] as const;
     }),
   ],
   id: "PLorbisLaneMix",
   title: "Lane Mix",
 } as const;
+
 /**
  * Videos the Data API knows that no lane playlist holds, so a journey can save a Set with a
  * creator without colliding with an import. The Set page journey (PAL-2060) saves the first two,
@@ -137,27 +157,37 @@ const LANE_VIDEOS = [
   ["laneSetPg04", "Found Hour", "Quiet Creator"],
   ["laneSetPg05", "Late Find", "Second Look"],
 ] as const;
+
 const LANE_ART = "/lane-art/";
+
 /** The fixture's own address, known once it listens; it serves the lane's artwork. */
 interface LaneArt {
   base?: URL;
 }
+
 const laneArt: LaneArt = {};
+
 const laneArtwork = (name: string | undefined) => {
   if (name === undefined || laneArt.base === undefined) {
     return {};
   }
+
   const image = { url: new URL(LANE_ART + name, laneArt.base).toString() };
+
   return { high: image, maxres: image };
 };
+
 interface DataApiAnswer {
   readonly items: readonly unknown[];
   readonly nextPageToken?: string | undefined;
 }
+
 const answer = (body: DataApiAnswer) => Response.json(body);
+
 const laneYouTube = async (url: string, signal: AbortSignal) => {
   const parsed = new URL(url);
   const resource = parsed.pathname.split("/").at(-1);
+
   if (resource === "playlists") {
     return answer({
       items:
@@ -171,12 +201,16 @@ const laneYouTube = async (url: string, signal: AbortSignal) => {
           : [],
     });
   }
+
   if (resource === "playlistItems") {
     const start = Number(parsed.searchParams.get("pageToken") ?? "0");
+
     if (start > 0 && pageHold.held) {
       await heldPage(signal);
     }
+
     const next = start + LANE_PAGE;
+
     return answer({
       items: LANE_PLAYLIST.entries
         .slice(start, next)
@@ -185,29 +219,39 @@ const laneYouTube = async (url: string, signal: AbortSignal) => {
         next < LANE_PLAYLIST.entries.length ? String(next) : undefined,
     });
   }
+
   if (resource === "videos") {
     const ids = new Set(parsed.searchParams.get("id")?.split(","));
+
     return answer({
-      items: [...LANE_PLAYLIST.entries, ...LANE_VIDEOS]
-        .filter(([id, title]) => ids.has(id) && title !== "")
-        .map(([id, title, channelTitle, artwork]) => ({
-          contentDetails: { duration: "PT58M12S" },
-          id,
-          snippet: {
-            channelTitle,
-            publishedAt: "2026-06-01T00:00:00Z",
-            thumbnails: laneArtwork(artwork),
-            title,
-          },
-        })),
+      items: [...LANE_PLAYLIST.entries, ...LANE_VIDEOS].flatMap(
+        ([id, title, channelTitle, artwork]) =>
+          ids.has(id) && title !== ""
+            ? [
+                {
+                  contentDetails: { duration: "PT58M12S" },
+                  id,
+                  snippet: {
+                    channelTitle,
+                    publishedAt: "2026-06-01T00:00:00Z",
+                    thumbnails: laneArtwork(artwork),
+                    title,
+                  },
+                },
+              ]
+            : []
+      ),
     });
   }
+
   return new Response("not found", { status: 404 });
 };
+
 const appleMusic = await appleMusicReplay();
 
 // The tvOS lane shortens an Approval Request's life, so its journey sees the TV replace a code.
 const approvalLifetime = process.env.ORBIS_FIXTURE_APPROVAL_LIFETIME_MS;
+
 const app = createApp({
   approvalLifetimeMs:
     approvalLifetime === undefined || approvalLifetime === ""
@@ -257,11 +301,13 @@ const app = createApp({
   // journey lets the page go.
   playlistImports: { retry: Schedule.spaced("200 millis") },
 });
+
 /** POST holds the second page, DELETE lets it go; both answer the hold as it now stands. */
 const holdLanePage = (request: Request) => {
   if (request.headers.get("authorization") !== `Bearer ${token}`) {
     return new Response("unauthorized", { status: 401 });
   }
+
   if (request.method === "POST") {
     pageHold.held = true;
     pageHold.heldReads = 0;
@@ -272,33 +318,42 @@ const holdLanePage = (request: Request) => {
   } else if (request.method !== "GET") {
     return new Response("method not allowed", { status: 405 });
   }
+
   return Response.json({ held: pageHold.held, heldReads: pageHold.heldReads });
 };
+
 const artworkDirectory = path.join(import.meta.dir, "fixtures", "artwork");
+
 const fixture = startFixtureServer({
   allowedOrigin: process.env.ORBIS_FIXTURE_ORIGIN,
   app: {
     ...app,
     handler: async (request, ...rest) => {
       const { pathname } = new URL(request.url);
+
       if (pathname === LANE_HOLD) {
         return holdLanePage(request);
       }
+
       if (pathname.startsWith(LANE_ART)) {
         const file = Bun.file(
           path.join(artworkDirectory, path.basename(pathname))
         );
+
         return (await file.exists()) === true
           ? new Response(file)
           : new Response("not found", { status: 404 });
       }
+
       return await app.handler(request, ...rest);
     },
   },
   port: Number(process.env.ORBIS_FIXTURE_PORT ?? 0),
   token,
 });
+
 laneArt.base = fixture.url;
+
 process.stdout.write(
   `${JSON.stringify({
     address: fixture.url.toString().replace(/\/$/u, ""),
@@ -306,16 +361,21 @@ process.stdout.write(
     token,
   })}\n`
 );
+
 const close = async () => {
   await fixture.stop();
+
   if (process.env.ORBIS_FIXTURE_REMOVE_DATA === "true") {
     await rm(dataDirectory, { force: true, recursive: true });
   }
+
   process.exit(0);
 };
+
 process.once("SIGINT", () => {
   void close();
 });
+
 process.once("SIGTERM", () => {
   void close();
 });

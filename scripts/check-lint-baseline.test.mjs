@@ -13,6 +13,7 @@ import {
 const baseline = { "enfect/use-clock-service": ["apps/server/src/a.ts"] };
 const hit = (rule, file, severity = "error") => ({ file, rule, severity });
 const read = (text) => () => text;
+
 const diagnostic = (severity) => ({
   code: "eslint(no-console)",
   filename: "x.ts",
@@ -20,6 +21,7 @@ const diagnostic = (severity) => ({
   message: "no",
   severity,
 });
+
 const run = (status, diagnostics, extra = {}) => ({
   signal: null,
   status,
@@ -35,6 +37,7 @@ describe("unheldHits", () => {
       hit("enfect/use-clock-service", "apps/server/src/b.ts"),
       hit("eslint/no-console", "apps/server/src/a.ts"),
     ];
+
     assert.deepEqual(unheldHits(baseline, hits), hits.slice(1));
   });
 

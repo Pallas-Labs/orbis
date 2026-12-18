@@ -39,11 +39,13 @@ const ANALYSIS: SetAnalysis = {
 
 const decodeSavedSet = Schema.decodeUnknownSync(SavedSetSchema);
 const decodeSetPage = Schema.decodeUnknownSync(SetPageSchema);
+
 const GroupEvent = Schema.Struct({
   event: Schema.String,
   outcome: Schema.optional(Schema.String),
   set: Schema.optional(Schema.String),
 });
+
 const decodeGroupEvent = Schema.decodeUnknownSync(GroupEvent);
 
 const artifact = path.resolve(
@@ -51,16 +53,23 @@ const artifact = path.resolve(
   "../../../.cache/api-analysis",
   crypto.randomUUID()
 );
+
 await mkdir(artifact, { recursive: true });
+
 const bundle = await Bun.build({
   entrypoints: [path.join(import.meta.dir, "node-worker.ts")],
   external: ["cloudflare:workers", "node:*"],
   target: "browser",
 });
+
 assert.equal(bundle.success, true, String(bundle.logs));
+
 const [output] = bundle.outputs;
+
 assert.ok(output !== undefined);
+
 const groupLog: string[] = [];
+
 const runtime = new Miniflare({
   bindings: {
     AUDIO_NODE_URL: "https://audio.example",
@@ -75,8 +84,10 @@ const runtime = new Miniflare({
   },
   modules: workerModules(await output.text()),
 });
+
 /** Each step as one `request -> answer` line, written to the artifact. */
 const steps: string[] = [];
+
 const call = async (
   route: string,
   method = "GET",
@@ -91,31 +102,43 @@ const call = async (
     },
     method,
   });
+
   return response;
 };
+
 const groupEvents = (name: string) =>
   groupLog
     .flatMap((text) => text.split("\n"))
-    .filter((line) => line.includes(`"event":"${name}"`))
-    .map((line) => decodeGroupEvent(JSON.parse(line)));
+    .flatMap((line) =>
+      line.includes(`"event":"${name}"`)
+        ? [decodeGroupEvent(JSON.parse(line))]
+        : []
+    );
+
 const readPage = async (id: string) => {
   const response = await call(`/sets/${id}`);
   assert.equal(response.status, 200, await response.clone().text());
+
   return decodeSetPage(await response.json());
 };
+
 try {
   const seeded = await call("/__seed-node");
   assert.equal(seeded.status, 200);
+
   const linked = await runtime.dispatchFetch("http://orbis/api/node", {
     headers: { Upgrade: "websocket", authorization: "Bearer node-token" },
   });
+
   assert.equal(linked.status, 101, await linked.text());
   const socket = linked.webSocket;
   assert.ok(socket);
   socket.accept();
+
   const send = (message: NodeMessage) => {
     socket.send(JSON.stringify(message));
   };
+
   send({ files: [], kind: "inventory" });
 
   const saved = await call("/sets", "POST", {
@@ -123,6 +146,7 @@ try {
     title: "Stay On Sight",
     url: "https://soundcloud.com/fixture/stay-on-sight",
   });
+
   assert.equal(saved.status, 201, await saved.clone().text());
   const set = decodeSavedSet(await saved.json());
   steps.push(`POST /sets  -> 201 ${set.id}`);
@@ -142,12 +166,15 @@ try {
   const stream = eventStream(events);
   // The first frame is the Queue; it says the stream is open before the analysis goes.
   assert.match((await stream.next()) ?? "", /"kind":"queue"/u);
+
   /** The next `changed` frame, past heartbeats and presence. */
   const nextChange = async (): Promise<string> => {
     const frame = await stream.next();
     assert.ok(frame !== null, "the events stream ended");
+
     return frame.includes('"kind":"changed"') ? frame : await nextChange();
   };
+
   const changed = nextChange();
 
   send({ analysis: ANALYSIS, kind: "analysis", setId: set.id });
@@ -159,10 +186,12 @@ try {
   const after = await pollUntil(
     async () => {
       const page = await readPage(set.id);
+
       return page.analysis === null ? null : page;
     },
     { interval: 50 }
   );
+
   assert.deepEqual(after.analysis, ANALYSIS);
   steps.push(
     `GET /sets/${set.id}  -> 200 analysis: median ${after.analysis?.medianBpm} BPM, ${after.analysis?.integratedLufs} LUFS, ${after.analysis?.sections.map((section) => section.name).join(", ")}`
@@ -171,13 +200,16 @@ try {
   // A newer analysis replaces the stored one.
   const remeasured = { ...ANALYSIS, medianBpm: 140.1 };
   send({ analysis: remeasured, kind: "analysis", setId: set.id });
+
   const replaced = await pollUntil(
     async () => {
       const page = await readPage(set.id);
+
       return page.analysis?.medianBpm === 140.1 ? page : null;
     },
     { interval: 50 }
   );
+
   assert.deepEqual(replaced.analysis, remeasured);
   steps.push(
     `node: analysis ${set.id} again  -> GET /sets/${set.id} median 140.1 BPM`
@@ -185,6 +217,7 @@ try {
 
   // Each connect sends every stored analysis again; an unchanged one writes and announces nothing.
   send({ analysis: remeasured, kind: "analysis", setId: set.id });
+
   const repeated = await pollUntil(
     () =>
       Promise.resolve(
@@ -194,12 +227,14 @@ try {
       ),
     { interval: 50 }
   );
+
   steps.push(
     `node: same analysis ${set.id}  -> group-analysis-received outcome: ${repeated.outcome}`
   );
 
   // The node keeps files for Sets the Group no longer knows; their analyses are not stored.
   send({ analysis: ANALYSIS, kind: "analysis", setId: "forgotten-set" });
+
   const unknown = await pollUntil(
     () =>
       Promise.resolve(
@@ -209,6 +244,7 @@ try {
       ),
     { interval: 50 }
   );
+
   assert.equal(unknown.outcome, "unknown-set");
   steps.push(
     "node: analysis forgotten-set  -> group-analysis-received outcome: unknown-set"
@@ -226,9 +262,11 @@ try {
       setId: set.id,
     })
   );
+
   const code = await pollUntil(() => Promise.resolve(closeCode), {
     interval: 20,
   });
+
   assert.equal(code, 1008);
   steps.push(`node: malformed analysis  -> link closed ${code}`);
   const kept = await readPage(set.id);

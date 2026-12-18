@@ -49,15 +49,19 @@ const api = async (method, route, body) => {
     },
     method,
   };
+
   if (body !== undefined) {
     init.body = JSON.stringify(body);
   }
+
   const response = await fetch(`${apiUrl}${route}`, init);
   assert.ok(response.ok, `${method} ${route} answered ${response.status}`);
+
   return response.status === 204 ? null : await response.json();
 };
 
 const dataDirectory = await mkdtemp(path.join(tmpdir(), "orbis-resume-"));
+
 await writeFile(
   path.join(dataDirectory, "devices.json"),
   JSON.stringify({
@@ -68,11 +72,13 @@ await writeFile(
     version: 2,
   })
 );
+
 const server = startApi({ dataDirectory, origin: webUrl, port: devicePort });
 const web = startPreview({ apiUrl, port: webPort });
 
 const steps = [];
 const step = (name, detail = {}) => steps.push({ name, ...detail });
+
 try {
   await Promise.all([
     waitFor(`${apiUrl}/health`, server),
@@ -83,23 +89,30 @@ try {
   const saved = await api("POST", "/sets", {
     url: "https://www.youtube.com/watch?v=rrrrrrrrrrr",
   });
+
   await api("PATCH", `/sets/${saved.id}/title`, { title: "Resumed set" });
   await api("POST", `/sets/${saved.id}/audio/download`);
   await waitUntil(async () => {
     const { sets } = await api("GET", "/sets");
+
     return sets.every((set) => set.downloadState === "ready");
   }, "the Download did not finish");
+
   const servicePosition = async () => {
     const { sets } = await api("GET", "/sets");
+
     return sets.find((set) => set.id === saved.id).playbackPositionSeconds;
   };
 
   const browser = await chromium.launch({ headless: true });
+
   try {
     const page = await browser.newPage();
+
     const audioState = () =>
       page.evaluate(() => {
         const element = document.querySelector("audio");
+
         return element
           ? {
               currentTime: element.currentTime,
@@ -108,13 +121,16 @@ try {
             }
           : null;
       });
+
     const queueReads = [];
     const positionSaves = [];
     page.on("request", (request) => {
       const url = new URL(request.url());
+
       if (url.pathname === "/queue" && request.method() === "GET") {
         queueReads.push(url.pathname);
       }
+
       if (
         url.pathname === `/sets/${saved.id}/position` &&
         request.method() === "PUT"
@@ -122,6 +138,7 @@ try {
         positionSaves.push(request);
       }
     });
+
     // The player bar's play control, named Play or Pause by what it does next.
     const playButton = page
       .getByRole("region", { name: "Audio player" })
@@ -145,6 +162,7 @@ try {
       }, seconds);
       await waitUntil(async () => {
         const state = await audioState();
+
         return (
           !state.seeking &&
           state.currentTime >= seconds &&
@@ -160,13 +178,16 @@ try {
       await playButton.click();
       await waitUntil(async () => {
         const state = await audioState();
+
         return state.paused;
       }, "the play control did not pause the audio");
       const { currentTime: paused } = await audioState();
+
       const pauseSave = () =>
         positionSaves
           .slice(savesBefore)
           .find((request) => request.postDataJSON().seconds === paused);
+
       await waitUntil(
         () => pauseSave() !== undefined,
         "the pause did not save its position"
@@ -179,8 +200,10 @@ try {
         Math.round(paused),
         `the service holds ${held} s after the pause at ${paused} s (moved to ${seconds} s)`
       );
+
       return held;
     };
+
     // Presses play on a paused Set and answers where the sound went on, once it
     // has played half a second past `from`, along with the number of position
     // reads the resume made.
@@ -189,9 +212,11 @@ try {
       await playButton.click();
       await waitUntil(async () => {
         const state = await audioState();
+
         return !state.paused && state.currentTime > from + 0.5;
       }, message);
       const state = await audioState();
+
       return {
         reads: queueReads.length - reads,
         seconds: state.currentTime,
@@ -204,6 +229,7 @@ try {
     await page.getByRole("menuitem", { exact: true, name: "Play" }).click();
     await waitUntil(async () => {
       const state = await audioState();
+
       return state !== null && !state.paused && state.currentTime > 0.3;
     }, "the audio did not start");
     step("the Set plays in the page");
@@ -212,10 +238,12 @@ try {
     const pausedAt = await pauseAt(5);
     const otherDevice = otherDevicePlace(pausedAt);
     await api("PUT", `/sets/${saved.id}/position`, { seconds: otherDevice });
+
     const { reads, seconds: resumedAt } = await resume(
       otherDevice,
       "the page did not resume after another device saved"
     );
+
     await page.screenshot({
       path: path.join(artifacts, "resumed-at-other-device.png"),
     });
@@ -244,10 +272,12 @@ try {
 
     // 2. Nobody else saves: the resume plays from where the page paused.
     const localPause = await pauseAt(8);
+
     const { seconds: localResume } = await resume(
       localPause,
       "the page did not resume from its own pause"
     );
+
     await page.screenshot({
       path: path.join(artifacts, "resumed-at-own-pause.png"),
     });
@@ -270,10 +300,12 @@ try {
         ? route.abort("failed")
         : route.continue());
     });
+
     const { seconds: failedResume } = await resume(
       failedPause,
       "the page did not resume when the read failed"
     );
+
     await page.unroute("**/queue");
     assert.ok(
       failedResume >= failedPause && failedResume < failedPause + 4,
@@ -289,12 +321,15 @@ try {
     const heldPause = await pauseAt(4);
     const heldOther = otherDevicePlace(heldPause);
     await api("PUT", `/sets/${saved.id}/position`, { seconds: heldOther });
+
     const { promise: readReleased, resolve: releaseRead } =
       Promise.withResolvers();
+
     await page.route("**/queue", async (route) => {
       if (route.request().method() === "GET") {
         await readReleased;
       }
+
       await route.continue();
     });
     const readsBefore = queueReads.length;
@@ -306,15 +341,18 @@ try {
     );
     await waitUntil(async () => {
       const state = await audioState();
+
       return state.paused;
     }, "the page did not wait, paused, for the read");
     await playButton.click();
     // Long enough for the element's time updates to report, if they could.
     await page.waitForTimeout(1500);
     const whileHeld = await audioState();
+
     const savesWhileHeld = positionSaves
       .slice(savesBefore)
       .map((request) => request.postDataJSON().seconds);
+
     await page.screenshot({
       path: path.join(artifacts, "second-play-while-reading.png"),
     });
@@ -330,6 +368,7 @@ try {
     releaseRead();
     await waitUntil(async () => {
       const state = await audioState();
+
       return !state.paused && state.currentTime > heldOther + 0.5;
     }, "the page did not resume at the other device's place after a second play");
     const { currentTime: heldResume } = await audioState();
@@ -361,8 +400,10 @@ try {
     // page last heard before the loss: only a page that heard the resent
     // pause's answer sees that save as newer and resumes there.
     const answered = [];
+
     const onAnswer = async (response) => {
       const request = response.request();
+
       if (
         request.method() === "PUT" &&
         new URL(request.url()).pathname === `/sets/${saved.id}/position` &&
@@ -370,11 +411,13 @@ try {
       ) {
         // An answer that arrives as the browser closes has no body to read.
         const body = await response.json().catch(() => null);
+
         if (body !== null) {
           answered.push(body.playbackPositionSeconds);
         }
       }
     };
+
     page.on("response", onAnswer);
     const lostSeek = 3;
     const seekSaves = positionSaves.length;
@@ -395,8 +438,10 @@ try {
     await page.route(lostPaths, async (route) => {
       if (route.request().method() !== "PUT") {
         await route.continue();
+
         return;
       }
+
       // The save reaches the service; the page never hears its answer.
       await route.fetch();
       lost.push(route.request().postDataJSON().seconds);
@@ -411,6 +456,7 @@ try {
     }, lostTo);
     await waitUntil(async () => {
       const state = await audioState();
+
       return (
         !state.seeking &&
         state.currentTime >= lostTo &&
@@ -420,6 +466,7 @@ try {
     await playButton.click();
     await waitUntil(async () => {
       const state = await audioState();
+
       return state.paused;
     }, "the play control did not pause the audio before the lost answer");
     const { currentTime: lostPause } = await audioState();
@@ -443,9 +490,11 @@ try {
       "the page did not send its pause again after the service answered",
       150
     );
+
     const resent = positionSaves
       .slice(savesAfterLoss)
       .map((request) => request.postDataJSON().seconds);
+
     assert.equal(
       resent[0],
       lostPause,
@@ -464,6 +513,7 @@ try {
     );
     await waitUntil(async () => {
       const state = await audioState();
+
       return !state.paused && state.currentTime > heard + 0.5;
     }, "the page did not resume after its pause was sent again");
     const { currentTime: afterLoss } = await audioState();
@@ -486,6 +536,7 @@ try {
   } finally {
     await browser.close();
   }
+
   await writeFile(
     path.join(artifacts, "result.json"),
     `${JSON.stringify({ apiUrl, steps, webUrl }, null, 2)}\n`

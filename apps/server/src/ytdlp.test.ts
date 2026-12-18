@@ -15,8 +15,10 @@ const bin = "/opt/yt-dlp/yt-dlp";
 const hostileUrl = "https://www.youtube.com/watch?v=aqzKEbpKQAA";
 const youTubeUrl = hostileUrl;
 const soundCloudUrl = "https://soundcloud.com/artist/track";
+
 const haveFfmpeg =
   Bun.which("ffmpeg") !== null && Bun.which("ffprobe") !== null;
+
 const testFfmpeg = test.skipIf(!haveFfmpeg);
 
 // The worker runs on its own fiber, so the tests poll for a terminal state.
@@ -26,12 +28,15 @@ const waitForState = (app: ReturnType<typeof createApp>, id: string) =>
       method: "GET",
       url: `/sets/${id}/audio/state`,
     });
+
     const current: string = state.json().state;
+
     return current === "ready" || current === "failed" ? current : null;
   });
 
 const outputOf = (argv: readonly string[]) => {
   const index = argv.indexOf("-o");
+
   return argv[index + 1] ?? "";
 };
 
@@ -75,6 +80,7 @@ test("the argument list is fixed and the URL follows --", () => {
   ]);
   expect(argv).not.toContain("--cookies");
   expect(ytdlpArgs(bin, "/m/a.part", url, "/c.txt")).toContain("--cookies");
+
   const clientArgv = ytdlpArgs(
     bin,
     "/m/a.part",
@@ -82,6 +88,7 @@ test("the argument list is fixed and the URL follows --", () => {
     undefined,
     "web_embedded"
   );
+
   expect(clientArgv[clientArgv.indexOf("--extractor-args") + 1]).toBe(
     "youtube:player_client=web_embedded"
   );
@@ -94,13 +101,16 @@ const failingRun: YtdlpRunner = async (argv) => {
   if (argv.includes("--version")) {
     return { code: 0, stdout: "2026.09.01\n" };
   }
+
   await Bun.write(outputOf(argv), "half a file");
+
   return { code: 1, stdout: "" };
 };
 
 test("a failed run deletes the partial file", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "orbis-ytdlp-"));
   const destination = path.join(root, "a.part");
+
   try {
     await assert.rejects(download(failingRun, destination));
     expect(await Bun.file(destination).exists()).toBe(false);
@@ -113,11 +123,14 @@ test("a YouTube sign-in challenge retries with the web_embedded client", async (
   const root = await mkdtemp(path.join(tmpdir(), "orbis-ytdlp-"));
   const destination = path.join(root, "a.part");
   const calls: (readonly string[])[] = [];
+
   const run: YtdlpRunner = async (argv) => {
     if (argv.includes("--version")) {
       return { code: 0, stdout: "x" };
     }
+
     calls.push(argv);
+
     if (!argv.includes("--extractor-args")) {
       return {
         code: 1,
@@ -125,9 +138,12 @@ test("a YouTube sign-in challenge retries with the web_embedded client", async (
         stdout: "",
       };
     }
+
     await Bun.write(outputOf(argv), "audio");
+
     return { code: 0, stdout: "" };
   };
+
   try {
     await download(run, destination);
     expect(calls.length).toBe(2);
@@ -146,13 +162,17 @@ test("a SoundCloud failure gets no YouTube client retry", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "orbis-ytdlp-"));
   const destination = path.join(root, "a.part");
   const calls: (readonly string[])[] = [];
+
   const run: YtdlpRunner = (argv) => {
     if (argv.includes("--version")) {
       return Promise.resolve({ code: 0, stdout: "x" });
     }
+
     calls.push(argv);
+
     return Promise.resolve({ code: 1, stdout: "" });
   };
+
   try {
     await assert.rejects(download(run, destination, soundCloudUrl));
     expect(calls.length).toBe(1);
@@ -166,17 +186,23 @@ test("cookies are tried only after the anonymous attempts fail", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "orbis-ytdlp-"));
   const destination = path.join(root, "a.part");
   const calls: (readonly string[])[] = [];
+
   const run: YtdlpRunner = async (argv) => {
     if (argv.includes("--version")) {
       return { code: 0, stdout: "x" };
     }
+
     calls.push(argv);
+
     if (!argv.includes("--cookies")) {
       return { code: 1, stdout: "" };
     }
+
     await Bun.write(outputOf(argv), "audio");
+
     return { code: 0, stdout: "" };
   };
+
   try {
     await download(run, destination, youTubeUrl, "/c.txt");
     expect(calls.length).toBe(3);
@@ -195,6 +221,7 @@ test("cookies are tried only after the anonymous attempts fail", async () => {
 const orderFor = async (url: string) => {
   const root = await mkdtemp(path.join(tmpdir(), "orbis-ytdlp-"));
   const calls: string[] = [];
+
   const app = createApp({
     audio: {
       audioDir: path.join(root, "audio"),
@@ -204,6 +231,7 @@ const orderFor = async (url: string) => {
         calls.push(
           target.startsWith("http://cobalt.test/") ? "cobalt" : "tunnel"
         );
+
         return Promise.resolve(new Response("{}", { status: 500 }));
       },
       startWorker: true,
@@ -212,21 +240,25 @@ const orderFor = async (url: string) => {
         if (!argv.includes("--version")) {
           calls.push("ytdlp");
         }
+
         return Promise.resolve({ code: 1, stdout: "" });
       },
     },
     databasePath: path.join(root, "library.sqlite"),
   });
+
   try {
     const saved = await request(app, {
       method: "POST",
       payload: { tags: [], title: "Seeded set", url },
       url: "/sets",
     });
+
     // The save route returns the stored set including its id; idIn checks it.
     const id = idIn(saved);
     await request(app, { method: "POST", url: `/sets/${id}/audio/download` });
     await waitForState(app, id);
+
     return calls;
   } finally {
     await app.dispose();
@@ -245,6 +277,7 @@ testFfmpeg(
   async () => {
     const root = await mkdtemp(path.join(tmpdir(), "orbis-ytdlp-"));
     const fixture = path.join(root, "sine.mp3");
+
     const made = Bun.spawnSync([
       "ffmpeg",
       "-y",
@@ -258,8 +291,10 @@ testFfmpeg(
       "libmp3lame",
       fixture,
     ]);
+
     expect(made.exitCode).toBe(0);
     const bytes = new Uint8Array(await Bun.file(fixture).arrayBuffer());
+
     const app = createApp({
       audio: {
         audioDir: path.join(root, "audio"),
@@ -277,12 +312,14 @@ testFfmpeg(
       },
       databasePath: path.join(root, "library.sqlite"),
     });
+
     try {
       const saved = await request(app, {
         method: "POST",
         payload: { tags: [], title: "Seeded set", url: youTubeUrl },
         url: "/sets",
       });
+
       // The save route returns the stored set including its id; idIn checks it.
       const id = idIn(saved);
       await request(app, { method: "POST", url: `/sets/${id}/audio/download` });
@@ -300,13 +337,16 @@ const strippingRun: YtdlpRunner = async (argv) => {
   if (argv.includes("--version")) {
     return { code: 0, stdout: "2026.08.19\n" };
   }
+
   await Bun.write(outputOf(argv).replace(/\.part$/u, ""), "audio bytes");
+
   return { code: 0, stdout: "" };
 };
 
 test("the download lands at the destination although yt-dlp strips a .part name", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "orbis-ytdlp-"));
   const destination = path.join(root, "a.part");
+
   try {
     await download(strippingRun, destination);
     expect(await Bun.file(destination).text()).toBe("audio bytes");

@@ -12,6 +12,7 @@ export interface AppleMusicCredentials {
 
 /** Apple accepts a developer token for up to six months; an hour keeps a leaked one short-lived. */
 const TOKEN_SECONDS = 3600;
+
 /** A token this close to expiry is replaced, so a slow request never arrives with a stale one. */
 const REFRESH_SECONDS = 300;
 
@@ -46,14 +47,17 @@ const signToken = async (
     false,
     ["sign"]
   );
+
   const unsigned = `${encodeJson({ alg: "ES256", kid: credentials.keyId })}.${encodeJson(
     { exp: issuedAt + TOKEN_SECONDS, iat: issuedAt, iss: credentials.teamId }
   )}`;
+
   const signature = await crypto.subtle.sign(
     { hash: "SHA-256", name: "ECDSA" },
     key,
     new TextEncoder().encode(unsigned)
   );
+
   return `${unsigned}.${base64Url(new Uint8Array(signature))}`;
 };
 
@@ -64,11 +68,14 @@ const signToken = async (
 export const appleMusicTokens = (credentials: AppleMusicCredentials) => {
   let cached: { readonly expiresAt: number; readonly token: string } | null =
     null;
+
   return Effect.fn("AppleMusic.token")(function* currentToken() {
     const seconds = Math.floor((yield* Clock.currentTimeMillis) / 1000);
+
     if (cached && cached.expiresAt - seconds > REFRESH_SECONDS) {
       return cached.token;
     }
+
     const token = yield* Effect.tryPromise({
       catch: () =>
         new MetadataError({
@@ -77,7 +84,9 @@ export const appleMusicTokens = (credentials: AppleMusicCredentials) => {
         }),
       try: async () => await signToken(credentials, seconds),
     });
+
     cached = { expiresAt: seconds + TOKEN_SECONDS, token };
+
     return token;
   });
 };

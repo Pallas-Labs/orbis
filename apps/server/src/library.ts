@@ -78,6 +78,7 @@ const extrasColumns = (extras: SourceExtras) => ({
 const JsonStringArray = Schema.fromJsonString(
   Schema.mutable(Schema.Array(Schema.String))
 );
+
 const decodeJsonStringArrayEffect = Schema.decodeUnknownEffect(JsonStringArray);
 
 const TEMPORARY_TITLES: Record<SetSource, string> = {
@@ -130,7 +131,13 @@ const normalizeUrl = (value: string) =>
   });
 
 const normalizeTags = (tags: readonly string[]) => [
-  ...new Set(tags.map((tag) => tag.trim().toLowerCase()).filter(Boolean)),
+  ...new Set(
+    tags.flatMap((tag) => {
+      const normalized = tag.trim().toLowerCase();
+
+      return normalized === "" ? [] : [normalized];
+    })
+  ),
 ];
 
 export class Library extends Context.Service<
@@ -257,12 +264,14 @@ export class Library extends Context.Service<
     const db = yield* Database;
     const options = yield* LibrarySettings;
     const personId = yield* LibraryPerson;
+
     const resolve = (id: string) =>
       resolveVisibleSet({
         id,
         people: options.people?.() ?? [],
         personId,
       }).pipe(Effect.provideService(Database, db));
+
     const release = Effect.fn("Library.release")((id: string) =>
       (options.releaseAudio ?? releaseAudio)(id).pipe(
         Effect.provideService(Database, db)
@@ -352,6 +361,7 @@ export class Library extends Context.Service<
       const tags = yield* decodeJsonArray(
         built.entryTags ?? (personId === "host" ? row.tags : "[]")
       );
+
       // The source details stay on the server; the client contract does not carry them.
       const {
         creatorUrl: _creatorUrl,
@@ -365,6 +375,7 @@ export class Library extends Context.Service<
         sourceTags: _sourceTags,
         ...visible
       } = row;
+
       return {
         ...visible,
         createdAt: built.entrySavedAt ?? row.createdAt,
@@ -392,9 +403,11 @@ export class Library extends Context.Service<
       row: SetRow
     ) {
       const [built] = yield* builtSets().where(eq(sets.id, row.id)).limit(1);
+
       if (!built) {
         return yield* setNotFound();
       }
+
       return yield* buildSavedSet(row, built);
     });
 
@@ -404,24 +417,31 @@ export class Library extends Context.Service<
     const ensureEntry = Effect.fn("Library.ensureEntry")(
       function* ensureEntryEffect(id: string) {
         const [existing] = yield* entryFor(id);
+
         if (existing) {
           return existing;
         }
+
         if (personId !== "host") {
           return yield* Effect.fail(setNotFound());
         }
+
         const [row] = yield* findRow(id);
+
         if (!row || row.hostRemoved) {
           return yield* Effect.fail(setNotFound());
         }
+
         const [other] = yield* db
           .select({ personId: libraryEntries.personId })
           .from(libraryEntries)
           .where(eq(libraryEntries.setId, id))
           .limit(1);
+
         if (other) {
           return yield* Effect.fail(setNotFound());
         }
+
         const [entry] = yield* db
           .insert(libraryEntries)
           .values({
@@ -433,9 +453,11 @@ export class Library extends Context.Service<
           })
           .onConflictDoNothing()
           .returning();
+
         if (!entry) {
           return yield* Effect.fail(databaseError());
         }
+
         return entry;
       }
     );
@@ -444,9 +466,11 @@ export class Library extends Context.Service<
       function* findSavedSetEffect(id: string) {
         yield* ensureEntry(id);
         const [row] = yield* findRow(id);
+
         if (!row) {
           return yield* Effect.fail(setNotFound());
         }
+
         return yield* hydrateSet(row);
       }
     );
@@ -457,6 +481,7 @@ export class Library extends Context.Service<
           const { source, url } = yield* normalizeUrl(input.url);
           const title = input.title?.trim() ?? "";
           const tags = normalizeTags(input.tags);
+
           const savedRow = yield* db.transaction((tx) =>
             Effect.gen(function* saveEntryTransaction() {
               let [row] = yield* tx
@@ -464,6 +489,7 @@ export class Library extends Context.Service<
                 .from(sets)
                 .where(eq(sets.url, url))
                 .limit(1);
+
               if (!row) {
                 const [inserted] = yield* tx
                   .insert(sets)
@@ -479,6 +505,7 @@ export class Library extends Context.Service<
                   })
                   .onConflictDoNothing()
                   .returning();
+
                 [row] = inserted
                   ? [inserted]
                   : yield* tx
@@ -487,15 +514,18 @@ export class Library extends Context.Service<
                       .where(eq(sets.url, url))
                       .limit(1);
               }
+
               if (!row) {
                 return yield* Effect.fail(databaseError());
               }
+
               if (personId === "host" && row.hostRemoved) {
                 yield* tx
                   .update(sets)
                   .set({ hostRemoved: false })
                   .where(eq(sets.id, row.id));
               }
+
               const [entry] = yield* tx
                 .insert(libraryEntries)
                 .values({
@@ -507,6 +537,7 @@ export class Library extends Context.Service<
                 })
                 .onConflictDoNothing()
                 .returning();
+
               if (!entry) {
                 return yield* Effect.fail(
                   new LibraryError({
@@ -515,9 +546,11 @@ export class Library extends Context.Service<
                   })
                 );
               }
+
               return row;
             })
           );
+
           return yield* hydrateSet(savedRow);
         })
       )
@@ -527,6 +560,7 @@ export class Library extends Context.Service<
       execute(
         Effect.gen(function* listSetsEffect() {
           const { playlistId } = filters;
+
           const conditions =
             playlistId !== undefined && playlistId !== ""
               ? []
@@ -536,8 +570,10 @@ export class Library extends Context.Service<
                 WHERE held.set_id = ${sets.id}
               )))`,
                 ];
+
           const entryTitle = sql`coalesce(${libraryEntries.titleOverride}, ${sets.title})`;
           const entryTags = sql`coalesce(${libraryEntries.tags}, ${sets.tags})`;
+
           if (filters.q !== undefined && filters.q.trim() !== "") {
             const query = filters.q.trim();
             conditions.push(
@@ -548,12 +584,15 @@ export class Library extends Context.Service<
                 )`
             );
           }
+
           if (filters.creatorId !== undefined && filters.creatorId !== "") {
             conditions.push(eq(sets.creatorId, filters.creatorId));
           }
+
           if (filters.source !== undefined) {
             conditions.push(eq(sets.source, filters.source));
           }
+
           for (const tag of filters.tags ?? []) {
             conditions.push(
               sql`EXISTS (
@@ -574,9 +613,11 @@ export class Library extends Context.Service<
                 )
               )
               .limit(1);
+
             if (!playlist[0]) {
               return yield* Effect.fail(playlistNotFound());
             }
+
             return yield* buildAll(
               yield* builtSets()
                 .innerJoin(playlistSets, eq(playlistSets.setId, sets.id))
@@ -601,6 +642,7 @@ export class Library extends Context.Service<
         execute(
           Effect.gen(function* updateTagsEffect() {
             yield* ensureEntry(id);
+
             const [entry] = yield* db
               .update(libraryEntries)
               .set({ tags: JSON.stringify(normalizeTags(tags)) })
@@ -611,9 +653,11 @@ export class Library extends Context.Service<
                 )
               )
               .returning();
+
             if (!entry) {
               return yield* Effect.fail(setNotFound());
             }
+
             return yield* findSavedSet(id);
           })
         )
@@ -625,6 +669,7 @@ export class Library extends Context.Service<
           Effect.gen(function* updateTitleEffect() {
             yield* ensureEntry(id);
             const trimmedTitle = title.trim();
+
             if (trimmedTitle === "") {
               return yield* Effect.fail(
                 new LibraryError({
@@ -633,6 +678,7 @@ export class Library extends Context.Service<
                 })
               );
             }
+
             const [entry] = yield* db
               .update(libraryEntries)
               .set({ titleOverride: trimmedTitle })
@@ -643,9 +689,11 @@ export class Library extends Context.Service<
                 )
               )
               .returning();
+
             if (!entry) {
               return yield* Effect.fail(setNotFound());
             }
+
             return yield* findSavedSet(id);
           })
         )
@@ -659,14 +707,17 @@ export class Library extends Context.Service<
       execute(
         Effect.gen(function* findByUrlEffect() {
           const { url } = yield* normalizeUrl(value);
+
           const [row] = yield* db
             .select({ id: sets.id })
             .from(sets)
             .where(eq(sets.url, url))
             .limit(1);
+
           if (!row) {
             return yield* Effect.fail(setNotFound());
           }
+
           return yield* find(row.id);
         })
       )
@@ -679,6 +730,7 @@ export class Library extends Context.Service<
             if (urls.length === 0) {
               return new Set<string>();
             }
+
             // bounded-read: sets.url is unique and a Person has one entry for each Set, so one row at most for each URL.
             const rows = yield* db
               .select({ url: sets.url })
@@ -690,6 +742,7 @@ export class Library extends Context.Service<
                   inArray(sets.url, [...urls])
                 )
               );
+
             return new Set(rows.map((row) => row.url));
           })
         )
@@ -702,31 +755,38 @@ export class Library extends Context.Service<
           if (ids.length === 0) {
             return [];
           }
+
           // `builtSets` binds the Person 4 times, then one value for each ID.
           const batches = yield* Effect.forEach(
             boundBatches([...new Set(ids)], { fixed: 4, perValue: 1 }),
             (batch) => builtSets().where(inArray(sets.id, batch)),
             { concurrency: 1 }
           );
+
           const rows = batches.flat();
+
           const visible = yield* visibleSetIds({
             people: options.people?.() ?? [],
             personId,
             rows: rows.map((row) => row.set),
           }).pipe(Effect.provideService(Database, db));
+
           const found = new Map(
             rows
               .filter((row) => visible.has(row.set.id))
               .map((row) => [row.set.id, row])
           );
+
           return yield* Effect.forEach(
             ids,
             (id: string) =>
               Effect.gen(function* byIdEffect() {
                 const built = found.get(id);
+
                 if (!built) {
                   return yield* setNotFound();
                 }
+
                 return yield* buildSavedSet(built.set, built);
               }),
             { concurrency: 1 }
@@ -744,15 +804,18 @@ export class Library extends Context.Service<
           Effect.gen(function* setPlaybackPositionEffect() {
             const current = yield* resolve(id);
             const wanted = Math.max(seconds, 0);
+
             const bounded = Math.round(
               current.durationSeconds === null
                 ? wanted
                 : Math.min(wanted, current.durationSeconds)
             );
+
             // One transaction, so two saves at once cannot both credit the same step.
             yield* db.transaction((tx) =>
               Effect.gen(function* savePositionTransaction() {
                 const now = yield* Clock.currentTimeMillis;
+
                 const [previous] = yield* tx
                   .select({
                     savedAt: playbackPositions.savedAt,
@@ -766,6 +829,7 @@ export class Library extends Context.Service<
                     )
                   )
                   .limit(1);
+
                 yield* tx
                   .insert(playbackPositions)
                   .values({
@@ -781,6 +845,7 @@ export class Library extends Context.Service<
                       playbackPositions.setId,
                     ],
                   });
+
                 const heard = listenedBetween(
                   previous?.seconds ?? 0,
                   bounded,
@@ -788,6 +853,7 @@ export class Library extends Context.Service<
                     ? null
                     : (now - previous.savedAt) / 1000
                 );
+
                 // A time zone this runtime does not know is dropped rather than refused, so a
                 // client's odd zone name never costs it the saved position.
                 if (timeZone !== undefined && isTimeZone(timeZone)) {
@@ -799,12 +865,14 @@ export class Library extends Context.Service<
                       target: personTimeZones.personId,
                     });
                 }
+
                 if (heard > 0) {
                   const [stored] = yield* tx
                     .select({ timeZone: personTimeZones.timeZone })
                     .from(personTimeZones)
                     .where(eq(personTimeZones.personId, personId))
                     .limit(1);
+
                   yield* tx
                     .insert(listeningTime)
                     .values({
@@ -826,6 +894,7 @@ export class Library extends Context.Service<
                 }
               })
             );
+
             return yield* hydrateSet(current);
           })
         )
@@ -836,6 +905,7 @@ export class Library extends Context.Service<
         execute(
           Effect.gen(function* recordEnrichmentEffect() {
             const { songs } = metadata;
+
             const row = yield* db.transaction((tx) =>
               Effect.gen(function* recordEnrichmentRows() {
                 const [updated] = yield* tx
@@ -858,8 +928,10 @@ export class Library extends Context.Service<
                   })
                   .where(eq(sets.id, id))
                   .returning();
+
                 if (updated && songs) {
                   yield* tx.delete(setCues).where(eq(setCues.setId, id));
+
                   for (const batch of insertBatches(
                     setCues,
                     albumCues(id, songs)
@@ -867,12 +939,15 @@ export class Library extends Context.Service<
                     yield* tx.insert(setCues).values(batch);
                   }
                 }
+
                 return updated;
               })
             );
+
             if (!row) {
               return yield* Effect.fail(setNotFound());
             }
+
             return yield* hydrateSet(row);
           })
         )
@@ -895,6 +970,7 @@ export class Library extends Context.Service<
               })
               .where(eq(sets.id, id))
               .returning({ id: sets.id });
+
             if (rows.length === 0) {
               return yield* Effect.fail(setNotFound());
             }
@@ -930,10 +1006,13 @@ export class Library extends Context.Service<
             .set({ metadataState: "failed" })
             .where(eq(sets.id, id))
             .returning();
+
           const [row] = rows;
+
           if (!row) {
             return yield* Effect.fail(setNotFound());
           }
+
           return yield* hydrateSet(row);
         })
       )
@@ -954,6 +1033,7 @@ export class Library extends Context.Service<
                     eq(libraryEntries.setId, id)
                   )
                 );
+
               if (personId === "host") {
                 yield* tx
                   .update(sets)
@@ -963,6 +1043,7 @@ export class Library extends Context.Service<
             })
           );
           yield* release(id);
+
           return saved;
         })
       )
@@ -978,17 +1059,21 @@ export class Library extends Context.Service<
                 .from(sets)
                 .where(eq(sets.id, id))
                 .limit(1);
+
               if (!current) {
                 return yield* Effect.fail(setNotFound());
               }
+
               if (current.source === "apple-music") {
                 return yield* Effect.fail(appleMusicDownloadRefused());
               }
+
               if (
                 !["none", "failed", "canceled"].includes(current.downloadState)
               ) {
                 return current;
               }
+
               const [waiting] = yield* tx
                 .select({ value: count() })
                 .from(downloadJobs)
@@ -999,6 +1084,7 @@ export class Library extends Context.Service<
                     eq(sets.downloadState, "queued")
                   )
                 );
+
               if (waiting && waiting.value >= 20) {
                 return yield* Effect.fail(
                   new LibraryError({
@@ -1008,6 +1094,7 @@ export class Library extends Context.Service<
                   })
                 );
               }
+
               yield* tx
                 .insert(downloadRequesters)
                 .values({ personId })
@@ -1018,21 +1105,26 @@ export class Library extends Context.Service<
                 queuedAt: DateTime.formatIso(yield* DateTime.now),
                 setId: id,
               });
+
               const [queued] = yield* moveDownload(
                 tx,
                 DownloadMoves.queue,
                 eq(sets.id, id)
               );
+
               if (!queued) {
                 return yield* Effect.fail(setNotFound());
               }
+
               return queued;
             })
           );
+
           return yield* hydrateSet(row);
         })
       )
     );
+
     const claimDownload = execute(
       Effect.gen(function* claimDownloadEffect() {
         const row = yield* db.transaction((tx) =>
@@ -1054,26 +1146,32 @@ export class Library extends Context.Service<
                 asc(downloadJobs.sequence)
               )
               .limit(1);
+
             if (!next) {
               return null;
             }
+
             yield* tx
               .update(downloadRequesters)
               .set({
                 lastServed: sql`(SELECT COALESCE(MAX(last_served), 0) + 1 FROM download_requesters)`,
               })
               .where(eq(downloadRequesters.personId, next.personId));
+
             const [claimed] = yield* moveDownload(
               tx,
               DownloadMoves.claim,
               eq(sets.id, next.setId)
             );
+
             return claimed ?? null;
           })
         );
+
         return row ? yield* hydrateSet(row) : null;
       })
     ).pipe(Effect.withSpan("Library.claimDownload"));
+
     // Null when the move lost to a cancel or a release: the caller removes the file.
     const settleReady = (
       name: string,
@@ -1094,18 +1192,22 @@ export class Library extends Context.Service<
                 eq(sets.id, id),
                 { durationSeconds: Math.round(audio.durationSeconds) }
               );
+
               return row ? yield* hydrateSet(row) : null;
             })
           )
       );
+
     const finishDownload = settleReady(
       "Library.finishDownload",
       DownloadMoves.finish
     );
+
     const adoptDownload = settleReady(
       "Library.adoptDownload",
       DownloadMoves.adopt
     );
+
     const failDownload = Effect.fn("Library.failDownload")((id: string) =>
       execute(
         Effect.gen(function* failDownloadEffect() {
@@ -1114,13 +1216,16 @@ export class Library extends Context.Service<
             DownloadMoves.fail,
             eq(sets.id, id)
           );
+
           if (failed) {
             return yield* hydrateSet(failed);
           }
+
           return yield* findSavedSet(id);
         })
       )
     );
+
     // Finished downloads are kept: canceling a ready set is a conflict, not a delete.
     // The app reports a 409 as a duplicate library entry, so a finished download
     // that cannot be canceled answers 400 with its own sentence.
@@ -1142,6 +1247,7 @@ export class Library extends Context.Service<
                 .innerJoin(sets, eq(sets.id, downloadJobs.setId))
                 .where(eq(downloadJobs.setId, id))
                 .limit(1);
+
               if (
                 job &&
                 job.state !== "ready" &&
@@ -1156,18 +1262,23 @@ export class Library extends Context.Service<
                   })
                 );
               }
+
               const [row] = yield* moveDownload(
                 tx,
                 DownloadMoves.cancel,
                 eq(sets.id, id)
               );
+
               return row ?? null;
             })
           );
+
           if (canceled) {
             return yield* hydrateSet(canceled);
           }
+
           yield* resolve(id);
+
           return yield* Effect.fail(
             new LibraryError({
               message: "This set is already downloaded.",
@@ -1177,6 +1288,7 @@ export class Library extends Context.Service<
         })
       )
     );
+
     // A restart must not leave a download stuck mid-flight: whatever was running
     // when the process died goes back to queued and the worker picks it up again.
     const resetStuckDownloads = execute(
@@ -1189,13 +1301,16 @@ export class Library extends Context.Service<
               SELECT id, 'host' FROM sets
               WHERE download_state = 'queued' AND id NOT IN (SELECT set_id FROM download_jobs)
               ORDER BY created_at, id`);
+
         const [queued] = yield* db
           .select({ total: count() })
           .from(sets)
           .where(eq(sets.downloadState, "queued"));
+
         return queued?.total ?? 0;
       })
     ).pipe(Effect.withSpan("Library.resetStuckDownloads"));
+
     const releaseUnkeptReady = execute(
       Effect.gen(function* releaseUnkeptReadyEffect() {
         // bounded-read: the worker finishes one Download at a time, so each crash leaves one row at most.
@@ -1206,14 +1321,17 @@ export class Library extends Context.Service<
             AND id NOT IN (SELECT set_id FROM playlist_sets)
             AND id NOT IN (SELECT set_id FROM queue_entries)
         `);
+
         yield* Effect.forEach(
           unkept,
           (set: { readonly id: string }) => release(set.id),
           { concurrency: 1 }
         );
+
         return unkept.length;
       })
     ).pipe(Effect.withSpan("Library.releaseUnkeptReady"));
+
     const tags = Effect.suspend(() =>
       execute(
         db
@@ -1245,29 +1363,37 @@ export class Library extends Context.Service<
             .from(personTimeZones)
             .where(eq(personTimeZones.personId, personId))
             .limit(1);
+
           const today = dayIn(
             yield* Clock.currentTimeMillis,
             stored?.timeZone ?? null
           );
+
           const entryTags = sql`coalesce(${libraryEntries.tags}, ${sets.tags})`;
+
           const conditions = [
             eq(listeningTime.personId, personId),
             gte(listeningTime.day, windowStart(today, range)),
           ];
+
           const source = filter?.source ?? null;
           const creatorId = filter?.creatorId ?? null;
           const tag = filter?.tag ?? null;
+
           if (source !== null) {
             conditions.push(eq(sets.source, source));
           }
+
           if (creatorId !== null) {
             conditions.push(eq(sets.creatorId, creatorId));
           }
+
           if (tag !== null) {
             conditions.push(
               sql`EXISTS (SELECT 1 FROM json_each(${entryTags}) WHERE value = ${tag})`
             );
           }
+
           // One row for each Set heard on each day of the range, kept to the Sets still in
           // this Person's Library, so a removed Set leaves no gap. The limit only guards a
           // pathological day count; a person hears a few Sets a day.
@@ -1289,6 +1415,7 @@ export class Library extends Context.Service<
             .where(and(...conditions))
             .orderBy(desc(listeningTime.day))
             .limit(LISTENING_RANGES[range].days * 200);
+
           return yield* byIds(heavyRotation(days, today, range, ranking));
         })
       );
@@ -1323,6 +1450,7 @@ export class Library extends Context.Service<
       execute(
         Effect.gen(function* createPlaylistEffect() {
           const trimmedName = name.trim();
+
           if (trimmedName === "") {
             return yield* Effect.fail(
               new LibraryError({
@@ -1331,12 +1459,14 @@ export class Library extends Context.Service<
               })
             );
           }
+
           const playlist = {
             createdAt: DateTime.formatIso(yield* DateTime.now),
             id: crypto.randomUUID(),
             name: trimmedName,
             setCount: 0,
           } satisfies Playlist;
+
           const inserted = yield* db
             .insert(playlists)
             .values({
@@ -1347,6 +1477,7 @@ export class Library extends Context.Service<
             })
             .onConflictDoNothing()
             .returning();
+
           if (!inserted[0]) {
             return yield* Effect.fail(
               new LibraryError({
@@ -1355,6 +1486,7 @@ export class Library extends Context.Service<
               })
             );
           }
+
           return playlist;
         })
       )
@@ -1365,6 +1497,7 @@ export class Library extends Context.Service<
         execute(
           Effect.gen(function* renamePlaylistEffect() {
             const trimmedName = name.trim();
+
             if (trimmedName === "") {
               return yield* Effect.fail(
                 new LibraryError({
@@ -1373,6 +1506,7 @@ export class Library extends Context.Service<
                 })
               );
             }
+
             const playlist = yield* db
               .select({ id: playlists.id })
               .from(playlists)
@@ -1380,9 +1514,11 @@ export class Library extends Context.Service<
                 and(eq(playlists.id, id), eq(playlists.creatorId, personId))
               )
               .limit(1);
+
             if (!playlist[0]) {
               return yield* Effect.fail(playlistNotFound());
             }
+
             const taken = yield* db
               .select({ id: playlists.id })
               .from(playlists)
@@ -1394,6 +1530,7 @@ export class Library extends Context.Service<
                 )
               )
               .limit(1);
+
             if (taken[0]) {
               return yield* Effect.fail(
                 new LibraryError({
@@ -1402,6 +1539,7 @@ export class Library extends Context.Service<
                 })
               );
             }
+
             const [row] = yield* db
               .update(playlists)
               .set({ name: trimmedName })
@@ -1413,13 +1551,16 @@ export class Library extends Context.Service<
                 id: playlists.id,
                 name: playlists.name,
               });
+
             if (!row) {
               return yield* Effect.fail(playlistNotFound());
             }
+
             const countRows = yield* db
               .select({ count: sql<number>`COUNT(*)` })
               .from(playlistSets)
               .where(eq(playlistSets.playlistId, id));
+
             return {
               createdAt: row.createdAt,
               id: row.id,
@@ -1447,29 +1588,36 @@ export class Library extends Context.Service<
             .from(playlists)
             .where(and(eq(playlists.id, id), eq(playlists.creatorId, personId)))
             .limit(1);
+
           const [row] = playlist;
+
           if (!row) {
             return yield* Effect.fail(playlistNotFound());
           }
+
           const removed = yield* db.transaction((tx) =>
             Effect.gen(function* deletePlaylistTransaction() {
               const deleted = yield* tx
                 .delete(playlistSets)
                 .where(eq(playlistSets.playlistId, id))
                 .returning({ setId: playlistSets.setId });
+
               yield* tx
                 .delete(playlists)
                 .where(
                   and(eq(playlists.id, id), eq(playlists.creatorId, personId))
                 );
+
               return deleted;
             })
           );
+
           yield* Effect.forEach(
             removed,
             (set: { readonly setId: string }) => release(set.setId),
             { concurrency: 1 }
           );
+
           return row;
         })
       )
@@ -1486,10 +1634,13 @@ export class Library extends Context.Service<
                 and(eq(playlists.id, id), eq(playlists.creatorId, personId))
               )
               .limit(1);
+
             if (!owned) {
               return yield* Effect.fail(playlistNotFound());
             }
+
             yield* Effect.forEach(setIds, resolve, { concurrency: 1 });
+
             const removed = yield* db.transaction((tx) =>
               Effect.gen(function* setPlaylistMembersTransaction() {
                 const playlist = yield* tx
@@ -1499,9 +1650,11 @@ export class Library extends Context.Service<
                     and(eq(playlists.id, id), eq(playlists.creatorId, personId))
                   )
                   .limit(1);
+
                 if (!playlist[0]) {
                   return yield* Effect.fail(playlistNotFound());
                 }
+
                 if (new Set(setIds).size !== setIds.length) {
                   return yield* Effect.fail(
                     new LibraryError({
@@ -1510,15 +1663,18 @@ export class Library extends Context.Service<
                     })
                   );
                 }
+
                 if (setIds.length > MAX_SETS_PER_PLAYLIST) {
                   return yield* Effect.fail(playlistCapacityError());
                 }
+
                 for (const setId of setIds) {
                   const set = yield* tx
                     .select({ id: sets.id })
                     .from(sets)
                     .where(eq(sets.id, setId))
                     .limit(1);
+
                   if (!set[0]) {
                     return yield* Effect.fail(setNotFound());
                   }
@@ -1529,13 +1685,16 @@ export class Library extends Context.Service<
                   .from(playlistSets)
                   .where(eq(playlistSets.playlistId, id))
                   .limit(MAX_SETS_PER_PLAYLIST);
+
                 const currentSetIds = new Set(
                   currentRows.map((row) => row.setId)
                 );
+
                 for (const setId of setIds) {
                   if (currentSetIds.has(setId)) {
                     continue;
                   }
+
                   const countRows = yield* tx
                     .select({ count: sql<number>`COUNT(*)` })
                     .from(playlistSets)
@@ -1549,6 +1708,7 @@ export class Library extends Context.Service<
                         eq(playlists.creatorId, personId)
                       )
                     );
+
                   if ((countRows[0]?.count ?? 0) + 1 > MAX_PLAYLISTS_PER_SET) {
                     return yield* Effect.fail(setCapacityError());
                   }
@@ -1557,22 +1717,27 @@ export class Library extends Context.Service<
                 yield* tx
                   .delete(playlistSets)
                   .where(eq(playlistSets.playlistId, id));
+
                 const rows = setIds.map((setId, position) => ({
                   playlistId: id,
                   position,
                   setId,
                 }));
+
                 for (const batch of insertBatches(playlistSets, rows)) {
                   yield* tx.insert(playlistSets).values(batch);
                 }
+
                 return currentRows.filter((row) => !setIds.includes(row.setId));
               })
             );
+
             yield* Effect.forEach(
               removed,
               (set: { readonly setId: string }) => release(set.setId),
               { concurrency: 1 }
             );
+
             return yield* list({ playlistId: id });
           })
         )
@@ -1593,10 +1758,12 @@ export class Library extends Context.Service<
                   )
                 )
                 .limit(1);
+
               if (!owned) {
                 return yield* Effect.fail(playlistNotFound());
               }
             }
+
             yield* ensureEntry(setId);
             yield* db.transaction((tx) =>
               Effect.gen(function* setPlaylistMembershipsTransaction() {
@@ -1605,9 +1772,11 @@ export class Library extends Context.Service<
                   .from(sets)
                   .where(eq(sets.id, setId))
                   .limit(1);
+
                 if (!set[0]) {
                   return yield* Effect.fail(setNotFound());
                 }
+
                 if (new Set(playlistIds).size !== playlistIds.length) {
                   return yield* Effect.fail(
                     new LibraryError({
@@ -1616,9 +1785,11 @@ export class Library extends Context.Service<
                     })
                   );
                 }
+
                 if (playlistIds.length > MAX_PLAYLISTS_PER_SET) {
                   return yield* Effect.fail(setCapacityError());
                 }
+
                 for (const playlistId of playlistIds) {
                   const playlist = yield* tx
                     .select({ id: playlists.id })
@@ -1630,6 +1801,7 @@ export class Library extends Context.Service<
                       )
                     )
                     .limit(1);
+
                   if (!playlist[0]) {
                     return yield* Effect.fail(playlistNotFound());
                   }
@@ -1649,17 +1821,21 @@ export class Library extends Context.Service<
                     )
                   )
                   .limit(MAX_PLAYLISTS_PER_SET);
+
                 const currentPlaylistIds = new Set(
                   currentRows.map((row) => row.playlistId)
                 );
+
                 for (const playlistId of playlistIds) {
                   if (currentPlaylistIds.has(playlistId)) {
                     continue;
                   }
+
                   const countRows = yield* tx
                     .select({ count: sql<number>`COUNT(*)` })
                     .from(playlistSets)
                     .where(eq(playlistSets.playlistId, playlistId));
+
                   if ((countRows[0]?.count ?? 0) + 1 > MAX_SETS_PER_PLAYLIST) {
                     return yield* Effect.fail(playlistCapacityError());
                   }
@@ -1668,6 +1844,7 @@ export class Library extends Context.Service<
                 const removedIds = [...currentPlaylistIds].filter(
                   (id) => !playlistIds.includes(id)
                 );
+
                 if (removedIds.length > 0) {
                   yield* tx
                     .delete(playlistSets)
@@ -1683,12 +1860,14 @@ export class Library extends Context.Service<
                   if (currentPlaylistIds.has(playlistId)) {
                     continue;
                   }
+
                   const positionRows = yield* tx
                     .select({
                       position: sql<number>`COALESCE(MAX(${playlistSets.position}) + 1, 0)`,
                     })
                     .from(playlistSets)
                     .where(eq(playlistSets.playlistId, playlistId));
+
                   yield* tx
                     .insert(playlistSets)
                     .values({
@@ -1701,6 +1880,7 @@ export class Library extends Context.Service<
               })
             );
             yield* release(setId);
+
             return yield* findSavedSet(setId);
           })
         )

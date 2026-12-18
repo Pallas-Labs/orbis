@@ -42,7 +42,9 @@ const openJoining = async () => {
     headers: { authorization: `Bearer ${hostKey}` },
     method: "POST",
   });
+
   ({ passcode } = await response.json());
+
   return response.status;
 };
 
@@ -55,6 +57,7 @@ const guessCode = () =>
   });
 
 const dataDirectory = await mkdtemp(path.join(tmpdir(), "orbis-sign-in-"));
+
 await writeFile(
   path.join(dataDirectory, "devices.json"),
   JSON.stringify({
@@ -63,20 +66,24 @@ await writeFile(
     version: 2,
   })
 );
+
 const apiOptions = { dataDirectory, origin: webUrl, port: devicePort };
 let api = startApi(apiOptions);
 const web = startPreview({ apiUrl, port: webPort });
 
 const steps = [];
 const step = (name, detail = {}) => steps.push({ name, ...detail });
+
 try {
   await Promise.all([waitFor(`${apiUrl}/health`, api), waitFor(webUrl, web)]);
   await mkdir(artifacts, { recursive: true });
   const browser = await chromium.launch({ headless: true });
+
   try {
     const page = await browser.newPage({
       permissions: ["clipboard-read", "clipboard-write"],
     });
+
     const violations = [];
     await page.exposeFunction("reportViolation", (text) =>
       violations.push(text)
@@ -88,16 +95,22 @@ try {
         );
       });
     });
+
     const shot = (name) =>
       page.screenshot({ path: path.join(artifacts, `${name}.png`) });
+
     const codeForm = page.getByRole("form", {
       name: "Sign in with a Sign-in Code",
     });
+
     const codeField = codeForm.getByLabel("Sign-in Code");
+
     const joinForm = page.getByRole("form", {
       name: "Join with the Group Passcode",
     });
+
     const passcodeField = joinForm.getByLabel("Group Passcode");
+
     // A full passcode submits the form by itself once the username is there.
     const join = (username, keys) =>
       answerTo(page, "/sign-in/join", async () => {
@@ -105,26 +118,33 @@ try {
         await clearCode(passcodeField);
         await passcodeField.pressSequentially(keys);
       });
+
     const typeCode = (keys) =>
       answerTo(page, "/sign-in/code", async () => {
         await clearCode(codeField);
         await codeField.pressSequentially(keys);
       });
+
     const expectRefusal = async (form, answer, status) => {
       assert.equal(answer.status, status);
       assert.notEqual(answer.body.message ?? "", "");
       assert.equal(await textOf(form.getByRole("alert")), answer.body.message);
       assert.equal(await storedKey(page), null);
     };
+
     const sentTo = (pathname) => {
       const sent = { value: false };
+
       const watch = (request) => {
         sent.value ||= new URL(request.url()).pathname === pathname;
       };
+
       page.on("request", watch);
+
       return {
         stop: () => {
           page.off("request", watch);
+
           return sent.value;
         },
       };
@@ -149,6 +169,7 @@ try {
       await passcodeField.pressSequentially("zzzz");
       await joinForm.getByRole("button", { name: "Join" }).click();
     });
+
     await expectRefusal(joinForm, closed, 403);
     await shot("join-closed");
     step("joining while the Host has no passcode shows the API's refusal", {
@@ -191,6 +212,7 @@ try {
       await joinForm.getByLabel("Username").fill("bob");
       await joinForm.getByRole("button", { name: "Join" }).click();
     });
+
     assert.equal(joined.status, 201);
     assert.equal(joined.payload.passcode, passcode);
     await page.getByRole("heading", { name: "Library" }).waitFor();
@@ -237,9 +259,11 @@ try {
     );
 
     await clearCode(codeField);
+
     const pasted = await answerTo(page, "/sign-in/code", () =>
       paste(codeField, "abcd-efgh")
     );
+
     assert.equal(pasted.payload.code, "ABCDEFGH");
     assert.equal(await boxedCode(codeForm), "ABCDEFGH");
     await expectRefusal(codeForm, pasted, 404);
@@ -252,6 +276,7 @@ try {
     const repasted = await answerTo(page, "/sign-in/code", () =>
       paste(codeField, "wxyz-wxyz")
     );
+
     assert.equal(repasted.payload.code, "WXYZWXYZ");
     assert.equal(await boxedCode(codeForm), "WXYZWXYZ");
     await expectRefusal(codeForm, repasted, 404);
@@ -305,6 +330,7 @@ try {
   } finally {
     await browser.close();
   }
+
   await writeFile(
     path.join(artifacts, "result.json"),
     `${JSON.stringify({ apiUrl, steps, webUrl }, null, 2)}\n`

@@ -26,11 +26,14 @@ import path from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { Order } from "effect";
+
 import { cherryPickedPlugins } from "../lint-plugins/cherry-picked.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
 const oxlint = path.join(root, "node_modules/.bin/oxlint");
 const jsFixtures = path.join(root, "lint-plugins/orbis/fixtures/cherry-picked");
+
 const typedFixtures = path.join(
   root,
   "lint-plugins/orbis/fixtures/cherry-picked-typed"
@@ -38,6 +41,7 @@ const typedFixtures = path.join(
 
 const fixturesIn = (dir) =>
   readdirSync(dir).filter((file) => file.endsWith(".ts"));
+
 /** `effect.noEagerAcquire.ts` to `effect/noEagerAcquire`. */
 const ruleOf = (file) =>
   file.replace(/(?:\.test)?\.ts$/u, "").replace(".", "/");
@@ -49,6 +53,7 @@ const specifierPath = (specifier) =>
     : fileURLToPath(import.meta.resolve(specifier));
 
 const scratch = mkdtempSync(path.join(tmpdir(), "cherry-picked-"));
+
 after(() => {
   rmSync(scratch, { force: true, recursive: true });
 });
@@ -60,20 +65,25 @@ const lint = (name, config, target) => {
     file,
     JSON.stringify({ categories: { correctness: "off" }, ...config })
   );
+
   const run = spawnSync(oxlint, ["-c", file, "--format=json", target], {
     cwd: root,
     encoding: "utf-8",
   });
+
   if (run.stdout.trim() === "") {
     throw new Error(`oxlint printed no report: ${run.stderr}`);
   }
+
   return JSON.parse(run.stdout).diagnostics;
 };
 
 const jsFiles = fixturesIn(jsFixtures);
 const typedFiles = fixturesIn(typedFixtures);
 const cases = path.join(scratch, "cases");
+
 cpSync(jsFixtures, cases, { recursive: true });
+
 const diagnostics = [
   ...lint(
     "plugins",
@@ -106,6 +116,7 @@ const marks = (dir, file) =>
       if (!text.includes("✗")) {
         return [];
       }
+
       return [text.trim() === "// ✗" ? index : index + 1];
     });
 
@@ -114,29 +125,35 @@ const reportedLines = (file) => {
     /^(?<plugin>[^/]+)\/(?<name>.+)$/u,
     "$<plugin>($<name>)"
   );
+
   return diagnostics
-    .filter((d) => d.code === code && d.filename.endsWith(`/${file}`))
-    .map((d) => d.labels[0]?.span.line ?? 0)
+    .flatMap((d) =>
+      d.code === code && d.filename.endsWith(`/${file}`)
+        ? [d.labels[0]?.span.line ?? 0]
+        : []
+    )
     .toSorted((a, b) => a - b);
 };
 
 describe("the cherry-picked Oxlint rules", () => {
   test("cover every rule the config names from those plugins", () => {
     const config = readFileSync(path.join(root, "oxlint.config.ts"), "utf-8");
+
     const prefixes = [
       ...cherryPickedPlugins.map((plugin) => `${plugin.name}/`),
       "effecttsgo/",
     ];
+
     const named = new Set(
-      [...config.matchAll(/"(?<rule>[\w-]+\/[\w-]+)": "error"/gu)]
-        .map((match) => match.groups.rule)
-        .filter((rule) => prefixes.some((prefix) => rule.startsWith(prefix)))
+      [...config.matchAll(/"(?<rule>[\w-]+\/[\w-]+)": "error"/gu)].flatMap(
+        ({ groups: { rule } }) =>
+          prefixes.some((prefix) => rule.startsWith(prefix)) ? [rule] : []
+      )
     );
+
     assert.deepEqual(
-      [...named].toSorted((a, b) => a.localeCompare(b)),
-      [...jsFiles, ...typedFiles]
-        .map(ruleOf)
-        .toSorted((a, b) => a.localeCompare(b))
+      [...named].toSorted(Order.String),
+      [...jsFiles, ...typedFiles].map(ruleOf).toSorted(Order.String)
     );
   });
 

@@ -13,6 +13,7 @@ import { request } from "./test-http.js";
 
 const SOURCE_URL = "https://www.youtube.com/watch?v=abcdefghijk";
 const B_TOKEN = "person-b-test-token";
+
 type RemotePayload =
   | { readonly url: string; readonly tags?: string[] }
   | { readonly title: string }
@@ -20,6 +21,7 @@ type RemotePayload =
   | { readonly name: string }
   | { readonly setIds: string[] }
   | { readonly playlistIds: string[] };
+
 const remote = (method: string, url: string, payload?: RemotePayload) => ({
   accessMode: "device" as const,
   headers: { authorization: `Bearer ${B_TOKEN}` },
@@ -31,6 +33,7 @@ const remote = (method: string, url: string, payload?: RemotePayload) => ({
 
 const writeLegacyLibrary = (databasePath: string) => {
   const database = new Database(databasePath, { create: true });
+
   try {
     database.run(`
       PRAGMA foreign_keys = ON;
@@ -109,6 +112,7 @@ test("legacy Host entry migrates and two People keep separate Library state", as
     })
   );
   let providerTitle = "Provider first title";
+
   const app = createApp({
     databasePath,
     devicesPath,
@@ -124,16 +128,19 @@ test("legacy Host entry migrates and two People keep separate Library state", as
         }),
     }),
   });
+
   try {
     const host = await request(app, { method: "GET", url: "/sets" });
     expect(host.statusCode).toBe(200);
     const migrated = new Database(databasePath);
+
     try {
       const entry = migrated
         .query(
           "SELECT title_override, tags FROM library_entries WHERE person_id = 'host' AND set_id = 'shared-set'"
         )
         .get();
+
       expect(entry).toEqual({
         tags: '["host-tag"]',
         title_override: "Host edit",
@@ -141,6 +148,7 @@ test("legacy Host entry migrates and two People keep separate Library state", as
     } finally {
       migrated.close();
     }
+
     expect(host.json().sets).toMatchObject([
       {
         downloadState: "ready",
@@ -152,34 +160,44 @@ test("legacy Host entry migrates and two People keep separate Library state", as
     ]);
     const empty = await request(app, remote("GET", "/sets"));
     expect(empty.json()).toEqual({ sets: [] });
+
     const hostPlaylists = await request(app, {
       method: "GET",
       url: "/playlists",
     });
+
     expect(hostPlaylists.json().playlists).toMatchObject([
       { id: "host-playlist", name: "Host playlist", setCount: 1 },
     ]);
     const bPlaylistsBefore = await request(app, remote("GET", "/playlists"));
     expect(bPlaylistsBefore.json()).toEqual({ playlists: [] });
+
     const foreignRename = await request(
       app,
       remote("PATCH", "/playlists/host-playlist", { name: "Taken" })
     );
+
     expect(foreignRename.statusCode).toBe(404);
+
     const foreignDelete = await request(
       app,
       remote("DELETE", "/playlists/host-playlist")
     );
+
     expect(foreignDelete.statusCode).toBe(404);
+
     const foreignMembers = await request(
       app,
       remote("PUT", "/playlists/host-playlist/sets", { setIds: [] })
     );
+
     expect(foreignMembers.statusCode).toBe(404);
+
     const bPlaylist = await request(
       app,
       remote("POST", "/playlists", { name: "Host playlist" })
     );
+
     expect(bPlaylist.statusCode).toBe(201);
     const bPlaylistId: string = bPlaylist.json().id;
     expect(bPlaylistId).not.toBe("host-playlist");
@@ -189,35 +207,43 @@ test("legacy Host entry migrates and two People keep separate Library state", as
         .json()
         .playlists.map((playlist: { id: string }) => playlist.id)
     ).toEqual([bPlaylistId]);
+
     const hostPlaylistsAfter = await request(app, {
       method: "GET",
       url: "/playlists",
     });
+
     expect(
       hostPlaylistsAfter
         .json()
         .playlists.map((playlist: { id: string }) => playlist.id)
     ).toEqual(["host-playlist"]);
+
     const deniedGets = await Promise.all(
       ["/sets/shared-set/audio", "/sets/shared-set/audio/state"].map((url) =>
         request(app, remote("GET", url))
       )
     );
+
     for (const denied of deniedGets) {
       expect(denied.statusCode).toBe(404);
     }
+
     const deniedDownloads = await Promise.all(
       (["POST", "DELETE"] as const).map((method) =>
         request(app, remote(method, "/sets/shared-set/audio/download"))
       )
     );
+
     for (const denied of deniedDownloads) {
       expect(denied.statusCode).toBe(404);
     }
+
     const deniedGrant = await request(
       app,
       remote("POST", "/sets/shared-set/audio/grant")
     );
+
     expect(deniedGrant.statusCode).toBe(404);
     const hostStillReady = await request(app, { method: "GET", url: "/sets" });
     expect(hostStillReady.json().sets[0]).toMatchObject({
@@ -232,6 +258,7 @@ test("legacy Host entry migrates and two People keep separate Library state", as
         url: SOURCE_URL,
       })
     );
+
     expect(saved.statusCode).toBe(201);
     expect(saved.json()).toMatchObject({
       downloadState: "ready",
@@ -240,57 +267,71 @@ test("legacy Host entry migrates and two People keep separate Library state", as
       tags: ["b-tag"],
       title: "Provider first title",
     });
+
     const foreignSetPlaylist = await request(
       app,
       remote("PUT", "/sets/shared-set/playlists", {
         playlistIds: ["host-playlist"],
       })
     );
+
     expect(foreignSetPlaylist.statusCode).toBe(404);
+
     const ownSetPlaylist = await request(
       app,
       remote("PUT", "/sets/shared-set/playlists", {
         playlistIds: [bPlaylistId],
       })
     );
+
     expect(ownSetPlaylist.statusCode).toBe(200);
     expect(ownSetPlaylist.json().playlistIds).toEqual([bPlaylistId]);
+
     const hostAfterBMembership = await request(app, {
       method: "GET",
       url: "/sets",
     });
+
     expect(hostAfterBMembership.json().sets[0].playlistIds).toEqual([
       "host-playlist",
     ]);
+
     const renamed = await request(
       app,
       remote("PATCH", "/sets/shared-set/title", {
         title: "B edit",
       })
     );
+
     expect(renamed.json()).toMatchObject({ tags: ["b-tag"], title: "B edit" });
+
     const retagged = await request(
       app,
       remote("PATCH", "/sets/shared-set/tags", {
         tags: ["b-new"],
       })
     );
+
     expect(retagged.json().tags).toEqual(["b-new"]);
     const bTags = await request(app, remote("GET", "/tags"));
     expect(bTags.json()).toEqual({ tags: ["b-new"] });
     const hostTags = await request(app, { method: "GET", url: "/tags" });
     expect(hostTags.json()).toEqual({ tags: ["host-tag"] });
+
     const bSearch = await request(
       app,
       remote("GET", "/sets?q=B%20edit&tag=b-new")
     );
+
     expect(bSearch.json().sets.map((set: { id: string }) => set.id)).toEqual([
       "shared-set",
     ]);
+
     const hostSearch = await request(app, {
       method: "GET",
       url: "/sets?q=B%20edit",
     });
+
     expect(hostSearch.json()).toEqual({ sets: [] });
     const hostAfterRename = await request(app, { method: "GET", url: "/sets" });
     expect(hostAfterRename.json().sets[0]).toMatchObject({
@@ -299,29 +340,35 @@ test("legacy Host entry migrates and two People keep separate Library state", as
     });
 
     const secondUrl = "https://www.youtube.com/watch?v=uvwxyzabcde";
+
     const hostUnedited = await request(app, {
       method: "POST",
       payload: { url: secondUrl },
       url: "/sets",
     });
+
     expect(hostUnedited.json()).toMatchObject({
       title: "Provider first title",
       titleEditedByUser: false,
     });
+
     const bUnedited = await request(
       app,
       remote("POST", "/sets", { url: secondUrl })
     );
+
     expect(bUnedited.json()).toMatchObject({
       id: hostUnedited.json().id,
       title: "Provider first title",
       titleEditedByUser: false,
     });
     providerTitle = "Provider retry title";
+
     const bRetry = await request(
       app,
       remote("POST", `/sets/${hostUnedited.json().id}/metadata`)
     );
+
     expect(bRetry.json().title).toBe("Provider retry title");
     const hostAfterRetry = await request(app, { method: "GET", url: "/sets" });
     expect(
@@ -335,6 +382,7 @@ test("legacy Host entry migrates and two People keep separate Library state", as
       app,
       remote("POST", "/sets/shared-set/metadata")
     );
+
     expect(retried.statusCode).toBe(200);
     expect(retried.json().title).toBe("B edit");
     const removed = await request(app, remote("DELETE", "/sets/shared-set"));
@@ -354,19 +402,24 @@ test("legacy Host entry migrates and two People keep separate Library state", as
       tags: ["host-tag"],
       title: "Host edit",
     });
+
     const hostRemoved = await request(app, {
       method: "DELETE",
       url: "/sets/shared-set",
     });
+
     expect(hostRemoved.statusCode).toBe(200);
+
     const hostWithoutEntry = await request(app, {
       method: "GET",
       url: "/sets",
     });
+
     expect(
       hostWithoutEntry.json().sets.map((set: { id: string }) => set.id)
     ).not.toContain("shared-set");
     const retained = new Database(databasePath);
+
     try {
       expect(
         retained.query("SELECT id FROM sets WHERE id = 'shared-set'").get()
@@ -379,15 +432,18 @@ test("legacy Host entry migrates and two People keep separate Library state", as
     } finally {
       retained.close();
     }
+
     const bOnly = await request(
       app,
       remote("POST", "/sets", {
         url: "https://www.youtube.com/watch?v=bcdefghijkl",
       })
     );
+
     expect(bOnly.statusCode).toBe(201);
     const bOnlyId: string = bOnly.json().id;
     const queued = new Database(databasePath);
+
     try {
       queued
         .query(
@@ -397,25 +453,32 @@ test("legacy Host entry migrates and two People keep separate Library state", as
     } finally {
       queued.close();
     }
+
     const bOnlyRemoved = await request(
       app,
       remote("DELETE", `/sets/${bOnlyId}`)
     );
+
     expect(bOnlyRemoved.statusCode).toBe(200);
+
     const hostAfterBRemove = await request(app, {
       method: "GET",
       url: "/sets",
     });
+
     expect(
       hostAfterBRemove.json().sets.map((set: { id: string }) => set.id)
     ).not.toContain(bOnlyId);
+
     const hostCannotEditBOnly = await request(app, {
       method: "PATCH",
       payload: { title: "Host claim" },
       url: `/sets/${bOnlyId}/title`,
     });
+
     expect(hostCannotEditBOnly.statusCode).toBe(404);
     const stillQueued = new Database(databasePath);
+
     try {
       expect(
         stillQueued
@@ -425,8 +488,10 @@ test("legacy Host entry migrates and two People keep separate Library state", as
     } finally {
       stillQueued.close();
     }
+
     const sharedId: string = hostUnedited.json().id;
     const sharedQueue = new Database(databasePath);
+
     try {
       sharedQueue
         .query(
@@ -436,26 +501,34 @@ test("legacy Host entry migrates and two People keep separate Library state", as
     } finally {
       sharedQueue.close();
     }
+
     const hostRemovedFirst = await request(app, {
       method: "DELETE",
       url: `/sets/${sharedId}`,
     });
+
     expect(hostRemovedFirst.statusCode).toBe(200);
+
     const bRemovedLast = await request(
       app,
       remote("DELETE", `/sets/${sharedId}`)
     );
+
     expect(bRemovedLast.statusCode).toBe(200);
+
     const hostAfterBothRemove = await request(app, {
       method: "GET",
       url: "/sets",
     });
+
     expect(hostAfterBothRemove.json()).toEqual({ sets: [] });
+
     const hostCannotClaimShared = await request(app, {
       method: "PATCH",
       payload: { title: "Host claim" },
       url: `/sets/${sharedId}/title`,
     });
+
     expect(hostCannotClaimShared.statusCode).toBe(404);
   } finally {
     await app.dispose();

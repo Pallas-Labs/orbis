@@ -28,6 +28,7 @@ const youTubeLink = "https://www.youtube.com/watch?v=abcdefghijk";
 const soundCloudLink = "https://soundcloud.com/artist/track";
 
 const dataDirectory = await mkdtemp(path.join(tmpdir(), "orbis-library-"));
+
 await writeFile(
   path.join(dataDirectory, "devices.json"),
   JSON.stringify({
@@ -49,19 +50,23 @@ await writeFile(
     version: 2,
   })
 );
+
 const api = startApi({
   dataDirectory,
   origin: webUrl,
   port: devicePort,
 });
+
 const web = startPreview({ apiUrl, port: webPort });
 
 const steps = [];
 const step = (name, detail = {}) => steps.push({ name, ...detail });
+
 try {
   await Promise.all([waitFor(`${apiUrl}/health`, api), waitFor(webUrl, web)]);
   await mkdir(artifacts, { recursive: true });
   const browser = await chromium.launch({ headless: true });
+
   try {
     const page = await browser.newPage();
     const violations = [];
@@ -76,20 +81,24 @@ try {
       });
     });
     const count = page.getByRole("status").filter({ hasText: /^\d+ Sets?$/u });
+
     const expectCount = async (n) => {
       await count
         .filter({ hasText: `${n} ${n === 1 ? "Set" : "Sets"}` })
         .waitFor();
     };
+
     const setTitles = () =>
       page
         .getByRole("list", { name: "Sets" })
         .getByRole("heading")
         .allInnerTexts();
+
     const save = async (link) => {
       await page.getByLabel("Source Link").fill(link);
       await page.getByRole("button", { exact: true, name: "Save" }).click();
     };
+
     const openAction = async (title, action) => {
       await page.getByRole("button", { name: `Actions for ${title}` }).click();
       await page.getByRole("menuitem", { name: action }).click();
@@ -100,10 +109,12 @@ try {
     await expectCount(0);
     await page.getByText("Save a Source Link to start your Library.").waitFor();
     step("an empty Library invites a first save");
+
     const autoDownload = page.getByRole("switch", {
       exact: true,
       name: "Auto Download",
     });
+
     assert.equal(await autoDownload.getAttribute("aria-checked"), "false");
     await autoDownload.click();
     await page.waitForFunction(
@@ -112,14 +123,18 @@ try {
           .querySelector('[role="switch"][aria-label="Auto Download"]')
           ?.getAttribute("aria-checked") === "true"
     );
+
     const readPreference = async () => {
       const response = await fetch(`${apiUrl}/me`, {
         headers: { authorization: `Bearer ${key}` },
       });
+
       assert.equal(response.status, 200);
       const person = await response.json();
+
       return person.autoDownload;
     };
+
     assert.equal(await readPreference(), true);
     await page.reload();
     assert.equal(await autoDownload.getAttribute("aria-checked"), "true");
@@ -225,6 +240,7 @@ try {
   } finally {
     await browser.close();
   }
+
   await writeFile(
     path.join(artifacts, "result.json"),
     `${JSON.stringify({ apiUrl, steps, webUrl }, null, 2)}\n`

@@ -18,7 +18,9 @@ const focusedTab = async (
   if (active.length === 1) {
     return active[0] ?? null;
   }
+
   let title: string;
+
   try {
     title = await BrowserExtension.getContent({
       cssSelector: "title",
@@ -27,14 +29,17 @@ const focusedTab = async (
   } catch {
     return null;
   }
+
   const matches = active.filter((tab) => tab.title?.trim() === title.trim());
   const urls = new Set(matches.map((tab) => tab.url));
+
   return urls.size === 1 ? (matches[0] ?? null) : null;
 };
 
 export default async function SaveCurrentTab() {
   const toast = await startProgressToast();
   let tabs: BrowserExtension.Tab[];
+
   try {
     tabs = await BrowserExtension.getTabs();
   } catch (error) {
@@ -46,25 +51,33 @@ export default async function SaveCurrentTab() {
       style: Toast.Style.Failure,
       title: "Couldn't read the current tab",
     });
+
     return;
   }
+
   const active = tabs.filter((tab) => tab.active);
+
   if (active.length === 0) {
     await settleCommand(toast, {
       message: "Open a browser tab and try again.",
       style: Toast.Style.Failure,
       title: "No active tab",
     });
+
     return;
   }
+
   const tab = await focusedTab(active);
+
   if (!tab) {
     await settleCommand(toast, {
       message: "Click the window with the Set, then try again.",
       style: Toast.Style.Failure,
       title: "Couldn't tell which window is in front",
     });
+
     return;
   }
+
   await finishSave(toast, canonicalSourceUrl(tab.url));
 }

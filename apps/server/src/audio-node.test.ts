@@ -19,34 +19,44 @@ configureLogging({ silent: true });
 
 const collect = () => {
   const events: WideEvent[] = [];
+
   const logging: LoggingOptions = {
     onEvent: (event) => {
       events.push(event);
     },
     silent: true,
   };
+
   const named = (name: string) =>
     events.filter((event) => event.event === name);
+
   const jobs = (name: string) => events.filter((event) => event.job === name);
+
   return { jobs, logging, named };
 };
 
 const cleanups: (() => Promise<void>)[] = [];
+
 /** The pushed resources in release order: the last one pushed is released first. */
 const lastPushedFirst = (): (() => Promise<void>)[] => {
   const pending = cleanups.splice(0);
   const order: (() => Promise<void>)[] = [];
+
   for (let index = pending.length - 1; index >= 0; index -= 1) {
     const cleanup = pending[index];
+
     if (cleanup) {
       order.push(cleanup);
     }
   }
+
   return order;
 };
+
 afterEach(async () => {
   await runInOrder(lastPushedFirst(), (cleanup) => cleanup());
 });
+
 const until = (predicate: () => boolean) =>
   waitUntil(predicate, { message: "Timed out waiting for node" });
 
@@ -54,6 +64,7 @@ test("real node reconnects and handles duplicate download, details and release c
   const directory = await mkdtemp(path.join(os.tmpdir(), "orbis-node-"));
   cleanups.push(() => rm(directory, { force: true, recursive: true }));
   const fixture = path.join(directory, "fixture.mp3");
+
   const generated = Bun.spawn([
     "ffmpeg",
     "-v",
@@ -64,6 +75,7 @@ test("real node reconnects and handles duplicate download, details and release c
     "sine=frequency=440:duration=1",
     fixture,
   ]);
+
   expect(await generated.exited).toBe(0);
   const runner = path.join(directory, "yt-dlp");
   await writeFile(
@@ -74,12 +86,15 @@ test("real node reconnects and handles duplicate download, details and release c
   const { jobs, logging, named } = collect();
   const messages: NodeMessage[] = [];
   let socket: Bun.ServerWebSocket | undefined;
+
   const server = Bun.serve({
     fetch(request, listener) {
       expect(request.headers.get("authorization")).toBe("Bearer node-secret");
+
       if (listener.upgrade(request)) {
         return;
       }
+
       return new Response(null, { status: 400 });
     },
     port: 0,
@@ -92,9 +107,11 @@ test("real node reconnects and handles duplicate download, details and release c
       },
     },
   });
+
   cleanups.push(async () => {
     await server.stop(true);
   });
+
   const node = await startAudioNode({
     audioDir: path.join(directory, "audio"),
     groupUrl: `ws://localhost:${server.port}/api/node`,
@@ -103,11 +120,13 @@ test("real node reconnects and handles duplicate download, details and release c
     reconnectDelayMs: 10,
     ytdlpBin: runner,
   });
+
   cleanups.push(() => node.close());
   await until(() => messages.some((message) => message.kind === "inventory"));
   expect(named("node-link-connected")).toMatchObject([
     { files: 0, level: "info" },
   ]);
+
   const start = {
     kind: "start",
     requestId: "run1",
@@ -115,6 +134,7 @@ test("real node reconnects and handles duplicate download, details and release c
     source: "youtube",
     url: "https://youtu.be/abcdefghijk",
   };
+
   socket?.send(JSON.stringify(start));
   socket?.send(JSON.stringify(start));
   await until(() => messages.some((message) => message.kind === "finished"));
@@ -205,11 +225,13 @@ test("node reconnects when the Group stops answering heartbeats", async () => {
   const messages: NodeMessage[] = [];
   let answering = true;
   let answered = 0;
+
   const server = Bun.serve({
     fetch(request, listener) {
       if (listener.upgrade(request)) {
         return;
       }
+
       return new Response(null, { status: 400 });
     },
     port: 0,
@@ -220,15 +242,19 @@ test("node reconnects when the Group stops answering heartbeats", async () => {
             answered += 1;
             ws.send("pong");
           }
+
           return;
         }
+
         messages.push(decodeNodeMessage(JSON.parse(String(message))));
       },
     },
   });
+
   cleanups.push(async () => {
     await server.stop(true);
   });
+
   const node = await startAudioNode({
     audioDir: path.join(directory, "audio"),
     groupUrl: `ws://localhost:${server.port}/api/node`,
@@ -237,6 +263,7 @@ test("node reconnects when the Group stops answering heartbeats", async () => {
     nodeKey: "node-secret",
     reconnectDelayMs: 10,
   });
+
   cleanups.push(() => node.close());
   await until(() => messages.some((message) => message.kind === "inventory"));
   // Six answered heartbeats, 50 ms apart, keep the one link open.
@@ -274,6 +301,7 @@ test("node probes a stored file again only when it changes", async () => {
   cleanups.push(() => rm(directory, { force: true, recursive: true }));
   const audioDir = path.join(directory, "audio");
   await mkdir(audioDir);
+
   const sine = async (seconds: number) => {
     const generated = Bun.spawn([
       "ffmpeg",
@@ -286,8 +314,10 @@ test("node probes a stored file again only when it changes", async () => {
       `sine=frequency=440:duration=${seconds}`,
       path.join(audioDir, "kept.mp3"),
     ]);
+
     expect(await generated.exited).toBe(0);
   };
+
   await sine(1);
   await writeFile(path.join(audioDir, "broken.mp3"), "not audio");
   const probes = path.join(directory, "probes.log");
@@ -297,25 +327,31 @@ test("node probes a stored file again only when it changes", async () => {
     `#!/bin/sh\nfor last; do :; done\nbasename "$last" >> ${JSON.stringify(probes)}\nexec ffprobe "$@"\n`,
     { mode: 0o755 }
   );
+
   const probed = async () => {
     const lines = await Bun.file(probes).text();
     const names = lines.trim().split("\n");
     names.sort();
+
     return names;
   };
+
   const inventories: Extract<NodeMessage, { kind: "inventory" }>[] = [];
   let socket: Bun.ServerWebSocket | undefined;
+
   const server = Bun.serve({
     fetch(request, listener) {
       if (listener.upgrade(request)) {
         return;
       }
+
       return new Response(null, { status: 400 });
     },
     port: 0,
     websocket: {
       message(_ws, message) {
         const decoded = decodeNodeMessage(JSON.parse(String(message)));
+
         if (decoded.kind === "inventory") {
           inventories.push(decoded);
         }
@@ -325,9 +361,11 @@ test("node probes a stored file again only when it changes", async () => {
       },
     },
   });
+
   cleanups.push(async () => {
     await server.stop(true);
   });
+
   const node = await startAudioNode({
     audioDir,
     ffprobePath: ffprobe,
@@ -336,13 +374,17 @@ test("node probes a stored file again only when it changes", async () => {
     nodeKey: "node-secret",
     reconnectDelayMs: 10,
   });
+
   cleanups.push(() => node.close());
+
   const reconnect = async () => {
     const count = inventories.length;
     socket?.close(4000, "fixture closed");
     await until(() => inventories.length === count + 1);
+
     return inventories.at(-1)?.files;
   };
+
   await until(() => inventories.length === 1);
   expect(inventories[0]?.files).toMatchObject([
     { format: "mp3", setId: "kept" },

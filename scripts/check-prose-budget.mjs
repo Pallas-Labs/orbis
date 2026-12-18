@@ -35,23 +35,28 @@ export const proseSizes = (root) =>
 export const overBudget = (sizes, baseline) => {
   const fromSizes = Object.entries(sizes).flatMap(([file, bytes]) => {
     const budget = baseline[file];
+
     if (budget === undefined) {
       return [`${file} has no budget; ${fix}`];
     }
+
     if (bytes > budget) {
       return [
         `${file} holds ${bytes} bytes, ${bytes - budget} over its budget of ${budget}; cut it`,
       ];
     }
+
     return budget - bytes > slack
       ? [
           `${file} holds ${bytes} bytes, ${budget - bytes} under its budget of ${budget}; the budget only shrinks, so ${fix}`,
         ]
       : [];
   });
+
   const gone = Object.keys(baseline)
     .filter((file) => !(file in sizes))
     .map((file) => `${file} is gone; ${fix}`);
+
   return [...fromSizes, ...gone];
 };
 
@@ -60,27 +65,36 @@ export const run = (root = repoRoot, args = process.argv.slice(2)) => {
   const sizes = proseSizes(root);
   const baselinePath = path.join(root, baselineFile);
   const baseline = JSON.parse(readFileSync(baselinePath, "utf-8"));
+
   if (args.includes("--update-baseline")) {
     const over = Object.entries(sizes)
       .filter(([file, bytes]) => bytes > (baseline[file] ?? Infinity))
       .map(([file]) => file);
+
     if (over.length > 0) {
       console.error(
         `prose budget: ${over.join(", ")} above budget; the budget only shrinks`
       );
+
       return 1;
     }
+
     writeFileSync(baselinePath, `${JSON.stringify(sizes, null, 2)}\n`);
     console.log("prose budget: baseline written");
+
     return 0;
   }
+
   const reasons = overBudget(sizes, baseline);
+
   for (const reason of reasons) {
     console.error(`prose budget: ${reason}`);
   }
+
   if (reasons.length === 0) {
     console.log(`prose budget: ok, ${Object.keys(sizes).length} files`);
   }
+
   return reasons.length > 0 ? 1 : 0;
 };
 

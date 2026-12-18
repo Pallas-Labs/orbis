@@ -11,20 +11,24 @@ import {
 } from "./check-simulator-scope.mjs";
 
 const rule = (paths, tests) => ({ paths, platform: "ios", tests });
+
 const fallback = {
   fallback: true,
   paths: ["apps/apple/**"],
   platform: "ios",
   tests: ["OrbisUITests"],
 };
+
 const arrive = rule(
   ["apps/apple/Orbis/Arrive/**"],
   ["OrbisUITests/CheckInUITests"]
 );
+
 const table = rule(
   ["apps/apple/Orbis/Table/**"],
   ["OrbisUITests/TableUITests"]
 );
+
 const files = new Map([
   [
     "apps/apple/Orbis/Arrive/ArriveForm.swift",
@@ -39,6 +43,7 @@ const files = new Map([
 test("reads top-level types that are not private", () => {
   const source =
     "@MainActor\nfinal class Model {}\nprivate enum Local {}\nstruct Outer {\n  struct Inner {}\n}\n";
+
   assert.deepEqual(declaredTypes(source), ["Model", "Outer"]);
 });
 
@@ -66,6 +71,7 @@ test("counts every rule that matches the declaring file", () => {
     ["apps/apple/Orbis/Arrive/ArriveForm.swift"],
     ["OrbisUITests"]
   );
+
   assert.deepEqual(
     scopeProblems({ rules: [arrive, shared, table, fallback] }, files),
     []
@@ -77,6 +83,7 @@ test("asks nothing for a use in a file that only the fallback matches", () => {
     ...files,
     ["apps/apple/Orbis/RootView.swift", "ErrorText()"],
   ]);
+
   assert.deepEqual(scopeProblems({ rules: [arrive, fallback] }, root), []);
 });
 
@@ -92,6 +99,7 @@ test("ignores a name in a comment and a name the using file declares itself", ()
       "struct ErrorText {}\nlet x = ErrorText()\n",
     ],
   ]);
+
   assert.deepEqual(
     scopeProblems({ rules: [arrive, table, fallback] }, quiet),
     []
@@ -104,6 +112,7 @@ test("asks an ignored file for the tests its types reach", () => {
     ["apps/apple/Orbis/BulkImport.swift", "struct BulkRow {}\n"],
     ["apps/apple/Orbis/Table/List.swift", "BulkRow()"],
   ]);
+
   assert.deepEqual(
     scopeProblems(
       {
@@ -123,6 +132,7 @@ const tv = {
   platform: "tvos",
   tests: ["OrbisTVUITests"],
 };
+
 const player = new Map([
   ["apps/apple/Orbis/AudioPlayer.swift", "final class AudioPlayer {}\n"],
   [
@@ -135,11 +145,13 @@ test("asks a file that only the iOS fallback matches for the tvOS tests its type
   assert.deepEqual(scopeProblems({ rules: [tv, fallback] }, player), [
     "apps/apple/Orbis/AudioPlayer.swift needs OrbisTVUITests: AudioPlayer in apps/apple/Orbis/TV/TVNowPlaying.swift uses a type it declares",
   ]);
+
   const shared = {
     paths: ["apps/apple/Orbis/AudioPlayer.swift"],
     platform: "tvos",
     tests: ["OrbisTVUITests"],
   };
+
   assert.deepEqual(
     scopeProblems({ rules: [tv, shared, fallback] }, player),
     []
@@ -148,10 +160,12 @@ test("asks a file that only the iOS fallback matches for the tvOS tests its type
 
 test("asks nothing for a use in a file whose named rule names the fallback's tests", () => {
   const shell = rule(["apps/apple/Orbis/Shell.swift"], ["OrbisUITests"]);
+
   const used = new Map([
     ...files,
     ["apps/apple/Orbis/Shell.swift", "ErrorText()"],
   ]);
+
   assert.deepEqual(
     scopeProblems({ rules: [arrive, shell, fallback] }, used),
     []

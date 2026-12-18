@@ -7,6 +7,7 @@ const unwrap = <A>(result: ApiResult<A>): A => {
   if (!result.ok) {
     throw new Error(problemFor(result));
   }
+
   return result.value;
 };
 
@@ -17,6 +18,7 @@ export const loadAdmin = async (credentials: Credentials) => {
     callOrbis(credentials, (client) => client.admin.people()),
     callOrbis(credentials, (client) => client.admin.keys()),
   ]);
+
   return {
     keys: unwrap(keys).keys,
     passcode: unwrap(passcode).passcode,
@@ -25,7 +27,9 @@ export const loadAdmin = async (credentials: Credentials) => {
 };
 
 export type AdminData = Awaited<ReturnType<typeof loadAdmin>>;
+
 export type AdminPerson = AdminData["people"][number];
+
 export type AdminKey = AdminData["keys"][number];
 
 /** Opens joining with a fresh random passcode; the one before stops working. */

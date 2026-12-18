@@ -41,31 +41,42 @@ const artifact = path.resolve(
   "../../../.cache/audio-node",
   crypto.randomUUID()
 );
+
 await mkdir(artifact, { recursive: true });
+
 const bundle = await Bun.build({
   entrypoints: [path.join(import.meta.dir, "node-worker.ts")],
   external: ["cloudflare:workers", "node:*"],
   target: "browser",
 });
+
 assert.equal(bundle.success, true, String(bundle.logs));
+
 const [output] = bundle.outputs;
+
 assert.ok(output !== undefined);
+
 const probe = Bun.serve({ fetch: () => new Response(), port: 0 });
 const nodePort = probe.port;
+
 await probe.stop(true);
+
 const groupLog: string[] = [];
 const collected: { body: string; accessId: string | null }[] = [];
+
 const collector = Bun.serve({
   fetch: async (incoming) => {
     collected.push({
       accessId: incoming.headers.get("cf-access-client-id"),
       body: await incoming.text(),
     });
+
     return Response.json({});
   },
   hostname: "127.0.0.1",
   port: 0,
 });
+
 const runtimeOptions = {
   bindings: {
     AUDIO_NODE_URL: `http://127.0.0.1:${nodePort}`,
@@ -83,8 +94,10 @@ const runtimeOptions = {
   },
   modules: workerModules(await output.text()),
 };
+
 let runtime = new Miniflare(runtimeOptions);
 const transcript: unknown[] = [];
+
 const request = (
   route: string,
   method = "GET",
@@ -99,19 +112,23 @@ const request = (
     },
     method,
   });
+
 const AudioEvent = Schema.Struct({
   audio: Schema.Record(Schema.String, Schema.Unknown),
   ingress: Schema.optional(Schema.String),
   status: Schema.Number,
 });
+
 const decodeAudioEvent = Schema.decodeUnknownSync(AudioEvent);
 
 /** The wide events, from captured process output, that record an audio request. */
 const audioEvents = (lines: readonly string[]) =>
   lines
     .flatMap((text) => text.split("\n"))
-    .filter((line) => line.includes('"audio":'))
-    .map((line) => decodeAudioEvent(JSON.parse(line)));
+    .flatMap((line) =>
+      line.includes('"audio":') ? [decodeAudioEvent(JSON.parse(line))] : []
+    );
+
 const GroupEvent = Schema.Struct({
   ageMs: Schema.optional(Schema.Number),
   code: Schema.optional(Schema.Number),
@@ -125,38 +142,51 @@ const GroupEvent = Schema.Struct({
   requestId: Schema.optional(Schema.String),
   set: Schema.optional(Schema.String),
 });
+
 const decodeGroupEvent = Schema.decodeUnknownSync(GroupEvent);
 
 /** The Group's standalone events with this name, from its captured output. */
 const groupEvents = (name: string) =>
   groupLog
     .flatMap((text) => text.split("\n"))
-    .filter((line) => line.includes(`"event":"${name}"`))
-    .map((line) => decodeGroupEvent(JSON.parse(line)));
+    .flatMap((line) =>
+      line.includes(`"event":"${name}"`)
+        ? [decodeGroupEvent(JSON.parse(line))]
+        : []
+    );
+
 const until = <T>(
   read: () => Promise<T> | T,
   matches: (value: T) => boolean
 ): Promise<T> => {
   const deadline = Date.now() + 10_000;
+
   const attempt = async (): Promise<T> => {
     const value = await read();
+
     if (matches(value)) {
       return value;
     }
+
     if (Date.now() > deadline) {
       throw new Error(`Timed out: ${JSON.stringify(value)}`);
     }
+
     await Bun.sleep(20);
+
     return await attempt();
   };
+
   return attempt();
 };
+
 const connect = async (
   files: Extract<NodeMessage, { kind: "inventory" }>["files"] = []
 ) => {
   const response = await runtime.dispatchFetch("http://orbis/api/node", {
     headers: { Upgrade: "websocket", authorization: "Bearer node-token" },
   });
+
   assert.equal(response.status, 101, await response.text());
   const socket = response.webSocket;
   assert.ok(socket);
@@ -166,8 +196,10 @@ const connect = async (
   socket.addEventListener("message", (event) => {
     if (event.data === "pong") {
       pongs += 1;
+
       return;
     }
+
     const command = decodeNodeCommand(
       JSON.parse(
         event.data instanceof ArrayBuffer
@@ -175,16 +207,21 @@ const connect = async (
           : event.data
       )
     );
+
     commands.push(command);
     transcript.push(command);
   });
+
   const send = (message: NodeMessage) => {
     transcript.push(message);
     socket.send(JSON.stringify(message));
   };
+
   send({ files, kind: "inventory" });
+
   return { commands, pongs: () => pongs, send, socket };
 };
+
 /**
  * A node link over raw TCP that never answers the Group's close frame, like a
  * socket whose network path died. Only `end` ends it, and the Group then sees 1006.
@@ -219,9 +256,11 @@ const connectSilent = async () => {
     (text) => text.includes("\r\n\r\n")
   );
   assert.match(received, /^HTTP\/1\.1 101 /u);
+
   const inventory = Buffer.from(
     JSON.stringify({ files: [], kind: "inventory" })
   );
+
   assert.ok(inventory.length < 126, "a one-byte frame length");
   // One masked text frame; an all-zero mask leaves the payload as it is.
   tcp.write(
@@ -230,8 +269,10 @@ const connectSilent = async () => {
       inventory,
     ])
   );
+
   return { end: () => tcp.destroy(), received: () => received };
 };
+
 const save = async (suffix: string, token = "client-token") => {
   const response = await request(
     "/sets",
@@ -243,9 +284,12 @@ const save = async (suffix: string, token = "client-token") => {
     },
     token
   );
+
   assert.equal(response.status, 201, await response.clone().text());
+
   return decodeSavedSet(await response.json());
 };
+
 const readDetailsFor = (commands: NodeCommand[], setId: string) =>
   until(
     () =>
@@ -254,32 +298,41 @@ const readDetailsFor = (commands: NodeCommand[], setId: string) =>
       ),
     (value) => value !== undefined
   );
+
 const detailsFilled = (setId: string) =>
   until(
     async () => {
       const response = await request(`/__node-set?id=${setId}`);
+
       return decodeDetailsState(await response.json());
     },
     (value) => value.details_state === "filled"
   );
+
 /** The row's state, for a Set no Person keeps any more. */
 const rowState = async (id: string) => {
   const response = await request(`/__node-set?id=${id}`);
+
   return decodeRowState(await response.json()).download_state;
 };
+
 const state = async (id: string) => {
   const response = await request(`/sets/${id}/audio/state`);
+
   return decodeAudioState(await response.json());
 };
+
 try {
   const seeded = await request("/__seed-node");
   assert.equal(seeded.status, 200);
+
   const unauthenticatedSets = await request(
     "/sets",
     "GET",
     undefined,
     "node-token"
   );
+
   assert.equal(unauthenticatedSets.status, 403);
   const unauthenticatedNode = await request("/node");
   assert.equal(unauthenticatedNode.status, 403);
@@ -287,6 +340,7 @@ try {
   node.socket.send("ping");
   await until(node.pongs, (count) => count === 1);
   const set = await save("first");
+
   const start = await until(
     () =>
       node.commands.find(
@@ -294,6 +348,7 @@ try {
       ),
     (value) => value !== undefined
   );
+
   assert.ok(start);
   await until(
     () => groupEvents("group-node-accepted"),
@@ -319,6 +374,7 @@ try {
     () => state(set.id),
     (value) => value.bytesReceived === 125
   );
+
   const finished = {
     bytes: 500,
     durationSeconds: 2,
@@ -327,10 +383,12 @@ try {
     requestId: start.requestId,
     setId: set.id,
   } as const;
+
   node.send(finished);
   node.send(finished);
   const read = await readDetailsFor(node.commands, set.id);
   assert.ok(read);
+
   const details = {
     chapters: [],
     creator: "fixture",
@@ -344,6 +402,7 @@ try {
     thumbnailUrl: null,
     title: "Fixture details",
   };
+
   node.send({
     details,
     kind: "details",
@@ -362,6 +421,7 @@ try {
     (value) => value.state === "ready"
   );
   const second = await save("second");
+
   const failed = await until(
     () =>
       node.commands.find(
@@ -369,6 +429,7 @@ try {
       ),
     (value) => value !== undefined
   );
+
   assert.ok(failed);
   node.send({
     kind: "failed",
@@ -392,6 +453,7 @@ try {
     ]
   );
   await request(`/sets/${second.id}/audio/download`, "POST");
+
   const retry = await until(
     () =>
       node.commands.find(
@@ -402,11 +464,14 @@ try {
       ),
     (value) => value !== undefined
   );
+
   assert.ok(retry);
+
   const deletedDownload = await request(
     `/sets/${second.id}/audio/download`,
     "DELETE"
   );
+
   assert.equal(deletedDownload.status, 200);
   await until(
     () =>
@@ -432,9 +497,11 @@ try {
     ]),
     [["warn", 4001, true]]
   );
+
   const reconnected = await connect([
     { bytes: 25, durationSeconds: 1, format: "mp3", setId: "orphan" },
   ]);
+
   await until(
     () => state(set.id),
     (value) => value.state === "none"
@@ -447,6 +514,7 @@ try {
     Boolean
   );
   await request(`/sets/${set.id}/audio/download`, "POST");
+
   const again = await until(
     () =>
       reconnected.commands.find(
@@ -454,6 +522,7 @@ try {
       ),
     (value) => value !== undefined
   );
+
   assert.ok(again);
   reconnected.send({ ...finished, requestId: again.requestId });
   await until(
@@ -461,6 +530,7 @@ try {
     (value) => value.state === "ready"
   );
   await request(`/sets/${set.id}`, "DELETE");
+
   const release = await until(
     () =>
       reconnected.commands.find(
@@ -468,6 +538,7 @@ try {
       ),
     (value) => value !== undefined
   );
+
   assert.ok(release);
   reconnected.send({
     kind: "released",
@@ -487,17 +558,21 @@ try {
   });
   const overflow = queued.at(20);
   assert.ok(overflow);
+
   const refusedOverflow = await request(
     `/sets/${overflow.id}/audio/download`,
     "POST"
   );
+
   assert.equal(refusedOverflow.status, 429);
   const peerSet = await save("peer-job", "peer-token");
   const fair = await connect();
+
   const first = await until(
     () => fair.commands.find((command) => command.kind === "start"),
     (value) => value !== undefined
   );
+
   assert.ok(first);
   assert.equal(first.setId, peerSet.id);
   const waiting = groupEvents("group-downloads-waiting");
@@ -521,10 +596,12 @@ try {
     "the client's 20 waiting Downloads and the peer's one"
   );
   fair.send({ ...finished, requestId: first.requestId, setId: first.setId });
+
   const following = await until(
     () => fair.commands.filter((command) => command.kind === "start")[1],
     (value) => value !== undefined
   );
+
   assert.ok(following !== undefined);
   assert.equal(following.setId, queued[0]?.id);
   await runInOrder(queued, async (pending) => {
@@ -536,14 +613,18 @@ try {
     queuedLimit: 20,
     roundRobinFirst: first.setId,
   });
+
   // The link lost above, `reconnected`, and `fair` each closed once.
   const closesFound = await until(
     () => groupEvents("group-node-disconnected"),
     (events) => events.length === 3
   );
+
   const closesBefore = closesFound.length;
+
   const closesSince = () =>
     groupEvents("group-node-disconnected").slice(closesBefore);
+
   const silent = await connectSilent();
   const replacedSet = await save("replaced-link");
   await until(silent.received, (text) =>
@@ -565,10 +646,12 @@ try {
     "the replacement carries the details read first sent on the replaced link"
   );
   silent.end();
+
   const lateClose = await until(
     () => groupEvents("group-node-replaced-closed"),
     (events) => events.length === 1
   );
+
   assert.deepEqual(
     lateClose.map((event) => [event.level, event.code]),
     [["info", 1006]],
@@ -590,10 +673,12 @@ try {
   const lostRead = await readDetailsFor(replacement.commands, lostSet.id);
   assert.ok(lostRead);
   replacement.socket.close(4001, "fixture link lost");
+
   const currentClose = await until(
     closesSince,
     (events) => events.length === 2
   );
+
   assert.deepEqual(
     currentClose.map((event) => [event.code, event.current]),
     [
@@ -615,6 +700,7 @@ try {
     setId: lostSet.id,
   });
   await detailsFilled(lostSet.id);
+
   const resumed = await until(
     () =>
       restored.commands.find(
@@ -623,6 +709,7 @@ try {
       ),
     (value) => value !== undefined
   );
+
   assert.ok(resumed);
   restored.send({
     ...finished,
@@ -647,9 +734,11 @@ try {
   const crashed = await request(`/__crash-before-release?id=${replacedSet.id}`);
   assert.equal(crashed.status, 200);
   assert.equal(await rowState(replacedSet.id), "ready");
+
   const afterCrash = await connect([
     { bytes: 500, durationSeconds: 2, format: "mp3", setId: replacedSet.id },
   ]);
+
   await until(
     () =>
       afterCrash.commands.some(
@@ -666,6 +755,7 @@ try {
   afterCrash.socket.close();
   await Bun.sleep(30);
   const fixture = path.join(artifact, "fixture.mp3");
+
   const generated = Bun.spawn([
     "ffmpeg",
     "-v",
@@ -676,6 +766,7 @@ try {
     "sine=frequency=440:duration=2",
     fixture,
   ]);
+
   assert.equal(await generated.exited, 0);
   const runner = path.join(artifact, "yt-dlp");
   await writeFile(
@@ -683,6 +774,7 @@ try {
     `#!/usr/bin/env python3\nimport sys, json, time\nif '--version' in sys.argv: print('fixture')\nelif '--dump-single-json' in sys.argv: print(json.dumps({'title':'Real fixture', 'duration':2}))\nelse:\n data=open(${JSON.stringify(fixture)},'rb').read()\n with open(sys.argv[sys.argv.index('-o')+1],'wb') as f:\n  f.write(data[:len(data)//2]); f.flush(); time.sleep(2); f.write(data[len(data)//2:])\n`,
     { mode: 0o755 }
   );
+
   // orbis-analyze needs torch and the beat_this checkpoint; this stand-in writes a fixed analysis
   // where the real one would, so the journey follows the node's analysis to the Set page.
   const measured = {
@@ -693,6 +785,7 @@ try {
     medianBpm: 120,
     sections: [{ bpm: 120, endSeconds: 2, name: "Locked in", startSeconds: 0 }],
   };
+
   const analyzer = path.join(artifact, "orbis-analyze");
   // While the hold file exists, the stand-in marks its start, works for 3 s, then writes its
   // analysis and a finished mark, as the real one writes its output at the end of a long run.
@@ -707,16 +800,19 @@ try {
   const audioDir = path.join(artifact, "audio");
   const secret = path.join(artifact, "stream-grant.key");
   await writeFile(secret, Buffer.alloc(32, 17));
+
   const nodeBuild = await Bun.build({
     entrypoints: [path.resolve(import.meta.dir, "../../server/src/node.ts")],
     outdir: path.resolve(import.meta.dir, "../../server/dist"),
     packages: "external",
     target: "bun",
   });
+
   assert.equal(nodeBuild.success, true, String(nodeBuild.logs));
   const api = await runtime.ready;
   const realSet = await save("real-node");
   const nodeLog: string[] = [];
+
   const launch = () => {
     const child = spawn(
       process.execPath,
@@ -737,34 +833,42 @@ try {
         stdio: ["ignore", "pipe", "pipe"],
       }
     );
+
     child.stdout.on("data", (data) => {
       nodeLog.push(String(data));
     });
     child.stderr.on("data", (data) => {
       nodeLog.push(String(data));
     });
+
     return child;
   };
+
   let child = launch();
+
   const stop = async () => {
     if (child.pid === undefined || child.exitCode !== null) {
       return;
     }
+
     const exited = once(child, "exit");
     process.kill(-child.pid, "SIGKILL");
     await exited;
   };
+
   try {
     await until(
       () => state(realSet.id),
       (value) => value.state === "downloading" && value.bytesReceived > 0
     );
     const jobsBefore = await request("/__node-jobs");
+
     const beforeJobs = Schema.decodeUnknownSync(
       Schema.Array(
         Schema.Struct({ sequence: Schema.Number, set_id: Schema.String })
       )
     )(await jobsBefore.json());
+
     const beforeJob = beforeJobs.find((job) => job.set_id === realSet.id);
     assert.ok(beforeJob);
     await stop();
@@ -774,32 +878,39 @@ try {
       (value) => value.state === "ready"
     );
     const jobsAfter = await request("/__node-jobs");
+
     const afterJobs = Schema.decodeUnknownSync(
       Schema.Array(
         Schema.Struct({ sequence: Schema.Number, set_id: Schema.String })
       )
     )(await jobsAfter.json());
+
     assert.deepEqual(
       afterJobs.filter((job) => job.set_id === realSet.id),
       [beforeJob]
     );
     const audioFiles = await readdir(audioDir);
     assert.ok(audioFiles.includes(`${realSet.id}.mp3`));
+
     // After the Download, the node analyses the file, keeps the result beside it, and reports it.
     const readPage = async () => {
       const response = await request(`/sets/${realSet.id}`);
+
       return decodeSetPage(await response.json());
     };
+
     const page = await until(readPage, (value) => value.analysis !== null);
     assert.deepEqual(page.analysis, measured);
     const analysedFiles = await readdir(audioDir);
     assert.ok(analysedFiles.includes(`${realSet.id}.analysis.json`));
     assert.match(nodeLog.join(""), /"job":"audio-analysis"/u);
+
     const play = (setId: string) =>
       runtime.dispatchFetch(`http://orbis/api/sets/${setId}/audio`, {
         headers: { authorization: "Bearer client-token" },
         redirect: "manual",
       });
+
     const redirect = await play(realSet.id);
     assert.equal(redirect.status, 302);
     await redirect.arrayBuffer();
@@ -817,9 +928,11 @@ try {
     const absent = await play("absent");
     assert.equal(absent.status, 404);
     await absent.text();
+
     const missingFile = await fetch(
       `http://127.0.0.1:${nodePort}/api/sets/absent/audio?grant=${issueStreamGrant(Buffer.alloc(32, 17), "absent", "client")}`
     );
+
     assert.equal(missingFile.status, 404);
     await missingFile.text();
     await request(`/sets/${realSet.id}`, "DELETE");
@@ -877,6 +990,7 @@ try {
       marksAfterRelease.includes(`${analysingSet.id}.analysis.json.finished`),
       false
     );
+
     const analysingEvents = nodeLog
       .join("")
       .split("\n")
@@ -885,6 +999,7 @@ try {
           line.includes('"job":"audio-analysis"') &&
           line.includes(analysingSet.id)
       );
+
     assert.equal(analysingEvents.length, 1, analysingEvents.join("\n"));
     assert.match(analysingEvents[0] ?? "", /"outcome":"cancelled"/u);
     assert.equal(
@@ -912,6 +1027,7 @@ try {
     await writeFile(path.join(artifact, "node.log"), nodeLog.join(""));
     await writeFile(path.join(artifact, "group.log"), groupLog.join("\n"));
   }
+
   const nodeAudio = audioEvents(nodeLog);
   assert.deepEqual(
     nodeAudio.map((event) => [
@@ -966,15 +1082,18 @@ try {
       2
     )
   );
+
   const misconfigured = new Miniflare({
     ...runtimeOptions,
     bindings: { ...runtimeOptions.bindings, AUDIO_NODE_URL: "vanta:10000" },
     durableObjectsPersist: path.join(artifact, "misconfigured"),
   });
+
   try {
     const refused = await misconfigured.dispatchFetch(
       "http://orbis/api/health"
     );
+
     assert.equal(refused.status, 500);
     assert.match(
       await refused.text(),
@@ -984,6 +1103,7 @@ try {
   } finally {
     await misconfigured.dispose();
   }
+
   await writeFile(path.join(artifact, "group.log"), groupLog.join("\n"));
   await writeFile(
     path.join(artifact, "result.json"),

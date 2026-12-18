@@ -12,9 +12,11 @@ const responseTimeout = "30 seconds";
 /** `url` without its trailing slashes, read by a loop: a regex here backtracks on many slashes. */
 const withoutTrailingSlashes = (url: string) => {
   let end = url.length;
+
   while (end > 0 && url[end - 1] === "/") {
     end -= 1;
   }
+
   return url.slice(0, end);
 };
 
@@ -49,6 +51,7 @@ export class OrbisClient extends Context.Service<OrbisClient, OrbisApiClient>()(
     Effect.gen(function* clientFromEnv() {
       const baseUrl = yield* Config.NonEmptyString("ORBIS_URL");
       const token = yield* Config.Redacted("ORBIS_DEVICE_TOKEN");
+
       return OrbisClient.make({ baseUrl, token });
     })
   );

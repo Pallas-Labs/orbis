@@ -40,6 +40,7 @@ const outIndex = args.indexOf("--out");
 const out = outIndex === -1 ? undefined : args[outIndex + 1];
 const onlyIndex = args.indexOf("--only");
 const only = onlyIndex === -1 ? undefined : args[onlyIndex + 1].split(",");
+
 const builds = args
   .filter(
     (_, index) =>
@@ -47,11 +48,13 @@ const builds = args
   )
   .map((arg) => {
     const split = arg.indexOf("=");
+
     return {
       dist: path.resolve(arg.slice(split + 1)),
       name: arg.slice(0, split),
     };
   });
+
 if (!out || builds.length === 0 || builds.some(({ name }) => !name)) {
   throw new Error(
     "Usage: visual-diff.mjs --out <dir> [--only page,...] name=<dist> ..."
@@ -62,16 +65,19 @@ const apiPort = await freePort();
 const webPort = await freePort();
 const apiUrl = `http://127.0.0.1:${apiPort}`;
 const webUrl = `http://127.0.0.1:${webPort}`;
+
 const keys = {
   bob: randomBytes(24).toString("base64url"),
   host: randomBytes(24).toString("base64url"),
 };
+
 const now = new Date("2026-11-12T12:00:00Z");
 
 const sizes = [
   { height: 844, name: "phone", width: 390 },
   { height: 900, name: "desktop", width: 1280 },
 ];
+
 const schemes = ["light", "dark"];
 
 const titles = [
@@ -89,15 +95,18 @@ const api = async (pathname, key, init = {}) => {
     },
     signal: AbortSignal.timeout(30_000),
   });
+
   if (!response.ok) {
     throw new Error(`${pathname} answered ${response.status}`);
   }
+
   return await response.json();
 };
 
 // A failed run must not leave a server holding the ports. Each server runs in its own process
 // group, because `bun x vite` starts vite as a child.
 const children = new Set();
+
 process.on("exit", () => {
   for (const child of children) {
     try {
@@ -107,30 +116,37 @@ process.on("exit", () => {
     }
   }
 });
+
 // Node runs `exit` handlers on Ctrl-C only when the signal ends the process through `exit`.
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.once(signal, () => process.exit(130));
 }
+
 const start = (command, options) => {
   const child = spawn("bun", command, {
     ...options,
     detached: true,
     stdio: "ignore",
   });
+
   children.add(child);
   child.once("exit", () => {
     children.delete(child);
   });
+
   return child;
 };
+
 const stop = async (child, url) => {
   if (children.has(child)) {
     process.kill(-child.pid);
     await once(child, "exit");
   }
+
   await waitUntil(async () => {
     try {
       await fetch(url, { signal: AbortSignal.timeout(5000) });
+
       return false;
     } catch {
       return true;
@@ -156,6 +172,7 @@ const newData = async () => {
       version: 2,
     })
   );
+
   return data;
 };
 
@@ -169,6 +186,7 @@ const startApi = async (data) => {
       ORBIS_FIXTURE_PORT: String(apiPort),
     },
   });
+
   await waitFor(`${apiUrl}/health`, {
     exit: once(child, "exit").then(() => new Error("api server exited")),
     hasExited: () => child.exitCode !== null,
@@ -176,6 +194,7 @@ const startApi = async (data) => {
     name: "api server",
     port: apiPort,
   });
+
   return child;
 };
 
@@ -189,6 +208,7 @@ const startWeb = async (dist) => {
     );
     await writeFile(path.join(dist, "package.json"), '{"type":"module"}\n');
   }
+
   const child = start(
     [
       "x",
@@ -204,6 +224,7 @@ const startWeb = async (dist) => {
     ],
     { cwd: web, env: { ...process.env, ORBIS_API_URL: apiUrl } }
   );
+
   await waitFor(webUrl, {
     exit: once(child, "exit").then(() => new Error("vite preview exited")),
     hasExited: () => child.exitCode !== null,
@@ -211,6 +232,7 @@ const startWeb = async (dist) => {
     name: "vite preview",
     port: webPort,
   });
+
   return child;
 };
 
@@ -231,18 +253,22 @@ const seed = async () => {
   // Every build copies the data, so the download must finish first.
   await waitUntil(async () => {
     const library = await api("/sets", keys.host);
+
     return library.sets.some(
       (set) => set.id === sets[0].id && set.downloadState === "ready"
     );
   }, "the seeded download did not finish");
+
   const playlist = await api("/playlists", keys.host, {
     body: JSON.stringify({ name: "Sunday morning" }),
     method: "POST",
   });
+
   await api(`/playlists/${playlist.id}/sets`, keys.host, {
     body: JSON.stringify({ setIds: sets.map((set) => set.id) }),
     method: "PUT",
   });
+
   return { playlist, sets };
 };
 
@@ -329,6 +355,7 @@ const pages = ({ playlist, sets }) => [
       });
       await page.waitForFunction(() => {
         const audio = document.querySelector("audio");
+
         return !audio.seeking && audio.currentTime === 7;
       });
     },
@@ -347,6 +374,7 @@ const settle = async (page) => {
     requestAnimationFrame(() => {
       requestAnimationFrame(resolve);
     });
+
     return promise;
   });
 };
@@ -356,24 +384,30 @@ const settle = async (page) => {
 const darken = (page) =>
   page.evaluate(() => {
     const themes = new Set();
+
     const visit = (rules) => {
       for (const rule of rules) {
         if (rule.cssRules) {
           visit(rule.cssRules);
         }
+
         const match =
           /^\.(?<theme>[\w-]+)\.\k<theme>, \.\k<theme>\.\k<theme>:root$/u.exec(
             rule.selectorText ?? ""
           );
+
         if (match && [...rule.style].every((name) => name.startsWith("--"))) {
           themes.add(match.groups.theme);
         }
       }
     };
+
     for (const sheet of document.styleSheets) {
       visit(sheet.cssRules);
     }
+
     document.documentElement.classList.add("dark", ...themes);
+
     return [...themes];
   });
 
@@ -382,27 +416,34 @@ const picture = async (browser, entry, size, scheme, fullPage) => {
     reducedMotion: "reduce",
     viewport: { height: size.height, width: size.width },
   });
+
   if (entry.who) {
     await context.addInitScript((key) => {
       localStorage.setItem("orbis.apiKey", key);
     }, keys[entry.who]);
   }
+
   const page = await context.newPage();
   await page.clock.setFixedTime(now);
+
   try {
     await page.goto(`${webUrl}${entry.path}`);
+
     if (entry.h1) {
       await page.locator("h1").first().waitFor();
     }
+
     if (entry.text) {
       await page.getByText(entry.text).first().waitFor();
     }
+
     const themes = scheme === "dark" ? await darken(page) : [];
     await entry.act?.(page);
     await settle(page);
     // The caret blinks.
     await page.evaluate(() => document.activeElement?.blur?.());
     await settle(page);
+
     return {
       png: await page.screenshot({ animations: "disabled", fullPage }),
       themes,
@@ -426,17 +467,21 @@ const compare = (page, first, second) =>
           const canvas = new OffscreenCanvas(image.width, image.height);
           const context = canvas.getContext("2d");
           context.drawImage(image, 0, 0);
+
           return context.getImageData(0, 0, image.width, image.height);
         })
       );
+
       const width = Math.max(left.width, right.width);
       const height = Math.max(left.height, right.height);
       const diff = new ImageData(width, height);
       let differing = 0;
+
       for (let y = 0; y < height; y += 1) {
         for (let x = 0; x < width; x += 1) {
           const inside = (image) => x < image.width && y < image.height;
           const at = (image) => (y * image.width + x) * 4;
+
           const same =
             inside(left) &&
             inside(right) &&
@@ -445,16 +490,20 @@ const compare = (page, first, second) =>
                 left.data[at(left) + channel] ===
                 right.data[at(right) + channel]
             );
+
           differing += same ? 0 : 1;
+
           const faded = inside(left)
             ? 255 - (255 - left.data[at(left)]) / 4
             : 255;
+
           diff.data.set(
             same ? [faded, faded, faded, 255] : [255, 0, 0, 255],
             (y * width + x) * 4
           );
         }
       }
+
       const result = {
         differing,
         size:
@@ -462,12 +511,15 @@ const compare = (page, first, second) =>
             ? undefined
             : `${left.width}x${left.height} vs ${right.width}x${right.height}`,
       };
+
       if (differing === 0) {
         return result;
       }
+
       const canvas = new OffscreenCanvas(width, height);
       canvas.getContext("2d").putImageData(diff, 0, 0);
       const blob = await canvas.convertToBlob({ type: "image/png" });
+
       return {
         ...result,
         png: new Uint8Array(await blob.arrayBuffer()).toBase64(),
@@ -481,17 +533,21 @@ const compare = (page, first, second) =>
 const browser = await chromium.launch();
 const seeded = await newData();
 const copies = [];
+
 try {
   const seedServer = await startApi(seeded);
   let seededData;
+
   try {
     seededData = await seed();
   } finally {
     await stop(seedServer, `${apiUrl}/health`);
   }
+
   const list = pages(seededData).filter(
     (entry) => !only || only.includes(entry.name)
   );
+
   const shots = new Map();
   await runInOrder(builds, async (build) => {
     const data = await mkdtemp(path.join(tmpdir(), "orbis-visual-diff-"));
@@ -499,11 +555,13 @@ try {
     await cp(seeded, data, { recursive: true });
     const apiServer = await startApi(data);
     const server = await startWeb(build.dist);
+
     try {
       await runInOrder(list, async (entry) => {
         await runInOrder(sizes, async (size) => {
           await runInOrder(schemes, async (scheme) => {
             const key = `${entry.name}/${size.name}-${scheme}`;
+
             const shot = await picture(
               browser,
               entry,
@@ -511,6 +569,7 @@ try {
               scheme,
               !entry.act
             );
+
             const directory = path.join(out, key);
             await mkdir(directory, { recursive: true });
             await writeFile(
@@ -537,11 +596,14 @@ try {
         report[key] = {};
         await runInOrder(builds.slice(1), async (build) => {
           const shot = shots.get(`${key}/${build.name}`);
+
           // Chromium encodes equal pixels to equal bytes, so only a changed picture needs the browser.
           const { png, ...result } = first.png.equals(shot.png)
             ? { differing: 0 }
             : await compare(page, first.png, shot.png);
+
           report[key][build.name] = { ...result, themes: shot.themes };
+
           if (png) {
             await writeFile(
               path.join(out, key, `${build.name}-diff.png`),
@@ -556,12 +618,15 @@ try {
     path.join(out, "report.json"),
     `${JSON.stringify(report, null, 2)}\n`
   );
+
   const differing = Object.entries(report).filter(([, results]) =>
     Object.values(results).some((result) => result.differing !== 0)
   );
+
   for (const [key, results] of differing) {
     console.log(`differs: ${key} ${JSON.stringify(results)}`);
   }
+
   console.log(
     `${Object.keys(report).length - differing.length} of ${Object.keys(report).length} pictures match`
   );

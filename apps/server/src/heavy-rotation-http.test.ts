@@ -35,6 +35,7 @@ import { putPosition, ready, seedSets } from "./test-library.js";
 import type { App } from "./test-library.js";
 
 const decodeShelf = Schema.decodeUnknownSync(LibraryResponseSchema);
+
 const decodeQueue = Schema.decodeUnknownSync(
   Schema.Struct({ queue: ListeningQueueSchema })
 );
@@ -47,7 +48,9 @@ const shelf = async (app: App, range?: string) => {
         ? "/heavy-rotation"
         : `/heavy-rotation?range=${range}`,
   });
+
   const { sets } = decodeShelf(response.json());
+
   return `${response.statusCode} ${sets.length === 0 ? "(hidden)" : sets.map((set) => set.id).join(" ")}`;
 };
 
@@ -82,6 +85,7 @@ const listen = (app: App, setId: string, from: number, to: number) =>
 
 const listeningTime = (databasePath: string) => {
   const database = new Database(databasePath, { readonly: true });
+
   try {
     return database
       .query<{ person_id: string; seconds: number; set_id: string }, []>(
@@ -98,17 +102,20 @@ const listeningTime = (databasePath: string) => {
 test("transcript: listening fills the shelf, skims and seeks do not", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-rotation-"));
   const databasePath = path.join(directory, "library.sqlite");
+
   try {
     await seedSets(
       databasePath,
       ready(["a", "b", "c", "d", "e", "f", "g", "h", "i"])
     );
     const seed = new Database(databasePath);
+
     try {
       // The seeds count days back from the test's clock, which the service reads.
       const insert = seed.query(
         "INSERT INTO listening_time (person_id, day, set_id, seconds) VALUES (?, date(?, ?), ?, ?)"
       );
+
       // An old binge outside the window, and another Person's listening today.
       insert.run("host", TODAY, "-30 days", "e", 36_000);
       insert.run("someone-else", TODAY, "+0 days", "f", 36_000);
@@ -122,6 +129,7 @@ test("transcript: listening fills the shelf, skims and seeks do not", async () =
 
     setSystemTime(new Date(clock));
     const app = createApp({ databasePath });
+
     try {
       const t = transcript();
       t.step("read the shelf", await shelf(app));
@@ -147,6 +155,7 @@ test("transcript: listening fills the shelf, skims and seeks do not", async () =
         method: "DELETE",
         url: "/sets/c",
       });
+
       t.step(`remove c (${removed.statusCode})`, await shelf(app));
 
       await listen(app, "g", 0, 60);
@@ -175,6 +184,7 @@ test("transcript: listening fills the shelf, skims and seeks do not", async () =
 
       t.step("read 3 months", await shelf(app, "quarter"));
       t.step("read the past year", await shelf(app, "year"));
+
       // A refused query has no JSON body, so this step reads the status alone.
       const unknown = await app.handler(
         new Request("http://127.0.0.1:4310/heavy-rotation?range=week", {
@@ -182,6 +192,7 @@ test("transcript: listening fills the shelf, skims and seeks do not", async () =
         }),
         "device"
       );
+
       t.step("read an unknown range", `${unknown.status}`);
 
       const played = await request(app, {
@@ -189,6 +200,7 @@ test("transcript: listening fills the shelf, skims and seeks do not", async () =
         payload: { range: "year" },
         url: "/queue/heavy-rotation",
       });
+
       const { queue } = decodeQueue(played.json());
       t.step(
         "play the past year",
@@ -236,16 +248,20 @@ test("transcript: listening fills the shelf, skims and seeks do not", async () =
 test("transcript: a client's save rhythm credits every second it played", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-rotation-"));
   const databasePath = path.join(directory, "library.sqlite");
+
   try {
     await seedSets(databasePath, ready(["a", "b", "c"]));
     setSystemTime(new Date(clock));
     const app = createApp({ databasePath });
+
     try {
       const t = transcript();
+
       // Ten minutes on the phone: the first save is where counting starts.
       const phone = Array.from({ length: 113 }, (_, save) =>
         Math.floor((save + 1) * 5.3)
       );
+
       await runInOrder(phone, async (seconds) => {
         await putPositionAfter(app, "a", seconds, 5.3);
       });
@@ -300,6 +316,7 @@ const BEGAN = "2026-11-11T19:58:54.818Z";
 
 const listeningDays = (databasePath: string) => {
   const database = new Database(databasePath, { readonly: true });
+
   try {
     return database
       .query<
@@ -319,10 +336,12 @@ const listeningDays = (databasePath: string) => {
 test("transcript: Listens from before Listening Time fill Heavy Rotation", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-rotation-"));
   const databasePath = path.join(directory, "library.sqlite");
+
   try {
     // Sets a to f last 600 to 605 seconds.
     await seedSets(databasePath, ready(["a", "b", "c", "d", "e", "f"]));
     const seed = new Database(databasePath);
+
     try {
       // The database as it stood before the history migration: Listening Time began at BEGAN.
       seed.run(
@@ -333,9 +352,11 @@ test("transcript: Listens from before Listening Time fill Heavy Rotation", async
           "UPDATE __drizzle_migrations SET applied_at = ? WHERE name = '20261110000000_listening_time'"
         )
         .run(BEGAN);
+
       const recordListen = seed.query(
         "INSERT INTO listens (person_id, set_id, started_at, finished_at, start_known) VALUES (?, ?, ?, ?, ?)"
       );
+
       // a finishes after 8 minutes.
       recordListen.run(
         "host",
@@ -368,9 +389,11 @@ test("transcript: Listens from before Listening Time fill Heavy Rotation", async
         "2026-11-02T10:30:00.000Z",
         1
       );
+
       const live = seed.query(
         "INSERT INTO listening_time (person_id, day, set_id, seconds) VALUES ('host', '2026-11-11', ?, ?)"
       );
+
       live.run("a", 300);
       live.run("f", 150);
     } finally {
@@ -379,6 +402,7 @@ test("transcript: Listens from before Listening Time fill Heavy Rotation", async
 
     setSystemTime(new Date("2026-11-12T12:00:00Z"));
     const app = createApp({ databasePath });
+
     try {
       const t = transcript();
       t.step("read the shelf", await shelf(app));
@@ -431,6 +455,7 @@ const listenAt = async (
 
 const timeZones = (databasePath: string) => {
   const database = new Database(databasePath, { readonly: true });
+
   try {
     return database
       .query<{ person_id: string; time_zone: string }, []>(
@@ -447,12 +472,14 @@ const timeZones = (databasePath: string) => {
 test("transcript: a Person's time zone draws the Listening Time day", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-rotation-"));
   const databasePath = path.join(directory, "library.sqlite");
+
   try {
     await seedSets(databasePath, ready(["a", "b", "c", "d", "e"]));
     // Each Set plays three minutes from 23:58:30 UTC, 15:58:30 in Los Angeles.
     const beforeMidnight = "2026-11-10T23:57:30Z";
     setSystemTime(new Date(beforeMidnight));
     const app = createApp({ databasePath });
+
     try {
       const t = transcript();
       await listenAt(app, "c", beforeMidnight);
@@ -478,6 +505,7 @@ test("transcript: a Person's time zone draws the Listening Time day", async () =
         payload: { seconds: 200, timeZone: "Mars/Olympus" },
         url: "/sets/b/position",
       });
+
       t.step(
         `save b in Mars/Olympus (${unknown.statusCode})`,
         timeZones(databasePath)

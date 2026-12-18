@@ -38,9 +38,11 @@ const propertyName = (member) => {
   if (member.type !== "MemberExpression") {
     return null;
   }
+
   if (!member.computed && member.property.type === "Identifier") {
     return member.property.name;
   }
+
   return member.property.type === "Literal" &&
     typeof member.property.value === "string"
     ? member.property.value
@@ -50,10 +52,12 @@ const propertyName = (member) => {
 const variableOf = (name, scope) => {
   for (let current = scope; current !== null; current = current.upper) {
     const variable = current.set.get(name);
+
     if (variable !== undefined) {
       return variable;
     }
   }
+
   return null;
 };
 
@@ -64,10 +68,13 @@ const calleeText = (node, sourceCode) =>
 // construction when their result is a Layer's or a module's value.
 const isEffectThunk = (fn, sourceCode) => {
   const call = fn.parent;
+
   if (call?.type !== "CallExpression") {
     return false;
   }
+
   const text = calleeText(call, sourceCode);
+
   return /^Effect\s*\.\s*(?:gen|fnUntraced)$|^Effect\s*\.\s*fn\s*\(/u.test(
     text
   );
@@ -85,26 +92,32 @@ const httpClientMethods = new Set([
   "post",
   "put",
 ]);
+
 const timeoutCall =
   /\b(?:timeout|timeoutOption|timeoutOrElse|timeoutFail|timeoutTo)\s*\(|AbortSignal\s*\.\s*timeout\s*\(/u;
+
 // A sibling argument that names a timeout: `Effect.timeout(...)`, `readTimeout`, `withTimeout(...)`.
 const timeoutName = /timeout/iu;
 
 // The text that gave a binding its value: a declarator's initializer or a parameter's annotation.
 const bindingText = (name, scope, sourceCode) => {
   const definition = variableOf(name, scope)?.defs[0];
+
   if (definition === undefined) {
     return null;
   }
+
   if (
     definition.type === "Variable" &&
     definition.node.type === "VariableDeclarator"
   ) {
     return sourceCode.getText(definition.node);
   }
+
   if (definition.type === "Parameter") {
     return sourceCode.getText(definition.name);
   }
+
   return null;
 };
 
@@ -112,32 +125,42 @@ const httpCallKind = (node, context) => {
   const callee = unwrap(node.callee);
   const { sourceCode } = context;
   const scope = sourceCode.getScope(node);
+
   if (callee.type === "Identifier") {
     return callee.name === "fetch" && variableOf("fetch", scope) === null
       ? "fetch"
       : null;
   }
+
   const name = propertyName(callee);
+
   if (name === null) {
     return null;
   }
+
   const object = unwrap(callee.object);
+
   if (name === "fetch") {
     return object.type === "Identifier" &&
       ["ctx", "globalThis", "self", "window"].includes(object.name)
       ? "fetch"
       : null;
   }
+
   if (!httpClientMethods.has(name)) {
     return null;
   }
+
   if (object.type === "Identifier") {
     if (object.name === "HttpClient") {
       return "http";
     }
+
     const text = bindingText(object.name, scope, sourceCode);
+
     return text !== null && /\bHttpClient\b/u.test(text) ? "http" : null;
   }
+
   return /\bHttpClient\b/u.test(sourceCode.getText(object)) ? "http" : null;
 };
 
@@ -154,17 +177,21 @@ const hasSignal = (node, sourceCode) =>
 // `Effect.gen` and `Effect.fn` bodies and stops at any other function.
 const enclosedByTimeout = (child, sourceCode) => {
   const current = child.parent;
+
   if (
     current === null ||
     (functionTypes.has(current.type) && !isEffectThunk(current, sourceCode))
   ) {
     return false;
   }
+
   const sibling = (argument) =>
     argument !== child && timeoutName.test(sourceCode.getText(argument));
+
   if (current.type === "CallExpression" && current.arguments.some(sibling)) {
     return true;
   }
+
   return enclosedByTimeout(current, sourceCode);
 };
 
@@ -172,29 +199,38 @@ const enclosedByTimeout = (child, sourceCode) => {
 // `HttpClient.transformResponse(Effect.timeout(...))`.
 const clientHasTimeout = (node, sourceCode) => {
   const callee = unwrap(node.callee);
+
   if (callee.type !== "MemberExpression") {
     return false;
   }
+
   const object = unwrap(callee.object);
+
   if (timeoutCall.test(sourceCode.getText(object))) {
     return true;
   }
+
   if (object.type !== "Identifier") {
     return false;
   }
+
   const text = bindingText(object.name, sourceCode.getScope(node), sourceCode);
+
   return text !== null && timeoutCall.test(text);
 };
 
 const fetchNeedsTimeout = {
   create(context) {
     const { sourceCode } = context;
+
     return {
       CallExpression(node) {
         const kind = httpCallKind(node, context);
+
         if (kind === null) {
           return;
         }
+
         if (
           (kind === "fetch" && hasSignal(node, sourceCode)) ||
           enclosedByTimeout(node, sourceCode) ||
@@ -202,6 +238,7 @@ const fetchNeedsTimeout = {
         ) {
           return;
         }
+
         context.report({ messageId: kind, node });
       },
     };
@@ -225,14 +262,17 @@ const fetchNeedsTimeout = {
 // A literal array or struct names each element at the call, so the code bounds the count.
 const isFixedCollection = (argument) => {
   const node = argument === undefined ? undefined : unwrap(argument);
+
   if (node?.type === "ArrayExpression") {
     return node.elements.every(
       (element) => element !== null && element.type !== "SpreadElement"
     );
   }
+
   if (node?.type === "ObjectExpression") {
     return node.properties.every((property) => property.type === "Property");
   }
+
   return false;
 };
 
@@ -242,6 +282,7 @@ const boundedConcurrency = {
       CallExpression(node) {
         const callee = unwrap(node.callee);
         const name = propertyName(callee);
+
         if (
           callee.type === "MemberExpression" &&
           unwrap(callee.object).type === "Identifier" &&
@@ -261,8 +302,10 @@ const boundedConcurrency = {
         ) {
           return;
         }
+
         const options = node.parent;
         const call = options?.parent;
+
         if (
           call?.type === "CallExpression" &&
           call.arguments.includes(options) &&
@@ -270,6 +313,7 @@ const boundedConcurrency = {
         ) {
           return;
         }
+
         context.report({ messageId: "unbounded", node });
       },
     };
@@ -296,30 +340,38 @@ const effectCacheConstructors = new Set([
   "cachedInvalidateWithTTL",
   "cachedWithTTL",
 ]);
+
 const cacheModuleConstructors = new Set(["make", "makeWith"]);
 const emptyCollections = new Set(["Map", "Set", "WeakMap", "WeakSet"]);
 
 const cacheConstructor = (node) => {
   const callee = unwrap(node.callee);
   const name = propertyName(callee);
+
   if (name === null) {
     return null;
   }
+
   const object = unwrap(callee.object);
+
   if (object.type !== "Identifier") {
     return null;
   }
+
   if (object.name === "Effect" && effectCacheConstructors.has(name)) {
     return `Effect.${name}`;
   }
+
   if (object.name === "Cache" && cacheModuleConstructors.has(name)) {
     return `Cache.${name}`;
   }
+
   return null;
 };
 
 const isEffectFnMethod = (fn, sourceCode) => {
   const call = fn.parent;
+
   return (
     call?.type === "CallExpression" &&
     call.parent?.type === "Property" &&
@@ -336,22 +388,27 @@ const isLayerCall = (node, sourceCode) =>
 // is built, not inside a request's own function.
 const isSharedConstruction = (node, context) => {
   const { sourceCode } = context;
+
   for (let current = node.parent; current !== null; current = current.parent) {
     if (isLayerCall(current, sourceCode)) {
       return true;
     }
+
     if (functionTypes.has(current.type)) {
       if (isEffectFnMethod(current, sourceCode)) {
         return false;
       }
+
       if (!isEffectThunk(current, sourceCode)) {
         const upper = sourceCode.getScope(current).upper?.type;
+
         if (upper !== "module" && upper !== "global") {
           return false;
         }
       }
     }
   }
+
   return true;
 };
 
@@ -365,24 +422,30 @@ const isModuleLevel = (node) => {
     ) {
       return false;
     }
+
     if (current.type === "Program") {
       return true;
     }
   }
+
   return false;
 };
 
 const isPendingPromise = (init, sourceCode) => {
   const value = unwrap(init);
+
   if (value.type === "NewExpression") {
     return (
       value.callee.type === "Identifier" && value.callee.name === "Promise"
     );
   }
+
   if (value.type !== "CallExpression") {
     return false;
   }
+
   const callee = unwrap(value.callee);
+
   return (
     /^Promise\s*\.\s*(?:all|allSettled|any|race|resolve|try)$/u.test(
       sourceCode.getText(callee)
@@ -395,6 +458,7 @@ const isPendingPromise = (init, sourceCode) => {
 
 const isEmptyCollection = (init) => {
   const value = unwrap(init);
+
   return (
     value.type === "NewExpression" &&
     value.callee.type === "Identifier" &&
@@ -409,9 +473,11 @@ const isEmptyCollection = (init) => {
 const noSharedPendingCache = {
   create(context) {
     const { sourceCode } = context;
+
     return {
       CallExpression(node) {
         const constructor = cacheConstructor(node);
+
         if (constructor !== null && isSharedConstruction(node, context)) {
           context.report({
             data: { constructor },
@@ -424,6 +490,7 @@ const noSharedPendingCache = {
         if (node.init === null || !isModuleLevel(node)) {
           return;
         }
+
         if (isEmptyCollection(node.init)) {
           context.report({ messageId: "moduleCollection", node });
         } else if (isPendingPromise(node.init, sourceCode)) {
@@ -458,12 +525,14 @@ const noModuleLevelMutableState = {
         if (node.kind !== "let" && node.kind !== "var") {
           return;
         }
+
         const moduleScoped =
           node.kind === "let"
             ? ["global", "module"].includes(
                 context.sourceCode.getScope(node).type
               )
             : isModuleLevel(node);
+
         if (moduleScoped) {
           context.report({ messageId: "moduleState", node });
         }
@@ -491,13 +560,16 @@ const lintDirective =
 // The parts of a directive: the rules before ` -- ` and the reason after it.
 export const parseDirective = (text) => {
   const match = lintDirective.exec(text);
+
   if (match?.groups === undefined) {
     return null;
   }
+
   const { kind, rest } = match.groups;
   const split = rest.indexOf(" -- ");
   const rules = (split === -1 ? rest : rest.slice(0, split)).trim();
   const reason = split === -1 ? "" : rest.slice(split + 4).trim();
+
   return { kind, reason, rules };
 };
 
@@ -507,9 +579,11 @@ const directiveNeedsReason = {
       Program() {
         for (const comment of context.sourceCode.getAllComments()) {
           const directive = parseDirective(comment.value);
+
           if (directive === null || directive.kind.includes("-enable")) {
             continue;
           }
+
           if (directive.rules === "") {
             context.report({ loc: comment.loc, messageId: "noRule" });
           } else if (directive.reason === "") {
@@ -544,6 +618,7 @@ const noFlagReadByString = {
     if (context.filename.endsWith("flags.gen.ts")) {
       return {};
     }
+
     return {
       CallExpression(node) {
         if (propertyName(unwrap(node.callee)) === "getBooleanValue") {
@@ -684,23 +759,27 @@ const tokenKinds = {
     "transitionTimingFunction",
   ]),
 };
+
 const kinds = new Map(
   Object.entries(tokenKinds).flatMap(([kind, keys]) =>
     [...keys].map((key) => [key, kind])
   )
 );
+
 const kindOf = (key) => kinds.get(key);
 
 // Values no token stands for: keywords, percentages, viewport units, a zero, and a variable that
 // Base UI sets at run time. Any other `var()` would let a raw value skip its token.
 const keyword =
   /^(?:var\(--(?:anchor-width|available-height|transform-origin)\)|-?0(?:px|s|ms)?|-?\d+(?:\.\d+)?(?:%|vw|vh|svh|dvh|lvh)|auto|none|normal|inherit|initial|unset|revert|transparent|currentcolor|canvas|canvastext|fit-content|min-content|max-content|stretch|ease|linear|ease-in|ease-out|ease-in-out)$/iu;
+
 // A raw colour or rem length inside a template literal that also uses a token.
 const rawInTemplate =
   /#[\da-f]{3,8}\b|\b(?:oklch|oklab|rgba?|hsla?|lab|lch|hwb)\(|\d(?:\.\d+)?rem\b/iu;
 
 const isStylexCreate = (node, context) => {
   const callee = unwrap(node.callee);
+
   // `stylex.create` through any name for the namespace, or `create` imported by name.
   const binding =
     callee.type === "MemberExpression"
@@ -708,11 +787,14 @@ const isStylexCreate = (node, context) => {
         callee.object.type === "Identifier" &&
         callee.object.name
       : callee.type === "Identifier" && callee.name === "create" && callee.name;
+
   if (!binding) {
     return false;
   }
+
   const variable = variableOf(binding, context.sourceCode.getScope(node));
   const definition = variable?.defs[0];
+
   return (
     definition?.type === "ImportBinding" &&
     definition.parent.source.value === "@stylexjs/stylex"
@@ -723,9 +805,11 @@ const keyName = (property) => {
   if (property.computed) {
     return null;
   }
+
   if (property.key.type === "Identifier") {
     return property.key.name;
   }
+
   return property.key.type === "Literal" ? String(property.key.value) : null;
 };
 
@@ -733,6 +817,7 @@ const stylexTokens = {
   create(context) {
     const checkValue = (kind, node) => {
       const value = unwrap(node);
+
       if (value.type === "ObjectExpression") {
         // `{ default: ..., ":hover": ... }` conditions.
         for (const property of value.properties) {
@@ -740,29 +825,39 @@ const stylexTokens = {
             checkValue(kind, property.value);
           }
         }
+
         return;
       }
+
       if (value.type === "ConditionalExpression") {
         checkValue(kind, value.consequent);
         checkValue(kind, value.alternate);
+
         return;
       }
+
       if (value.type === "Literal") {
         if (value.value === null) {
           return;
         }
+
         const text = String(value.value).trim();
+
         if (
           (kind === "layer" && /^-?[01]$/u.test(text)) ||
           keyword.test(text)
         ) {
           return;
         }
+
         context.report({ data: { kind, text }, messageId: "raw", node: value });
+
         return;
       }
+
       if (value.type === "TemplateLiteral") {
         const text = value.quasis.map((quasi) => quasi.value.cooked).join("…");
+
         if (value.expressions.length === 0) {
           if (!keyword.test(text.trim())) {
             context.report({
@@ -771,8 +866,10 @@ const stylexTokens = {
               node: value,
             });
           }
+
           return;
         }
+
         if (rawInTemplate.test(text)) {
           context.report({
             data: { kind, text },
@@ -782,25 +879,33 @@ const stylexTokens = {
         }
       }
     };
+
     // A condition that names `:hover` must hold its value under `@media (hover: hover)`, with
     // no other value, unless an outer `@media (hover: hover)` already gates it:
     // `":hover": { "@media (hover: hover)": X, default: null }`.
     const hoverMedia = "@media (hover: hover)";
+
     const checkHover = (node, gated) => {
       const value = unwrap(node);
+
       if (functionTypes.has(value.type)) {
         checkHover(value.body, gated);
+
         return;
       }
+
       if (value.type !== "ObjectExpression") {
         return;
       }
+
       for (const property of value.properties) {
         if (property.type !== "Property") {
           continue;
         }
+
         const key = keyName(property) ?? "";
         const inner = unwrap(property.value);
+
         if (key.includes(":hover") && !gated) {
           const ungated =
             inner.type !== "ObjectExpression" ||
@@ -817,32 +922,41 @@ const stylexTokens = {
                   unwrap(branch.value).value === null
                 )
             );
+
           if (ungated) {
             context.report({ messageId: "hover", node: property.key });
           }
         }
+
         checkHover(
           property.value,
           gated || key.includes(":hover") || key === hoverMedia
         );
       }
     };
+
     const checkStyle = (style) => {
       const body = unwrap(style);
+
       if (functionTypes.has(body.type)) {
         // A dynamic style: `(x) => ({ ... })`.
         checkStyle(body.body);
+
         return;
       }
+
       if (body.type !== "ObjectExpression") {
         return;
       }
+
       for (const property of body.properties) {
         if (property.type !== "Property") {
           continue;
         }
+
         const key = keyName(property);
         const kind = key === null ? undefined : kindOf(key);
+
         if (kind !== undefined) {
           checkValue(kind, property.value);
         } else if (key?.startsWith(":") || key?.startsWith("@")) {
@@ -851,18 +965,21 @@ const stylexTokens = {
         }
       }
     };
+
     return {
       CallExpression(node) {
         const styles =
           node.arguments[0] === undefined
             ? undefined
             : unwrap(node.arguments[0]);
+
         if (
           styles?.type !== "ObjectExpression" ||
           !isStylexCreate(node, context)
         ) {
           return;
         }
+
         for (const namespace of styles.properties) {
           if (namespace.type === "Property") {
             checkStyle(namespace.value);

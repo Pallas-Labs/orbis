@@ -28,20 +28,25 @@ const unusedPort = async () => {
   const closed = once(listener, "close");
   listener.close();
   await closed;
+
   return port;
 };
 
 /** Runs `run` once for each item, one at a time in the order given. */
 const runInOrder = async (items, run) => {
   const iterator = items[Symbol.iterator]();
+
   const step = async (index) => {
     const next = iterator.next();
+
     if (next.done === true) {
       return;
     }
+
     await run(next.value, index);
     await step(index + 1);
   };
+
   await step(0);
 };
 
@@ -50,6 +55,7 @@ const waitFor = async (url) => {
   const attempt = async (attemptsLeft) => {
     try {
       await fetch(url, { signal: AbortSignal.timeout(5000) });
+
       return;
     } catch {
       // Not listening yet.
@@ -57,30 +63,37 @@ const waitFor = async (url) => {
         throw new Error(`${url} did not answer`);
       }
     }
+
     await Bun.sleep(100);
     await attempt(attemptsLeft - 1);
   };
+
   await attempt(100);
 };
 
 const dataDirectory = mkdtempSync(path.join(tmpdir(), "orbis-carplay-"));
 const artworkDirectory = path.join(dataDirectory, "artwork");
+
 mkdirSync(artworkDirectory);
+
 const [port, seedPort, artworkPort] = await Promise.all([
   unusedPort(),
   unusedPort(),
   unusedPort(),
 ]);
+
 const address = `http://127.0.0.1:${port}`;
 const seedAddress = `http://127.0.0.1:${seedPort}`;
 const token = randomBytes(32).toString("base64url");
 
 const children = [];
+
 const stop = () => {
   for (const child of children) {
     child.kill("SIGTERM");
   }
 };
+
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, () => {
     stop();
@@ -103,8 +116,11 @@ const fixture = spawn("bun", ["scripts/fixture.ts"], {
   },
   stdio: ["ignore", "pipe", "inherit"],
 });
+
 children.push(fixture);
+
 await once(fixture.stdout, "data");
+
 await waitFor(`${address}/health`);
 
 children.push(
@@ -119,6 +135,7 @@ children.push(
     { cwd: root, stdio: ["ignore", "ignore", "inherit"] }
   )
 );
+
 await waitFor(`${seedAddress}/health`);
 
 const sets = [
@@ -155,6 +172,7 @@ const answered = async (response, method, route) => {
   if (!response.ok) {
     throw new Error(`${method} ${route} answered ${response.status}`);
   }
+
   return response.status === 204 ? null : await response.json();
 };
 
@@ -189,6 +207,7 @@ const seed = async (route) => {
     method: "POST",
     signal: AbortSignal.timeout(30_000),
   });
+
   if (response.status !== 204) {
     throw new Error(`seeding ${route} answered ${response.status}`);
   }
@@ -196,10 +215,12 @@ const seed = async (route) => {
 
 const db = new Database(path.join(dataDirectory, "library.sqlite"));
 const saved = [];
+
 // Sets are filed in order, newest last.
 await runInOrder(sets.entries(), async ([index, [title, creator, colors]]) => {
   const [from, to] = colors.split(":");
   const image = path.join(artworkDirectory, `${index}.png`);
+
   const made = spawnSync("ffmpeg", [
     "-loglevel",
     "error",
@@ -212,14 +233,17 @@ await runInOrder(sets.entries(), async ([index, [title, creator, colors]]) => {
     "1",
     image,
   ]);
+
   if (made.status !== 0) {
     throw new Error(`ffmpeg could not draw ${image}`);
   }
+
   const set = await post("sets", {
     tags: ["techno"],
     title,
     url: `https://www.youtube.com/watch?v=carplay${String(index).padStart(4, "0")}`,
   });
+
   db.query("UPDATE sets SET creator = ?, artwork_url = ? WHERE id = ?").run(
     creator,
     `http://127.0.0.1:${artworkPort}/${index}.png`,
@@ -229,10 +253,12 @@ await runInOrder(sets.entries(), async ([index, [title, creator, colors]]) => {
 });
 
 const [downloading, ...playable] = saved;
+
 // The seed server copies one file at a time.
 await runInOrder(playable, async (set) => {
   await seed(`ready-audio/${set.id}`);
 });
+
 await seed(`tracklist/${playable[0].id}`);
 
 // Each Listen starts after the last.
@@ -242,10 +268,13 @@ await runInOrder(playable.slice(0, 3), async (set) => {
 });
 
 const late = await post("playlists", { name: "Late night" });
+
 await put(`playlists/${late.id}/sets`, {
   setIds: [playable[0].id, playable[2].id, downloading.id, playable[4].id],
 });
+
 const warmUp = await post("playlists", { name: "Warm up" });
+
 await put(`playlists/${warmUp.id}/sets`, {
   setIds: [playable[1].id, playable[3].id],
 });

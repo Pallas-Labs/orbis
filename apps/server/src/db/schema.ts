@@ -113,6 +113,7 @@ export const libraryEntries = sqliteTable(
     index("library_entries_by_set").on(table.setId),
   ]
 );
+
 export const downloadRequesters = sqliteTable("download_requesters", {
   lastServed: integer("last_served").notNull().default(0),
   personId: text("person_id").primaryKey(),

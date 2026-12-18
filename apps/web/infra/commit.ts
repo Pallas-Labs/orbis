@@ -12,9 +12,12 @@ export const deployCommit = ({
   readonly gitHead: () => string | null;
 }): string => {
   const named = env.GIT_COMMIT?.trim() ?? "";
+
   if (named !== "") {
     return named;
   }
+
   const head = gitHead()?.trim() ?? "";
+
   return head === "" ? "unknown" : head;
 };

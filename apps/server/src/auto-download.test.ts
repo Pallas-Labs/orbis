@@ -15,18 +15,21 @@ const Saved = Schema.Struct({
   downloadState: Schema.String,
   id: Schema.String,
 });
+
 const decodeSaved = Schema.decodeUnknownSync(Saved);
 
 const Person = Schema.Struct({
   autoDownload: Schema.Boolean,
   id: Schema.String,
 });
+
 const decodePerson = Schema.decodeUnknownSync(Person);
 
 const AudioState = Schema.Struct({ state: Schema.String });
 const decodeAudioState = Schema.decodeUnknownSync(AudioState);
 
 const evidence = path.resolve(import.meta.dir, "../../../.cache/auto-download");
+
 const failures = [
   "new Person defaults off",
   "settings do not persist across devices and restart",
@@ -37,6 +40,7 @@ const failures = [
 ];
 
 type Payload = { autoDownload: boolean } | { title: string; url: string };
+
 const fixture = async (startWorker: boolean, hold = false) => {
   const root = await mkdtemp(path.join(tmpdir(), "orbis-auto-download-"));
   await writeFile(
@@ -61,9 +65,11 @@ const fixture = async (startWorker: boolean, hold = false) => {
   );
   let jobs = 0;
   const release = Promise.withResolvers<undefined>();
+
   if (!hold) {
     release.resolve();
   }
+
   const backend = Bun.serve({
     async fetch(request) {
       if (new URL(request.url).pathname === "/audio") {
@@ -76,8 +82,10 @@ const fixture = async (startWorker: boolean, hold = false) => {
           )
         );
       }
+
       jobs += 1;
       await release.promise;
+
       return Response.json({
         status: "tunnel",
         url: new URL("/audio", request.url).href,
@@ -86,6 +94,7 @@ const fixture = async (startWorker: boolean, hold = false) => {
     hostname: "127.0.0.1",
     port: 0,
   });
+
   const open = () =>
     startFixtureServer({
       app: createApp({
@@ -101,7 +110,9 @@ const fixture = async (startWorker: boolean, hold = false) => {
       port: 0,
       token: "seeded-test-fixture",
     });
+
   let listeners = open();
+
   const send = (
     key: string,
     route: string,
@@ -117,17 +128,22 @@ const fixture = async (startWorker: boolean, hold = false) => {
       },
       method,
     };
+
     if (payload) {
       init.body = JSON.stringify(payload);
     }
+
     return fetch(new URL(route, listeners.url), init);
   };
+
   const me = async (key: string) => {
     const response = await send(key, "/me");
     expect(response.status).toBe(200);
     const body: unknown = await response.json();
+
     return decodePerson(body);
   };
+
   const save = async (key: string, number: number, userAgent?: string) => {
     const response = await send(
       key,
@@ -139,16 +155,21 @@ const fixture = async (startWorker: boolean, hold = false) => {
       },
       userAgent
     );
+
     expect(response.status).toBe(201);
     const body: unknown = await response.json();
+
     return decodeSaved(body);
   };
+
   const state = async (key: string, id: string) => {
     const response = await send(key, `/sets/${id}/audio/state`);
     expect(response.status).toBe(200);
     const body: unknown = await response.json();
+
     return decodeAudioState(body).state;
   };
+
   const ready = async (key: string, id: string) => {
     await waitUntil(async () => (await state(key, id)) === "ready", {
       attempts: 500,
@@ -156,6 +177,7 @@ const fixture = async (startWorker: boolean, hold = false) => {
       message: "Auto Download did not become playable",
     });
   };
+
   return {
     jobs: () => jobs,
     me,
@@ -189,6 +211,7 @@ const record = async <Result>(name: string, result: Result) => {
 
 test("Auto Download defaults on and follows the Person across clients and restart", async () => {
   const lane = await fixture(true);
+
   try {
     const initial = await lane.me("a1");
     expect(initial.autoDownload).toBe(true);
@@ -202,9 +225,11 @@ test("Auto Download defaults on and follows the Person across clients and restar
     expect(audio.status).toBe(200);
     const audioBytes = await audio.arrayBuffer();
     expect(audioBytes.byteLength).toBeGreaterThan(0);
+
     const changed = await lane.send("a1", "/me", "PATCH", {
       autoDownload: false,
     });
+
     expect(changed.status).toBe(200);
     const secondDevice = await lane.me("a2");
     expect(secondDevice.autoDownload).toBe(false);
@@ -218,9 +243,11 @@ test("Auto Download defaults on and follows the Person across clients and restar
       autoDownloadResult: "disabled",
       downloadState: "none",
     });
+
     const enabled = await lane.send("a2", "/me", "PATCH", {
       autoDownload: true,
     });
+
     expect(enabled.status).toBe(200);
     const shared = await lane.save("a1", 3, "Orbis Share Extension");
     expect(shared.autoDownloadResult).toBe("queued");
@@ -239,6 +266,7 @@ test("Auto Download defaults on and follows the Person across clients and restar
 
 test("saving shared ready or running audio starts no second Download", async () => {
   const lane = await fixture(true, true);
+
   try {
     const first = await lane.save("a1", 10);
     expect(first.autoDownloadResult).toBe("queued");
@@ -268,6 +296,7 @@ test("saving shared ready or running audio starts no second Download", async () 
 
 test("the 20-job cap preserves a successful save with an explicit outcome", async () => {
   const lane = await fixture(false);
+
   try {
     await runTimesInOrder(20, async (i) => {
       const saved = await lane.save("a1", 100 + i);

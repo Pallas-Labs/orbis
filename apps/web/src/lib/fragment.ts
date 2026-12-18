@@ -10,5 +10,6 @@ export const takeFragment = (): string => {
     "",
     window.location.pathname
   );
+
   return fragment;
 };

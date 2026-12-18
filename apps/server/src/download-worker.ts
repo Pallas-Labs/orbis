@@ -42,6 +42,7 @@ const fetchWithFallback = (
   signal: AbortSignal
 ): Effect.Effect<BackendName, LibraryError> => {
   const [current, ...rest] = names;
+
   if (current === undefined) {
     return Effect.fail(
       new LibraryError({
@@ -50,6 +51,7 @@ const fetchWithFallback = (
       })
     );
   }
+
   return fetchWith(current).pipe(
     Effect.as(current),
     Effect.matchEffect({
@@ -113,6 +115,7 @@ export class DownloadWorker extends Context.Service<
             youtube: backends.forSource("youtube").join(","),
           })
         );
+
         const downloadOne = Effect.fn("DownloadWorker.downloadOne")(
           function* downloadOne(set: SavedSet) {
             const tmpPath = media.partialPath(set.id);
@@ -124,6 +127,7 @@ export class DownloadWorker extends Context.Service<
                 const onProgress = (received: number, total: number | null) => {
                   progress.set(set.id, { received, total });
                 };
+
                 const backend = yield* fetchWithFallback(
                   backends.forSource(set.source),
                   (name) =>
@@ -137,16 +141,20 @@ export class DownloadWorker extends Context.Service<
                   tmpPath,
                   abort.signal
                 );
+
                 const stored = yield* media.storeDownloaded(set.id, tmpPath);
                 const finished = yield* library.finishDownload(set.id, stored);
+
                 if (!finished) {
                   // A cancel or a release landed while the file was stored.
                   yield* media.removeFiles(set.id);
                   yield* Effect.logInfo("audio download discarded").pipe(
                     Effect.annotateLogs({ backend, set: set.id })
                   );
+
                   return null;
                 }
+
                 yield* library.release(set.id);
                 yield* Effect.logInfo("audio download finished").pipe(
                   Effect.annotateLogs({
@@ -157,12 +165,14 @@ export class DownloadWorker extends Context.Service<
                     set: set.id,
                   })
                 );
+
                 return finished;
               }),
               removePartial(tmpPath)
             );
           }
         );
+
         const processNext = Effect.gen(function* pollOnce() {
           const claimed = yield* Effect.matchEffect(library.claimDownload, {
             onFailure: (error) =>
@@ -174,12 +184,15 @@ export class DownloadWorker extends Context.Service<
               ),
             onSuccess: (current) => Effect.succeed(current),
           });
+
           if (!claimed) {
             return false;
           }
+
           yield* Effect.logInfo("audio download claimed").pipe(
             Effect.annotateLogs({ set: claimed.id, source: claimed.source })
           );
+
           const outcome = yield* Effect.exit(
             downloadOne(claimed).pipe(
               withWideEvent(
@@ -192,10 +205,12 @@ export class DownloadWorker extends Context.Service<
               )
             )
           );
+
           if (Exit.isFailure(outcome)) {
             if (Cause.hasInterruptsOnly(outcome.cause)) {
               return yield* Effect.interrupt;
             }
+
             const reason = Cause.squash(outcome.cause);
             yield* library.failDownload(claimed.id);
             yield* Effect.logWarning("audio download failed").pipe(
@@ -205,8 +220,10 @@ export class DownloadWorker extends Context.Service<
               })
             );
           }
+
           aborts.delete(claimed.id);
           progress.delete(claimed.id);
+
           return true;
         }).pipe(
           Effect.matchEffect({
@@ -221,26 +238,32 @@ export class DownloadWorker extends Context.Service<
           }),
           Effect.withSpan("DownloadWorker.processNext")
         );
+
         const drain = Effect.fn("DownloadWorker.drain")(function* drain() {
           while (yield* processNext) {
             // SQLite is authoritative; keep claiming until the queue is empty.
           }
         });
+
         const wake = Queue.offer(wakeQueue, true).pipe(
           Effect.withSpan("DownloadWorker.wake")
         );
+
         if (options.startWorker === true) {
           yield* wake;
           yield* Effect.forkScoped(
             Stream.fromQueue(wakeQueue).pipe(Stream.runForEach(() => drain()))
           );
         }
+
         const abort = (id: string) => {
           aborts.get(id)?.abort();
           aborts.delete(id);
           progress.delete(id);
         };
+
         const progressFor = (id: string) => progress.get(id);
+
         return DownloadWorker.of({
           abort,
           processNext,

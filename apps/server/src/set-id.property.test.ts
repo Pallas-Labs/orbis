@@ -39,6 +39,7 @@ test("each Set route answers with the plain id the database holds, and a long id
           method: "GET",
           url: `/sets/${encodeURIComponent(id)}`,
         });
+
         expect(read.statusCode).toBe(200);
         expect(read.json()).toMatchObject({ id });
 
@@ -47,6 +48,7 @@ test("each Set route answers with the plain id the database holds, and a long id
           payload: { setId: id },
           url: "/queue/active",
         });
+
         expect(played.statusCode).toBe(200);
         expect(played.json()).toMatchObject({ queue: { activeSetId: id } });
       }),
@@ -62,6 +64,7 @@ test("each Set route answers with the plain id the database holds, and a long id
             payload: { setId: long },
             url: "/queue/active",
           });
+
           expect(refused.statusCode).toBe(400);
         }
       ),

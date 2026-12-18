@@ -40,12 +40,14 @@ const hashStyle = async () => {
     "SHA-256",
     new TextEncoder().encode(STYLE)
   );
+
   return btoa(String.fromCodePoint(...new Uint8Array(digest)));
 };
 
 /** The page's Content-Security-Policy: no script, no plugins, and only its own style. */
 export const sharePagePolicy = async (): Promise<string> => {
   const styleHash = await hashStyle();
+
   return [
     "default-src 'none'",
     "img-src https: http:",
@@ -68,11 +70,14 @@ export const renderSharePage = (
   const description = escapeHtml(set.creator ?? "A set on Orbis");
   const image = escapeHtml(links.image);
   const orbisLink = escapeHtml(links.orbisLink);
+
   const artwork =
     set.artworkUrl === null || set.artworkUrl === ""
       ? null
       : escapeHtml(set.artworkUrl);
+
   const frame = set.source === "youtube" ? "wide" : "square";
+
   return `<!doctype html>
 <html lang="en">
 <head>

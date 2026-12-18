@@ -52,6 +52,7 @@ export const peopleGroup = ({
       .handle("me", () =>
         Effect.gen(function* readMe() {
           const { person } = yield* SetCaller;
+
           return meBody(person);
         })
       )
@@ -59,16 +60,21 @@ export const peopleGroup = ({
         withFailureResponse(
           Effect.gen(function* updateMe() {
             const caller = yield* SetCaller;
+
             const input =
               yield* HttpServerRequest.schemaBodyJson(UpdateMePayload);
+
             const result = yield* trustOperation(() =>
               updatePerson(trustPath, caller.person.id, input)
             ).pipe(Effect.mapError(trustUnavailable));
+
             if (result.kind === "updated") {
               return HttpServerResponse.jsonUnsafe(meBody(result.person));
             }
+
             let statusCode = 500;
             let message = "The trust store is unavailable.";
+
             if (result.kind === "invalid") {
               statusCode = 400;
               message = "Choose a username with 1 to 40 characters.";
@@ -76,6 +82,7 @@ export const peopleGroup = ({
               statusCode = 409;
               message = "That username is already in use.";
             }
+
             return yield* new LibraryError({ message, statusCode });
           })
         )
@@ -85,6 +92,7 @@ export const peopleGroup = ({
           Effect.gen(function* listVisiblePeople() {
             const caller = yield* SetCaller;
             const { people } = readTrustRegistry(trustPath).store;
+
             return {
               people: people.flatMap((person) => {
                 try {
@@ -93,6 +101,7 @@ export const peopleGroup = ({
                     caller.person.id,
                     person.id
                   );
+
                   return [{ id: visible.id, username: visible.username }];
                 } catch {
                   return [];
@@ -107,6 +116,7 @@ export const peopleGroup = ({
           Effect.gen(function* listSocialFilters() {
             const caller = yield* SetCaller;
             const { people } = readTrustRegistry(trustPath).store;
+
             return {
               people: listFilterablePeople(people, caller.person.id),
             };
@@ -117,14 +127,18 @@ export const peopleGroup = ({
         withFailureResponse(
           Effect.gen(function* setSocialFilters() {
             const caller = yield* SetCaller;
+
             const input =
               yield* HttpServerRequest.schemaBodyJson(SocialFiltersPayload);
+
             const result = yield* trustOperation(() =>
               updatePersonFilters(trustPath, caller.person.id, params.id, input)
             ).pipe(Effect.mapError(trustUnavailable));
+
             if (result.kind === "updated") {
               return { appear: result.appear, see: result.see };
             }
+
             return yield* new LibraryError({
               message:
                 result.kind === "invalid"
@@ -141,10 +155,13 @@ export const peopleGroup = ({
         withFailureResponse(
           Effect.gen(function* readFriendLibrary() {
             const target = yield* visibleFriend(params.id);
+
             const sets = yield* Effect.gen(function* listFriendSets() {
               const personal = yield* Library;
+
               return yield* personal.list({});
             }).pipe(withLibraryOf(target.id));
+
             return { sets };
           })
         )
@@ -153,10 +170,12 @@ export const peopleGroup = ({
         withFailureResponse(
           Effect.gen(function* readFriendPlaylists() {
             const target = yield* visibleFriend(params.id);
+
             const friendPlaylists = yield* Effect.gen(
               function* listFriendPlaylists() {
                 const personal = yield* Library;
                 const owned = yield* personal.playlists;
+
                 return yield* Effect.forEach(
                   owned,
                   (playlist) =>
@@ -171,6 +190,7 @@ export const peopleGroup = ({
                 );
               }
             ).pipe(withLibraryOf(target.id));
+
             return { playlists: friendPlaylists };
           })
         )
@@ -180,6 +200,7 @@ export const peopleGroup = ({
           Effect.gen(function* readFriendListens() {
             const target = yield* visibleFriend(params.id);
             const limit = query.limit ?? MAX_FRIEND_LISTENS;
+
             const before =
               query.before === undefined
                 ? undefined
@@ -194,6 +215,7 @@ export const peopleGroup = ({
                         })
                     )
                   );
+
             // One row past the page tells whether an older page exists.
             const fetched = yield* db
               .select({
@@ -219,23 +241,30 @@ export const peopleGroup = ({
               )
               .orderBy(desc(listens.startedAt), desc(listens.id))
               .limit(limit + 1);
+
             const rows = fetched.slice(0, limit);
             const last = rows.at(-1);
+
             const nextCursor =
               fetched.length > limit && last !== undefined
                 ? encodeListensCursor(last)
                 : null;
+
             const history = yield* Effect.gen(function* hydrateFriendListens() {
               const personal = yield* Library;
+
               // A friend replays the same Sets, so build each one once.
               const sets = yield* personal.byIds([
                 ...new Set(rows.map((row) => row.setId)),
               ]);
+
               const byId = new Map<string, SavedSet>(
                 sets.map((set) => [set.id, set])
               );
+
               return rows.flatMap((row) => {
                 const set = byId.get(row.setId);
+
                 return set
                   ? [
                       {
@@ -247,6 +276,7 @@ export const peopleGroup = ({
                   : [];
               });
             }).pipe(withLibraryOf(target.id));
+
             return { listens: history, nextCursor };
           })
         )

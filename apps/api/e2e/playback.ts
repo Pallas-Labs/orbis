@@ -14,19 +14,25 @@ const artifact = path.resolve(
   "../../../.cache/api-playback",
   crypto.randomUUID()
 );
+
 await mkdir(artifact, { recursive: true });
+
 const requests: unknown[] = [];
+
 const collector = Bun.serve({
   fetch: async (request) => {
     // The Group's own events and spans share this collector.
     const { pathname } = new URL(request.url);
+
     if (pathname === "/v1/logs" || pathname === "/v1/traces") {
       return Response.json({});
     }
+
     // A local tool (T3's port scan) can GET any new port; the relay only POSTs.
     if (request.method !== "POST") {
       return new Response(null, { status: 404 });
     }
+
     assert.equal(request.headers.get("user-agent"), "Orbis-Playback-Relay/1");
     assert.equal(request.headers.get("cf-access-client-id"), "fixture-id");
     assert.equal(
@@ -34,19 +40,25 @@ const collector = Bun.serve({
       "fixture-secret"
     );
     requests.push(await request.json());
+
     return Response.json({});
   },
   hostname: "127.0.0.1",
   port: 0,
 });
+
 const bundle = await Bun.build({
   entrypoints: [path.join(import.meta.dir, "worker.ts")],
   external: ["cloudflare:workers", "node:*"],
   target: "browser",
 });
+
 assert.equal(bundle.success, true, String(bundle.logs));
+
 const [output] = bundle.outputs;
+
 assert.ok(output !== undefined);
+
 const runtime = new Miniflare({
   bindings: {
     AUDIO_NODE_URL: "https://audio.example",
@@ -61,9 +73,11 @@ const runtime = new Miniflare({
   durableObjectsPersist: path.join(artifact, "storage"),
   modules: workerModules(await output.text()),
 });
+
 try {
   const seeded = await runtime.dispatchFetch("http://orbis/api/__seed");
   assert.equal(seeded.status, 200);
+
   const send = (body: BodyInit) =>
     runtime.dispatchFetch("http://orbis/api/diagnostics/playback", {
       body,
@@ -73,6 +87,7 @@ try {
       },
       method: "POST",
     });
+
   const valid = await send(JSON.stringify(fixture));
   assert.equal(valid.status, 200, await valid.clone().text());
   assert.deepEqual(await valid.json(), {
@@ -92,6 +107,7 @@ try {
     rejected: 0,
   });
   const timingNames = JSON.stringify(requests.at(-1));
+
   for (const name of [
     "playback.play_held",
     "playback.sound_started",
@@ -101,17 +117,20 @@ try {
   ]) {
     assert.ok(timingNames.includes(`"${name}"`), name);
   }
+
   const unknownField = structuredClone(timingFixture);
   Object.assign(unknownField.entries[0]?.event.download?._0 ?? {}, {
     private: "x",
   });
   const refused = await send(JSON.stringify(unknownField));
   assert.equal(refused.status, 400, await refused.clone().text());
+
   const stream = new ReadableStream({
     pull(controller) {
       controller.enqueue(new Uint8Array(8192).fill(32));
     },
   });
+
   const oversized = await send(stream);
   assert.equal(oversized.status, 413, await oversized.clone().text());
   assert.equal(requests.length, 3);

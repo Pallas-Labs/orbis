@@ -27,6 +27,7 @@ test("visibility resolves only People allowed by both switches and directional f
                   username: "B",
                 },
               ];
+
               const expected =
                 aSocial &&
                 bSocial &&
@@ -34,6 +35,7 @@ test("visibility resolves only People allowed by both switches and directional f
                 appearToA &&
                 !aRemoved &&
                 !bRemoved;
+
               const resolved = (() => {
                 try {
                   return resolveVisiblePerson(people, "a", "b").id;
@@ -41,6 +43,7 @@ test("visibility resolves only People allowed by both switches and directional f
                   return "refused";
                 }
               })();
+
               expect(resolved).toBe(expected ? "b" : "refused");
             }
           }
@@ -48,6 +51,7 @@ test("visibility resolves only People allowed by both switches and directional f
       }
     }
   }
+
   expect(() =>
     resolveVisiblePerson(
       [

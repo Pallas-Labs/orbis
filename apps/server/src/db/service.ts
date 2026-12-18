@@ -9,6 +9,7 @@ interface SQLiteQueryEffect extends QueryEffectHKTBase {
 }
 
 export type DatabaseClient = SQLiteEffectDatabase<SQLiteQueryEffect, unknown>;
+
 export class Database extends Context.Service<Database, DatabaseClient>()(
   "@orbis/Database"
 ) {}

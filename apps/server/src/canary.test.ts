@@ -12,6 +12,7 @@ const OtlpAttribute = Schema.Struct({
     stringValue: Schema.optional(Schema.String),
   }),
 });
+
 const OtlpBody = Schema.Struct({
   resourceLogs: Schema.Array(
     Schema.Struct({
@@ -29,6 +30,7 @@ const OtlpBody = Schema.Struct({
     })
   ),
 });
+
 const decodeOtlpBody = Schema.decodeUnknownSync(OtlpBody);
 
 const LastRun = Schema.Struct({
@@ -44,6 +46,7 @@ const LastRun = Schema.Struct({
   ),
   sourcesWithoutBackend: Schema.Array(Schema.String),
 });
+
 const decodeLastRun = Schema.decodeUnknownSync(LastRun);
 
 const CobaltRequest = Schema.Struct({ url: Schema.String });
@@ -51,6 +54,7 @@ const decodeCobaltRequest = Schema.decodeUnknownSync(CobaltRequest);
 
 let directory = "";
 let cobaltRefusesYoutube = false;
+
 // Requests Cobalt refuses before it answers again, as YouTube did on 2026-12-10.
 let cobaltRefusalsLeft = 0;
 const bodies: (typeof OtlpBody.Type)[] = [];
@@ -72,6 +76,7 @@ const silence = async (seconds: number, file: string) => {
     "8k",
     file,
   ]);
+
   expect(await generated.exited).toBe(0);
 };
 
@@ -104,6 +109,7 @@ shutil.copyfile(os.path.join(here, name), sys.argv[sys.argv.index('-o') + 1])
       "/v1/logs": {
         POST: async (request) => {
           bodies.push(decodeOtlpBody(await request.json()));
+
           return Response.json({});
         },
       },
@@ -113,23 +119,29 @@ shutil.copyfile(os.path.join(here, name), sys.argv[sys.argv.index('-o') + 1])
   cobalt = Bun.serve({
     fetch: async (request) => {
       const { pathname } = new URL(request.url);
+
       if (pathname.startsWith("/tunnel/")) {
         return new Response(
           Bun.file(path.join(directory, pathname.slice("/tunnel/".length)))
         );
       }
+
       const { url } = decodeCobaltRequest(await request.json());
       const refuseOnce = cobaltRefusalsLeft > 0 && url.includes("YE7VzlLtp-4");
+
       if (refuseOnce) {
         cobaltRefusalsLeft -= 1;
       }
+
       if (url.includes("soundcloud") || cobaltRefusesYoutube || refuseOnce) {
         return Response.json(
           { error: { code: "error.api.fetch.empty" }, status: "error" },
           { status: 400 }
         );
       }
+
       const name = url.includes("YE7VzlLtp-4") ? "short.mp3" : "long.mp3";
+
       return Response.json({
         status: "tunnel",
         url: `http://127.0.0.1:${cobalt?.port}/tunnel/${name}`,
@@ -149,6 +161,7 @@ afterAll(async () => {
 
 const runCanary = async () => {
   bodies.length = 0;
+
   const child = Bun.spawn([process.execPath, "src/canary.ts"], {
     cwd: path.resolve(import.meta.dir, ".."),
     env: {
@@ -163,12 +176,15 @@ const runCanary = async () => {
     stderr: "pipe",
     stdout: "pipe",
   });
+
   const exitCode = await child.exited;
+
   const last = decodeLastRun(
     JSON.parse(
       await readFile(path.join(directory, "canary", "last.json"), "utf-8")
     )
   );
+
   const canaryEvents = bodies
     .flatMap((body) => body.resourceLogs)
     .flatMap((resource) =>
@@ -185,11 +201,13 @@ const runCanary = async () => {
           entry.key === "job" && entry.value.stringValue === "download-canary"
       )
     );
+
   return { canaryEvents, exitCode, last };
 };
 
 const severity = (run: Awaited<ReturnType<typeof runCanary>>) => {
   expect(run.canaryEvents).toHaveLength(1);
+
   return run.canaryEvents[0]?.record.severityText;
 };
 

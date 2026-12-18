@@ -41,53 +41,68 @@ import { setTimeout as sleep } from "node:timers/promises";
 const startedAt = performance.now();
 const root = path.resolve(import.meta.dirname, "..");
 const native = path.join(root, "apps", "apple");
+
 const argument = (name, fallback) => {
   const index = process.argv.indexOf(`--${name}`);
+
   return index === -1 ? fallback : process.argv[index + 1];
 };
 
 const unitOnly = process.argv.includes("--unit");
 const journeysOnly = process.argv.includes("--journeys");
+
 // A hosted macOS run proves the tests never touch real pairing storage on the machine that
 // runs them, which the simulator run cannot show. Journeys stay simulator-only: the UI test
 // bundle is iOS-only, so --macos always means the unit tests.
 const macos = process.argv.includes("--macos");
 const tvos = process.argv.includes("--tvos");
 const unsigned = process.argv.includes("--unsigned");
+
 if (unsigned && !macos) {
   console.error("--unsigned applies only to --macos runs");
   process.exit(2);
 }
+
 // The split lane (PAL-2257): a lease builds under an Xcode slot, then tests in the same folder
 // under a simulator slot, so the simulator is held only while tests run.
 const buildForTesting = process.argv.includes("--build-for-testing");
 const testWithoutBuilding = process.argv.includes("--test-without-building");
+
 if (buildForTesting && testWithoutBuilding) {
   console.error(
     "give --build-for-testing or --test-without-building, not both"
   );
   process.exit(2);
 }
+
 const simulator = argument(
   "name",
   tvos ? "Apple TV 4K (3rd generation)" : "Orbis Lanes"
 );
+
 const simulatorUdid = argument("udid");
+
 const shots = path.resolve(
   argument("out", path.join(tmpdir(), "orbis-lane-shots"))
 );
 
 const only = [];
+
 const onlyTests = process.argv.flatMap((value, index, args) =>
   value === "--only" && args[index + 1] ? [args[index + 1]] : []
 );
+
 const [onlyTest] = onlyTests;
+
 const skipTests = process.argv.flatMap((value, index, args) =>
   value === "--skip" && args[index + 1] ? [args[index + 1]] : []
 );
+
 const parallelJourneys =
   journeysOnly && !macos && !tvos && !unitOnly && !onlyTest;
+
 const workerCount = parallelJourneys ? 2 : 1;
+
 if (onlyTest) {
   only.push(...onlyTests.map((test) => `-only-testing:${test}`));
 } else if (macos || unitOnly) {
@@ -103,11 +118,13 @@ const run = (command, options) => {
     encoding: "utf-8",
     ...options,
   });
+
   if (result.status !== 0) {
     process.stderr.write(result.stdout ?? "");
     process.stderr.write(result.stderr ?? "");
     throw new Error(`${command.join(" ")} exited ${result.status}`);
   }
+
   return result.stdout ?? "";
 };
 
@@ -122,6 +139,7 @@ const waitForService = async (address, deadline = Date.now() + 30_000) => {
         cause: error,
       });
     }
+
     await sleep(250);
     await waitForService(address, deadline);
   }
@@ -136,6 +154,7 @@ const unusedPort = async (excluded) => {
   const closed = once(listener, "close");
   listener.close();
   await closed;
+
   return port === excluded ? unusedPort(excluded) : port;
 };
 
@@ -143,17 +162,21 @@ const dataDirectory = mkdtempSync(path.join(tmpdir(), "orbis-lane-"));
 const port = await unusedPort();
 const externalAddress = argument("service-address");
 const externalToken = argument("service-token");
+
 if (externalAddress && (!externalToken || !onlyTest)) {
   throw new Error(
     "--service-address requires --service-token and --only for a fixture journey."
   );
 }
+
 const address = externalAddress ?? `http://127.0.0.1:${port}`;
 const seedPort = await unusedPort(port);
+
 const seedAddress = argument(
   "seed-address",
   externalAddress ?? `http://127.0.0.1:${seedPort}`
 );
+
 const resultBundle = path.join(native, "DerivedData", "result.xcresult");
 let server;
 let seedServer;
@@ -168,15 +191,20 @@ const stop = () => {
       "app.orbis.client",
     ]);
   }
+
   if (server && server.exitCode === null) {
     server.kill("SIGTERM");
   }
+
   if (seedServer && seedServer.exitCode === null) {
     seedServer.kill("SIGTERM");
   }
+
   rmSync(dataDirectory, { force: true, recursive: true });
 };
+
 process.on("exit", stop);
+
 process.on("SIGINT", () => {
   process.exit(130);
 });
@@ -231,6 +259,7 @@ const secondsSinceStart = () =>
 const testLane = async () => {
   let token = externalToken;
   let settingsToken = externalToken;
+
   if (!externalAddress) {
     token = randomBytes(32).toString("base64url");
     settingsToken = randomBytes(32).toString("base64url");
@@ -256,6 +285,7 @@ const testLane = async () => {
     });
     const [readyChunk] = await once(server.stdout, "data");
     const ready = JSON.parse(readyChunk.toString().split(/\r?\n/u)[0]);
+
     if (
       ready.address !== address ||
       ready.token !== token ||
@@ -263,9 +293,11 @@ const testLane = async () => {
     ) {
       throw new Error("the fixture printed an invalid ready record");
     }
+
     await waitForService(address);
     console.log(`lane service: ${address}`);
   }
+
   if (!token) {
     throw new Error("The lane requires a fixture token.");
   }
@@ -284,6 +316,7 @@ const testLane = async () => {
     method: "POST",
     signal: AbortSignal.timeout(30_000),
   });
+
   if (!seeded.ok) {
     throw new Error(`seeding the lane library failed with ${seeded.status}`);
   }
@@ -314,6 +347,7 @@ const testLane = async () => {
   }
 
   rmSync(resultBundle, { force: true, recursive: true });
+
   // The scheme's test action reads these when the tests run, which is how a journey test
   // receives the address and token it types into the connection screen.
   const testOutput = xcodebuild(
@@ -325,9 +359,11 @@ const testLane = async () => {
       ORBIS_UI_TEST_TOKEN: token,
     }
   );
+
   process.stdout.write(testOutput);
 
   const testWorkers = new Map();
+
   for (const match of testOutput.matchAll(
     /^Test suite '(?<suite>[^']+)' started on '(?<worker>Clone (?<number>\d+) of .+?) - .+'$/gmu
   )) {
@@ -355,25 +391,33 @@ const testLane = async () => {
     ],
     { cwd: native }
   );
+
   const manifest = JSON.parse(
     readFileSync(path.join(shots, "manifest.json"), "utf-8")
   );
+
   const workers = new Map();
+
   for (const test of manifest) {
     for (const attachment of test.attachments) {
       const assignment = testWorkers.get(test.testIdentifier.split("/")[0]);
+
       if (parallelJourneys && !assignment) {
         throw new Error(`no simulator worker found for ${test.testIdentifier}`);
       }
+
       const worker = assignment ?? {
         directory: "worker-1",
         name: attachment.deviceName,
       };
+
       workers.set(worker.name, worker);
+
       const named = attachment.suggestedHumanReadableName.replace(
         /_(?<iteration>\d+)_[0-9A-F-]{36}(?=\.\w+$)/u,
         (_suffix, iteration) => (iteration === "0" ? "" : `-${iteration}`)
       );
+
       const directory = parallelJourneys
         ? path.join(
             worker.directory,
@@ -382,6 +426,7 @@ const testLane = async () => {
               .replace(/-$/u, "")
           )
         : ".";
+
       mkdirSync(path.join(shots, directory), { recursive: true });
       const exported = path.join(directory, named);
       renameSync(
@@ -391,6 +436,7 @@ const testLane = async () => {
       attachment.exportedFileName = exported;
     }
   }
+
   writeFileSync(
     path.join(shots, "manifest.json"),
     `${JSON.stringify(manifest, null, 2)}\n`
@@ -430,6 +476,7 @@ try {
     const design = run(["swift", "test"], {
       cwd: path.join(native, "OrbisDesign"),
     });
+
     const designSummary = /Test run with [^\n]*passed[^\n]*/u.exec(design);
     console.log(`design package: ${designSummary?.[0] ?? "tests passed"}`);
   }

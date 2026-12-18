@@ -15,6 +15,7 @@ export class PresenceConflict extends taggedFailure<PresenceConflict>()(
     ]),
   }
 ) {}
+
 export type ConflictReason = PresenceConflict["reason"];
 
 const CONFLICTS: Record<ConflictReason, string> = {
@@ -26,5 +27,6 @@ const CONFLICTS: Record<ConflictReason, string> = {
   "session-set": "A session is bound to the Set it started with.",
   stale: "A newer action or another device owns this Presence.",
 };
+
 export const conflict = (reason: ConflictReason) =>
   new PresenceConflict({ message: CONFLICTS[reason], reason });

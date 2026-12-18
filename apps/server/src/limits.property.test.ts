@@ -26,6 +26,7 @@ const streamOf = (chunks: readonly Uint8Array[]) =>
       for (const chunk of chunks) {
         controller.enqueue(chunk);
       }
+
       controller.close();
     },
   });
@@ -66,12 +67,14 @@ test("PAL-1008: every batch stays within the Group's bind limit and keeps every 
       ({ fixed, perValue, rows }) => {
         const values = Array.from({ length: rows }, (_, index) => index);
         const batches = boundBatches(values, { fixed, perValue });
+
         for (const batch of batches) {
           expect(batch.length).toBeGreaterThan(0);
           expect(fixed + batch.length * perValue).toBeLessThanOrEqual(
             GROUP_BIND_LIMIT
           );
         }
+
         expect(batches.flat()).toEqual(values);
       }
     ),
@@ -97,6 +100,7 @@ const accepts = (wallTime: number) => {
       ...upload,
       entries: upload.entries.map((entry) => ({ ...entry, wallTime })),
     });
+
     return true;
   } catch {
     return false;
@@ -115,6 +119,7 @@ test("3145cb42: every wall time the playback upload accepts fits an OTLP timesta
         const nanos =
           BigInt(Math.trunc(wallTime)) * 1_000_000n +
           BigInt(Math.round((wallTime % 1) * 1_000_000));
+
         // Accepted means it fits, and every time that fits by whole milliseconds is accepted.
         expect(accepts(wallTime)).toBe(
           nanos <= OTLP_NANOS_MAX && wallTime <= 18_446_744_073_709

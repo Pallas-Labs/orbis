@@ -31,10 +31,12 @@ test("a creator grants and revokes collaborative Playlist editing, and reading, 
       version: 2,
     })
   );
+
   const app = createApp({
     databasePath: path.join(directory, "library.sqlite"),
     devicesPath,
   });
+
   type Payload =
     | { name: string }
     | { url: string }
@@ -45,6 +47,7 @@ test("a creator grants and revokes collaborative Playlist editing, and reading, 
     | { editorIds: string[] }
     | { setIds: string[] }
     | { playlistId: string };
+
   const call = (
     who: "a" | "b",
     method: string,
@@ -59,10 +62,13 @@ test("a creator grants and revokes collaborative Playlist editing, and reading, 
       payload,
       url,
     });
+
   const status = async (...args: Parameters<typeof call>) => {
     const response = await call(...args);
+
     return response.statusCode;
   };
+
   try {
     const created = await call("a", "POST", "/playlists", { name: "Together" });
     expect(created.statusCode).toBe(201);
@@ -70,21 +76,26 @@ test("a creator grants and revokes collaborative Playlist editing, and reading, 
     const collaboration = `/playlists/${playlistId}/collaboration`;
     const editors = `/playlists/${playlistId}/editors`;
     const members = `/playlists/${playlistId}/sets`;
+
     const setOne = await call("b", "POST", "/sets", {
       url: "https://www.youtube.com/watch?v=abcdefghijk",
     });
+
     const setTwo = await call("b", "POST", "/sets", {
       url: "https://www.youtube.com/watch?v=lmnopqrstuv",
     });
+
     expect(setOne.statusCode).toBe(201);
     expect(setTwo.statusCode).toBe(201);
 
     expect(await status("a", "PUT", editors, { editorIds: ["b"] })).toBe(404);
     expect(await status("a", "PATCH", "/me", { social: true })).toBe(200);
     expect(await status("b", "PATCH", "/me", { social: true })).toBe(200);
+
     const enabled = await call("a", "PUT", collaboration, {
       collaborative: true,
     });
+
     expect(enabled.json()).toEqual({ collaborative: true, editorIds: [] });
     const granted = await call("a", "PUT", editors, { editorIds: ["b"] });
     expect(granted.json()).toEqual({ collaborative: true, editorIds: ["b"] });
@@ -92,8 +103,10 @@ test("a creator grants and revokes collaborative Playlist editing, and reading, 
     const sharedWith = async (who: "a" | "b") => {
       const response = await call(who, "GET", "/playlists/shared");
       expect(response.statusCode).toBe(200);
+
       return response.json().playlists;
     };
+
     expect(await sharedWith("b")).toEqual([
       {
         createdAt: created.json().createdAt,
@@ -110,6 +123,7 @@ test("a creator grants and revokes collaborative Playlist editing, and reading, 
     const added = await call("b", "PUT", members, {
       setIds: [setTwo.json().id, setOne.json().id],
     });
+
     expect(added.statusCode).toBe(200);
     expect(added.json().sets.map((set: { id: string }) => set.id)).toEqual([
       setTwo.json().id,
@@ -117,9 +131,11 @@ test("a creator grants and revokes collaborative Playlist editing, and reading, 
     ]);
     const creatorLibrary = await call("a", "GET", "/sets");
     expect(creatorLibrary.json().sets).toEqual([]);
+
     const reordered = await call("b", "PUT", members, {
       setIds: [setOne.json().id, setTwo.json().id],
     });
+
     expect(reordered.json().sets.map((set: { id: string }) => set.id)).toEqual([
       setOne.json().id,
       setTwo.json().id,
@@ -139,9 +155,11 @@ test("a creator grants and revokes collaborative Playlist editing, and reading, 
       role: "editor",
       setCount: 2,
     });
+
     const editorQueue = await call("b", "PUT", "/queue/playlist", {
       playlistId,
     });
+
     expect(editorQueue.statusCode).toBe(200);
     expect(editorQueue.json().queue).toMatchObject({
       activeSetId: null,
@@ -158,6 +176,7 @@ test("a creator grants and revokes collaborative Playlist editing, and reading, 
     const removed = await call("b", "PUT", members, {
       setIds: [setOne.json().id],
     });
+
     expect(removed.json().sets.map((set: { id: string }) => set.id)).toEqual([
       setOne.json().id,
     ]);
