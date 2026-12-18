@@ -350,11 +350,14 @@ test("transcript: a Code Mode program reads and curates the caller's library in 
         execute join Sets, tags and playlists  -> {"tags":["live","techno"],"playlists":1,"technoInAPlaylist":1} (calls: sets.list library.tags playlists.list playlists.read)
         execute tag c and d "sunrise"  -> ["c","d"] (calls: sets.read curate.setTags sets.read curate.setTags)
           GET /sets?tag=sunrise  -> d [sunrise] c [sunrise]
-        execute sets.lsit()  -> ExecutionFailure: sets.lsit is not a function (did you mean sets.list)
-        execute curate.setTag(…)  -> ExecutionFailure: curate.setTag is not a function (did you mean curate.setTags)
+        execute sets.lsit()  -> ExecutionFailure: Error: sets.lsit is not a function
+            at <program>:1:14 (did you mean sets.list)
+        execute curate.setTag(…)  -> ExecutionFailure: Error: curate.setTag is not a function
+            at <program>:1:14 (did you mean curate.setTags)
         execute while (true) {} with timeoutMs 100  -> TimeoutExceeded
         friend shares  -> <playlist 2> "Friend's mix", host may edit
-        execute curate.setPlaylistSets on it  -> Refused: curate.setPlaylistSets: <playlist 2> is not your Playlist
+        execute curate.setPlaylistSets on it  -> Refused: Error: curate.setPlaylistSets: <playlist 2> is not your Playlist
+            at <program>:3:22
           GET /playlists/<playlist 2>  -> 0 Sets
         execute curate.setPlaylistSets on "Warm up"  -> ["d","a","c"] (calls: playlists.list curate.setPlaylistSets)
         execute curate.setPlaylists and renamePlaylist on it  -> {"setPlaylists":"curate.setPlaylists: Playlist not found.","renamePlaylist":"curate.renamePlaylist: Playlist not found."} (calls: playlists.shared curate.setPlaylists curate.renamePlaylist)

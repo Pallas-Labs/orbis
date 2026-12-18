@@ -31,4 +31,4 @@ The Orbis desktop client in Rune, for Parth's Linux desktop. It talks to the Orb
 
 ## Bumping Rune
 
-Set the new rev on `rune`, `rune-kit` and all nine `[patch.crates-io]` entries in `Cargo.toml`, copying the patch list from Rune's root `Cargo.toml` at that rev. Copy Rune's `scripts/check_rune_pins.py` over this app's copy. Then `cargo check` (no `Patch ... was not used`), `scripts/check-pins`, fix compile breaks from Rune's `CHANGELOG.md`, rewrite goldens and tie each changed hunk to a changelog entry, and run `scripts/shots`.
+Set the new rev on `rune` and `rune-kit` in `Cargo.toml`, then `cargo update -p rune -p rune-kit`. Rune needs no `[patch.crates-io]` entries; if its root `Cargo.toml` at the new rev lists any, copy them with the same rev. Copy Rune's `scripts/check_rune_pins.py` over this app's copy. Then `cargo check`, `scripts/check-pins`, fix compile breaks from Rune's `CHANGELOG.md`, rewrite goldens and tie each changed hunk to a changelog entry, and run `scripts/shots`.

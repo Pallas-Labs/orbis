@@ -20,8 +20,8 @@ kit-root	group	kit-root	-	-	0,0,1180,780	#00000000	-	1.00
          detail	text	detail	-	4	221.9,95,7.1,12	#00000000	#76737eff	0.00
         nav-playing	listitem	nav-playing	Now Playing	-	11,118,226,28	#00000000	-	0.00
          icon	icon	icon	-	-	19,124,16,16	#00000000	#a3a0acff	0.00
-         label	text	label	-	Now Playing	41,122,178.9,20	#00000000	#a3a0acff	0.00
-         detail	text	detail	-		225.9,126,3.1,12	#00000000	#76737eff	0.00
+         label	text	label	-	Now Playing	41,122,182,20	#00000000	#a3a0acff	0.00
+         detail	text	detail	-		229,126,0,12	#00000000	#76737eff	0.00
        sidebar-scroll	group	sidebar-scroll	-	-	11,154,226,582	#00000000	-	0.00
         sidebar-list	list	sidebar-list	Orbis	-	11,154,226,126	#00000000	-	0.00
          playlists-section	group	playlists-section	Playlists	-	11,154,226,118	#00000000	-	0.00
@@ -46,22 +46,24 @@ kit-root	group	kit-root	-	-	0,0,1180,780	#00000000	-	1.00
        sidebar-footer	group	sidebar-footer	-	-	11,736,226,44	#00000000	-	0.00
         nav-settings	listitem	nav-settings	Settings	-	11,744,226,28	#00000000	-	0.00
          icon	icon	icon	-	-	19,750,16,16	#00000000	#a3a0acff	0.00
-         label	text	label	-	Settings	41,748,178.9,20	#00000000	#a3a0acff	0.00
-         detail	text	detail	-		225.9,752,3.1,12	#00000000	#76737eff	0.00
+         label	text	label	-	Settings	41,748,182,20	#00000000	#a3a0acff	0.00
+         detail	text	detail	-		229,752,0,12	#00000000	#76737eff	0.00
    main-column	group	main-column	-	-	0,0,1180,780	#00000000	-	1.00
     titlebar-strip	group	titlebar-strip	-	-	0,0,1180,8	#00000000	-	1.00
     main-row	group	main-row	-	-	0,8,1180,772	#00000000	-	1.00
      main-pane	main	main-pane	-	-	8,8,1164,764	#040405ff	-	1.00
       toolbar	toolbar	toolbar	-	-	8,8,1164,48	#00000000	-	1.00
-       leading	group	leading	-	-	50,22,43.7,20	#00000000	-	1.00
-        screen-title	text	screen-title	-	Library	50,22,43.7,20	#00000000	#eeeaf7ff	1.00
-       spacer	group	spacer	-	-	101.7,32,998.3,0	#00000000	-	1.00
-       trailing	group	trailing	-	-	1108,20,52,24	#00000000	-	1.00
-        #0	group	-	-	-	1108,20,52,24	#00000000	-	1.00
-         save-link	button	save-link	Save a Link (Ctrl+N)	-	1108,20,24,24	#00000000	-	1.00
-          icon	icon	icon	-	-	1112,24,16,16	#00000000	#a3a0acff	1.00
-         reload	button	reload	Reload (Ctrl+R)	-	1136,20,24,24	#00000000	-	1.00
-          icon	icon	icon	-	-	1140,24,16,16	#00000000	#a3a0acff	1.00
+       #0	group	-	-	-	50,22,96,20	#00000000	-	1.00
+        leading	group	leading	-	-	50,22,43.7,20	#00000000	-	1.00
+         screen-title	text	screen-title	-	Library	50,22,43.7,20	#00000000	#eeeaf7ff	1.00
+       spacer	group	spacer	-	-	154,32,946,0	#00000000	-	1.00
+       #2	group	-	-	-	1092,8,72,48	#00000000	-	1.00
+        trailing	group	trailing	-	-	1092,8,72,48	#00000000	-	1.00
+         #0	group	-	-	-	1108,20,52,24	#00000000	-	1.00
+          save-link	button	save-link	Save a Link (Ctrl+N)	-	1108,20,24,24	#00000000	-	1.00
+           icon	icon	icon	-	-	1112,24,16,16	#00000000	#a3a0acff	1.00
+          reload	button	reload	Reload (Ctrl+R)	-	1136,20,24,24	#00000000	-	1.00
+           icon	icon	icon	-	-	1140,24,16,16	#00000000	#a3a0acff	1.00
       main	group	main	-	-	8,56,1164,716	#00000000	-	1.00
        #0	group	-	-	-	8,56,1164,644	#00000000	-	1.00
         library	group	library	-	-	8,56,1164,644	#00000000	-	1.00

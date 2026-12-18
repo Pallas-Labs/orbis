@@ -51,7 +51,7 @@
     "effect": "4.2.1",
     "eslint-plugin-ai-guard": "1.4.7",
     "evalite": "^1.0.0-beta.16",
-    "everystate": "0.4.1",
+    "everystate": "0.4.12",
     "knip": "6.48.0",
     "lefthook": "2.2.2",
     "oxfmt": "0.83.0",

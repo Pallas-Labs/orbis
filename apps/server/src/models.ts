@@ -236,13 +236,14 @@ const readDot = (dot: string) => {
 
   for (const line of dot.split("\n")) {
     const step =
-      /^(?<from>-?\d+) -> (?<to>-?\d+) \[label="(?<action>[^"]+)"/u.exec(
+      /^(?<from>-?\d+) -> (?<to>-?\d+) \[label="(?<action>(?:[^"\\]|\\.)+)"/u.exec(
         line
       )?.groups;
 
     if (step) {
       steps.push({
-        action: step.action ?? "",
+        // everystate 0.4.12 labels a step with its arguments, `Insert(a, 1)`; a chart names the action.
+        action: (step.action ?? "").replace(/\(.*$/su, ""),
         from: step.from ?? "",
         to: step.to ?? "",
       });

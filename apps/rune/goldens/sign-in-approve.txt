@@ -6,11 +6,14 @@ kit-root	group	kit-root	-	-	0,0,1180,780	#00000000	-	1.00
     main-row	group	main-row	-	-	0,8,1180,772	#00000000	-	1.00
      main-pane	main	main-pane	-	-	8,8,1164,764	#040405ff	-	1.00
       toolbar	toolbar	toolbar	Orbis	-	8,8,1164,48	#00000000	-	1.00
-       center	group	center	-	-	8,8,1164,48	#00000000	-	1.00
+       #0	group	-	-	-	8,8,557.3,48	#00000000	-	1.00
+        leading	group	leading	-	-	8,8,12,48	#00000000	-	1.00
+       center	group	center	-	-	565.3,8,49.5,48	#00000000	-	1.00
+        #0	group	-	-	-	565.3,32,8,0	#00000000	-	1.00
         title	text	title	-	Orbis	573.3,22,33.5,20	#00000000	#eeeaf7ff	1.00
-       leading	group	leading	-	-	20,32,0,0	#00000000	-	1.00
-       spacer	group	spacer	-	-	28,32,1124,0	#00000000	-	1.00
-       trailing	group	trailing	-	-	1160,32,0,0	#00000000	-	1.00
+        #2	group	-	-	-	606.8,32,8,0	#00000000	-	1.00
+       #2	group	-	-	-	614.8,8,557.3,48	#00000000	-	1.00
+        trailing	group	trailing	-	-	1160,8,12,48	#00000000	-	1.00
       sign-in-page	group	sign-in-page	-	-	8,56,1164,716	#00000000	-	1.00
        sign-in	group	sign-in	-	-	410,152,360,322	#00000000	-	1.00
         #0	group	-	-	-	410,152,360,54	#00000000	-	1.00
@@ -30,31 +33,6 @@ kit-root	group	kit-root	-	-	0,0,1180,780	#00000000	-	1.00
           approval-code	text	approval-code	-	482 719	504.4,348,171.3,40	#00000000	#eeeaf7ff	1.00
           #1	group	-	-	-	527.9,398,124.3,12	#00000000	-	1.00
            #0	progressbar	-	Loading	-	527.9,398,12,12	#00000000	-	1.00
-            d0	group	d0	-	-	528.6,398.8,1.5,1.5	#eeeaf7ff	-	0.20
-            d1	group	d1	-	-	530.9,398.8,1.5,1.5	#eeeaf7ff	-	0.20
-            d2	group	d2	-	-	533.1,398.8,1.5,1.5	#eeeaf7ff	-	0.20
-            d3	group	d3	-	-	535.4,398.8,1.5,1.5	#eeeaf7ff	-	0.20
-            d4	group	d4	-	-	537.6,398.8,1.5,1.5	#eeeaf7ff	-	0.20
-            d5	group	d5	-	-	528.6,401,1.5,1.5	#eeeaf7ff	-	1.00
-            d6	group	d6	-	-	530.9,401,1.5,1.5	#eeeaf7ff	-	1.00
-            d7	group	d7	-	-	533.1,401,1.5,1.5	#eeeaf7ff	-	0.20
-            d8	group	d8	-	-	535.4,401,1.5,1.5	#eeeaf7ff	-	0.20
-            d9	group	d9	-	-	537.6,401,1.5,1.5	#eeeaf7ff	-	0.20
-            d10	group	d10	-	-	528.6,403.3,1.5,1.5	#eeeaf7ff	-	0.61
-            d11	group	d11	-	-	530.9,403.3,1.5,1.5	#eeeaf7ff	-	0.61
-            d12	group	d12	-	-	533.1,403.3,1.5,1.5	#eeeaf7ff	-	0.64
-            d13	group	d13	-	-	535.4,403.3,1.5,1.5	#eeeaf7ff	-	0.20
-            d14	group	d14	-	-	537.6,403.3,1.5,1.5	#eeeaf7ff	-	0.20
-            d15	group	d15	-	-	528.6,405.5,1.5,1.5	#eeeaf7ff	-	0.47
-            d16	group	d16	-	-	530.9,405.5,1.5,1.5	#eeeaf7ff	-	0.36
-            d17	group	d17	-	-	533.1,405.5,1.5,1.5	#eeeaf7ff	-	0.23
-            d18	group	d18	-	-	535.4,405.5,1.5,1.5	#eeeaf7ff	-	0.20
-            d19	group	d19	-	-	537.6,405.5,1.5,1.5	#eeeaf7ff	-	0.20
-            d20	group	d20	-	-	528.6,407.8,1.5,1.5	#eeeaf7ff	-	0.36
-            d21	group	d21	-	-	530.9,407.8,1.5,1.5	#eeeaf7ff	-	0.28
-            d22	group	d22	-	-	533.1,407.8,1.5,1.5	#eeeaf7ff	-	0.23
-            d23	group	d23	-	-	535.4,407.8,1.5,1.5	#eeeaf7ff	-	0.21
-            d24	group	d24	-	-	537.6,407.8,1.5,1.5	#eeeaf7ff	-	0.20
            #1	text	-	-	Waiting for approval	547.9,398,104.3,12	#00000000	#a3a0acff	1.00
         #3	group	-	-	-	410,450,360,24	#00000000	-	1.00
          #0	text	-	-	Signs in to orbis.p11a.xyz	410,456,129.5,12	#00000000	#76737eff	1.00

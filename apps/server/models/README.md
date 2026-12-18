@@ -1,6 +1,6 @@
 # Models
 
-TLA+ models of three Orbis protocols, checked by [everystate](https://github.com/mattzcarey/everystate) (`everystate@0.4.1`, a TLA+ model checker with no Java). `bun run check` runs them in the `@orbis/server` tests:
+TLA+ models of three Orbis protocols, checked by [everystate](https://github.com/mattzcarey/everystate) (`everystate@0.4.12`, a TLA+ model checker with no Java). `bun run check` runs them in the `@orbis/server` tests:
 
 - `src/models.test.ts` checks each configuration below and fails when a verdict changes. It also fails when a committed chart no longer matches its model.
 - `src/download-trace.test.ts` records the Download moves of a real run (HTTP requests and the download worker, on a real SQLite database) and checks the log against `SetDownload.tla` with `everystate conform`. It also checks that conform refuses the same log with one step removed. It writes the trace and both reports to `.cache/everystate/`.

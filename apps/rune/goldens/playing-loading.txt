@@ -20,8 +20,8 @@ kit-root	group	kit-root	-	-	0,0,1180,780	#00000000	-	1.00
          detail	text	detail	-	4	221.9,95,7.1,12	#00000000	#76737eff	1.00
         nav-playing	listitem	nav-playing	Now Playing	-	11,118,226,28	#eeeaf71a	-	1.00
          icon	icon	icon	-	-	19,124,16,16	#00000000	#eeeaf7ff	1.00
-         label	text	label	-	Now Playing	41,122,178.9,20	#00000000	#eeeaf7ff	1.00
-         detail	text	detail	-		225.9,126,3.1,12	#00000000	#76737eff	1.00
+         label	text	label	-	Now Playing	41,122,182,20	#00000000	#eeeaf7ff	1.00
+         detail	text	detail	-		229,126,0,12	#00000000	#76737eff	1.00
        sidebar-scroll	group	sidebar-scroll	-	-	11,154,226,582	#00000000	-	1.00
         sidebar-list	list	sidebar-list	Orbis	-	11,154,226,126	#00000000	-	1.00
          playlists-section	group	playlists-section	Playlists	-	11,154,226,118	#00000000	-	1.00
@@ -46,8 +46,8 @@ kit-root	group	kit-root	-	-	0,0,1180,780	#00000000	-	1.00
        sidebar-footer	group	sidebar-footer	-	-	11,736,226,44	#00000000	-	1.00
         nav-settings	listitem	nav-settings	Settings	-	11,744,226,28	#00000000	-	1.00
          icon	icon	icon	-	-	19,750,16,16	#00000000	#a3a0acff	1.00
-         label	text	label	-	Settings	41,748,178.9,20	#00000000	#a3a0acff	1.00
-         detail	text	detail	-		225.9,752,3.1,12	#00000000	#76737eff	1.00
+         label	text	label	-	Settings	41,748,182,20	#00000000	#a3a0acff	1.00
+         detail	text	detail	-		229,752,0,12	#00000000	#76737eff	1.00
     pane-open-main	group	pane-open-main	-	-	0,0,0,0	#00000000	-	1.00
     pane-open	group	pane-open	-	-	0,0,0,0	#00000000	-	1.00
     sidebar-grip	separator	sidebar-grip	Resize sidebar	-	234,0,6,780	#00000000	-	0.02
@@ -56,13 +56,15 @@ kit-root	group	kit-root	-	-	0,0,1180,780	#00000000	-	1.00
     main-row	group	main-row	-	-	240,8,940,772	#00000000	-	1.00
      main-pane	main	main-pane	-	-	240,8,932,764	#040405ff	-	1.00
       toolbar	toolbar	toolbar	-	-	240,8,932,48	#00000000	-	1.00
-       leading	group	leading	-	-	252,22,77.1,20	#00000000	-	1.00
-        screen-title	text	screen-title	-	Now Playing	252,22,77.1,20	#00000000	#eeeaf7ff	1.00
-       spacer	group	spacer	-	-	337.1,32,790.9,0	#00000000	-	1.00
-       trailing	group	trailing	-	-	1136,20,24,24	#00000000	-	1.00
-        #0	group	-	-	-	1136,20,24,24	#00000000	-	1.00
-         open-queue	button	open-queue	Listening Queue	-	1136,20,24,24	#00000000	-	1.00
-          icon	icon	icon	-	-	1140,24,16,16	#00000000	#a3a0acff	1.00
+       #0	group	-	-	-	252,22,96,20	#00000000	-	1.00
+        leading	group	leading	-	-	252,22,77.1,20	#00000000	-	1.00
+         screen-title	text	screen-title	-	Now Playing	252,22,77.1,20	#00000000	#eeeaf7ff	1.00
+       spacer	group	spacer	-	-	356,32,772,0	#00000000	-	1.00
+       #2	group	-	-	-	1120,8,44,48	#00000000	-	1.00
+        trailing	group	trailing	-	-	1120,8,44,48	#00000000	-	1.00
+         #0	group	-	-	-	1136,20,24,24	#00000000	-	1.00
+          open-queue	button	open-queue	Listening Queue	-	1136,20,24,24	#00000000	-	1.00
+           icon	icon	icon	-	-	1140,24,16,16	#00000000	#a3a0acff	1.00
       main	group	main	-	-	240,56,932,716	#00000000	-	1.00
        #0	group	-	-	-	240,56,932,716	#00000000	-	1.00
         playing-scroll	group	playing-scroll	-	-	240,56,932,716	#00000000	-	1.00
@@ -89,31 +91,6 @@ kit-root	group	kit-root	-	-	0,0,1180,780	#00000000	-	1.00
               icon	icon	icon	-	-	334,555,16,16	#00000000	#eeeaf7ff	1.00
              play	button	play	Loading	-	374,537,52,52	#a54dffff	-	1.00
               #0	progressbar	-	Loading	-	390.1,553.1,19.8,19.8	#00000000	-	1.00
-               d0	group	d0	-	-	391.4,554.4,2.5,2.5	#ffffffff	-	0.20
-               d1	group	d1	-	-	395.1,554.4,2.5,2.5	#ffffffff	-	0.20
-               d2	group	d2	-	-	398.8,554.4,2.5,2.5	#ffffffff	-	0.20
-               d3	group	d3	-	-	402.5,554.4,2.5,2.5	#ffffffff	-	0.20
-               d4	group	d4	-	-	406.2,554.4,2.5,2.5	#ffffffff	-	0.20
-               d5	group	d5	-	-	391.4,558.1,2.5,2.5	#ffffffff	-	1.00
-               d6	group	d6	-	-	395.1,558.1,2.5,2.5	#ffffffff	-	1.00
-               d7	group	d7	-	-	398.8,558.1,2.5,2.5	#ffffffff	-	0.20
-               d8	group	d8	-	-	402.5,558.1,2.5,2.5	#ffffffff	-	0.20
-               d9	group	d9	-	-	406.2,558.1,2.5,2.5	#ffffffff	-	0.20
-               d10	group	d10	-	-	391.4,561.8,2.5,2.5	#ffffffff	-	0.61
-               d11	group	d11	-	-	395.1,561.8,2.5,2.5	#ffffffff	-	0.61
-               d12	group	d12	-	-	398.8,561.8,2.5,2.5	#ffffffff	-	0.64
-               d13	group	d13	-	-	402.5,561.8,2.5,2.5	#ffffffff	-	0.20
-               d14	group	d14	-	-	406.2,561.8,2.5,2.5	#ffffffff	-	0.20
-               d15	group	d15	-	-	391.4,565.5,2.5,2.5	#ffffffff	-	0.47
-               d16	group	d16	-	-	395.1,565.5,2.5,2.5	#ffffffff	-	0.36
-               d17	group	d17	-	-	398.8,565.5,2.5,2.5	#ffffffff	-	0.23
-               d18	group	d18	-	-	402.5,565.5,2.5,2.5	#ffffffff	-	0.20
-               d19	group	d19	-	-	406.2,565.5,2.5,2.5	#ffffffff	-	0.20
-               d20	group	d20	-	-	391.4,569.2,2.5,2.5	#ffffffff	-	0.36
-               d21	group	d21	-	-	395.1,569.2,2.5,2.5	#ffffffff	-	0.28
-               d22	group	d22	-	-	398.8,569.2,2.5,2.5	#ffffffff	-	0.23
-               d23	group	d23	-	-	402.5,569.2,2.5,2.5	#ffffffff	-	0.21
-               d24	group	d24	-	-	406.2,569.2,2.5,2.5	#ffffffff	-	0.20
              ahead	button	ahead	Ahead 30 seconds	-	446,551,24,24	#00000000	-	1.00
               icon	icon	icon	-	-	450,555,16,16	#00000000	#eeeaf7ff	1.00
              next	button	next	Next Set	-	490,551,24,24	#00000000	-	1.00

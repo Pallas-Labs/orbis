@@ -1,7 +1,7 @@
 //! Settings, in OpenCode's settings cards: the account, devices, the playback report and
 //! signing out.
 
-use rune::{El, ScrollSpec, col, row, text};
+use rune::{El, ScrollSpec, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Spinner, Switch, TextInput};
 
 use crate::App;
@@ -149,7 +149,7 @@ fn playback(s: &App, l: &Look) -> Vec<El> {
     let copy = Button::new("Copy Report")
         .control_size(ControlSize::Small)
         .disabled(count == 0)
-        .on_press_tx(|s: &mut App, tx| {
+        .on_press(|s: &mut App, tx: &mut Tx| {
             let report = s.diagnostics.report(s.playing.snapshot());
             tx.copy(report);
             s.say("Copied the playback report".to_owned());

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Checks that `rune`, `rune-kit` and every `[patch.crates-io]` entry share one git URL and rev,
-# that the patch list is exactly Rune's at that rev, and that Cargo.lock agrees. A partial Rune
+# Checks that `rune` and `rune-kit` (and any `[patch.crates-io]` entry) share one git URL and rev,
+# that the patch list is exactly Rune's at that rev (none since 3a2b6a3), and that Cargo.lock agrees. A partial Rune
 # bump fails here. Rune's root Cargo.toml comes from cargo's own checkout of the pinned rev.
 # check_rune_pins.py is Rune's script (scripts/check_rune_pins.py), copied as Rune asks; copy it
 # again on each bump. Usage: scripts/check-pins
