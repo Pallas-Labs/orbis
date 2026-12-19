@@ -49,7 +49,7 @@ Playback diagnostics go only to SigNoz, and the API has no read for them. A play
 
 `apps/server/src/codemode-http.test.ts` runs the engine and each skill recipe against `createApp` with a real database and a real device key, and prints each step into an inline snapshot. It also checks that the catalog and `search` offer no forbidden function.
 
-`apps/mcp/src/mcp.test.ts` sends each served protocol version to `tools/list`, `tools/call` and `resources/read`, checks the exact tool list, compares the served skill with the repository copy byte for byte, and runs `feedback` against a stub `agent-feedback`.
+`apps/mcp/src/mcp.test.ts` sends each served protocol version to `tools/list`, `tools/call`, `resources/read`, `skills/list`, `skills/get` and `resources/directory/read`, checks the answer to an unknown version, checks the exact tool list, compares the served skill with the repository copy byte for byte, and runs `feedback` against a stub `agent-feedback`.
 
 ```sh
 bun run --filter @orbis/server test -- src/codemode-http.test.ts

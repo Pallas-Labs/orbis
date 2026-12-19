@@ -152,6 +152,24 @@ const methods = (meta: Json, from: number): Frame[] => [
     method: "resources/read",
     params: { _meta: meta, uri: skillUri },
   },
+  {
+    id: from + 3,
+    jsonrpc: "2.0",
+    method: "skills/list",
+    params: { _meta: meta },
+  },
+  {
+    id: from + 4,
+    jsonrpc: "2.0",
+    method: "skills/get",
+    params: { _meta: meta, uri: skillUri },
+  },
+  {
+    id: from + 5,
+    jsonrpc: "2.0",
+    method: "resources/directory/read",
+    params: { _meta: meta, uri: "skill://orbis/orbis-codemode/references" },
+  },
 ];
 
 const expectServed = (replies: readonly unknown[], from: number) => {
@@ -179,6 +197,22 @@ const expectServed = (replies: readonly unknown[], from: number) => {
     {
       id: from + 2,
       result: { contents: [{ text: skillFiles()["SKILL.md"], uri: skillUri }] },
+    },
+    { id: from + 3, result: { skills: [{ uri: skillUri }] } },
+    {
+      id: from + 4,
+      result: {
+        skill: { frontmatter: { name: "orbis-codemode" }, uri: skillUri },
+      },
+    },
+    {
+      id: from + 5,
+      result: {
+        resources: [
+          { uri: "skill://orbis/orbis-codemode/references/declarations.md" },
+          { uri: "skill://orbis/orbis-codemode/references/recipes.md" },
+        ],
+      },
     },
   ]);
 };
@@ -248,6 +282,48 @@ test.each(["2025-11-25", "2025-06-18", "2025-03-26"])(
     expectServed(replies.slice(1), 2);
   }
 );
+
+test("an unknown 2026-era version gets -32022 with the supported list, and an unknown initialize gets the latest", async () => {
+  const replies = await exchange([
+    {
+      id: 1,
+      jsonrpc: "2.0",
+      method: "tools/list",
+      params: {
+        _meta: {
+          "io.modelcontextprotocol/clientCapabilities": {},
+          "io.modelcontextprotocol/protocolVersion": "2099-01-01",
+        },
+      },
+    },
+  ]);
+
+  expect(replies[0]).toMatchObject({
+    error: {
+      code: -32_022,
+      data: { supported: expect.arrayContaining(["2026-07-28"]) },
+    },
+    id: 1,
+  });
+
+  const legacy = await exchange([
+    {
+      id: 1,
+      jsonrpc: "2.0",
+      method: "initialize",
+      params: {
+        capabilities: {},
+        clientInfo: { name: "orbis-mcp-test", version: "1.0.0" },
+        protocolVersion: "2024-11-05",
+      },
+    },
+  ]);
+
+  expect(legacy[0]).toMatchObject({
+    id: 1,
+    result: { protocolVersion: "2025-11-25" },
+  });
+});
 
 const withClient = <A, E>(
   use: (client: McpTest.Client) => Effect.Effect<A, E>
