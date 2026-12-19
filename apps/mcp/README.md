@@ -1,6 +1,8 @@
 # Orbis Code Mode
 
-`@orbis/mcp` is an MCP server on stdio with two tools, `search` and `execute`. An agent finds functions with `search`, then runs one JavaScript program with `execute` that reads and curates the caller's own Orbis library. It copies the shape of the factory's `factory mcp` (PAL-3046) and runs programs on [psychoscript](https://github.com/anomalyco/psychoscript)'s confined VM.
+`@orbis/mcp` is an MCP server on stdio with three tools, `search`, `execute` and `feedback`. An agent finds functions with `search`, then runs one JavaScript program with `execute` that reads and curates the caller's own Orbis library. `feedback` sends a report about the server to `agent-feedback submit --json -` and never fails. It copies the shape of the factory's `factory mcp` (PAL-3046) and runs programs on [psychoscript](https://github.com/anomalyco/psychoscript)'s confined VM.
+
+It serves MCP `2026-07-28`, `2025-11-25`, `2025-06-18` and `2025-03-26`, and the skill `skill://orbis/orbis-codemode/SKILL.md` with `references/declarations.md` and `references/recipes.md` (SEP-2640). The repository copy is in `.agents/skills/orbis-codemode/`; after a change to the catalog or the skill text, write it again with `bun run --filter @orbis/mcp skill`.
 
 ## Run
 
@@ -45,8 +47,11 @@ Playback diagnostics go only to SigNoz, and the API has no read for them. A play
 
 ## Tests
 
-`apps/server/src/codemode-http.test.ts` runs the engine against `createApp` with a real database and a real device key, and prints each step into an inline snapshot. It also checks that the catalog and `search` offer no forbidden function, and that the MCP server lists only `search` and `execute`.
+`apps/server/src/codemode-http.test.ts` runs the engine and each skill recipe against `createApp` with a real database and a real device key, and prints each step into an inline snapshot. It also checks that the catalog and `search` offer no forbidden function.
+
+`apps/mcp/src/mcp.test.ts` sends each served protocol version to `tools/list`, `tools/call` and `resources/read`, checks the exact tool list, compares the served skill with the repository copy byte for byte, and runs `feedback` against a stub `agent-feedback`.
 
 ```sh
 bun run --filter @orbis/server test -- src/codemode-http.test.ts
+bun run --filter @orbis/mcp test
 ```
