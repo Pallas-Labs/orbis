@@ -1,11 +1,25 @@
+import { SetCaller } from "@orbis/contracts/http-api";
 import { Effect } from "effect";
 import { HttpServerResponse } from "effect/http";
 
 import { AdminError } from "../admin.js";
 import { LibraryError } from "../errors.js";
+import { HOST_PERSON_ID } from "../identity.js";
 
 export const ownDevices = (personId: string) => (viewerId: string) =>
   Effect.succeed(viewerId === personId);
+
+/** Fails with 403 unless a key of the Host Person made the request. */
+export const requireHost = Effect.gen(function* verifyHost() {
+  const caller = yield* SetCaller;
+
+  if (caller.keyId === null || caller.person.id !== HOST_PERSON_ID) {
+    return yield* new LibraryError({
+      message: "Only the Host can do this.",
+      statusCode: 403,
+    });
+  }
+});
 
 export const TOO_MANY_ATTEMPTS = "Too many invalid keys.";
 

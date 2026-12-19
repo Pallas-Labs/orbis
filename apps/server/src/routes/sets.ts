@@ -1,4 +1,5 @@
 import {
+  PasteTracklistPayload,
   SaveSetPayload,
   OrbisApi,
   SetCaller,
@@ -11,6 +12,7 @@ import { HttpApiBuilder } from "effect/http-api";
 
 import { appleMusicDownloadRefused } from "../apple-music.js";
 import { Database } from "../db/service.js";
+import { LibraryError } from "../errors.js";
 import { Library } from "../library.js";
 import type { LoggedRecord } from "../logging.js";
 import { annotateWideEvent } from "../logging.js";
@@ -18,12 +20,14 @@ import { Queue } from "../queue.js";
 import { readSetAnalysis } from "../set-analysis.js";
 import { expandShortLink } from "../short-link.js";
 import { issueStreamGrant } from "../stream-grant-core.js";
-import { readTracklist } from "../tracklists.js";
+import { parsePastedTracklist } from "../tracklist-paste.js";
+import { readTracklist, savePastedTracklist } from "../tracklists.js";
 import type { RouteDeps } from "./deps.js";
 import {
   ownDevices,
   logLibraryFailure,
   failureResponse,
+  requireHost,
   withFailureResponse,
 } from "./support.js";
 
@@ -63,6 +67,28 @@ const Filters = Schema.Struct({
 });
 
 const decodeFiltersEffect = Schema.decodeUnknownEffect(Filters);
+
+/**
+ * The Cues of a Tracklist the Host pasted for a visible Set. Only the Host pastes (ADR 0017), so
+ * the check runs before the body is read. A start time past the Set's known length is refused.
+ */
+const pastedCues = Effect.fn("Sets.pastedCues")(function* readPastedCues(
+  id: string
+) {
+  yield* requireHost;
+  const input = yield* HttpServerRequest.schemaBodyJson(PasteTracklistPayload);
+  const set = yield* (yield* Library).find(id);
+  const parsed = parsePastedTracklist(input.text, set.durationSeconds);
+
+  if (parsed.kind === "refused") {
+    return yield* new LibraryError({
+      message: parsed.message,
+      statusCode: 400,
+    });
+  }
+
+  return parsed.cues;
+});
 
 export const setGroup = ({
   announce,
@@ -321,6 +347,28 @@ export const setGroup = ({
               Effect.provideService(Database, db)
             );
           })
+        )
+      )
+      .handleRaw("pasteTracklist", ({ params }) =>
+        withFailureResponse(
+          Effect.gen(function* pasteSetTracklist() {
+            const cues = yield* pastedCues(params.id);
+            yield* savePastedTracklist(params.id, cues).pipe(
+              Effect.provideService(Database, db)
+            );
+
+            return yield* readTracklist(params.id).pipe(
+              Effect.provideService(Database, db)
+            );
+          }).pipe(Effect.tap(() => announce("set", readsSet(params.id))))
+        )
+      )
+      .handleRaw("previewTracklist", ({ params }) =>
+        withFailureResponse(
+          Effect.map(pastedCues(params.id), (cues) => ({
+            cues,
+            state: "ready" as const,
+          }))
         )
       )
       .handleRaw("updateTitle", ({ params }) =>

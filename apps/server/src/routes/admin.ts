@@ -2,7 +2,6 @@ import {
   AdminKeyPayload,
   AdminPersonPayload,
   OrbisApi,
-  SetCaller,
 } from "@orbis/contracts/http-api";
 import { sql } from "drizzle-orm";
 import { Effect } from "effect";
@@ -23,9 +22,8 @@ import {
 import { sets as setRows } from "../db/schema.js";
 import { DownloadMoves, moveDownload } from "../download-state.js";
 import { asLibraryError, LibraryError } from "../errors.js";
-import { HOST_PERSON_ID } from "../identity.js";
 import type { RouteDeps } from "./deps.js";
-import { withFailureResponse } from "./support.js";
+import { requireHost, withFailureResponse } from "./support.js";
 
 export const adminGroup = ({
   clearRevokedPresence,
@@ -36,17 +34,6 @@ export const adminGroup = ({
   recheckAccess,
   trustCall,
 }: RouteDeps) => {
-  const requireHost = Effect.gen(function* verifyHost() {
-    const caller = yield* SetCaller;
-
-    if (caller.keyId === null || caller.person.id !== HOST_PERSON_ID) {
-      return yield* new LibraryError({
-        message: "Only the Host can do this.",
-        statusCode: 403,
-      });
-    }
-  });
-
   const adminCall = <A>(action: (storePath: string) => A) =>
     Effect.andThen(requireHost, trustCall(action));
 

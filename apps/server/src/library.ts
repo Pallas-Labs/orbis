@@ -369,6 +369,7 @@ export class Library extends Context.Service<
         detailsState: _detailsState,
         tracklistRunId: _tracklistRunId,
         tracklistRunStartedAt: _tracklistRunStartedAt,
+        tracklistSource: _tracklistSource,
         genre: _genre,
         hostRemoved: _hostRemoved,
         sourceChapters: _sourceChapters,
@@ -929,7 +930,8 @@ export class Library extends Context.Service<
                   .where(eq(sets.id, id))
                   .returning();
 
-                if (updated && songs) {
+                // The Host's pasted Tracklist outranks the album's songs.
+                if (updated && songs && updated.tracklistSource === "versos") {
                   yield* tx.delete(setCues).where(eq(setCues.setId, id));
 
                   for (const batch of insertBatches(

@@ -342,6 +342,17 @@ test("transcript: a Code Mode program reads and curates the caller's library in 
         rest.ok ? JSON.stringify(rest.value) : said(rest)
       );
 
+      // PAL-4130: the Host pastes a Tracklist through Code Mode.
+      const pasted = await run(`
+        const { cues } = await curate.setTracklist({
+          id: "a",
+          text: "0:25 Locked Club - Hey Hui Track\\n2:50 Dj Babatr - To - K\\nID - Funk Soul Brother edit",
+        });
+        return cues.map((cue) => cue.position + " " + cue.startSeconds + " " + cue.artist + " | " + cue.title);
+      `);
+
+      t.step("execute curate.setTracklist on a", said(pasted));
+
       expect(t.text()).toMatchInlineSnapshot(`
         "
         seed  -> host Sets a b c d; a [techno], b [techno, live]; <playlist 1> "Warm up" holds a c
@@ -363,6 +374,7 @@ test("transcript: a Code Mode program reads and curates the caller's library in 
         execute curate.setPlaylists and renamePlaylist on it  -> {"setPlaylists":"curate.setPlaylists: Playlist not found.","renamePlaylist":"curate.renamePlaylist: Playlist not found."} (calls: playlists.shared curate.setPlaylists curate.renamePlaylist)
           GET /playlists/<playlist 2>  -> "Friend's mix", 0 Sets
         execute every other capability  -> {"me":"host","failed":[],"audio":["ready","ready","ready","ready"],"collections":["Techno"]}
+        execute curate.setTracklist on a  -> ["0 25 Locked Club | Hey Hui Track","1 170 Dj Babatr | To - K","2 null ID | Funk Soul Brother edit"] (calls: curate.setTracklist)
         "
       `);
     } finally {
@@ -407,6 +419,7 @@ test("the catalog and search offer no delete, admin, sign-in, key, presence or e
       "people.listens",
       "curate.setTags",
       "curate.setPlaylists",
+      "curate.setTracklist",
       "curate.createPlaylist",
       "curate.renamePlaylist",
       "curate.setPlaylistSets",

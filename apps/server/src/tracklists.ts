@@ -114,6 +114,8 @@ export const claimTracklist = Effect.fn("Tracklists.claim")(
             retry === true
               ? undefined
               : inArray(sets.tracklistState, ["pending", "failed"]),
+            // Versos never replaces the Host's own Tracklist.
+            eq(sets.tracklistSource, "versos"),
             or(
               isNull(sets.tracklistRunId),
               lt(sets.tracklistRunStartedAt, expiredAt)
@@ -192,6 +194,36 @@ const finishTracklist = Effect.fn("Tracklists.finishTracklist")(
         }
 
         return true;
+      })
+    );
+  }
+);
+
+/**
+ * Replaces a Set's Cues with the Host's pasted Tracklist and marks it `pasted`, so no later Versos
+ * answer replaces it. Clearing the run id stops a Versos run in flight from writing its answer.
+ */
+export const savePastedTracklist = Effect.fn("Tracklists.savePasted")(
+  function* savePastedTracklistEffect(id: string, cues: readonly Cue[]) {
+    const db = yield* Database;
+
+    yield* db.transaction((tx) =>
+      Effect.gen(function* savePasted() {
+        yield* tx
+          .update(sets)
+          .set({
+            tracklistRunId: null,
+            tracklistRunStartedAt: null,
+            tracklistSource: "pasted",
+            tracklistState: "ready",
+          })
+          .where(eq(sets.id, id));
+        yield* tx.delete(setCues).where(eq(setCues.setId, id));
+        const rows = cues.map((cue) => ({ ...cue, setId: id }));
+
+        for (const batch of insertBatches(setCues, rows)) {
+          yield* tx.insert(setCues).values(batch);
+        }
       })
     );
   }
