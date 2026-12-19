@@ -1,6 +1,6 @@
 import { Database as Sqlite } from "bun:sqlite";
 import { expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -11,7 +11,7 @@ import { backfillTracklists } from "./backfill-tracklists.js";
 import { layer as databaseLayer } from "./db/database.js";
 import { MetadataError } from "./metadata-error.js";
 import { Metadata } from "./metadata.js";
-import { createTestApp as createApp } from "./test-app.js";
+import { createTestApp as createApp, storedKey } from "./test-app.js";
 import { pollUntil, request, transcript, waitUntil } from "./test-http.js";
 import { runClaimedTracklist } from "./tracklists.js";
 import { Versos, VersosError } from "./versos.js";
@@ -1628,5 +1628,398 @@ test("transcript: a Set whose details read was lost to a restart reads its detai
   } finally {
     await app.dispose();
     await rm(directory, { force: true, recursive: true });
+  }
+});
+
+// PAL-4130: the Host's Tracklist for Skin On Skin at A3 Festival 2026, as Parth sent it.
+const PASTED = `0:25 Locked Club - Hey Hui Track
+11:25 Dj Babatr - The Club Is My House
+14:15 BAVR - Rinsa
+26:15 ATRIP - GUMMI
+30:45 More Fire Crew - Oi!
+34:45 BAVR - Fellas
+37:25 Fatboy Slim - Rockafeller Skank
+42:45 Skin On Skin - Go Get
+53:15 Skepta - That's Not Me (feat. JME)
+1:02:50 Dj Babatr - To - K
+1:22:36 Skin On Skin - Ooo
+1:27:15 Skin On Skin & X CLUB. - Don't F**k Around
+1:30:27 Skin On Skin - Slow It Down
+1:37:15 Jme - Man Don't Care
+1:37:15 Maruwa & Younger Than Me - So Cool (DJ Babatr remix)
+1:37:15 ID - Funk Soul Brother edit
+1:37:15 Online Narcotics - Drum Hard Drive
+1:37:15 Maoupa Mazzocchetti - también (Regal86 remix)
+1:37:15 BOWDO - Bring In The Katz
+1:37:15 Headhigh - Let Me See You Dance
+1:43:00 Skin On Skin - Burn Dem Bridges (Nia Archives Edit)
+1:52:09 Skin On Skin - Someone Like You
+1:57:18 The Bloody Beetroots feat. Steve Aoki - Warp 1.9
+1:58:40 Ben Lewis x Stickyakh - Chrome Steel
+`;
+
+const PASTED_SET = "88cd3593-b317-4346-a943-527a3c1cbaee";
+
+const GUEST_TOKEN = "guest-key";
+
+/**
+ * A Group with the Host and a guest, both with the test-case Set in their Library. The Set has
+ * no Tracklist, as in production on 2026-12-18.
+ */
+const startPasted = async (
+  durationSeconds: number | null = 7201,
+  versos: ReturnType<typeof Versos.layerOf> = Versos.layerOf({
+    poll: () => Effect.die("no Versos poll expected"),
+    request: () => Effect.die("no Versos request expected"),
+  })
+) => {
+  const directory = await mkdtemp(path.join(tmpdir(), "orbis-paste-"));
+  const databasePath = path.join(directory, "library.sqlite");
+  await writeFile(
+    path.join(directory, "devices.json"),
+    JSON.stringify({
+      keys: [storedKey("guest", "guest", GUEST_TOKEN, "daily")],
+      people: [
+        { id: "host", removed: false, username: "host" },
+        { id: "guest", removed: false, username: "guest" },
+      ],
+      version: 2,
+    })
+  );
+  const options = { databasePath, logging: { silent: true }, versos };
+  const migrator = createApp(options);
+  await migrator.initialize();
+  await migrator.dispose();
+  const sqlite = new Sqlite(databasePath);
+
+  try {
+    sqlite.run(
+      `INSERT INTO sets (id, url, title, source, tags, created_at, title_edited_by_user, download_state, duration_seconds, details_state, tracklist_state)
+       VALUES (?, 'https://www.youtube.com/watch?v=3g3RmiAoZUM', 'Skin On Skin Recorded Live at A3 Festival 2026', 'youtube', '[]', '2026-12-18T00:00:00.000Z', 1, 'none', ?, 'filled', 'none')`,
+      [PASTED_SET, durationSeconds]
+    );
+
+    for (const personId of ["host", "guest"]) {
+      sqlite.run(
+        "INSERT INTO library_entries (person_id, set_id, saved_at, tags) VALUES (?, ?, '2026-12-18T00:00:00.000Z', '[]')",
+        [personId, PASTED_SET]
+      );
+    }
+  } finally {
+    sqlite.close();
+  }
+
+  const app = createApp(options);
+
+  return {
+    app,
+    dispose: async () => {
+      await app.dispose();
+      await rm(directory, { force: true, recursive: true });
+    },
+  };
+};
+
+const guest = { authorization: `Bearer ${GUEST_TOKEN}` };
+
+const paste = (
+  app: ReturnType<typeof createApp>,
+  text: string,
+  options: { headers?: Record<string, string>; id?: string } = {}
+) =>
+  request(app, {
+    method: "PUT",
+    payload: { text },
+    url: `/sets/${options.id ?? PASTED_SET}/tracklist`,
+    ...(options.headers && { headers: options.headers }),
+  });
+
+const preview = (
+  app: ReturnType<typeof createApp>,
+  text: string,
+  headers?: Record<string, string>
+) =>
+  request(app, {
+    method: "POST",
+    payload: { text },
+    url: `/sets/${PASTED_SET}/tracklist/preview`,
+    ...(headers && { headers }),
+  });
+
+const NONE = { cues: [], state: "none" };
+
+/** The Set's Tracklist as the Host reads it. */
+const tracklistOf = async (app: ReturnType<typeof createApp>, id: string) => {
+  const response = await read(app, id);
+
+  return response.json();
+};
+
+const statusOf = async (response: Promise<{ statusCode: number }>) => {
+  const { statusCode } = await response;
+
+  return statusCode;
+};
+
+const cue = (
+  position: number,
+  startSeconds: number | null,
+  artist: string,
+  title: string
+) => ({
+  appleMusicId: null,
+  artist,
+  artworkUrl: null,
+  position,
+  startSeconds,
+  title,
+});
+
+test("PAL-4130: the Host pastes the test-case Tracklist, and every Person who sees the Set reads its 24 Cues", async () => {
+  const server = await startPasted();
+
+  try {
+    const previewed = await preview(server.app, PASTED);
+    expect(previewed.statusCode).toBe(200);
+    // A preview saves nothing.
+    expect(await tracklistOf(server.app, PASTED_SET)).toEqual(NONE);
+
+    const pasted = await paste(server.app, PASTED);
+    expect(pasted.statusCode).toBe(200);
+    expect(pasted.json()).toEqual(previewed.json());
+    const { cues, state } = pasted.json();
+    expect(state).toBe("ready");
+    expect(cues).toHaveLength(24);
+    expect(cues.map((each: { position: number }) => each.position)).toEqual(
+      Array.from({ length: 24 }, (_, index) => index)
+    );
+
+    // Criteria 3 to 7: times, an ID artist, feat. credits, a dash in a title, and text as typed.
+    expect(cues[0]).toEqual(cue(0, 25, "Locked Club", "Hey Hui Track"));
+    expect(cues[8]).toEqual(
+      cue(8, 3195, "Skepta", "That's Not Me (feat. JME)")
+    );
+    expect(cues[9]).toEqual(cue(9, 3770, "Dj Babatr", "To - K"));
+    expect(cues[11]).toEqual(
+      cue(11, 5235, "Skin On Skin & X CLUB.", "Don't F**k Around")
+    );
+    expect(cues[15]).toEqual(cue(15, 5835, "ID", "Funk Soul Brother edit"));
+    expect(cues[17]).toEqual(
+      cue(17, 5835, "Maoupa Mazzocchetti", "también (Regal86 remix)")
+    );
+    expect(cues[22]).toEqual(
+      cue(22, 7038, "The Bloody Beetroots feat. Steve Aoki", "Warp 1.9")
+    );
+    expect(cues[23]).toEqual(
+      cue(23, 7120, "Ben Lewis x Stickyakh", "Chrome Steel")
+    );
+
+    // Criterion 2: Cues 14 to 20 share 1:37:15 and keep their pasted order.
+    expect(
+      cues
+        .slice(13, 20)
+        .map(
+          (each: { artist: string; startSeconds: number }) =>
+            `${each.startSeconds} ${each.artist}`
+        )
+    ).toEqual([
+      "5835 Jme",
+      "5835 Maruwa & Younger Than Me",
+      "5835 ID",
+      "5835 Online Narcotics",
+      "5835 Maoupa Mazzocchetti",
+      "5835 BOWDO",
+      "5835 Headhigh",
+    ]);
+
+    // Criterion 11: the Host and the guest read the same Tracklist.
+    expect(await tracklistOf(server.app, PASTED_SET)).toEqual(pasted.json());
+
+    const seen = await request(server.app, {
+      headers: guest,
+      method: "GET",
+      url: `/sets/${PASTED_SET}/tracklist`,
+    });
+
+    expect(seen.json()).toEqual(pasted.json());
+  } finally {
+    await server.dispose();
+  }
+});
+
+test("PAL-4130: a line with no start time has no seek, blank lines are skipped, and a new paste replaces the last", async () => {
+  const server = await startPasted();
+
+  try {
+    await paste(server.app, PASTED);
+
+    const pasted = await paste(
+      server.app,
+      "\n   \n[0:30] First - Song\n\t\nSecond - Song\nJust a title\n  1:00:00 - Third - Song  \n"
+    );
+
+    expect(pasted.statusCode).toBe(200);
+    expect(pasted.json()).toEqual({
+      cues: [
+        cue(0, 30, "First", "Song"),
+        cue(1, null, "Second", "Song"),
+        cue(2, null, "", "Just a title"),
+        cue(3, 3600, "Third", "Song"),
+      ],
+      state: "ready",
+    });
+  } finally {
+    await server.dispose();
+  }
+});
+
+test("PAL-4130: text with no Cue, a bad time, or a time past the Set's end is refused and changes nothing", async () => {
+  const server = await startPasted();
+
+  try {
+    await paste(server.app, "0:10 Kept - Song");
+    const kept = await tracklistOf(server.app, PASTED_SET);
+
+    const refusals = await Promise.all(
+      [
+        "",
+        "  \n\t\n",
+        "0:25",
+        "1:75 Artist - Song",
+        PASTED.replace("1:58:40", "2:00:02"),
+      ].map(async (text) => {
+        const response = await paste(server.app, text);
+
+        return `${response.statusCode} ${response.json().message}`;
+      })
+    );
+
+    expect(refusals).toEqual([
+      "400 The text has no Cues.",
+      "400 The text has no Cues.",
+      '400 Line "0:25" has a start time but no track.',
+      '400 The start time in line "1:75 Artist - Song" is not m:ss or h:mm:ss.',
+      '400 The start time in line "2:00:02 Ben Lewis x Stickyakh - Chrome Steel" is past the end of the Set.',
+    ]);
+    expect(await statusOf(preview(server.app, ""))).toBe(400);
+    expect(await tracklistOf(server.app, PASTED_SET)).toEqual(kept);
+  } finally {
+    await server.dispose();
+  }
+});
+
+test("PAL-4130: a Set whose length is unknown takes any start time", async () => {
+  const server = await startPasted(null);
+
+  try {
+    const pasted = await paste(server.app, "99:59:59 Late - Song");
+    expect(pasted.statusCode).toBe(200);
+    expect(pasted.json().cues).toEqual([cue(0, 359_999, "Late", "Song")]);
+  } finally {
+    await server.dispose();
+  }
+});
+
+test("PAL-4130: a Person who is not the Host gets 403 for a paste or a preview, and the Tracklist stays", async () => {
+  const server = await startPasted();
+
+  try {
+    await paste(server.app, "0:10 Kept - Song");
+    const kept = await tracklistOf(server.app, PASTED_SET);
+    const refused = await paste(server.app, PASTED, { headers: guest });
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json()).toEqual({ message: "Only the Host can do this." });
+    expect(await statusOf(preview(server.app, PASTED, guest))).toBe(403);
+    expect(await tracklistOf(server.app, PASTED_SET)).toEqual(kept);
+
+    const missing = await paste(server.app, PASTED, { id: "no-such-set" });
+    expect(missing.statusCode).toBe(404);
+  } finally {
+    await server.dispose();
+  }
+});
+
+test("PAL-4130: a retry, a refresh, a backfill or a Versos run in flight never replaces a pasted Tracklist", async () => {
+  const gate = Promise.withResolvers<null>();
+  const polled = Promise.withResolvers<null>();
+  const settled = Promise.withResolvers<null>();
+  let requests = 0;
+
+  const server = await start(
+    Versos.layerOf({
+      poll: () => {
+        polled.resolve(null);
+
+        return Effect.promise(() => gate.promise).pipe(
+          Effect.as({ cues: CUES, state: "ready" as const })
+        );
+      },
+      request: () => {
+        requests += 1;
+
+        return Effect.succeed({ requestId: `job-${requests}` });
+      },
+    }),
+    (event) => {
+      if (event.job === "tracklist") {
+        settled.resolve(null);
+      }
+    }
+  );
+
+  try {
+    const saved = await save(server.app);
+    const id = String(saved.json().id);
+    // The save's Versos run waits on its poll while the Host pastes.
+    await polled.promise;
+    const pasted = await paste(server.app, "0:10 Mine - Song", { id });
+    expect(pasted.statusCode).toBe(200);
+    gate.resolve(null);
+    await settled.promise;
+    expect(await tracklistOf(server.app, id)).toEqual(pasted.json());
+
+    // A retry of a ready Tracklist is a refresh; it asks Versos nothing.
+    const retried = await request(server.app, {
+      method: "POST",
+      url: `/sets/${id}/tracklist/retry`,
+    });
+
+    expect(retried.json()).toEqual(pasted.json());
+
+    const sqlite = new Sqlite(server.databasePath);
+
+    try {
+      // Even a pasted Set marked failed is left alone by the backfill.
+      sqlite.run("UPDATE sets SET tracklist_state = 'failed' WHERE id = ?", [
+        id,
+      ]);
+    } finally {
+      sqlite.close();
+    }
+
+    const backfilled = await Effect.runPromise(
+      backfillTracklists({ delayMillis: 0 }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            databaseLayer({
+              databasePath: server.databasePath,
+              migrationsFolder: path.resolve(import.meta.dir, "../drizzle"),
+            }),
+            Versos.layerOf({
+              poll: () => Effect.die("no Versos poll expected"),
+              request: () => Effect.die("no Versos request expected"),
+            })
+          )
+        )
+      )
+    );
+
+    expect(backfilled).toEqual({ attempted: 1, completed: 0 });
+    const after = await tracklistOf(server.app, id);
+    expect(after.cues).toEqual(pasted.json().cues);
+    expect(requests).toBe(1);
+  } finally {
+    gate.resolve(null);
+    await server.dispose();
   }
 });

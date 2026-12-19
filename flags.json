@@ -1,5 +1,16 @@
 {
-  "flags": [],
+  "flags": [
+    {
+      "key": "web-paste-tracklist",
+      "kind": "release",
+      "issue": "PAL-4130",
+      "owner": "Parth",
+      "purpose": "The Host pastes a Set's Tracklist from the web Set page's More menu, with a preview before Save.",
+      "state": "off",
+      "onAt": null,
+      "removeBy": null
+    }
+  ],
   "retired": [
     "listen-history-paging",
     "set-page-v2",

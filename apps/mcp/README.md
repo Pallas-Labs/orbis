@@ -21,7 +21,7 @@ A program is an async function body: it can `await` and `return`. It reaches Orb
 | `library` | `tags`, `heavyRotation`, `collections`, `collectionSets` |
 | `queue` | `read` |
 | `people` | `me`, `list`, `sets`, `playlists`, `listens` |
-| `curate` | `setTags`, `setPlaylists`, `createPlaylist`, `renamePlaylist`, `setPlaylistSets`, `createCollection`, `updateCollection` |
+| `curate` | `setTags`, `setTracklist`, `setPlaylists`, `createPlaylist`, `renamePlaylist`, `setPlaylistSets`, `createCollection`, `updateCollection` |
 
 Each function calls one `OrbisApi` endpoint with the device key, so the service applies the same rules as it does for the web and Raycast clients. `search` returns each function's TypeScript declaration, made from its `@orbis/contracts` Schemas.
 

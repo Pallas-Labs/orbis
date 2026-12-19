@@ -61,6 +61,10 @@ export const sets = sqliteTable("sets", {
     .default(true),
   tracklistRunId: text("tracklist_run_id"),
   tracklistRunStartedAt: text("tracklist_run_started_at"),
+  /** Where the Cues came from. A Host's `pasted` Tracklist is never replaced by a Versos answer. */
+  tracklistSource: text("tracklist_source", { enum: ["versos", "pasted"] })
+    .notNull()
+    .default("versos"),
   tracklistState: text("tracklist_state", {
     enum: ["pending", "ready", "none", "failed"],
   })

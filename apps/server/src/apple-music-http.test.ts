@@ -867,6 +867,52 @@ test("a refused or silent Apple Music read keeps the save, and both retries read
   }
 });
 
+test("PAL-4130: an album read after the Host pastes a Tracklist keeps the pasted Cues", async () => {
+  const server = await start();
+
+  try {
+    server.answer("recorded");
+
+    const saved = await request(server.app, {
+      method: "POST",
+      payload: { url: ALBUM_URL },
+      url: "/sets",
+    });
+
+    const id = String(saved.json().id);
+
+    const pasted = await request(server.app, {
+      method: "PUT",
+      payload: { text: "0:10 Mine - Song" },
+      url: `/sets/${id}/tracklist`,
+    });
+
+    expect(pasted.statusCode).toBe(200);
+
+    const retried = await request(server.app, {
+      method: "POST",
+      url: `/sets/${id}/tracklist/retry`,
+    });
+
+    await request(server.app, { method: "POST", url: `/sets/${id}/metadata` });
+    expect(retried.json()).toEqual(pasted.json());
+
+    const read = await request(server.app, {
+      method: "GET",
+      url: `/sets/${id}/tracklist`,
+    });
+
+    expect(read.json()).toEqual(pasted.json());
+    expect(server.reads.map((each) => each.url)).toEqual([
+      ALBUM_READ,
+      ALBUM_READ,
+      ALBUM_READ,
+    ]);
+  } finally {
+    await server.dispose();
+  }
+});
+
 test("a Group without the MusicKit key saves the Set with failed metadata and never calls Apple", async () => {
   const server = await start({ configured: false });
 

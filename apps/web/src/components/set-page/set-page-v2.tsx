@@ -29,6 +29,7 @@ import { Problem } from "@/components/problem";
 import { AboutThisSet } from "@/components/set-page/about-this-set";
 import type { Cue } from "@/components/set-page/cues";
 import { currentCue } from "@/components/set-page/cues";
+import { PasteTracklistDialog } from "@/components/set-page/paste-tracklist-dialog";
 import { Scrubber } from "@/components/set-page/scrubber";
 import {
   AlertDialog,
@@ -389,7 +390,7 @@ const dynamic = stylex.create({
   width: (fraction: string) => ({ width: fraction }),
 });
 
-type Dialogs = "about" | "playlists" | "remove" | "rename" | "tags";
+type Dialogs = "about" | "paste" | "playlists" | "remove" | "rename" | "tags";
 
 type TracklistResult = ApiResult<{
   readonly cues: readonly Cue[];
@@ -509,12 +510,14 @@ const ShareMenu = ({
 };
 
 const MoreMenu = ({
+  canPaste,
   glass = false,
   hasCues,
   onFindTracklist,
   onOpen,
   refreshing,
 }: {
+  readonly canPaste: boolean;
   readonly glass?: boolean;
   readonly hasCues: boolean;
   readonly onFindTracklist: () => void;
@@ -552,6 +555,15 @@ const MoreMenu = ({
       <DropdownMenuItem disabled={refreshing} onClick={onFindTracklist}>
         {hasCues ? "Refresh Tracklist" : "Find Tracklist"}
       </DropdownMenuItem>
+      {canPaste ? (
+        <DropdownMenuItem
+          onClick={() => {
+            onOpen("paste");
+          }}
+        >
+          Paste Tracklist…
+        </DropdownMenuItem>
+      ) : null}
       <DropdownMenuSeparator />
       <DropdownMenuItem
         onClick={() => {
@@ -913,6 +925,7 @@ const Facts = ({ set }: { readonly set: SavedSet }) => {
 /** Rename, Tags, Add to Playlist and Remove, as the Library row menu offers them. */
 const SetDialogs = ({
   credentials,
+  cues,
   dialog,
   onClose,
   onRemove,
@@ -921,6 +934,7 @@ const SetDialogs = ({
   setDialog,
 }: {
   readonly credentials: Credentials;
+  readonly cues: readonly Cue[];
   readonly dialog: Dialogs | null;
   readonly onClose: () => void;
   readonly onRemove: () => void;
@@ -949,6 +963,15 @@ const SetDialogs = ({
         }
         title={`Tags for ${set.title}`}
         value={set.tags.join(", ")}
+      />
+    ) : null}
+    {dialog === "paste" ? (
+      <PasteTracklistDialog
+        credentials={credentials}
+        cues={cues}
+        onClose={onClose}
+        setId={set.id}
+        title={set.title}
       />
     ) : null}
     {dialog === "playlists" ? (
@@ -1038,6 +1061,7 @@ const TempoChip = ({
  */
 export const SetPageV2 = ({
   analysis,
+  canPaste,
   credentials,
   playlists,
   set,
@@ -1045,6 +1069,8 @@ export const SetPageV2 = ({
   tracklist,
 }: {
   readonly analysis: SetAnalysis | null;
+  /** The Host may paste the Tracklist (behind `web-paste-tracklist`). */
+  readonly canPaste: boolean;
   readonly credentials: Credentials;
   readonly playlists: readonly Playlist[];
   readonly set: SavedSet;
@@ -1158,6 +1184,7 @@ export const SetPageV2 = ({
   };
 
   const menu = {
+    canPaste,
     hasCues: cues.length > 0,
     onFindTracklist: detach(findTracklist),
     onOpen: setDialog,
@@ -1275,6 +1302,7 @@ export const SetPageV2 = ({
       ) : null}
       <SetDialogs
         credentials={credentials}
+        cues={cues}
         dialog={dialog}
         onClose={detach(close)}
         onRemove={detach(remove)}

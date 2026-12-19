@@ -16,6 +16,7 @@ import {
   ListeningRangeSchema,
   MAX_FRIEND_LISTENS,
   MeSchema,
+  PasteTracklistPayload,
   PlaylistDetailSchema,
   PlaylistMembersPayload,
   PlaylistNamePayload,
@@ -422,6 +423,16 @@ const curateCapabilities = [
         params: { id },
         payload: { playlistIds },
       }),
+  }),
+  capability({
+    description:
+      "Replaces one Set's Tracklist with `text`, one Cue per line: an optional `m:ss` or `h:mm:ss` start, then `Artist - Title`. Only the Host may; every Person who sees the Set reads it, and Versos never replaces it. Read `sets.tracklist` first: pasting its Cues back as lines undoes the change.",
+    input: Schema.Struct({ id: SetIdSchema, ...PasteTracklistPayload.fields }),
+    name: "setTracklist",
+    namespace: "curate",
+    output: TracklistSchema,
+    run: ({ id, text }, client) =>
+      client.sets.pasteTracklist({ params: { id }, payload: { text } }),
   }),
   capability({
     description: "Creates an empty Playlist named `name`.",

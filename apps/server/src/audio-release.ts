@@ -33,6 +33,8 @@ export const releaseAudio = Effect.fn("AudioRelease.release")(
         yield* moveDownload(tx, DownloadMoves.release, eq(sets.id, id), {
           tracklistRunId: null,
           tracklistRunStartedAt: null,
+          // A Set saved again asks Versos: the pasted Cues go with the last reference.
+          tracklistSource: "versos",
           tracklistState: "pending",
         });
         yield* tx.delete(downloadJobs).where(eq(downloadJobs.setId, id));

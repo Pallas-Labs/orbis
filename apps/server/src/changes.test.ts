@@ -31,7 +31,7 @@ const decodeNew = Schema.decodeUnknownSync(
   Schema.fromJsonString(QueueEventSchema)
 );
 
-const KEYS = { a1: "a", a2: "a", b1: "b", c1: "c" } as const;
+const KEYS = { a1: "a", a2: "a", b1: "b", c1: "c", h1: "host" } as const;
 
 type Key = keyof typeof KEYS;
 
@@ -83,7 +83,7 @@ beforeAll(async () => {
      VALUES ('s1', 'https://www.youtube.com/watch?v=s1xxxxxxxxx', 's1', 'youtube', '[]', '2026-04-01T00:00:00.000Z', 1, 'ready', 600)`
   );
 
-  for (const personId of ["a", "b", "c"]) {
+  for (const personId of ["host", "a", "b", "c"]) {
     sqlite.run(
       "INSERT INTO library_entries (person_id, set_id, saved_at, tags) VALUES (?, 's1', '2026-04-01T00:00:00.000Z', '[]')",
       [personId]
@@ -107,7 +107,11 @@ afterAll(async () => {
   await rm(root, { force: true, recursive: true });
 });
 
-type Body = { name: string } | { setId: string } | { tags: string[] };
+type Body =
+  | { name: string }
+  | { setId: string }
+  | { tags: string[] }
+  | { text: string };
 
 const Created = Schema.Struct({ id: Schema.String });
 const decodeCreated = Schema.decodeUnknownSync(Created);
@@ -218,6 +222,35 @@ test("a hidden Person's Listen reaches who can see them and nobody else", async 
     expect(await a1.nextTopic()).toBe("listen-history");
   } finally {
     await a1.close();
+    await b1.close();
+    await c1.close();
+  }
+});
+
+test("PAL-4130: the Host's pasted Tracklist reaches every Person who sees the Set", async () => {
+  const b1 = await open("b1");
+  const c1 = await open("c1");
+
+  try {
+    await call("h1", "/sets/s1/tracklist", "PUT", {
+      text: "0:10 Artist - Song",
+    });
+    expect(await b1.nextTopic()).toBe("set");
+    expect(await c1.nextTopic()).toBe("set");
+    expect(await call("b1", "/sets/s1/tracklist")).toEqual({
+      cues: [
+        {
+          appleMusicId: null,
+          artist: "Artist",
+          artworkUrl: null,
+          position: 0,
+          startSeconds: 10,
+          title: "Song",
+        },
+      ],
+      state: "ready",
+    });
+  } finally {
     await b1.close();
     await c1.close();
   }

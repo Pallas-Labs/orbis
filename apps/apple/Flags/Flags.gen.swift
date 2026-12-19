@@ -23,13 +23,20 @@ public func evaluateFlag(_ state: FlagState, _ viewer: FlagViewer) -> Bool {
 
 /// One case per declared flag. An undeclared flag does not compile.
 public enum Flag: CaseIterable, Sendable {
+    /// The Host pastes a Set's Tracklist from the web Set page's More menu, with a preview before Save. (PAL-4130, release).
+    case webPasteTracklist
+
     public var key: String {
-        switch self {}
+        switch self {
+        case .webPasteTracklist: "web-paste-tracklist"
+        }
     }
 
     /// The declared state on this commit: the compiled default.
     public var declared: FlagState {
-        switch self {}
+        switch self {
+        case .webPasteTracklist: .off
+        }
     }
 }
 
@@ -52,5 +59,9 @@ public struct FlagClient: Sendable {
 
     public init(provider: any FlagProvider = DeclaredFlagProvider()) {
         self.provider = provider
+    }
+
+    public func getBooleanValue(_ flag: Flag, viewer: FlagViewer = .anonymous) -> Bool {
+        evaluateFlag(provider.state(forKey: flag.key) ?? flag.declared, viewer)
     }
 }

@@ -229,6 +229,14 @@ export const SaveSetPayload = Schema.Struct({
 
 export const UpdateTitlePayload = Schema.Struct({ title: Title });
 
+/**
+ * A Tracklist the Host pastes for a Set, one Cue per line: an optional `m:ss` or `h:mm:ss` start,
+ * then `Artist - Title`. The service parses it, so every client reads the text the same way.
+ */
+export const PasteTracklistPayload = Schema.Struct({
+  text: Schema.String.check(Schema.isMaxLength(100_000)),
+});
+
 export const AudioStateSchema = Schema.Struct({
   bytesReceived: Schema.Number,
   bytesTotal: Schema.NullOr(Schema.Number),
@@ -730,6 +738,20 @@ export const SetsApi = HttpApi.make("orbis").add(
       HttpApiEndpoint.post("retryTracklist", "/sets/:id/tracklist/retry", {
         error: [NotFound, InternalError],
         params: SetIdParams,
+        success: TracklistSchema,
+      }),
+      // The Host's own Tracklist for a Set: Versos never replaces it (ADR 0017).
+      HttpApiEndpoint.put("pasteTracklist", "/sets/:id/tracklist", {
+        error: [BadRequest, Forbidden, NotFound, InternalError],
+        params: SetIdParams,
+        payload: PasteTracklistPayload,
+        success: TracklistSchema,
+      }),
+      // The Cues a paste would save, parsed the same way, without saving them.
+      HttpApiEndpoint.post("previewTracklist", "/sets/:id/tracklist/preview", {
+        error: [BadRequest, Forbidden, NotFound, InternalError],
+        params: SetIdParams,
+        payload: PasteTracklistPayload,
         success: TracklistSchema,
       }),
       HttpApiEndpoint.patch("updateTitle", "/sets/:id/title", {

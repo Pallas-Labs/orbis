@@ -1,3 +1,5 @@
+import { timeLabel } from "@/lib/time";
+
 export interface Cue {
   readonly position: number;
   readonly startSeconds: number | null;
@@ -25,3 +27,16 @@ export const currentCue = <Item extends Cue>(
 
   return current;
 };
+
+/** One Cue as a pasted line: an optional start time, then `Artist - Title`. */
+const cueLine = (cue: Cue): string =>
+  [
+    cue.startSeconds === null ? null : timeLabel(cue.startSeconds),
+    cue.artist === "" ? cue.title : `${cue.artist} - ${cue.title}`,
+  ]
+    .filter((part) => part !== null)
+    .join(" ");
+
+/** The Cues as the text the Host pastes, one line each, to edit and paste again. */
+export const cueLines = (cues: readonly Cue[]): string =>
+  cues.map(cueLine).join("\n");

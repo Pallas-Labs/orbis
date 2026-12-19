@@ -200,7 +200,14 @@ const sampleFor = (operationId: string) => {
     };
   }
 
-  if (["sets.tracklist", "sets.retryTracklist"].includes(operationId)) {
+  if (
+    [
+      "sets.tracklist",
+      "sets.retryTracklist",
+      "sets.pasteTracklist",
+      "sets.previewTracklist",
+    ].includes(operationId)
+  ) {
     return {
       cues: [
         {
@@ -416,7 +423,7 @@ test("the served OpenAPI document accepts the Swift response samples", async () 
       }
     }
 
-    expect(checked).toBe(64);
+    expect(checked).toBe(66);
     expect(
       special.flatMap(([id, declared]) => (declared === undefined ? [id] : []))
     ).toEqual([]);
