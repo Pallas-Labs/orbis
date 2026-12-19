@@ -13,8 +13,10 @@
     }
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.build.json",
     "start": "bun src/main.ts",
+    "skill": "bun src/write-skill.ts",
+    "test": "bun test --timeout 60000",
     "typecheck": "tsrs -p tsconfig.json --noEmit --tsBuildInfoFile .cache/typecheck.tsbuildinfo",
     "diagnostics": "effect-tsgo diagnostics --project tsconfig.json --format text"
   },

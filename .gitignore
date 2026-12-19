@@ -17,11 +17,12 @@ data/
 deploy/cobalt/keys.json
 deploy/cobalt/*.report.json
 
-# Agent skill installs (machine-local), except the repo's own verify skill.
+# Agent skill installs (machine-local), except the repo's own verify and orbis-codemode skills.
 .agents/*
 !.agents/skills/
 .agents/skills/*
 !.agents/skills/verify/
+!.agents/skills/orbis-codemode/
 .claude/*
 # The fence's agent hook (PAL-1543) is shared; every other Claude file stays local.
 !.claude/settings.json

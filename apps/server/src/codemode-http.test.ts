@@ -11,9 +11,11 @@
 // - A program writes to a Playlist another Person created and shared with the caller.
 // - The catalog, or `search`, offers a delete, an admin or sign-in call, a key, presence,
 //   or a change to who may edit a Playlist.
-// - The MCP server lists tools other than `search` and `execute`.
+// - A recipe the served `orbis-codemode` skill teaches fails against the real app.
+// - The MCP server lists tools other than `execute`, `feedback` and `search`.
 //
 // The transcript prints each answer, so a change to these rules shows in its snapshot diff.
+// @effect-diagnostics unstableApiUsage:off -- PAL-4205: the MCP test provides a ChildProcessSpawner that starts nothing, and Effect's process API has no stable form
 import { expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -26,11 +28,13 @@ import {
   OrbisClient,
   registrations,
   search,
+  skillFiles,
 } from "@orbis/mcp";
 import type { CodemodeResult } from "@orbis/mcp";
 import { Effect, Layer, Redacted, Schema } from "effect";
 import { McpProtocol, McpTest } from "effect/ai";
 import { FetchHttpClient } from "effect/http";
+import { ChildProcessSpawner } from "effect/process";
 
 import { createApp } from "./app.js";
 import { hashToken } from "./identity.js";
@@ -353,6 +357,22 @@ test("transcript: a Code Mode program reads and curates the caller's library in 
 
       t.step("execute curate.setTracklist on a", said(pasted));
 
+      // PAL-4205: each recipe in the served skill, in order, against the real app.
+      const recipes = [
+        ...(skillFiles()["references/recipes.md"] ?? "").matchAll(
+          /^## (?<heading>.+)\n[\s\S]*?```js\n(?<code>[\s\S]*?)```/gmu
+        ),
+      ];
+
+      expect(recipes).toHaveLength(3);
+
+      for (const recipe of recipes) {
+        // oxlint-disable-next-line no-await-in-loop -- Recipes change the library, so they run in order.
+        const ran = await run(recipe.groups?.code ?? "");
+
+        t.step(`recipe ${recipe.groups?.heading ?? ""}`, said(ran));
+      }
+
       expect(t.text()).toMatchInlineSnapshot(`
         "
         seed  -> host Sets a b c d; a [techno], b [techno, live]; <playlist 1> "Warm up" holds a c
@@ -375,6 +395,9 @@ test("transcript: a Code Mode program reads and curates the caller's library in 
           GET /playlists/<playlist 2>  -> "Friend's mix", 0 Sets
         execute every other capability  -> {"me":"host","failed":[],"audio":["ready","ready","ready","ready"],"collections":["Techno"]}
         execute curate.setTracklist on a  -> ["0 25 Locked Club | Hey Hui Track","1 170 Dj Babatr | To - K","2 null ID | Funk Soul Brother edit"] (calls: curate.setTracklist)
+        recipe Sets that cannot play  -> [] (calls: sets.list)
+        recipe Add a tag to every Set with another tag  -> ["Set b","Set a"] (calls: sets.list curate.setTags curate.setTags)
+        recipe A Playlist from Heavy Rotation  -> {"name":"Quarter in rotation","sets":0} (calls: library.heavyRotation curate.createPlaylist curate.setPlaylistSets)
         "
       `);
     } finally {
@@ -429,7 +452,7 @@ test("the catalog and search offer no delete, admin, sign-in, key, presence or e
   `);
 });
 
-test("the MCP server lists search and execute, and search answers through it", async () => {
+test("the MCP server lists execute, feedback and search, and search answers through it", async () => {
   const listed = await Effect.runPromise(
     Effect.gen(function* listAndSearch() {
       const client = yield* McpTest.makeClient(registrations, {
@@ -449,16 +472,24 @@ test("the MCP server lists search and execute, and search answers through it", a
       };
     }).pipe(
       Effect.scoped,
-      // `search` never calls Orbis, so a service that answers nothing is enough.
+      // `search` never calls Orbis or starts a process, so a service that answers nothing and a
+      // spawner that starts nothing are enough.
       Effect.provide(
-        clientThrough(
-          async () => await Promise.resolve(new Response(null, { status: 503 }))
+        Layer.mergeAll(
+          clientThrough(
+            async () =>
+              await Promise.resolve(new Response(null, { status: 503 }))
+          ),
+          Layer.succeed(
+            ChildProcessSpawner.ChildProcessSpawner,
+            ChildProcessSpawner.make(() => Effect.die("no process starts"))
+          )
         )
       )
     )
   );
 
-  expect(listed.tools).toEqual(new Set(["execute", "search"]));
+  expect(listed.tools).toEqual(new Set(["execute", "feedback", "search"]));
   expect(listed.found).toMatchObject({
     results: [{ path: "queue.read" }],
     total: 1,
