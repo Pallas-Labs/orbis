@@ -2,7 +2,7 @@
 
 export type FlagState = "off" | "internal" | "on";
 
-export type FlagKey = never;
+export type FlagKey = "web-paste-tracklist";
 
 /** Who reads the flag: `internal` is the owner or a named tester. */
 export interface FlagViewer {
@@ -13,6 +13,7 @@ export const anonymous: FlagViewer = { internal: false };
 
 /** Each flag's declared state on this commit: the compiled default. */
 export const declared: Readonly<Record<FlagKey, FlagState>> = {
+  "web-paste-tracklist": "off",
 };
 
 export const evaluate = (state: FlagState, viewer: FlagViewer): boolean =>
@@ -55,9 +56,14 @@ export const makeClient = (provider: FlagProvider): FlagClient => ({
 });
 
 /** One accessor per flag. */
-export type Flags = Record<never, never>;
+export interface Flags {
+  /** The Host pastes a Set's Tracklist from the web Set page's More menu, with a preview before Save. (PAL-4130, release). */
+  readonly webPasteTracklist: (viewer?: FlagViewer) => boolean;
+}
 
-export const makeFlags = (_client: FlagClient): Flags => ({
+export const makeFlags = (client: FlagClient): Flags => ({
+  webPasteTracklist: (viewer) =>
+    client.getBooleanValue("web-paste-tracklist", declared["web-paste-tracklist"] === "on", viewer),
 });
 
 /** The accessors over the declared states. A server or a debug build passes its own client. */
