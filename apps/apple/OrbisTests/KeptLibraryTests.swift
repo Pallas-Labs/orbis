@@ -297,6 +297,36 @@ final class KeptLibraryTests: XCTestCase {
     XCTAssertEqual(launch(Service()).library, .idle, "the next launch has no copy")
   }
 
+  /// The read's answer comes after the sign-out, and the session may store it.
+  func testAnAnswerAfterSigningOutIsNotLeftInTheCache() async throws {
+    let service = Service()
+    let started = expectation(description: "every read is out")
+    started.expectedFulfillmentCount = 5
+    let session = StubProtocol.session(
+      responder: { request in
+        defer { if Service.path(request) != "/later" { started.fulfill() } }
+        return Service.path(request) == "/later" ? (200, "{}") : service.answer(request)
+      }, holding: { Service.path($0) == "/later" ? 1 : 0.5 }, storesAnswers: true)
+    let model = AppModel(settings: settings(), session: session, copies: store)
+    let address = try XCTUnwrap(model.client?.address)
+    async let opened: Void = model.readFirstScreens()
+    await fulfillment(of: [started], timeout: 10)
+
+    model.signOut()
+    await opened
+    // Answered after the reads would have been, so nothing of theirs is still to come. The cache
+    // holding it shows that this session does store answers.
+    let later = URLRequest(url: address.appending(path: "later"))
+    _ = try await session.data(for: later)
+
+    let cache = try XCTUnwrap(session.configuration.urlCache)
+    XCTAssertNotNil(cache.cachedResponse(for: later))
+    for path in ["sets", "playlists", "queue", "collections", "heavy-rotation"] {
+      let request = URLRequest(url: address.appending(path: path))
+      XCTAssertNil(cache.cachedResponse(for: request), "\(path) was stored after the sign-out")
+    }
+  }
+
   func testSigningInAsSomeoneElseNeverShowsTheLastLibrary() async {
     await openOnce()
     XCTAssertEqual(launch(Service(), settings: settings(key: "grace-key")).library, .idle)
@@ -308,6 +338,109 @@ final class KeptLibraryTests: XCTestCase {
 
     XCTAssertEqual(model.client?.token, "grace-key")
     XCTAssertEqual(titles(model), ["Grace's"])
+  }
+
+  /// A service holding three Sets and one Playlist, whose members a test can change.
+  private final class PlaylistService: @unchecked Sendable {
+    private let lock = NSLock()
+    private var members: [String]
+    private var isDown = false
+    private var puts: [[String]] = []
+
+    init(members: [String]) { self.members = members }
+
+    func goDown() { lock.withLock { isDown = true } }
+    var sent: [[String]] { lock.withLock { puts } }
+
+    private static func list(_ ids: [String]) -> String {
+      let set = Fixtures.savedSet(title: "Night session", tags: [], downloadState: "ready")
+      let sets = ids.map {
+        set.replacingOccurrences(of: "\"id\":\"1\"", with: "\"id\":\"\($0)\"")
+      }
+      return "{\"sets\":[\(sets.joined(separator: ","))]}"
+    }
+
+    func answer(_ request: URLRequest) -> (Int, String) {
+      lock.withLock {
+        guard !isDown else { return (503, "{}") }
+        switch Service.path(request) {
+        case "/sets":
+          return (200, Self.list(request.url?.query() == nil ? ["1", "2", "3", "4"] : members))
+        case "/playlists":
+          return (200, #"{"playlists":[{"id":"p1","name":"Long drives","setCount":2}]}"#)
+        case "/playlists/p1/sets":
+          let body = request.httpBody ?? Data()
+          members = (try? JSONDecoder().decode([String: [String]].self, from: body))?["setIds"] ?? []
+          puts.append(members)
+          return (200, Self.list(members))
+        default: return (404, "{}")
+        }
+      }
+    }
+  }
+
+  private func launch(_ service: PlaylistService) -> AppModel {
+    AppModel(
+      settings: settings(), session: StubProtocol.session(responder: { service.answer($0) }),
+      copies: store)
+  }
+
+  /// A device that opened the Playlist once, while it held Sets 2 and 1.
+  private func openPlaylistOnce() async {
+    let model = launch(PlaylistService(members: ["2", "1"]))
+    await model.readFirstScreens()
+    model.openPlaylist("p1")
+    await model.loadPlaylistMembers("p1")
+  }
+
+  private func memberIds(_ members: Loadable<[SavedSet]>) -> [String]? {
+    guard case .loaded(let sets) = members else { return nil }
+    return sets.map(\.id)
+  }
+
+  func testAPlaylistOpenedBeforeOpensOnItsKeptSetsAndAFailedReadKeepsThem() async {
+    await openPlaylistOnce()
+    let service = PlaylistService(members: [])
+    service.goDown()
+    let model = launch(service)
+
+    model.openPlaylist("p1")
+    XCTAssertEqual(memberIds(model.playlistMembers), ["2", "1"], "before any request")
+    await model.loadPlaylistMembers("p1")
+
+    XCTAssertEqual(memberIds(model.playlistMembers), ["2", "1"])
+    let inTheCar = await model.playlistSets("p1")
+    XCTAssertEqual(memberIds(inTheCar), ["2", "1"])
+    model.openPlaylist("p2")
+    XCTAssertEqual(model.playlistMembers, .idle, "a Playlist never read has no members to show")
+  }
+
+  /// A Playlist change sends every member. Built on the copy, it would take back what another
+  /// device changed since.
+  func testAMemberChangeOverTheCopyKeepsWhatAnotherDeviceChanged() async {
+    await openPlaylistOnce()
+    // Another device removed 1 and added 3.
+    let service = PlaylistService(members: ["2", "3"])
+    let model = launch(service)
+    model.openPlaylist("p1")
+
+    await model.addSetToPlaylist("p1", setId: "4")
+
+    XCTAssertEqual(service.sent, [["2", "4", "3"]])
+    XCTAssertEqual(memberIds(model.playlistMembers), ["2", "4", "3"])
+  }
+
+  func testAMemberChangeIsRefusedWhileTheServiceCannotBeRead() async {
+    await openPlaylistOnce()
+    let service = PlaylistService(members: ["2", "3"])
+    service.goDown()
+    let model = launch(service)
+    model.openPlaylist("p1")
+
+    await model.addSetToPlaylist("p1", setId: "4")
+
+    XCTAssertNotNil(model.playlistFailure)
+    XCTAssertEqual(memberIds(model.playlistMembers), ["2", "1"])
   }
 
   /// CarPlay can start Orbis before the iPhone was unlocked once. The copy waits for the key.

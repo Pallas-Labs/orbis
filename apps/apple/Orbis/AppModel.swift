@@ -69,7 +69,16 @@ final class AppModel {
     }
   }
   var playlists: Loadable<[Playlist]> = .idle {
-    didSet { if case .loaded(let items) = playlists { keep { $0.playlists = items } } }
+    didSet {
+      guard case .loaded(let items) = playlists else { return }
+      keep { copy in
+        copy.playlists = items
+        // A deleted Playlist's members go with it.
+        copy.playlistMembers = copy.playlistMembers?.filter { id, _ in
+          items.contains { $0.id == id }
+        }
+      }
+    }
   }
   /// The one Listening Queue's state and the rules that keep it true. It lives in OrbisKit, where
   /// `swift test` covers it with no simulator.
@@ -592,12 +601,13 @@ final class AppModel {
   }
 
   /// Erases what this device kept of the last Person's library, in the copy and in `URLCache`.
+  /// Call it while `client` still holds the key being let go, so that key's reads are cancelled.
   private func forgetKeptCopy() {
     kept = LibraryCopy()
     hasReadLibrary = false
     libraryRefreshError = nil
     copies?.erase()
-    session.configuration.urlCache?.removeAllCachedResponses()
+    (client ?? signedOutClient).forgetAnswers()
   }
 
   /// Reads the library, Heavy Rotation, the Playlists, the queue and the Collections, all at once.
@@ -731,8 +741,8 @@ final class AppModel {
     tracklists.removeAll()
     analyses.removeAll()
     settings.store(deviceToken: nil)
-    client = nil
     forgetKeptCopy()
+    client = nil
     signInFailure = nil
     refusedCode = nil
     isShowingSettings = false
@@ -2673,7 +2683,22 @@ final class AppModel {
   }
   /// The members each Playlist had when last loaded, so a page opens on them while it refreshes
   /// rather than zooming open on a placeholder.
-  @ObservationIgnored private var lastPlaylistMembers: [String: [SavedSet]] = [:]
+  @ObservationIgnored private var lastPlaylistMembers: [String: [SavedSet]] = [:] {
+    didSet {
+      let ids = lastPlaylistMembers.mapValues { $0.map(\.id) }
+      keep { $0.playlistMembers = ($0.playlistMembers ?? [:]).merging(ids) { $1 } }
+    }
+  }
+  /// Whether the service has answered with the opened Playlist's members since it was opened.
+  /// Until then the members on screen, if any, are the last ones known.
+  @ObservationIgnored private var hasReadPlaylistMembers = false
+  /// Counts the member changes the service took, so a read that left before one never undoes it.
+  @ObservationIgnored private var playlistMemberEdits = 0
+
+  /// The members a Playlist last had, in this run or in the copy this device kept.
+  private func lastMembers(_ id: String) -> [SavedSet]? {
+    lastPlaylistMembers[id] ?? kept.members(ofPlaylist: id)
+  }
 
   /// What the last Playlist change refused, kept where the action was taken.
   var playlistFailure: OrbisFailure?
@@ -2696,7 +2721,8 @@ final class AppModel {
     if playlistPlace != place, openedPlaylistId != nil { openedSets[playlistPlace] = nil }
     playlistPlace = place
     openedPlaylistId = id
-    playlistMembers = lastPlaylistMembers[id].map(Loadable.loaded) ?? .idle
+    hasReadPlaylistMembers = false
+    playlistMembers = lastMembers(id).map(Loadable.loaded) ?? .idle
   }
 
   /// Goes to a Playlist's own page from anywhere: Home's folders, the sidebar, or Search.
@@ -2726,34 +2752,50 @@ final class AppModel {
     playlistMembers = .idle
   }
 
+  /// Reads the opened Playlist's members. Those already on screen stay until the answer arrives,
+  /// and stay when the read fails.
   func loadPlaylistMembers(_ id: String) async {
-    guard let client else { return }
+    _ = await readPlaylistMembers(id)
+  }
+
+  /// Answers why the read failed, or nil when it did not.
+  private func readPlaylistMembers(_ id: String) async -> OrbisFailure? {
+    guard let client else { return nil }
     if case .loaded = playlistMembers {} else { playlistMembers = .loading }
+    let edits = playlistMemberEdits
     do {
       let sets = try await client.library(playlistId: id)
-      guard openedPlaylistId == id, !Task.isCancelled else { return }
+      guard openedPlaylistId == id, !Task.isCancelled, edits == playlistMemberEdits else {
+        return nil
+      }
+      hasReadPlaylistMembers = true
       playlistMembers = .loaded(sets)
+      return nil
     } catch OrbisError.cancelled {
-      return
-    } catch let error as OrbisError {
-      guard openedPlaylistId == id else { return }
-      playlistMembers = .failed(error.failure(at: client.address))
+      return nil
     } catch {
-      guard openedPlaylistId == id else { return }
-      playlistMembers = .failed(OrbisError.unreachable.failure(at: client.address))
+      let failure = (error as? OrbisError ?? .unreachable).failure(at: client.address)
+      guard openedPlaylistId == id else { return nil }
+      if case .loaded = playlistMembers {} else { playlistMembers = .failed(failure) }
+      return failure
     }
   }
 
   /// A Playlist's members, in Playlist order, read without touching `playlistMembers`, so the car
-  /// can open a Playlist while the phone shows another.
+  /// can open a Playlist while the phone shows another. With no network, or a read that fails, it
+  /// is the members last known.
   func playlistSets(_ id: String) async -> Loadable<[SavedSet]> {
     guard let client else { return .idle }
+    if network?.path == .offline, let sets = lastMembers(id) { return .loaded(sets) }
     do {
-      return .loaded(try await client.library(playlistId: id))
-    } catch let error as OrbisError {
-      return .failed(error.failure(at: client.address))
+      let sets = try await client.library(playlistId: id)
+      guard self.client?.token == client.token else { return .idle }
+      lastPlaylistMembers[id] = sets
+      return .loaded(sets)
     } catch {
-      return .failed(OrbisError.unreachable.failure(at: client.address))
+      guard self.client?.token == client.token else { return .idle }
+      if let sets = lastMembers(id) { return .loaded(sets) }
+      return .failed((error as? OrbisError ?? .unreachable).failure(at: client.address))
     }
   }
 
@@ -2830,14 +2872,37 @@ final class AppModel {
     }
   }
 
-  func replacePlaylistMembers(_ playlistId: String, with setIds: [String]) async {
-    guard case .loaded(let current) = playlistMembers, openedPlaylistId == playlistId else {
+  /// Sends a Playlist's whole member list. One built on members the service has not confirmed
+  /// would take back what another device changed since, so they are read first, and a failed read
+  /// refuses the change.
+  func replacePlaylistMembers(_ playlistId: String, with chosen: [String]) async {
+    guard case .loaded(let shown) = playlistMembers, openedPlaylistId == playlistId else {
       return
     }
-    guard setIds != current.map(\.id) else { return }
+    let before = shown.map(\.id)
+    guard chosen != before else { return }
+    var setIds = chosen
+    if copies != nil, !hasReadPlaylistMembers {
+      playlistFailure = nil
+      if let failure = await readPlaylistMembers(playlistId) {
+        playlistFailure = failure
+        return
+      }
+      guard hasReadPlaylistMembers, openedPlaylistId == playlistId,
+        case .loaded(let read) = playlistMembers
+      else { return }
+      let current = read.map(\.id)
+      // The person's order, without what another device removed and with what it added.
+      setIds =
+        chosen.filter { current.contains($0) || !before.contains($0) }
+        + current.filter { !before.contains($0) && !chosen.contains($0) }
+      guard setIds != current else { return }
+    }
     await playlistChange { client in
       let sets = try await client.setPlaylistMembers(playlistId, setIds: setIds)
+      playlistMemberEdits += 1
       guard openedPlaylistId == playlistId else { return }
+      hasReadPlaylistMembers = true
       playlistMembers = .loaded(sets)
       await loadPlaylists()
       await refreshLibraryAfterPlaylistChange(playlistId: playlistId, sets: sets)

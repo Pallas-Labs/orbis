@@ -254,6 +254,25 @@ public struct OrbisClient: Sendable {
     }
   #endif
 
+  /// Empties the session's cache for a device that is letting this key go. Reads still out with
+  /// the key are cancelled first, so no late answer is stored after it. Writes are left to land:
+  /// their answers are never cached, and cancelling one would lose the change. Another key's
+  /// requests are left alone, because a sign-in can start before the session lists its tasks.
+  public func forgetAnswers() {
+    let cache = session.configuration.urlCache
+    cache?.removeAllCachedResponses()
+    let authorization = "Bearer \(token)"
+    session.getAllTasks { @Sendable tasks in
+      for task in tasks {
+        guard let request = task.originalRequest, request.httpMethod == "GET",
+          request.value(forHTTPHeaderField: "Authorization") == authorization
+        else { continue }
+        task.cancel()
+      }
+      cache?.removeAllCachedResponses()
+    }
+  }
+
   /// An address is accepted only when it would carry the key safely: TLS, or the
   /// loopback service the server itself trusts, which is what the temporary lane services
   /// run on.

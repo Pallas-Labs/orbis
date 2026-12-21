@@ -46,6 +46,21 @@ final class LibraryCopyStoreTests: XCTestCase {
     return LibraryCopyStore(directory: directory).read(owner: owner)
   }
 
+  func testAPlaylistsMembersKeepTheirOrderAndLeaveOutSetsNoLongerHeld() throws {
+    let set = Fixtures.savedSet(title: "Night session", tags: [])
+    var copy = LibraryCopy()
+    copy.playlistMembers = ["p1": ["2", "gone", "1"], "empty": []]
+    XCTAssertNil(copy.members(ofPlaylist: "p1"), "there are no Sets to name")
+    copy.sets = try ["1", "2"].map { id in
+      let json = set.replacingOccurrences(of: "\"id\":\"1\"", with: "\"id\":\"\(id)\"")
+      return try JSONDecoder().decode(SavedSet.self, from: Data(json.utf8))
+    }
+
+    XCTAssertEqual(copy.members(ofPlaylist: "p1")?.map(\.id), ["2", "1"])
+    XCTAssertEqual(copy.members(ofPlaylist: "empty"), [])
+    XCTAssertNil(copy.members(ofPlaylist: "p2"), "never read is not the same as empty")
+  }
+
   func testEveryPartComesBackAsTheServiceSentIt() throws {
     let decoder = JSONDecoder()
     let plain = Fixtures.savedSet(title: "Night session", tags: ["techno", "live"])
@@ -64,6 +79,7 @@ final class LibraryCopyStoreTests: XCTestCase {
           .utf8)
     ).collections
     copy.heavyRotation = []
+    copy.playlistMembers = ["p1": ["1"]]
     XCTAssertEqual(copy.sets?.last?.source, .unknown("mixcloud"))
     XCTAssertEqual(copy.sets?.last?.tracklistState, .ready)
 
