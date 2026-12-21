@@ -129,6 +129,8 @@ export const autoTagNames = sqliteTable(
     facet: text("facet", { enum: FACETS }).notNull(),
     id: text("id").primaryKey(),
     name: text("name").notNull(),
+    /** A city or a country, or a scene that a run added, which could be one. */
+    place: integer("place", { mode: "boolean" }).notNull().default(false),
     /** The links its meaning was read from, as a JSON array. */
     sources: text("sources").notNull().default("[]"),
   },

@@ -13,6 +13,13 @@ type Found = Tag & Pick<Candidate, "origin" | "proposed">;
 const isNamed = ({ origin }: Found) =>
   origin === "title" || origin === "channel";
 
+/** What the vocabulary itself says about a tag, whichever of its names holds it. */
+interface Known {
+  readonly places: ReadonlySet<string>;
+  /** Seeded with its links, or accepted by the Host on any Set. */
+  readonly vouched: ReadonlySet<string>;
+}
+
 /** One Set's tags as evidence: what the last run found, and what the Host accepted or knows. */
 const candidatesOf = (
   rows: readonly Found[],
@@ -21,7 +28,8 @@ const candidatesOf = (
     readonly rejected: Set<string>;
   },
   names: Names,
-  facts: Facts
+  facts: Facts,
+  { places, vouched }: Known
 ): Candidate[] => {
   const found = new Map(
     rows.flatMap((row) => (decided.rejected.has(row.id) ? [] : [[row.id, row]]))
@@ -51,16 +59,26 @@ const candidatesOf = (
     }
   }
 
-  return [...found.values()].map((tag) => ({
-    ...tag,
-    anchored:
-      isNamed(tag) ||
-      tag.origin === "tracklist" ||
-      confident.has(tag.id) ||
-      accepted.has(tag.id),
-    confident: confident.has(tag.id),
-    tempo: names.tempoOf(tag.id),
-  }));
+  return [...found.values()].map((tag) => {
+    const uploader =
+      tag.facet === "series" &&
+      tag.origin === "channel" &&
+      !vouched.has(tag.id) &&
+      facts.given(tag.id).every(({ known }) => known !== "host");
+
+    return {
+      ...tag,
+      anchored:
+        (isNamed(tag) && !uploader) ||
+        tag.origin === "tracklist" ||
+        confident.has(tag.id) ||
+        accepted.has(tag.id),
+      confident: confident.has(tag.id),
+      place: places.has(tag.id),
+      tempo: names.tempoOf(tag.id),
+      uploader,
+    };
+  });
 };
 
 /**
@@ -87,6 +105,24 @@ export const weighTags = Effect.fn("AutoTags.weigh")(function* weighTags(
   const bpms = new Map(measured.map(({ bpm, setId }) => [setId, bpm]));
   const foundBySet = Arr.groupBy(found, ({ setId }) => setId);
   const decidedBySet = Arr.groupBy(decisions, ({ setId }) => setId);
+
+  const spellings = [...names.byId.values()];
+
+  const known: Known = {
+    places: new Set(
+      spellings.flatMap(({ canonicalId, place }) =>
+        place ? [canonicalId] : []
+      )
+    ),
+    vouched: new Set([
+      ...spellings.flatMap(({ canonicalId, sources }) =>
+        sources === "[]" ? [] : [canonicalId]
+      ),
+      ...decisions.flatMap(({ nameId, state }) =>
+        state === "accepted" ? (names.tag(nameId)?.id ?? []) : []
+      ),
+    ]),
+  };
 
   const library = Arr.dedupe([
     ...Object.keys(foundBySet),
@@ -115,22 +151,27 @@ export const weighTags = Effect.fn("AutoTags.weigh")(function* weighTags(
           rejected: new Set(decidedAs("rejected").map((tag) => tag.id)),
         },
         names,
-        facts
+        facts,
+        known
       ),
     };
   });
 
-  const scoreOf = makeWeigher(library);
+  const weigher = makeWeigher(library);
 
   const applied = new Map(
-    library.map((set) => [
-      set.id,
-      new Set(
-        set.tags.flatMap((tag) =>
-          scoreOf(set, tag) >= APPLY_SCORE ? [tag.id] : []
-        )
-      ),
-    ])
+    library.map((set) => {
+      const scoreOf = weigher(set);
+
+      return [
+        set.id,
+        new Set(
+          set.tags.flatMap((tag) =>
+            scoreOf(tag) >= APPLY_SCORE ? [tag.id] : []
+          )
+        ),
+      ];
+    })
   );
 
   for (const { nameId, setId, state: before } of found) {
