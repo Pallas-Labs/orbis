@@ -7,7 +7,7 @@
 //! The press tests, which drive the same view, are in `tests.rs`.
 
 // The goldens read and write goldens/.
-#![allow(clippy::disallowed_types, clippy::disallowed_methods)]
+#![allow(clippy::disallowed_types, clippy::disallowed_methods, reason = "the golden runner reads and writes goldens/")]
 
 use std::fmt::Write as _;
 use std::path::PathBuf;

@@ -1,0 +1,18 @@
+# cargo-nextest: keep going past a failure, and bound a hung test so the suite never stalls.
+[profile.default]
+fail-fast = false
+slow-timeout = { period = "30s", terminate-after = 3 }
+leak-timeout = "100ms"
+flaky-result = "fail"
+
+# The goldens build every scene and compare every line; give them room.
+[[profile.default.overrides]]
+filter = "test(goldens)"
+slow-timeout = { period = "60s", terminate-after = 2 }
+
+# Local CI (`bun run ci`) writes a JUnit report.
+[profile.ci]
+inherits = "default"
+
+[profile.ci.junit]
+path = "junit.xml"
