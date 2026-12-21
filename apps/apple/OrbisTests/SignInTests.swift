@@ -121,7 +121,7 @@ final class SignInTests: XCTestCase {
 final class RefusingClientSettings: ClientSettingsStore {
   private(set) var storeAttempts = 0
 
-  var deviceToken: String? { nil }
+  var storedKey: StoredKey { .absent }
 
   @discardableResult
   func store(deviceToken newToken: String?) -> Bool {

@@ -85,6 +85,10 @@ import OrbisKit
       CPNowPlayingTemplate.shared.remove(self)
     }
 
+    func sceneDidBecomeActive(_ scene: UIScene) {
+      Task { await loadIfNeeded() }
+    }
+
     nonisolated func nowPlayingTemplateUpNextButtonTapped(_ nowPlayingTemplate: CPNowPlayingTemplate) {
       MainActor.assumeIsolated { showTracklist() }
     }
@@ -107,6 +111,7 @@ import OrbisKit
     }
 
     private func loadIfNeeded() async {
+      await model.readKeyAgain()
       guard model.isConfigured, model.library == .idle else { return }
       await model.loadLibrary()
       await model.loadPlaylists()
@@ -151,6 +156,10 @@ import OrbisKit
       case .signedOut:
         template.emptyViewTitleVariants = ["Not signed in"]
         template.emptyViewSubtitleVariants = ["Sign in to Orbis to see your library here."]
+        template.updateSections([])
+      case .keyNotReadable:
+        template.emptyViewTitleVariants = ["Unlock your iPhone once"]
+        template.emptyViewSubtitleVariants = ["Orbis can then load your library here."]
         template.updateSections([])
       case .failed(let failure):
         template.updateSections([retrySection(failure)])

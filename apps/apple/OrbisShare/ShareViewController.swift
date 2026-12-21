@@ -154,6 +154,7 @@ enum ShareStage: Equatable {
   /// A playlist page names no single Set. Importing it is the app's job, not the share sheet's.
   case playlist
   case signedOut
+  case keyNotReadable
   case editing(URL)
   case saved(SavedSet)
 }
@@ -223,6 +224,10 @@ struct ShareConfirmationView: View {
       refusal(
         "Sign in to Orbis", symbol: "person.crop.circle.badge.exclamationmark",
         message: "Open Orbis and sign in, then share the link again.")
+    case .keyNotReadable:
+      refusal(
+        "Orbis Can't Save Yet", symbol: "lock",
+        message: "You are still signed in. Unlock this device, then share the link again.")
     case .editing(let link):
       form(link)
     case .saved(let set):
@@ -369,8 +374,9 @@ struct ShareConfirmationView: View {
       stage = .playlist
       return
     }
-    guard let client = settings.configuredClient(address: ShareCapture.serviceAddress) else {
-      stage = .signedOut
+    let stored = settings.storedKey
+    guard let client = stored.client(address: ShareCapture.serviceAddress) else {
+      stage = stored == .notReadable ? .keyNotReadable : .signedOut
       return
     }
     stage = .editing(link)
@@ -417,6 +423,8 @@ struct ShareConfirmationView: View {
       refuse("\(message) The link is on your clipboard.")
     case .notConfigured:
       stage = .signedOut
+    case .keyNotReadable:
+      stage = .keyNotReadable
     }
   }
 

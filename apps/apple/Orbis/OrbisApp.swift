@@ -117,6 +117,10 @@ struct RootView: View {
       await model.loadQueue()
       await model.refreshLibraryQuietly()
     }
+    // Not part of the task above, which leaving the app cancels: a load that starts here finishes.
+    .onChange(of: scenePhase, initial: true) { _, phase in
+      if phase == .active { Task { await model.readKeyAgain() } }
+    }
     // A TV's QR code opens `/pair#<code>` here (ADR 0022), an Orbis Link opens `/s/<id>`
     // (ADR 0023), and a Join Link opens `/join#<passcode>`, each as a universal link or as
     // `orbis://`.
@@ -163,6 +167,15 @@ struct RootView: View {
       #else
         TabShell(model: model)
       #endif
+    } else if model.isKeyUnreadable {
+      ContentUnavailableView {
+        Label("Orbis Can't Open Your Library Yet", systemImage: "lock")
+      } description: {
+        Text("You are still signed in. Unlock this device, then try again.")
+      } actions: {
+        Button("Try Again") { Task { await model.readKeyAgain() } }
+      }
+      .accessibilityIdentifier("key-not-readable")
     } else {
       #if os(tvOS)
         TVSignIn(model: model)
