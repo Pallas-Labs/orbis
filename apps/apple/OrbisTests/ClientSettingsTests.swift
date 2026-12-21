@@ -177,7 +177,7 @@ final class ClientSettingsTests: XCTestCase {
     XCTAssertTrue(store.write("synthetic-new-token"))
     XCTAssertEqual(existing.callOrder, ["update"], "an item already held is replaced in place")
     XCTAssertEqual(existing.storedToken, "synthetic-new-token")
-    XCTAssertEqual(store.read(), "synthetic-new-token")
+    XCTAssertEqual(store.read(), .key("synthetic-new-token"))
 
     let absent = FakeKeychainOperations()
     absent.updateStatus = errSecItemNotFound
@@ -190,7 +190,7 @@ final class ClientSettingsTests: XCTestCase {
     XCTAssertTrue(fresh.write("synthetic-first-token"))
     XCTAssertEqual(absent.callOrder, ["update", "add"], "an absent item is added once")
     XCTAssertEqual(absent.storedToken, "synthetic-first-token")
-    XCTAssertEqual(fresh.read(), "synthetic-first-token")
+    XCTAssertEqual(fresh.read(), .key("synthetic-first-token"))
   }
 
   /// The query names the item and the attributes carry the value. `SecItemUpdate` refuses an
@@ -354,11 +354,24 @@ final class FakeKeychainOperations: KeychainOperations {
 
   var updateStatus: OSStatus = errSecSuccess
   var addStatus: OSStatus = errSecSuccess
+  /// What every read answers, unless `nextReadStatuses` holds one for it.
+  var readStatus: OSStatus = errSecSuccess
+  var nextReadStatuses: [OSStatus] = []
   private(set) var calls: [Call] = []
+  private(set) var accessible: String?
   private var stored: Data?
 
-  init(storedToken: String? = nil) {
+  init(
+    storedToken: String? = nil,
+    accessible: CFString = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+  ) {
     stored = storedToken.map { Data($0.utf8) }
+    self.accessible = accessible as String
+  }
+
+  private func keep(_ attributes: [String: Any]) {
+    if let data = attributes[kSecValueData as String] as? Data { stored = data }
+    if let policy = attributes[kSecAttrAccessible as String] as? String { accessible = policy }
   }
 
   /// What the fake holds, which is what a real keychain would hand back on the next read.
@@ -394,23 +407,22 @@ final class FakeKeychainOperations: KeychainOperations {
 
   func update(query: [String: Any], attributes: [String: Any]) -> OSStatus {
     calls.append(.update(queryKeys: Set(query.keys), attributeKeys: Set(attributes.keys)))
-    if updateStatus == errSecSuccess, let data = attributes[kSecValueData as String] as? Data {
-      stored = data
-    }
+    if updateStatus == errSecSuccess { keep(attributes) }
     return updateStatus
   }
 
   func add(attributes: [String: Any]) -> OSStatus {
     calls.append(.add(attributeKeys: Set(attributes.keys)))
-    if addStatus == errSecSuccess, let data = attributes[kSecValueData as String] as? Data {
-      stored = data
-    }
+    if addStatus == errSecSuccess { keep(attributes) }
     return addStatus
   }
 
-  func read(query: [String: Any]) -> Data? {
+  func read(query: [String: Any]) -> KeychainAnswer {
     calls.append(.read)
-    return stored
+    let status = nextReadStatuses.isEmpty ? readStatus : nextReadStatuses.removeFirst()
+    guard status == errSecSuccess else { return KeychainAnswer(status: status) }
+    guard let stored else { return KeychainAnswer(status: errSecItemNotFound) }
+    return KeychainAnswer(status: status, data: stored, accessible: accessible)
   }
 
   func delete(query: [String: Any]) -> OSStatus {
