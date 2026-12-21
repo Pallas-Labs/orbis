@@ -265,7 +265,9 @@ const Event = Schema.Union([
   Schema.Struct({
     api: Schema.Struct({
       _0: Schema.Struct({
+        bytes: Schema.optionalKey(Sequence),
         ms: Finite,
+        notModified: Schema.optionalKey(Schema.Boolean),
         outcome: Schema.Literals([
           "ok",
           "httpError",
@@ -278,9 +280,97 @@ const Event = Schema.Union([
           "PUT /queue/active",
           "GET /queue",
           "POST /sets/:id/audio/download",
+          "GET /sets",
+          "GET /playlists",
+          "GET /collections",
+          "GET /heavy-rotation",
         ]),
         /** Absent when no HTTP response arrived. */
         status: Schema.optionalKey(HttpStatus),
+      }),
+    }),
+  }),
+  Schema.Struct({
+    appOpened: Schema.Struct({
+      _0: Schema.Struct({
+        /** The result of reading the sign-in key. */
+        key: Schema.Literals(["found", "none", "unavailable"]),
+        librarySource: Schema.Literals(["disk", "network", "none"]),
+        msToLibrary: Schema.optionalKey(Finite),
+        start: Schema.Literals(["cold", "warm"]),
+      }),
+    }),
+  }),
+  Schema.Struct({
+    audioCache: Schema.Struct({
+      _0: Schema.Struct({
+        bytes: Sequence,
+        result: Schema.Literals([
+          "hit",
+          "partial",
+          "miss",
+          "prefetched",
+          "evicted",
+        ]),
+        secondsAhead: Schema.optionalKey(Finite),
+      }),
+    }),
+  }),
+  Schema.Struct({
+    filter: Schema.Struct({
+      _0: Schema.Struct({
+        results: Sequence,
+        tags: Schema.Struct({
+          artist: Sequence,
+          kind: Sequence,
+          scene: Sequence,
+          series: Sequence,
+          sound: Sequence,
+          tempo: Sequence,
+          vibe: Sequence,
+        }),
+      }),
+    }),
+  }),
+  Schema.Struct({
+    network: Schema.Struct({
+      _0: Schema.Struct({
+        constrained: Schema.Boolean,
+        expensive: Schema.Boolean,
+        path: Schema.Literals(["wifi", "cellular", "wired", "other", "none"]),
+      }),
+    }),
+  }),
+  Schema.Struct({
+    opened: Schema.Struct({
+      _0: Schema.Struct({
+        from: Schema.Literals([
+          "home",
+          "library",
+          "playlist",
+          "collection",
+          "search",
+          "queue",
+          "tag",
+          "creator",
+          "carPlay",
+        ]),
+      }),
+    }),
+  }),
+  Schema.Struct({
+    setLeft: Schema.Struct({
+      _0: Schema.Struct({
+        reason: Schema.Literals(["finished", "skipped", "replaced", "stopped"]),
+        secondsHeard: Finite,
+      }),
+    }),
+  }),
+  Schema.Struct({
+    surface: Schema.Struct({
+      _0: Schema.Struct({
+        phase: Schema.Literals(["connected", "disconnected"]),
+        surface: Schema.Literals(["carPlay", "phone", "tv", "mac", "desktop"]),
       }),
     }),
   }),

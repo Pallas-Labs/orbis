@@ -44,8 +44,11 @@ const bool = (key: string, value: boolean): Attribute => ({
   value: { boolValue: value },
 });
 
-const maybeDouble = (key: string, value: number | null): Attribute[] =>
-  value === null ? [] : [double(key, value)];
+const maybeDouble = (
+  key: string,
+  value: number | null | undefined
+): Attribute[] =>
+  value === null || value === undefined ? [] : [double(key, value)];
 
 const maybeInteger = (key: string, value: number | undefined): Attribute[] =>
   value === undefined ? [] : [integer(key, value)];
@@ -100,6 +103,21 @@ const eventAttributes: EventAttributes = {
     text("playback.api.outcome", _0.outcome),
     ...maybeDouble("playback.api.ms", _0.ms),
     ...maybeInteger("playback.api.status", _0.status),
+    ...maybeInteger("playback.api.bytes", _0.bytes),
+    ...(_0.notModified === undefined
+      ? []
+      : [bool("playback.api.not_modified", _0.notModified)]),
+  ],
+  appOpened: ({ _0 }) => [
+    text("playback.app_opened.start", _0.start),
+    text("playback.app_opened.key", _0.key),
+    text("playback.app_opened.library_source", _0.librarySource),
+    ...maybeDouble("playback.app_opened.ms_to_library", _0.msToLibrary),
+  ],
+  audioCache: ({ _0 }) => [
+    text("playback.audio_cache.result", _0.result),
+    integer("playback.audio_cache.bytes", _0.bytes),
+    ...maybeDouble("playback.audio_cache.seconds_ahead", _0.secondsAhead),
   ],
   buffer: ({ _0 }) => [text("playback.reason", _0.reason)],
   command: ({ _0 }) => [
@@ -127,11 +145,27 @@ const eventAttributes: EventAttributes = {
       : [text("playback.ended.reason", _0.reason)]),
   ],
   error: ({ _0 }) => [errorType(_0)],
+  filter: ({ _0 }) => [
+    integer("playback.filter.results", _0.results),
+    integer("playback.filter.tags.artist", _0.tags.artist),
+    integer("playback.filter.tags.series", _0.tags.series),
+    integer("playback.filter.tags.sound", _0.tags.sound),
+    integer("playback.filter.tags.vibe", _0.tags.vibe),
+    integer("playback.filter.tags.scene", _0.tags.scene),
+    integer("playback.filter.tags.tempo", _0.tags.tempo),
+    integer("playback.filter.tags.kind", _0.tags.kind),
+  ],
   interruption: ({ _0 }) => [text("playback.phase", _0.phase)],
   item: ({ _0 }) => [
     text("playback.phase", _0.phase),
     ...(_0.error ? [errorType(_0.error)] : []),
   ],
+  network: ({ _0 }) => [
+    text("playback.network.path", _0.path),
+    bool("playback.network.expensive", _0.expensive),
+    bool("playback.network.constrained", _0.constrained),
+  ],
+  opened: ({ _0 }) => [text("playback.opened.from", _0.from)],
   playHeld: ({ _0 }) => [text("playback.reason", _0.reason)],
   reset: none,
   route: ({ _0 }) => [text("playback.reason", _0.reason)],
@@ -151,11 +185,19 @@ const eventAttributes: EventAttributes = {
     ...maybeDouble("playback.seek.actual", _0.actual),
   ],
   session: ({ _0 }) => [text("playback.phase", _0.phase)],
+  setLeft: ({ _0 }) => [
+    text("playback.set_left.reason", _0.reason),
+    ...maybeDouble("playback.set_left.seconds_heard", _0.secondsHeard),
+  ],
   soundStarted: ({ _0 }) =>
     maybeDouble("playback.sound_started.ms", _0.msSinceCommand),
   stallUnrecovered: none,
   stalled: none,
   state: ({ _0 }) => [text("playback.state.from", _0.from)],
+  surface: ({ _0 }) => [
+    text("playback.surface", _0.surface),
+    text("playback.phase", _0.phase),
+  ],
   timeJumped: none,
   waiting: ({ _0 }) => [text("playback.reason", _0.reason)],
 };
@@ -169,7 +211,18 @@ type TimingEvent = Extract<
   | { soundStarted: unknown }
 >;
 
-type PlayerEvent = Exclude<Event, TimingEvent>;
+type DiagnosticEvent = Extract<
+  Event,
+  | { appOpened: unknown }
+  | { audioCache: unknown }
+  | { filter: unknown }
+  | { network: unknown }
+  | { opened: unknown }
+  | { setLeft: unknown }
+  | { surface: unknown }
+>;
+
+type PlayerEvent = Exclude<Event, TimingEvent | DiagnosticEvent>;
 
 /** The entries that time a tap to a visible change, as opposed to the player's own record. */
 const isTimingEvent = (event: Event): event is TimingEvent =>
@@ -178,6 +231,15 @@ const isTimingEvent = (event: Event): event is TimingEvent =>
   "playHeld" in event ||
   "scrub" in event ||
   "soundStarted" in event;
+
+const isDiagnosticEvent = (event: Event): event is DiagnosticEvent =>
+  "appOpened" in event ||
+  "audioCache" in event ||
+  "filter" in event ||
+  "network" in event ||
+  "opened" in event ||
+  "setLeft" in event ||
+  "surface" in event;
 
 const timingFacts = (event: TimingEvent) => {
   if ("api" in event) {
@@ -352,22 +414,121 @@ const playerFacts = (event: PlayerEvent) => {
   return exhaustive;
 };
 
-const factsFor = (event: Event) =>
-  isTimingEvent(event) ? timingFacts(event) : playerFacts(event);
+const diagnosticFacts = (event: DiagnosticEvent) => {
+  if ("appOpened" in event) {
+    return {
+      attributes: eventAttributes.appOpened(event.appOpened),
+      kind: "app_opened",
+    };
+  }
 
-const isWarning = (event: Event) =>
-  isTimingEvent(event) ? timingWarning(event) : playerWarning(event);
+  if ("audioCache" in event) {
+    return {
+      attributes: eventAttributes.audioCache(event.audioCache),
+      kind: "audio_cache",
+    };
+  }
+
+  if ("filter" in event) {
+    return { attributes: eventAttributes.filter(event.filter), kind: "filter" };
+  }
+
+  if ("network" in event) {
+    return {
+      attributes: eventAttributes.network(event.network),
+      kind: "network",
+    };
+  }
+
+  if ("opened" in event) {
+    return { attributes: eventAttributes.opened(event.opened), kind: "opened" };
+  }
+
+  if ("setLeft" in event) {
+    return {
+      attributes: eventAttributes.setLeft(event.setLeft),
+      kind: "set_left",
+    };
+  }
+
+  if ("surface" in event) {
+    return {
+      attributes: eventAttributes.surface(event.surface),
+      kind: "surface",
+    };
+  }
+
+  const exhaustive: never = event;
+
+  return exhaustive;
+};
+
+const factsFor = (event: Event) => {
+  if (isTimingEvent(event)) {
+    return timingFacts(event);
+  }
+
+  return isDiagnosticEvent(event) ? diagnosticFacts(event) : playerFacts(event);
+};
+
+const isWarning = (event: Event) => {
+  if (isTimingEvent(event)) {
+    return timingWarning(event);
+  }
+
+  return isDiagnosticEvent(event) ? false : playerWarning(event);
+};
+
+type NetworkValue = Extract<Event, { network: unknown }>["network"]["_0"];
+
+type SurfaceValue = Extract<Event, { surface: unknown }>["surface"]["_0"];
+
+/**
+ * The latest network state and surface the batch itself announces. Stamping them on every
+ * record of the batch needs no state between requests; a batch with neither carries none, and
+ * queries join by session.id to the last event before it.
+ */
+const batchFacts = (batch: PlaybackDiagnosticsPayload): Attribute[] => {
+  let network: NetworkValue | undefined;
+  let surface: SurfaceValue["surface"] | undefined;
+
+  for (const { event } of batch.entries) {
+    if ("network" in event) {
+      network = event.network._0;
+    }
+
+    if ("surface" in event) {
+      const { surface: nextSurface } = event.surface._0;
+
+      surface = nextSurface;
+    }
+  }
+
+  return [
+    ...(network === undefined
+      ? []
+      : [
+          text("playback.network.path", network.path),
+          bool("playback.network.expensive", network.expensive),
+          bool("playback.network.constrained", network.constrained),
+        ]),
+    ...(surface === undefined ? [] : [text("playback.surface", surface)]),
+  ];
+};
 
 const logsFor = (batch: PlaybackDiagnosticsPayload, environment: string) => {
   const shared = [text("session.id", batch.runId)];
+  const stamped = batchFacts(batch);
 
   const logs = batch.entries.map((entry) => {
     const { event } = entry;
     const { attributes, kind } = factsFor(event);
     const warning = isWarning(event);
+    const eventKeys = new Set(attributes.map((attribute) => attribute.key));
 
     const facts: Attribute[] = [
       ...shared,
+      ...stamped.filter((attribute) => !eventKeys.has(attribute.key)),
       integer("orbis.sequence", entry.sequence),
       text("event.name", `playback.${kind}`),
       integer("playback.generation", entry.snapshot.playbackGeneration),
@@ -402,6 +563,7 @@ const logsFor = (batch: PlaybackDiagnosticsPayload, environment: string) => {
     logs.push({
       attributes: [
         ...shared,
+        ...stamped,
         text("event.name", "playback.loss"),
         integer(
           "playback.lost_count",
