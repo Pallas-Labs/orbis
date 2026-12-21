@@ -72,6 +72,10 @@ test("the disposable HTTP fixture requires its key and accepts one exact Origin"
     expect(preflight.headers.get("access-control-allow-origin")).toBe(
       "http://127.0.0.1:3371"
     );
+    expect(preflight.headers.get("access-control-allow-headers")).toBe(
+      "authorization,content-type,if-none-match"
+    );
+    expect(preflight.headers.get("vary")).toBe("origin");
 
     const keyed = await fetch(new URL("/sets", fixture.url), {
       headers: {
@@ -84,6 +88,24 @@ test("the disposable HTTP fixture requires its key and accepts one exact Origin"
     expect(keyed.headers.get("access-control-allow-origin")).toBe(
       "http://127.0.0.1:3371"
     );
+    expect(keyed.headers.get("vary")).toBe("Authorization, origin");
+    const etag = keyed.headers.get("etag");
+    expect(etag).toMatch(/^"[0-9a-f]{64}"$/u);
+
+    const revalidated = await fetch(new URL("/sets", fixture.url), {
+      headers: {
+        authorization: `Bearer ${fixture.adminToken}`,
+        "if-none-match": etag ?? "",
+        origin: "http://127.0.0.1:3371",
+      },
+    });
+
+    expect(revalidated.status).toBe(304);
+    expect(revalidated.headers.get("access-control-allow-origin")).toBe(
+      "http://127.0.0.1:3371"
+    );
+    expect(revalidated.headers.get("vary")).toBe("Authorization, origin");
+    expect(await revalidated.text()).toBe("");
   } finally {
     await fixture.stop();
     await rm(directory, { force: true, recursive: true });
