@@ -1,0 +1,151 @@
+import { and, eq } from "drizzle-orm";
+import { Array as Arr, Effect } from "effect";
+
+import { APPLY_SCORE, makeWeigher } from "./auto-tag-evidence.js";
+import type { Candidate, WeighedSet } from "./auto-tag-evidence.js";
+import type { Facts } from "./auto-tag-facts.js";
+import type { Names, Tag } from "./auto-tag-names.js";
+import { setAnalysis, setAutoTagDecisions, setAutoTags } from "./db/schema.js";
+import type { Database } from "./db/service.js";
+
+type Found = Tag & Pick<Candidate, "origin" | "proposed">;
+
+const isNamed = ({ origin }: Found) =>
+  origin === "title" || origin === "channel";
+
+/** One Set's tags as evidence: what the last run found, and what the Host accepted or knows. */
+const candidatesOf = (
+  rows: readonly Found[],
+  decided: {
+    readonly accepted: readonly Tag[];
+    readonly rejected: Set<string>;
+  },
+  names: Names,
+  facts: Facts
+): Candidate[] => {
+  const found = new Map(
+    rows.flatMap((row) => (decided.rejected.has(row.id) ? [] : [[row.id, row]]))
+  );
+
+  const accepted = new Set(decided.accepted.map(({ id }) => id));
+
+  // An artist the Set's text names, or the Host accepted, speaks for the Set.
+  const given = [
+    ...decided.accepted,
+    ...[...found.values()].filter(isNamed),
+  ].flatMap(({ facet, id }) =>
+    facet === "artist"
+      ? facts
+          .given(id)
+          .flatMap(({ known, tag }) =>
+            known === "unverified" || decided.rejected.has(tag.id) ? [] : [tag]
+          )
+      : []
+  );
+
+  const confident = new Set(given.map(({ id }) => id));
+
+  for (const tag of [...decided.accepted, ...given]) {
+    if (!found.has(tag.id)) {
+      found.set(tag.id, { ...tag, origin: "correction", proposed: false });
+    }
+  }
+
+  return [...found.values()].map((tag) => ({
+    ...tag,
+    anchored:
+      isNamed(tag) ||
+      tag.origin === "tracklist" ||
+      confident.has(tag.id) ||
+      accepted.has(tag.id),
+    confident: confident.has(tag.id),
+    tempo: names.tempoOf(tag.id),
+  }));
+};
+
+/**
+ * Applies every tag whose evidence is enough and suggests the rest, on every Set, because one Set's
+ * tags are evidence for another's. It runs whenever evidence changes: a run's answer, a decision, a
+ * fact or a tag's names. So a tag that a decision applied elsewhere is a suggestion again once the
+ * Host takes the decision back.
+ */
+export const weighTags = Effect.fn("AutoTags.weigh")(function* weighTags(
+  tx: typeof Database.Service,
+  names: Names,
+  facts: Facts
+) {
+  // bounded-read: the evidence is the whole library, a few dozen tags for each Set.
+  const found = yield* tx.select().from(setAutoTags);
+  // bounded-read: the Host's own decisions.
+  const decisions = yield* tx.select().from(setAutoTagDecisions);
+
+  // bounded-read: one measured tempo for each Set.
+  const measured = yield* tx
+    .select({ bpm: setAnalysis.medianBpm, setId: setAnalysis.setId })
+    .from(setAnalysis);
+
+  const bpms = new Map(measured.map(({ bpm, setId }) => [setId, bpm]));
+  const foundBySet = Arr.groupBy(found, ({ setId }) => setId);
+  const decidedBySet = Arr.groupBy(decisions, ({ setId }) => setId);
+
+  const library = Arr.dedupe([
+    ...Object.keys(foundBySet),
+    ...Object.keys(decidedBySet),
+  ]).map((id): WeighedSet => {
+    const decidedAs = (state: "accepted" | "rejected") =>
+      (decidedBySet[id] ?? []).flatMap((decision) =>
+        decision.state === state ? (names.tag(decision.nameId) ?? []) : []
+      );
+
+    const rows = (foundBySet[id] ?? []).flatMap(
+      ({ nameId, origin, proposed }) => {
+        const tag = names.tag(nameId);
+
+        return tag ? [{ ...tag, origin, proposed }] : [];
+      }
+    );
+
+    return {
+      bpm: bpms.get(id) ?? null,
+      id,
+      tags: candidatesOf(
+        rows,
+        {
+          accepted: decidedAs("accepted"),
+          rejected: new Set(decidedAs("rejected").map((tag) => tag.id)),
+        },
+        names,
+        facts
+      ),
+    };
+  });
+
+  const scoreOf = makeWeigher(library);
+
+  const applied = new Map(
+    library.map((set) => [
+      set.id,
+      new Set(
+        set.tags.flatMap((tag) =>
+          scoreOf(set, tag) >= APPLY_SCORE ? [tag.id] : []
+        )
+      ),
+    ])
+  );
+
+  for (const { nameId, setId, state: before } of found) {
+    const id = names.tag(nameId)?.id ?? nameId;
+
+    const state =
+      applied.get(setId)?.has(id) === true ? "applied" : "suggested";
+
+    if (state !== before) {
+      yield* tx
+        .update(setAutoTags)
+        .set({ state })
+        .where(
+          and(eq(setAutoTags.setId, setId), eq(setAutoTags.nameId, nameId))
+        );
+    }
+  }
+});

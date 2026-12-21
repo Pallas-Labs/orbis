@@ -10,6 +10,7 @@ import type { makeApprovalRequests } from "../approval-requests.js";
 import type { makeAttemptLimiter } from "../attempt-limiter.js";
 import { Audio } from "../audio-service.js";
 import type { AudioFile } from "../audio-service.js";
+import { readSetTags } from "../auto-tags.js";
 import type { BuildInfo } from "../build-info.js";
 import type { DatabaseStartupError } from "../db/database.js";
 import { playlistEditors, playlists } from "../db/schema.js";
@@ -31,7 +32,9 @@ import type { PresenceJournal } from "../presence-journal.js";
 import { Presence } from "../presence.js";
 import type { PresenceOptions } from "../presence.js";
 import { QueueSignals } from "../queue-signals.js";
-import { storeSetAnalysis } from "../set-analysis.js";
+import { readSetAnalysis, storeSetAnalysis } from "../set-analysis.js";
+import { makeSetRuns } from "../set-runs.js";
+import type { TagProposer } from "../tag-proposer.js";
 import type { TitleReviser } from "../title-reviser.js";
 import { trustOperation } from "../trust-storage.js";
 import type { Versos } from "../versos.js";
@@ -82,6 +85,8 @@ export interface PortableAppOptions {
   approvalLifetimeMs?: number | undefined;
   /** Follows short links such as `on.soundcloud.com`. Tests pass a stub to stay offline. */
   shortLinkFetch?: (url: string, signal: AbortSignal) => Promise<Response>;
+  /** Answers "propose tags for this Set". Without one, Sets stay untagged. */
+  tagProposer?: Layer.Layer<TagProposer>;
   titleReviser?: Layer.Layer<TitleReviser>;
   versos?: Layer.Layer<Versos>;
   /** Hears each Download move; a test records them as a trace of `SetDownload.tla`. */
@@ -230,8 +235,41 @@ export const makeRouteDeps = Effect.fn("App.routeDeps")(
       }
     );
 
-    const saveSet = yield* makeSaveSet(options);
+    const setRuns = yield* makeSetRuns({
+      announce: (setId, personId) =>
+        announce(
+          "set",
+          personId === undefined ? readsSet(setId) : ownDevices(personId)
+        ),
+      logging: options.logging,
+    });
+
+    const saveSet = yield* makeSaveSet({
+      logging: options.logging,
+      startRuns: setRuns.startRuns,
+    });
+
     const { recordMetadata, autoDownloadSaved } = saveSet;
+
+    /** One Set as its page shows it to the caller. */
+    const setPage = Effect.fn("App.setPage")(function* readSetPage(id: string) {
+      const caller = yield* SetCaller;
+      const set = yield* (yield* Library).find(id);
+
+      const [analysis, setTags] = yield* Effect.all(
+        [readSetAnalysis(id), readSetTags([id], caller.person.id)],
+        { concurrency: 1 }
+      ).pipe(Effect.provideService(Database, db));
+
+      const tags = setTags.get(id);
+
+      return {
+        ...set,
+        analysis,
+        rejectedAutoTags: tags?.rejectedAutoTags ?? [],
+        suggestedAutoTags: tags?.suggestedAutoTags ?? [],
+      };
+    });
 
     // A request that reads a Person's Library builds that Person's service for itself.
     const libraryOf = (personId: string, settings?: typeof libraryOptions) =>
@@ -246,7 +284,6 @@ export const makeRouteDeps = Effect.fn("App.routeDeps")(
           Effect.provideService(effect, Library, personal)
         );
 
-    // Titles skip revision here: it is one model call per track.
     const importTrack = Effect.fn("PlaylistImport.saveTrack")(
       function* importTrack(personId: string, track: PlaylistTrack) {
         const person = readTrustRegistry(trustPath).store.people.find(
@@ -453,6 +490,7 @@ export const makeRouteDeps = Effect.fn("App.routeDeps")(
     return {
       ...config,
       ...saveSet,
+      ...setRuns,
       announce,
       announceForCaller,
       audio,
@@ -475,6 +513,7 @@ export const makeRouteDeps = Effect.fn("App.routeDeps")(
       recordAnalysis,
       scope,
       seesPerson,
+      setPage,
       signals,
       trustCall,
       visibleFriend,

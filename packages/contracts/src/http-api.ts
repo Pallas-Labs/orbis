@@ -9,11 +9,35 @@ import {
 } from "effect/http-api";
 
 import {
+  AutoTagDetailSchema,
+  AutoTagListSchema,
+  AutoTagRunSchema,
+  AutoTagSchema,
+  DecideAutoTagsPayload,
+  DefineAutoTagPayload,
+  FactCheckPayload,
+  FactKnown,
+  FactListSchema,
+  RunAutoTagsPayload,
+} from "./auto-tags.js";
+import {
   PlaybackDiagnosticsBatch,
   PlaybackDiagnosticsReceipt,
 } from "./playback-diagnostics.js";
 import { SetAnalysisSchema } from "./set-analysis.js";
 import type { SetCaller } from "./set-caller.js";
+
+export {
+  AUTO_TAG_FACETS,
+  AutoTagSchema,
+  DecideAutoTagsPayload,
+  DefineAutoTagPayload,
+  DescriptiveFacet,
+  MAX_AUTO_TAG_LENGTH,
+  NamedFacet,
+  RunAutoTagsPayload,
+  SET_KINDS,
+} from "./auto-tags.js";
 
 export type { SetAnalysis } from "./set-analysis.js";
 
@@ -62,6 +86,10 @@ const RequestSetId = Schema.String.check(Schema.isMaxLength(100)).pipe(
 export const SavedSetSchema = Schema.Struct({
   artworkLargeUrl: Schema.NullOr(Schema.String),
   artworkUrl: Schema.NullOr(Schema.String),
+  /** The applied and accepted Automatic Tags (ADR 0025). Absent from a service that predates them. */
+  autoTags: Schema.optionalKey(Schema.Array(AutoTagSchema)),
+  /** The measured median tempo. Absent until the node has measured one. */
+  bpm: Schema.optionalKey(Schema.Number),
   createdAt: Schema.String,
   creator: Schema.NullOr(Schema.String),
   creatorId: Schema.NullOr(Schema.String),
@@ -110,6 +138,9 @@ export const TracklistSchema = Schema.Struct({
 export const SetPageSchema = Schema.Struct({
   ...SavedSetSchema.fields,
   analysis: Schema.NullOr(SetAnalysisSchema),
+  rejectedAutoTags: Schema.optionalKey(Schema.Array(AutoTagSchema)),
+  /** Tags without enough evidence to apply, for the Host to accept or reject. */
+  suggestedAutoTags: Schema.optionalKey(Schema.Array(AutoTagSchema)),
 });
 
 /** A song on a found album, starting where the lengths before it add up to, as its Cue will. */
@@ -192,7 +223,10 @@ export const HealthResponseSchema = Schema.Struct({
 });
 
 export const LibraryFiltersSchema = Schema.Struct({
+  autoTags: Schema.optionalKey(Schema.Array(Schema.String)),
   creatorId: Schema.optionalKey(Schema.String),
+  maxBpm: Schema.optionalKey(Schema.Number),
+  minBpm: Schema.optionalKey(Schema.Number),
   playlistId: Schema.optionalKey(Schema.String),
   q: Schema.optionalKey(Schema.String),
   source: Schema.optionalKey(
@@ -214,6 +248,30 @@ const InternalError = ErrorBody.pipe(HttpApiSchema.status(500));
 const TooManyRequests = ErrorBody.pipe(HttpApiSchema.status(429));
 const ServiceUnavailable = ErrorBody.pipe(HttpApiSchema.status(503));
 const SearchValue = Schema.Union([Schema.String, Schema.Array(Schema.String)]);
+
+const Bpm = Schema.NumberFromString.check(
+  Schema.isBetween({ maximum: 1000, minimum: 0 })
+);
+
+/**
+ * The filters of a list of Sets. A Set matches the Automatic Tags when each facet named has one of its chosen tags, so two
+ * sounds widen the answer and a sound with a series narrows it. An alias finds its tag. The tempo
+ * bounds include their ends, and a Set with no measured tempo is outside every range.
+ */
+const SetListQuery = {
+  autoTag: Schema.optionalKey(
+    Schema.Array(Schema.String.check(Schema.isMaxLength(200))).check(
+      Schema.isMaxLength(50)
+    )
+  ),
+  creatorId: Schema.optionalKey(SearchValue),
+  maxBpm: Schema.optionalKey(Bpm),
+  minBpm: Schema.optionalKey(Bpm),
+  playlistId: Schema.optionalKey(SearchValue),
+  q: Schema.optionalKey(SearchValue),
+  source: Schema.optionalKey(SearchValue),
+  tag: Schema.optionalKey(Schema.Array(Schema.String)),
+};
 
 const Tags = Schema.Array(Schema.String.check(Schema.isMaxLength(40))).check(
   Schema.isMaxLength(20)
@@ -711,13 +769,7 @@ export const SetsApi = HttpApi.make("orbis").add(
       }),
       HttpApiEndpoint.get("list", "/sets", {
         error: [BadRequest, InternalError],
-        query: {
-          creatorId: Schema.optionalKey(SearchValue),
-          playlistId: Schema.optionalKey(SearchValue),
-          q: Schema.optionalKey(SearchValue),
-          source: Schema.optionalKey(SearchValue),
-          tag: Schema.optionalKey(Schema.Array(Schema.String)),
-        },
+        query: SetListQuery,
         success: LibraryResponseSchema,
       }),
       HttpApiEndpoint.get("read", "/sets/:id", {
@@ -907,7 +959,73 @@ const PlaylistApi = AppleMusicApi.add(
     .middleware(SetAccess)
 );
 
-export const OrbisApi = PlaylistApi.add(
+const AutoTagsApi = PlaylistApi.add(
+  HttpApiGroup.make("autoTags")
+    .add(
+      HttpApiEndpoint.get("list", "/auto-tags", {
+        error: [BadRequest, InternalError],
+        query: {
+          ...SetListQuery,
+          /** Leaves out a tag that fewer Sets in the caller's Library carry. */
+          minSets: Schema.optionalKey(
+            Schema.NumberFromString.check(
+              Schema.isInt(),
+              Schema.isGreaterThanOrEqualTo(1)
+            )
+          ),
+        },
+        success: AutoTagListSchema,
+      }),
+      // Automatic Tags are shared by the Group, so the Host alone reads and changes a tag itself.
+      HttpApiEndpoint.get("read", "/auto-tags/:id", {
+        error: [Forbidden, NotFound, InternalError],
+        params: IdParams,
+        success: AutoTagDetailSchema,
+      }),
+      HttpApiEndpoint.put("define", "/auto-tags/:id", {
+        error: [BadRequest, Forbidden, NotFound, InternalError],
+        params: IdParams,
+        payload: DefineAutoTagPayload,
+        success: AutoTagDetailSchema,
+      }),
+      // What Orbis knows about its artists and series, for the Host to check.
+      HttpApiEndpoint.get("facts", "/auto-tag-facts", {
+        error: [BadRequest, Forbidden, InternalError],
+        query: {
+          known: Schema.optionalKey(FactKnown),
+          limit: Schema.optionalKey(
+            Schema.NumberFromString.check(
+              Schema.isInt(),
+              Schema.isBetween({ maximum: 500, minimum: 1 })
+            )
+          ),
+        },
+        success: FactListSchema,
+      }),
+      HttpApiEndpoint.put("checkFact", "/auto-tags/:id/facts", {
+        error: [BadRequest, Forbidden, NotFound, InternalError],
+        params: IdParams,
+        payload: FactCheckPayload,
+        success: AutoTagDetailSchema,
+      }),
+      // Each Person decides on the tags their own Playlists gave; the Host decides on the rest.
+      HttpApiEndpoint.put("decide", "/sets/:id/auto-tags", {
+        error: [BadRequest, Forbidden, NotFound, InternalError],
+        params: SetIdParams,
+        payload: DecideAutoTagsPayload,
+        success: SetPageSchema,
+      }),
+      HttpApiEndpoint.post("run", "/sets/:id/auto-tags/run", {
+        error: [BadRequest, Forbidden, NotFound, InternalError],
+        params: SetIdParams,
+        payload: RunAutoTagsPayload,
+        success: AutoTagRunSchema,
+      })
+    )
+    .middleware(SetAccess)
+);
+
+export const OrbisApi = AutoTagsApi.add(
   HttpApiGroup.make("queue")
     .add(
       HttpApiEndpoint.get("read", "/queue", {

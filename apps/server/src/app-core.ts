@@ -35,6 +35,7 @@ import { QueueSignals } from "./queue-signals.js";
 import { Queue } from "./queue.js";
 import { adminGroup } from "./routes/admin.js";
 import { appleMusicGroup } from "./routes/apple-music.js";
+import { autoTagsGroup } from "./routes/auto-tags.js";
 import { makeRouteDeps } from "./routes/deps.js";
 import type { PortableAppOptions } from "./routes/deps.js";
 import { devicesGroup } from "./routes/devices.js";
@@ -53,6 +54,7 @@ import { systemGroup } from "./routes/system.js";
 import type { SetAnalysisOutcome } from "./set-analysis.js";
 import { checkStreamGrant } from "./stream-grant-core.js";
 import type { StreamGrantVerdict } from "./stream-grant-core.js";
+import { TagProposer } from "./tag-proposer.js";
 import { TitleReviser } from "./title-reviser.js";
 import { trustOperation } from "./trust-storage.js";
 import { Versos } from "./versos.js";
@@ -306,6 +308,7 @@ export const createPortableApp = (options: PortableAppOptions) => {
           Layer.provide(setGroup(deps)),
           Layer.provide(appleMusicGroup(deps)),
           Layer.provide(playlistGroup(deps)),
+          Layer.provide(autoTagsGroup(deps)),
           Layer.provide(queueGroup(deps)),
           Layer.provide(libraryGroup(deps)),
           Layer.provide(systemGroup(deps)),
@@ -330,7 +333,7 @@ export const createPortableApp = (options: PortableAppOptions) => {
                       Effect.gen(function* provideCallerServices() {
                         const personalLibrary = yield* libraryOf(
                           access.person.id,
-                          libraryOptions
+                          { ...libraryOptions, viewerId: access.person.id }
                         );
 
                         const personalQueue = yield* Queue.forPerson(
@@ -389,6 +392,7 @@ export const createPortableApp = (options: PortableAppOptions) => {
       Layer.provide(presenceLayer),
       Layer.provide(queueSignalsLayer),
       Layer.provide(options.metadata ?? Metadata.unconfigured()),
+      Layer.provide(options.tagProposer ?? TagProposer.unconfigured()),
       Layer.provide(options.titleReviser ?? TitleReviser.unconfigured()),
       Layer.provide(options.versos ?? Versos.unconfigured()),
       Layer.provide(database),

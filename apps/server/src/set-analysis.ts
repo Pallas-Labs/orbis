@@ -56,6 +56,7 @@ export const storeSetAnalysis = Effect.fn("SetAnalysis.store")(
 
     const row = {
       analysis: JSON.stringify(analysis),
+      medianBpm: analysis.medianBpm,
       setId: id,
       updatedAt: DateTime.formatIso(yield* DateTime.now),
     };
@@ -68,7 +69,11 @@ export const storeSetAnalysis = Effect.fn("SetAnalysis.store")(
       .insert(setAnalysis)
       .values(row)
       .onConflictDoUpdate({
-        set: { analysis: row.analysis, updatedAt: row.updatedAt },
+        set: {
+          analysis: row.analysis,
+          medianBpm: row.medianBpm,
+          updatedAt: row.updatedAt,
+        },
         target: setAnalysis.setId,
       });
 

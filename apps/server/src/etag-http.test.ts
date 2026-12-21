@@ -164,10 +164,10 @@ test("transcript: the Library validator changes only when the answer does", asyn
 
     expect(t.text()).toMatchInlineSnapshot(`
       "
-      first read /sets as host  -> 200 <etag 1> cache=private, no-cache vary=Authorization body=1552b
+      first read /sets as host  -> 200 <etag 1> cache=private, no-cache vary=Authorization body=1594b
       repeat /sets as host with its ETag  -> 304 <etag 1> cache=private, no-cache vary=Authorization body=empty
       repeat /sets as host with a weak copy of its ETag  -> 304 <etag 1> cache=private, no-cache vary=Authorization body=empty
-      read /sets as host with the old ETag after changing a Tag  -> 200 <etag 2> cache=private, no-cache vary=Authorization body=1558b
+      read /sets as host with the old ETag after changing a Tag  -> 200 <etag 2> cache=private, no-cache vary=Authorization body=1600b
       repeat /sets as host with the new ETag  -> 304 <etag 2> cache=private, no-cache vary=Authorization body=empty
       read /sets as another Person with the host's ETag  -> 200 <etag 3> cache=private, no-cache vary=Authorization body=11b
       first read /sets as a third Person  -> 200 <etag 3> cache=private, no-cache vary=Authorization body=11b
