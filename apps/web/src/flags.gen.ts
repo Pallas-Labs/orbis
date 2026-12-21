@@ -2,7 +2,7 @@
 
 export type FlagState = "off" | "internal" | "on";
 
-export type FlagKey = "web-paste-tracklist";
+export type FlagKey = "web-paste-tracklist" | "tv-redesign";
 
 /** Who reads the flag: `internal` is the owner or a named tester. */
 export interface FlagViewer {
@@ -14,6 +14,7 @@ export const anonymous: FlagViewer = { internal: false };
 /** Each flag's declared state on this commit: the compiled default. */
 export const declared: Readonly<Record<FlagKey, FlagState>> = {
   "web-paste-tracklist": "off",
+  "tv-redesign": "off",
 };
 
 export const evaluate = (state: FlagState, viewer: FlagViewer): boolean =>
@@ -59,11 +60,15 @@ export const makeClient = (provider: FlagProvider): FlagClient => ({
 export interface Flags {
   /** The Host pastes a Set's Tracklist from the web Set page's More menu, with a preview before Save. (PAL-4130, release). */
   readonly webPasteTracklist: (viewer?: FlagViewer) => boolean;
+  /** The Apple TV app's new design: five labelled tabs, one tile and one shelf on every screen, and a Now Playing tape. (PAL-1012, release). */
+  readonly tvRedesign: (viewer?: FlagViewer) => boolean;
 }
 
 export const makeFlags = (client: FlagClient): Flags => ({
   webPasteTracklist: (viewer) =>
     client.getBooleanValue("web-paste-tracklist", declared["web-paste-tracklist"] === "on", viewer),
+  tvRedesign: (viewer) =>
+    client.getBooleanValue("tv-redesign", declared["tv-redesign"] === "on", viewer),
 });
 
 /** The accessors over the declared states. A server or a debug build passes its own client. */

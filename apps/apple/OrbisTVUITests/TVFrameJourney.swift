@@ -1,0 +1,133 @@
+import XCTest
+
+/// The new TV frame, behind `tv-redesign`: five tabs that stay in the bar, the one tile in each of
+/// its states, Menu going back a step at a time, and Now Playing keeping the person when a Set ends.
+final class TVFrameJourney: XCTestCase {
+  private static let tabs = ["Home", "Library", "People", "Now Playing", "Search"]
+  private var app: XCUIApplication?
+
+  override func tearDown() {
+    app?.terminate()
+    app = nil
+    super.tearDown()
+  }
+
+  func testFiveTabsStayAndAnEndingSetLeavesThePersonOnNowPlaying() throws {
+    // The lane's second Person, so the host's Library, which `TVJourney` reads, stays as seeded.
+    let service = try LaneService.settingsPerson()
+    let ending = try service.saveReadySet(
+      title: "The Set that ends", url: "https://www.youtube.com/watch?v=tvframe0001")
+    let portrait = try service.saveReadySet(
+      title: "Solo Hour", url: "https://www.youtube.com/watch?v=laneSetPg03")
+    let japanese = try service.saveReadySet(
+      title: "夜行バス 東京・商店街の真ん中で朝まで続く長い夜のライブセット 第十四回",
+      url: "https://www.youtube.com/watch?v=tvframe0002")
+    let started = try service.saveReadySet(
+      title: "Sunrise Session", url: "https://www.youtube.com/watch?v=laneSetPg01")
+    let downloading = try service.saveSlowDownloadSet(
+      title: "Loft closing party", url: "https://www.youtube.com/watch?v=tvframe0003")
+    addTeardownBlock {
+      for set in [ending, portrait, japanese, started, downloading] { _ = try? service.removeSet(set.id) }
+    }
+    _ = try service.named(started.id)
+    try service.rename(
+      started.id, to: "Sunrise Session from the Far End of the Pier, the Whole Unbroken Six Hours, Part Two")
+    try service.setPosition(of: started.id, to: 12)
+
+    let app = launchOrbis(address: service.address, token: service.token, arguments: ["-flags", "all-on"])
+    self.app = app
+    let remote = XCUIRemote.shared
+    let bar = app.tabBars.buttons
+    let screen = app.descendants(matching: .any)
+
+    XCTAssertTrue(screen["tv-home"].waitForExistence(timeout: 30))
+    let continueTile = app.buttons["home-continue-\(started.id)"]
+    let downloadTile = app.buttons["home-recent-\(downloading.id)"]
+    XCTAssertTrue(continueTile.waitForExistence(timeout: 30), app.debugDescription)
+    XCTAssertTrue(downloadTile.waitForExistence(timeout: 10), app.debugDescription)
+    XCTAssertEqual(bar.allElementsBoundByIndex.map(\.label), Self.tabs)
+    XCTAssertTrue(waitUntilSettled(continueTile))
+    capture("frame-tab-1-home")
+
+    for (index, page) in ["tv-library", "tv-people", "now-playing-rest", "tv-search"].enumerated() {
+      let name = Self.tabs[index + 1]
+      XCTAssertTrue(pressUntil(.right, limit: 2) { bar[name].hasFocus }, "The remote must reach \(name)")
+      XCTAssertTrue(screen[page].waitForExistence(timeout: 15), "\(name) must show \(page)")
+      XCTAssertTrue(waitUntilSettled(screen[page]))
+      XCTAssertEqual(bar.allElementsBoundByIndex.map(\.label), Self.tabs, "No tab moves or leaves on \(name)")
+      capture("frame-tab-\(index + 2)-\(page)")
+    }
+
+    // Library: the grid under the remote.
+    XCTAssertTrue(pressUntil(.left, limit: 6) { bar["Library"].hasFocus })
+    let gridTile = app.buttons["library-set-\(started.id)"]
+    XCTAssertTrue(gridTile.waitForExistence(timeout: 15))
+    XCTAssertTrue(pressUntil(.down, limit: 4) { self.focusedTile(in: app) != nil }, "The grid must take focus")
+    XCTAssertTrue(waitUntilSettled(gridTile))
+    capture("frame-library-focus")
+    remote.press(.menu)
+    XCTAssertTrue(waitUntil { bar["Library"].hasFocus }, "Menu must return to the bar")
+
+    // Settings lives inside People.
+    XCTAssertTrue(pressUntil(.right, limit: 2) { bar["People"].hasFocus })
+    XCTAssertTrue(moveFocus(to: app.buttons["people-settings"], pressing: .down, limit: 3))
+    remote.press(.select)
+    XCTAssertTrue(app.staticTexts["settings-version"].waitForExistence(timeout: 15))
+    capture("frame-settings")
+    remote.press(.menu)
+    XCTAssertTrue(waitUntil { app.buttons["people-settings"].hasFocus }, "Menu must return to People")
+    remote.press(.menu)
+    XCTAssertTrue(waitUntil { bar["People"].hasFocus })
+
+    // Home: the focused tile, then a Set that starts downloading and shows it on its tile.
+    XCTAssertTrue(pressUntil(.left, limit: 4) { bar["Home"].hasFocus })
+    XCTAssertTrue(moveFocus(to: continueTile, pressing: .down, limit: 3))
+    XCTAssertTrue(waitUntilSettled(continueTile))
+    capture("frame-home-focus")
+    XCTAssertTrue(moveFocus(to: downloadTile, pressing: .down, limit: 3))
+    remote.press(.select)
+    let download = app.buttons["detail-download"]
+    XCTAssertTrue(download.waitForExistence(timeout: 15))
+    XCTAssertTrue(moveFocus(to: download, pressing: .down, limit: 3))
+    remote.press(.select)
+    XCTAssertTrue(app.buttons["detail-cancel-download"].waitForExistence(timeout: 15))
+    remote.press(.menu)
+    XCTAssertTrue(waitUntil { downloadTile.hasFocus }, "Menu must return to the tile that opened the page")
+    XCTAssertTrue(waitUntil { downloadTile.label.contains("ownload") }, downloadTile.label)
+    XCTAssertTrue(waitUntilSettled(downloadTile))
+    capture("frame-home-downloading")
+
+    // Play a Set, then let it end while the remote is on Now Playing's own controls.
+    let endingTile = app.buttons["home-recent-\(ending.id)"]
+    XCTAssertTrue(moveFocus(to: endingTile, pressing: .right, limit: 6))
+    capture("frame-home-shelf-end")
+    remote.press(.select)
+    let play = app.buttons["detail-play-toggle"]
+    XCTAssertTrue(play.waitForExistence(timeout: 15))
+    XCTAssertTrue(moveFocus(to: play, pressing: .down, limit: 3))
+    remote.press(.select)
+    XCTAssertTrue(waitUntil(timeout: 20) { play.label == "Pause" }, "The Set must play")
+    remote.press(.menu)
+    XCTAssertTrue(waitUntil { endingTile.hasFocus })
+    capture("frame-home-playing")
+    remote.press(.menu)
+    XCTAssertTrue(waitUntil { bar["Home"].hasFocus }, "Menu must return to the bar")
+    XCTAssertTrue(pressUntil(.right, limit: 5) { bar["Now Playing"].hasFocus })
+    XCTAssertTrue(screen["now-playing"].waitForExistence(timeout: 15))
+    let toggle = app.buttons["now-playing-play-toggle"]
+    XCTAssertTrue(moveFocus(to: toggle, pressing: .down, limit: 3))
+    capture("frame-now-playing")
+    XCTAssertTrue(
+      waitUntil(timeout: 90) { screen["now-playing-rest"].exists }, "The Set must end and Now Playing rest")
+    XCTAssertTrue(waitUntilSettled(screen["now-playing-rest"]))
+    capture("frame-now-playing-ended")
+    XCTAssertTrue(bar["Now Playing"].isSelected, "The person stays on Now Playing\n\(app.debugDescription)")
+    XCTAssertFalse(screen["tv-home"].exists, "Home must not come up")
+    XCTAssertEqual(bar.allElementsBoundByIndex.map(\.label), Self.tabs)
+  }
+
+  private func focusedTile(in app: XCUIApplication) -> XCUIElement? {
+    app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'library-set-'"))
+      .allElementsBoundByIndex.first { $0.hasFocus }
+  }
+}
