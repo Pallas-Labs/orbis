@@ -9,6 +9,7 @@ import { makeAttemptLimiter } from "./attempt-limiter.js";
 import { buildInfo } from "./build-info.js";
 import { readCapped } from "./capped-read.js";
 import { ClientAddress } from "./client-address.js";
+import { routePath, withConditionalLibraryRead } from "./conditional-read.js";
 import { Database } from "./db/service.js";
 import { DownloadMoveObserver } from "./download-state.js";
 import type { AccessDecision, AccessMode, TrustStore } from "./identity.js";
@@ -194,28 +195,6 @@ const APPROVER_ROUTES: ReadonlySet<string> = new Set([
   "/me/sign-in-requests/approve",
   "/me/sign-in-requests/find",
 ]);
-
-/**
- * The router also matches a path with repeated or trailing slashes, other
- * casing, or percent-encoding, so the route lookups see the same
- * spelling the router does. Otherwise a guess on `/sign-in/code/` would run
- * without being counted.
- */
-const routePath = (url: string): string => {
-  const raw = new URL(url).pathname;
-  let decoded: string;
-
-  try {
-    decoded = decodeURIComponent(raw);
-  } catch {
-    decoded = raw;
-  }
-
-  return decoded
-    .toLowerCase()
-    .replaceAll(/\/+/gu, "/")
-    .replace(/(?<=.)\/$/u, "");
-};
 
 /** A signed-out approver gets 401, so the app knows to sign in first. */
 const refusalFor = (
@@ -589,14 +568,17 @@ export const createPortableApp = (options: PortableAppOptions) => {
         );
       }
 
-      const response = await app.handler(
+      const response = await withConditionalLibraryRead(
         request,
-        // SAFETY: SetAccess provides the caller-bound Library and Queue before handlers read them.
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see the SAFETY comment above.
-        Context.make(SetCaller, decision).pipe(
-          Context.add(AcceptedAccess, decision),
-          Context.add(ClientAddress, clientAddress)
-        ) as Context.Context<Library | Queue | SetCaller | ClientAddress>
+        await app.handler(
+          request,
+          // SAFETY: SetAccess provides the caller-bound Library and Queue before handlers read them.
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see the SAFETY comment above.
+          Context.make(SetCaller, decision).pipe(
+            Context.add(AcceptedAccess, decision),
+            Context.add(ClientAddress, clientAddress)
+          ) as Context.Context<Library | Queue | SetCaller | ClientAddress>
+        )
       );
 
       return withOrigin(

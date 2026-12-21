@@ -48,6 +48,7 @@ export const request = async (
     headers: response.headers,
     json: () => body,
     statusCode: response.status,
+    text: () => text,
   };
 };
 

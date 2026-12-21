@@ -1,4 +1,5 @@
 import type { createApp } from "./app.js";
+import { varyOn } from "./conditional-read.js";
 
 interface FixtureServerOptions {
   readonly allowedOrigin?: string;
@@ -14,11 +15,18 @@ interface FixtureServer {
 }
 
 const corsHeaders = (origin: string) => ({
-  "access-control-allow-headers": "authorization,content-type",
+  "access-control-allow-headers": "authorization,content-type,if-none-match",
   "access-control-allow-methods": "GET,HEAD,POST,PUT,PATCH,DELETE,OPTIONS",
   "access-control-allow-origin": origin,
-  vary: "origin",
 });
+
+const addCorsHeaders = (headers: Headers, origin: string) => {
+  for (const [name, value] of Object.entries(corsHeaders(origin))) {
+    headers.set(name, value);
+  }
+
+  varyOn(headers, "origin");
+};
 
 export const startFixtureServer = (
   options: FixtureServerOptions
@@ -41,10 +49,11 @@ export const startFixtureServer = (
       }
 
       if (request.method === "OPTIONS" && origin === options.allowedOrigin) {
-        return new Response(null, {
-          headers: corsHeaders(origin),
-          status: 204,
-        });
+        const headers = new Headers();
+
+        addCorsHeaders(headers, origin);
+
+        return new Response(null, { headers, status: 204 });
       }
 
       const response = await options.app.handler(
@@ -54,9 +63,7 @@ export const startFixtureServer = (
       );
 
       if (origin === options.allowedOrigin) {
-        for (const [name, value] of Object.entries(corsHeaders(origin))) {
-          response.headers.set(name, value);
-        }
+        addCorsHeaders(response.headers, origin);
       }
 
       return response;
