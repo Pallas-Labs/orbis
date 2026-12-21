@@ -82,19 +82,23 @@ const writeLine = (file, value) => {
 
 const newRun = (id, profileName) => {
   const profile = profiles[profileName] ?? profiles.wifi;
+  const bytesPerSecond = profile.bitsPerSecond / 8;
 
   const state = {
     id,
     profileName,
     profile,
-    nextFree: 0,
     requests: [],
     chunks: [],
-    bytesPerSecond: profile.bitsPerSecond / 8,
+    bytesPerSecond,
     chunkBytes: Math.max(
       512,
-      Math.min(131_072, Math.floor((profile.bitsPerSecond / 8) * 0.005))
+      Math.min(131_072, Math.floor(bytesPerSecond * 0.02))
     ),
+    tokens: 0,
+    active: 0,
+    lastRefill: performance.now(),
+    maxBurst: bytesPerSecond * 0.1,
   };
 
   runs.set(id, state);
@@ -102,15 +106,25 @@ const newRun = (id, profileName) => {
   return state;
 };
 
-const takeLinkTime = async (state, bytes) => {
-  const now = performance.now();
-  const start = Math.max(now, state.nextFree);
-  const finish = start + (bytes / state.bytesPerSecond) * 1000;
-  state.nextFree = finish;
-  const wait = finish - now;
+const acquireBytes = async (state, bytes) => {
+  while (true) {
+    const now = performance.now();
+    const elapsed = (now - state.lastRefill) / 1000;
+    state.lastRefill = now;
+    state.tokens = Math.min(
+      state.maxBurst,
+      state.tokens + elapsed * state.bytesPerSecond
+    );
 
-  if (wait > 0) {
-    await sleep(wait);
+    if (state.tokens >= bytes) {
+      state.tokens -= bytes;
+
+      return;
+    }
+
+    const waitMs = ((bytes - state.tokens) / state.bytesPerSecond) * 1000;
+    // oxlint-disable-next-line no-await-in-loop -- The token bucket waits for the next slice before refilling.
+    await sleep(Math.max(1, waitMs));
   }
 };
 
@@ -212,6 +226,12 @@ const serveThrottled = async (req, res, state, file, type, range) => {
     return;
   }
 
+  if (state.active === 0) {
+    state.tokens = 0;
+    state.lastRefill = performance.now();
+  }
+
+  state.active += 1;
   const fd = fs.openSync(file, "r");
 
   try {
@@ -227,8 +247,8 @@ const serveThrottled = async (req, res, state, file, type, range) => {
       const buffer = Buffer.allocUnsafe(bytes);
       fs.readSync(fd, buffer, 0, bytes, offset);
       // Rate-limit before handing the bytes to the socket so a canceled client stops early.
-      // oxlint-disable-next-line no-await-in-loop -- Chunks must be serialized through the run's shared rate limiter.
-      await takeLinkTime(state, bytes);
+      // oxlint-disable-next-line no-await-in-loop -- Chunks must be serialized through the run's shared token bucket.
+      await acquireBytes(state, bytes);
 
       if (res.destroyed) {
         request.aborted = true;
@@ -250,6 +270,12 @@ const serveThrottled = async (req, res, state, file, type, range) => {
     }
   } finally {
     fs.closeSync(fd);
+    state.active -= 1;
+
+    if (state.active === 0) {
+      state.tokens = 0;
+      state.lastRefill = performance.now();
+    }
   }
 
   request.completedAt = Date.now();
