@@ -25,7 +25,7 @@ public func evaluateFlag(_ state: FlagState, _ viewer: FlagViewer) -> Bool {
 public enum Flag: CaseIterable, Sendable {
     /// The Host pastes a Set's Tracklist from the web Set page's More menu, with a preview before Save. (PAL-4130, release).
     case webPasteTracklist
-    /// The Apple TV app's new design: five labelled tabs, one tile and one shelf on every screen, and a Now Playing tape. (PAL-1012, release).
+    /// The Apple TV app's new design: five labelled tabs, one tile and one shelf on every screen, and a Now Playing tape. (PAL-4292, release).
     case tvRedesign
 
     public var key: String {

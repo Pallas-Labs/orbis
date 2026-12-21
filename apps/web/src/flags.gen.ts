@@ -60,7 +60,7 @@ export const makeClient = (provider: FlagProvider): FlagClient => ({
 export interface Flags {
   /** The Host pastes a Set's Tracklist from the web Set page's More menu, with a preview before Save. (PAL-4130, release). */
   readonly webPasteTracklist: (viewer?: FlagViewer) => boolean;
-  /** The Apple TV app's new design: five labelled tabs, one tile and one shelf on every screen, and a Now Playing tape. (PAL-1012, release). */
+  /** The Apple TV app's new design: five labelled tabs, one tile and one shelf on every screen, and a Now Playing tape. (PAL-4292, release). */
   readonly tvRedesign: (viewer?: FlagViewer) => boolean;
 }
 
