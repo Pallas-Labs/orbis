@@ -9,6 +9,7 @@ import { weighTags } from "./auto-tag-weigh.js";
 import { autoTagFacts, autoTagNames } from "./db/schema.js";
 import { Database } from "./db/service.js";
 import { LibraryError } from "./errors.js";
+import { storeCleanTitles } from "./title-store.js";
 import { isoOf } from "./wall-clock.js";
 
 export const decodeSources = Schema.decodeUnknownSync(
@@ -272,6 +273,9 @@ export const checkFact = Effect.fn("AutoTags.checkFact")(function* checkFact(
 
       const checkedNames = yield* loadNames(tx);
       yield* weighTags(tx, checkedNames, yield* loadFacts(tx, checkedNames));
+
+      // A clean title shows the names of its performers and series.
+      yield* storeCleanTitles(tx);
     })
   );
 });

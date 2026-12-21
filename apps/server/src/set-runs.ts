@@ -39,6 +39,11 @@ import {
   TagProposer,
 } from "./tag-proposer.js";
 import type { ListeningGroup, ProposalSet } from "./tag-proposer.js";
+import { acceptTitleFacts } from "./title-lines.js";
+import type { CleanTitle, TitleFacts } from "./title-lines.js";
+import { TitleReviserError } from "./title-reviser-error.js";
+import { TitleReviser } from "./title-reviser.js";
+import { previewTitle, storeCleanTitles } from "./title-store.js";
 import { Versos } from "./versos.js";
 
 /** How many Sets the service reads at once in the background. */
@@ -75,6 +80,11 @@ interface TagsNow {
   readonly preview?: SetTags | undefined;
 }
 
+interface TitleNow {
+  readonly clean?: CleanTitle | null;
+  readonly outcome: RunOutcome;
+}
+
 type AnsweredSet = Pick<ProposalSet, "id" | "title">;
 
 const OUTCOMES = {
@@ -91,6 +101,10 @@ const textOf = ({ channel, title, tracklist }: ProposalSet): SetText => ({
   tracklist: tracklist.map((cue) => `${cue.artist} ${cue.title}`).join("\n"),
 });
 
+const hasTitle = (
+  facts: ProposalSet
+): facts is ProposalSet & { readonly title: string } => facts.title !== null;
+
 /** Logs why a run failed, by reason alone: its text could hold a title or a Playlist's name. */
 const logged =
   (job: string) =>
@@ -106,7 +120,10 @@ const logged =
         return Effect.logWarning("set run failed").pipe(
           Effect.annotateLogs({
             reason:
-              failure instanceof TagProposerError ? failure.reason : "internal",
+              failure instanceof TagProposerError ||
+              failure instanceof TitleReviserError
+                ? failure.reason
+                : "internal",
             run: job,
           }),
           Effect.as({ outcome: "failed" as const })
@@ -115,7 +132,7 @@ const logged =
     );
 
 /**
- * The runs that work out a Set's Automatic Tags (ADR 0025). They start in the
+ * The runs that work out a Set's Automatic Tags and clean title (ADR 0025). They start in the
  * background once the Set's facts are read, and never inside the request that saved it. A run that
  * fails leaves the Set as it was.
  */
@@ -130,6 +147,7 @@ export const makeSetRuns = Effect.fn("App.setRuns")(
   }) {
     const db = yield* Database;
     const proposer = yield* TagProposer;
+    const reviser = yield* TitleReviser;
     const versos = yield* Versos;
     const scope = yield* Scope.Scope;
     const permits = yield* Semaphore.make(CONCURRENT_RUNS);
@@ -241,6 +259,46 @@ export const makeSetRuns = Effect.fn("App.setRuns")(
       );
     });
 
+    const readTitle = Effect.fn("SetRuns.readTitle")(function* readTitle(
+      facts: ProposalSet & { readonly title: string }
+    ) {
+      const source = {
+        creator: facts.channel,
+        source: facts.source,
+        title: facts.title,
+      };
+
+      // Apple names its albums and their artists cleanly, so no model reads them.
+      const answer: TitleFacts =
+        facts.source === "apple-music"
+          ? {
+              event: null,
+              mixName: facts.title,
+              month: null,
+              numbers: [],
+              performers:
+                facts.channel === null
+                  ? []
+                  : [{ connector: null, name: facts.channel }],
+              series: null,
+              year: null,
+            }
+          : yield* reviser.readTitle(source).pipe(
+              Effect.retry({
+                schedule: retryUnavailable,
+                while: ({ reason }) => reason === "model-unavailable",
+              })
+            );
+
+      return (
+        acceptTitleFacts(answer, source) ??
+        (yield* new TitleReviserError({
+          message: "The title's facts have a word its source does not.",
+          reason: "unexpected-response",
+        }))
+      );
+    });
+
     /** Claims a job, runs it, and gives the job back unless the run settled it. */
     const runJob = <A, E>(
       setId: string,
@@ -287,6 +345,31 @@ export const makeSetRuns = Effect.fn("App.setRuns")(
               return (yield* settleJob(tx, claim))
                 ? yield* storeProposal(tx, facts.id, answer, textOf(facts))
                 : null;
+            })
+          )
+        )
+      );
+
+    const runTitle = (
+      facts: ProposalSet & { readonly title: string },
+      claiming?: Parameters<typeof claimJob>[2]
+    ) =>
+      runJob(facts.id, "title", claiming, (claim) =>
+        Effect.flatMap(readTitle(facts), (titleFacts) =>
+          db.transaction((tx) =>
+            Effect.gen(function* storeTitle() {
+              if (!(yield* settleJob(tx, claim))) {
+                return null;
+              }
+
+              yield* tx
+                .update(sets)
+                .set({ titleFacts: JSON.stringify(titleFacts) })
+                .where(eq(sets.id, facts.id));
+
+              yield* storeCleanTitles(tx);
+
+              return titleFacts;
             })
           )
         )
@@ -424,11 +507,19 @@ export const makeSetRuns = Effect.fn("App.setRuns")(
           }
         }
       }
+
+      if (reviser.configured && hasTitle(facts)) {
+        const result = yield* runTitle(facts).pipe(logged("title"));
+
+        if (result.outcome === "stored") {
+          yield* options.announce(id);
+        }
+      }
     });
 
     /** Whether any run of a Set is still to do, so a read of a finished Set starts nothing. */
     const isDue = Effect.fn("SetRuns.isDue")(function* isDue(id: string) {
-      // bounded-read: a Set has one job, and one more for the Host's Playlists.
+      // bounded-read: a Set has two jobs, and one more for the Host's Playlists.
       const jobs = yield* db
         .select({ job: setJobs.job, settledAt: setJobs.settledAt })
         .from(setJobs)
@@ -438,7 +529,10 @@ export const makeSetRuns = Effect.fn("App.setRuns")(
         jobs.filter(({ settledAt }) => settledAt !== null).map(({ job }) => job)
       );
 
-      if (!settled.has("tags")) {
+      if (
+        (proposer.configured && !settled.has("tags")) ||
+        (reviser.configured && !settled.has("title"))
+      ) {
         return true;
       }
 
@@ -456,7 +550,11 @@ export const makeSetRuns = Effect.fn("App.setRuns")(
      */
     const startRuns = Effect.fn("SetRuns.start")(
       function* startRuns(id: string, known?: "facts-read") {
-        if (!proposer.configured || running.has(id) || !(yield* isDue(id))) {
+        if (
+          (!proposer.configured && !reviser.configured) ||
+          running.has(id) ||
+          !(yield* isDue(id))
+        ) {
           return;
         }
 
@@ -563,6 +661,34 @@ export const makeSetRuns = Effect.fn("App.setRuns")(
       return { outcome: "planned" as const, ...(yield* previewTags(facts)) };
     }, logged("tags"));
 
+    const titleNow = Effect.fn("SetRuns.titleNow")(function* titleNow(
+      facts: ProposalSet,
+      { again = false, dryRun = false }: AskedRun
+    ) {
+      if (!reviser.configured || !hasTitle(facts)) {
+        return {
+          outcome: reviser.configured
+            ? ("not-ready" as const)
+            : ("not-configured" as const),
+        };
+      }
+
+      if (!dryRun) {
+        const { outcome } = yield* runTitle(facts, { again, asked: true });
+
+        return { outcome };
+      }
+
+      if (!again && (yield* isSettled(facts.id, "title"))) {
+        return { outcome: "already-stored" as const };
+      }
+
+      return {
+        clean: yield* previewTitle(db, facts.id, yield* readTitle(facts)),
+        outcome: "planned" as const,
+      };
+    }, logged("title"));
+
     /**
      * The Host's own run of one Set, which answers once it is done. It ignores the attempt limit;
      * `again` runs a finished job once more. The Host's decisions and corrections stay either way.
@@ -579,8 +705,9 @@ export const makeSetRuns = Effect.fn("App.setRuns")(
         }
 
         const tags: TagsNow = yield* tagsNow(read, asked);
+        const title: TitleNow = yield* titleNow(read.facts, asked);
 
-        if (tags.outcome === "stored") {
+        if (tags.outcome === "stored" || title.outcome === "stored") {
           yield* options.announce(id);
         }
 
@@ -590,11 +717,22 @@ export const makeSetRuns = Effect.fn("App.setRuns")(
 
         const stored = tags.preview ?? (yield* readSetTags([id])).get(id);
 
+        const [row] = yield* db
+          .select({ artist: sets.artistLine, title: sets.cleanTitle })
+          .from(sets)
+          .where(eq(sets.id, id))
+          .limit(1);
+
+        const clean = title.clean === undefined ? row : title.clean;
+
         return {
+          artistLine: clean?.artist ?? null,
           autoTags: stored?.autoTags ?? [],
+          cleanTitle: clean?.title ?? null,
           newTags: tags.newTags ?? [],
           suggestedAutoTags: stored?.suggestedAutoTags ?? [],
           tags: tags.outcome,
+          title: title.outcome,
         } satisfies AutoTagRun;
       },
       Effect.provideService(Database, db),

@@ -16,8 +16,6 @@ import type { MetadataError } from "../metadata-error.js";
 import { Metadata } from "../metadata.js";
 import type { EnrichedMetadata } from "../metadata.js";
 import type { SetRuns } from "../set-runs.js";
-import type { TitleReviserError } from "../title-reviser-error.js";
-import { TitleReviser } from "../title-reviser.js";
 import { claimTracklist, runClaimedTracklist } from "../tracklists.js";
 import type { TracklistClaim } from "../tracklists.js";
 import { Versos } from "../versos.js";
@@ -38,7 +36,6 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
     const db = yield* Database;
     const audio = yield* Audio;
     const metadata = yield* Metadata;
-    const titleReviser = yield* TitleReviser;
     const versos = yield* Versos;
     const scope = yield* Scope.Scope;
 
@@ -123,30 +120,6 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
         return set?.detailsState;
       }
     );
-
-    const reviseTitle = Effect.fn("SaveSet.reviseTitle")((
-      set: SavedSet,
-      enriched: EnrichedMetadata
-    ) => {
-      const keepProviderTitle = (error: TitleReviserError) =>
-        Effect.logWarning("set title revision failed").pipe(
-          Effect.annotateLogs({ reason: error.reason, set: set.id }),
-          Effect.as(enriched)
-        );
-
-      return titleReviser
-        .revise({
-          creator: enriched.creator,
-          source: set.source,
-          title: enriched.title,
-        })
-        .pipe(
-          Effect.map((title) => ({ ...enriched, title })),
-          // A revision failure keeps the provider title: a bad rename must
-          // never fail enrichment, which already has a retry path.
-          Effect.catchTag("TitleReviserError", keepProviderTitle)
-        );
-    });
 
     const readDetails = (set: SavedSet) =>
       metadata.details({ source: set.source, url: set.url }).pipe(
@@ -267,12 +240,6 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
         );
 
       return read.pipe(
-        // Apple names its albums cleanly; there is no upload title to tidy.
-        Effect.flatMap((enriched) =>
-          set.source === "apple-music"
-            ? Effect.succeed(enriched)
-            : reviseTitle(set, enriched)
-        ),
         Effect.flatMap((enriched) => recordMetadata(set, personal, enriched)),
         Effect.catchTag("MetadataError", onMetadataFailure)
       );

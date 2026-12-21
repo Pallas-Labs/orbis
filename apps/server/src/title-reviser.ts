@@ -2,6 +2,7 @@ import type { SetSource } from "@orbis/contracts";
 import { Config, Context, Effect, Layer, Option, Redacted } from "effect";
 import type { LanguageModel } from "effect/ai";
 
+import type { TitleFacts } from "./title-lines.js";
 import { TitleReviserError } from "./title-reviser-error.js";
 import type * as TitleReviserModel from "./title-reviser-model.js";
 
@@ -12,9 +13,12 @@ export interface ReviseTitleInput {
 }
 
 export interface TitleReviserService {
-  readonly revise: (
+  /** False when no title model is set up, so no run starts. */
+  readonly configured: boolean;
+  /** One Set in each request, so an answer cannot belong to another Set. */
+  readonly readTitle: (
     input: ReviseTitleInput
-  ) => Effect.Effect<string, TitleReviserError>;
+  ) => Effect.Effect<TitleFacts, TitleReviserError>;
 }
 
 export interface TitleReviserOptions {
@@ -145,15 +149,16 @@ export class TitleReviser extends Context.Service<
   }
 
   /**
-   * No title model is configured. This is the default so that enrichment never
-   * waits on the network unless a caller asks for the provider, which keeps
-   * tests offline by construction.
+   * No title model is configured. This is the default, so no run reaches the
+   * network unless a caller asks for the provider, which keeps tests offline
+   * by construction.
    */
   static unconfigured(): Layer.Layer<TitleReviser> {
     return Layer.succeed(
       TitleReviser,
       TitleReviser.of({
-        revise: (input) =>
+        configured: false,
+        readTitle: (input) =>
           Effect.fail(
             notConfigured(
               `${input.source} title revision is not configured on this server.`
@@ -163,7 +168,9 @@ export class TitleReviser extends Context.Service<
     );
   }
 
-  static layerOf(reviser: TitleReviserService): Layer.Layer<TitleReviser> {
-    return Layer.succeed(TitleReviser, reviser);
+  static layerOf(
+    reviser: Pick<TitleReviserService, "readTitle">
+  ): Layer.Layer<TitleReviser> {
+    return Layer.succeed(TitleReviser, { ...reviser, configured: true });
   }
 }

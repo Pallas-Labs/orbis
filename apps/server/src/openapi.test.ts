@@ -239,10 +239,13 @@ const AUTO_TAG_SAMPLES = new Map<string, unknown>([
   [
     "autoTags.run",
     {
+      artistLine: "Artist",
       autoTags: [autoTag],
+      cleanTitle: "Title",
       newTags: ["House"],
       suggestedAutoTags: [],
       tags: "stored",
+      title: "not-configured",
     },
   ],
 ]);

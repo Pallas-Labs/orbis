@@ -10,9 +10,13 @@ import {
 } from "drizzle-orm/sqlite-core";
 
 export const sets = sqliteTable("sets", {
+  /** The performers, read from the source's own title and channel. Null until a run finds them. */
+  artistLine: text("artist_line"),
   // Null on a Set enriched before this column existed; a client falls back to artwork_url.
   artworkLargeUrl: text("artwork_large_url"),
   artworkUrl: text("artwork_url"),
+  /** `title` without its search padding. `title` keeps the source's own words. */
+  cleanTitle: text("clean_title"),
   createdAt: text("created_at").notNull(),
   creator: text("creator"),
   /** The provider's stable id for the creator; a name can change or collide, an id does not. */
@@ -60,6 +64,8 @@ export const sets = sqliteTable("sets", {
   })
     .notNull()
     .default(true),
+  /** What the title and channel name, as JSON (`title-lines.ts`). `cleanTitle` is written from it. */
+  titleFacts: text("title_facts"),
   tracklistRunId: text("tracklist_run_id"),
   tracklistRunStartedAt: text("tracklist_run_started_at"),
   /** Where the Cues came from. A Host's `pasted` Tracklist is never replaced by a Versos answer. */
@@ -231,7 +237,7 @@ export const setJobs = sqliteTable(
   "set_jobs",
   {
     attempts: integer("attempts").notNull().default(0),
-    /** `tags`, or `tags:<person id>` for what one Person's Playlists say. */
+    /** `tags`, `title`, or `tags:<person id>` for what one Person's Playlists say. */
     job: text("job").notNull(),
     runId: text("run_id"),
     runStartedAt: text("run_started_at"),

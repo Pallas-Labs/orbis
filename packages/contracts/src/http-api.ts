@@ -84,12 +84,20 @@ const RequestSetId = Schema.String.check(Schema.isMaxLength(100)).pipe(
 );
 
 export const SavedSetSchema = Schema.Struct({
+  /** The performers, joined as the source joins them. Present when `cleanTitle` is. */
+  artistLine: Schema.optionalKey(Schema.NullOr(Schema.String)),
   artworkLargeUrl: Schema.NullOr(Schema.String),
   artworkUrl: Schema.NullOr(Schema.String),
   /** The applied and accepted Automatic Tags (ADR 0025). Absent from a service that predates them. */
   autoTags: Schema.optionalKey(Schema.Array(AutoTagSchema)),
   /** The measured median tempo. Absent until the node has measured one. */
   bpm: Schema.optionalKey(Schema.Number),
+  /**
+   * The series, event, mix, number and year, to show in place of `title`. Absent until a run finds
+   * them, when they do not tell the Set from another one, and when this Person gave the Set their
+   * own title, which always wins.
+   */
+  cleanTitle: Schema.optionalKey(Schema.String),
   createdAt: Schema.String,
   creator: Schema.NullOr(Schema.String),
   creatorId: Schema.NullOr(Schema.String),
