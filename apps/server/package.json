@@ -25,7 +25,7 @@
     "record:apple-music": "bun src/record-apple-music-album.ts"
   },
   "dependencies": {
-    "@effect/ai-openrouter": "4.2.1",
+    "@effect/ai-anthropic": "4.2.1",
     "@effect/sql-sqlite-bun": "4.2.1",
     "@orbis/contracts": "workspace:*",
     "drizzle-orm": "1.0.0-rc.5",

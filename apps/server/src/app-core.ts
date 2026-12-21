@@ -54,7 +54,7 @@ import { systemGroup } from "./routes/system.js";
 import type { SetAnalysisOutcome } from "./set-analysis.js";
 import { checkStreamGrant } from "./stream-grant-core.js";
 import type { StreamGrantVerdict } from "./stream-grant-core.js";
-import { TagProposer } from "./tag-proposer.js";
+import { layerConfig as tagProposerLayer } from "./tag-proposer-model.js";
 import { TitleReviser } from "./title-reviser.js";
 import { trustOperation } from "./trust-storage.js";
 import { Versos } from "./versos.js";
@@ -392,7 +392,7 @@ export const createPortableApp = (options: PortableAppOptions) => {
       Layer.provide(presenceLayer),
       Layer.provide(queueSignalsLayer),
       Layer.provide(options.metadata ?? Metadata.unconfigured()),
-      Layer.provide(options.tagProposer ?? TagProposer.unconfigured()),
+      Layer.provide(options.tagProposer ?? tagProposerLayer),
       Layer.provide(options.titleReviser ?? TitleReviser.unconfigured()),
       Layer.provide(options.versos ?? Versos.unconfigured()),
       Layer.provide(database),

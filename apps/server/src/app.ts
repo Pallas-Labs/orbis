@@ -24,6 +24,7 @@ import type { PlaylistImporterOptions } from "./playlist-importer.js";
 import type { PresenceJournal } from "./presence-journal.js";
 import type { PresenceOptions } from "./presence.js";
 import { grantSecret } from "./stream-grant.js";
+import { layerConfig as tagProposerLayer } from "./tag-proposer-model.js";
 import type { TagProposer } from "./tag-proposer.js";
 import type { TitleReviser } from "./title-reviser.js";
 import { useNonblockingTrustStorage } from "./trust-storage-bun.js";
@@ -203,6 +204,7 @@ export const createApp = (
         ? undefined
         : path.join(path.dirname(databasePath), "stream-grant.key")
     ),
+    tagProposer: options.tagProposer ?? tagProposerLayer,
     trustPath,
   });
 };

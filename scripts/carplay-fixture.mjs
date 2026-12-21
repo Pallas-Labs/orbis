@@ -110,7 +110,7 @@ const fixture = spawn("bun", ["scripts/fixture.ts"], {
     ORBIS_FIXTURE_DATA_DIR: dataDirectory,
     ORBIS_FIXTURE_PORT: String(port),
     ORBIS_FIXTURE_TOKEN: token,
-    ORBIS_OPENROUTER_API_KEY: "",
+    ORBIS_ANTHROPIC_API_KEY: "",
     ORBIS_YOUTUBE_API_KEY: "",
     ORBIS_YTDLP_BIN: "",
   },
