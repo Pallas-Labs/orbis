@@ -7,6 +7,7 @@
     "dev": "bun --watch src/node.ts",
     "bench:sets": "bun src/bench-sets.ts",
     "backfill:artwork": "bun src/backfill-artwork.ts",
+    "backfill:auto-tags": "bun src/backfill-auto-tags.ts",
     "backfill:details": "bun src/backfill-details.ts",
     "backfill:tracklists": "bun src/backfill-tracklists.ts",
     "build": "bun build src/node.ts --target=bun --packages=external --outdir=dist",

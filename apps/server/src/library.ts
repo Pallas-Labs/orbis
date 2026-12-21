@@ -13,6 +13,9 @@ import { Clock, Context, DateTime, Effect, Layer, Schema } from "effect";
 
 import { albumCues, appleMusicDownloadRefused } from "./apple-music.js";
 import { releaseAudio } from "./audio-release.js";
+import { filterByAutoTags } from "./auto-tag-rules.js";
+import { currentTags, readSetTags } from "./auto-tags.js";
+import type { SetTags } from "./auto-tags.js";
 import { boundBatches, insertBatches } from "./db/batches.js";
 import {
   downloadJobs,
@@ -56,6 +59,11 @@ interface LibraryOptions {
     id: string
   ) => Effect.Effect<void, LibraryError, Database>;
   readonly people?: () => readonly PersonRecord[];
+  /**
+   * The Person who reads this Library, whose own Automatic Tags join the shared ones. A friend reads
+   * through the owner's Library, so it is set apart from the owner, and unset shows no one's.
+   */
+  readonly viewerId?: string;
 }
 
 const LibrarySettings = Context.Reference<LibraryOptions>(
@@ -356,7 +364,8 @@ export class Library extends Context.Service<
 
     const buildSavedSet = Effect.fn("Library.buildSavedSet")(function* build(
       row: SetRow,
-      built: BuiltSet
+      built: BuiltSet,
+      setTags: SetTags | undefined
     ) {
       const tags = yield* decodeJsonArray(
         built.entryTags ?? (personId === "host" ? row.tags : "[]")
@@ -379,6 +388,8 @@ export class Library extends Context.Service<
 
       return {
         ...visible,
+        autoTags: setTags?.autoTags ?? [],
+        ...(setTags && setTags.bpm !== null && { bpm: setTags.bpm }),
         createdAt: built.entrySavedAt ?? row.createdAt,
         finishCount: built.finishCount ?? 0,
         id: SetIdSchema.make(row.id),
@@ -395,10 +406,22 @@ export class Library extends Context.Service<
       };
     });
 
-    const buildAll = (rows: readonly (BuiltSet & { set: SetRow })[]) =>
-      Effect.forEach(rows, (built) => buildSavedSet(built.set, built), {
-        concurrency: 1,
-      });
+    const tagsOf = (ids: readonly string[]) =>
+      readSetTags(ids, options.viewerId).pipe(
+        Effect.provideService(Database, db)
+      );
+
+    const buildAll = Effect.fn("Library.buildAll")(function* buildAll(
+      rows: readonly (BuiltSet & { set: SetRow })[]
+    ) {
+      const setTags = yield* tagsOf(rows.map(({ set }) => set.id));
+
+      return yield* Effect.forEach(
+        rows,
+        (built) => buildSavedSet(built.set, built, setTags.get(built.set.id)),
+        { concurrency: 1 }
+      );
+    });
 
     const hydrateSet = Effect.fn("Library.hydrateSet")(function* hydrate(
       row: SetRow
@@ -409,7 +432,11 @@ export class Library extends Context.Service<
         return yield* setNotFound();
       }
 
-      return yield* buildSavedSet(row, built);
+      return yield* buildSavedSet(
+        row,
+        built,
+        (yield* tagsOf([row.id])).get(row.id)
+      );
     });
 
     const findRow = (id: string) =>
@@ -562,6 +589,15 @@ export class Library extends Context.Service<
         Effect.gen(function* listSetsEffect() {
           const { playlistId } = filters;
 
+          const selection = {
+            maxBpm: filters.maxBpm,
+            minBpm: filters.minBpm,
+            tags: yield* currentTags(
+              filters.autoTags ?? [],
+              options.viewerId
+            ).pipe(Effect.provideService(Database, db)),
+          };
+
           const conditions =
             playlistId !== undefined && playlistId !== ""
               ? []
@@ -619,20 +655,26 @@ export class Library extends Context.Service<
               return yield* Effect.fail(playlistNotFound());
             }
 
-            return yield* buildAll(
-              yield* builtSets()
-                .innerJoin(playlistSets, eq(playlistSets.setId, sets.id))
-                .where(
-                  and(...conditions, eq(playlistSets.playlistId, playlistId))
-                )
-                .orderBy(asc(playlistSets.position))
+            return filterByAutoTags(
+              yield* buildAll(
+                yield* builtSets()
+                  .innerJoin(playlistSets, eq(playlistSets.setId, sets.id))
+                  .where(
+                    and(...conditions, eq(playlistSets.playlistId, playlistId))
+                  )
+                  .orderBy(asc(playlistSets.position))
+              ),
+              selection
             );
           }
 
-          return yield* buildAll(
-            yield* builtSets()
-              .where(and(...conditions))
-              .orderBy(desc(sets.createdAt), desc(sql`${sets}.rowid`))
+          return filterByAutoTags(
+            yield* buildAll(
+              yield* builtSets()
+                .where(and(...conditions))
+                .orderBy(desc(sets.createdAt), desc(sql`${sets}.rowid`))
+            ),
+            selection
           );
         })
       )
@@ -778,6 +820,8 @@ export class Library extends Context.Service<
               .map((row) => [row.set.id, row])
           );
 
+          const setTags = yield* tagsOf([...found.keys()]);
+
           return yield* Effect.forEach(
             ids,
             (id: string) =>
@@ -788,7 +832,7 @@ export class Library extends Context.Service<
                   return yield* setNotFound();
                 }
 
-                return yield* buildSavedSet(built.set, built);
+                return yield* buildSavedSet(built.set, built, setTags.get(id));
               }),
             { concurrency: 1 }
           );

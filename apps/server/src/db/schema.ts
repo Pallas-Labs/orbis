@@ -3,6 +3,7 @@ import {
   index,
   integer,
   primaryKey,
+  real,
   sqliteTable,
   text,
   uniqueIndex,
@@ -95,11 +96,144 @@ export const setCues = sqliteTable(
  */
 export const setAnalysis = sqliteTable("set_analysis", {
   analysis: text("analysis").notNull(),
+  /** `medianBpm` from the JSON, so a list of Sets never parses the curves. */
+  medianBpm: real("median_bpm"),
   setId: text("set_id")
     .primaryKey()
     .references(() => sets.id, { onDelete: "cascade" }),
   updatedAt: text("updated_at").notNull(),
 });
+
+const FACETS = ["artist", "series", "sound", "vibe", "scene", "kind"] as const;
+
+/** Where the service itself found a tag's name, or that it came from research (ADR 0025). */
+const ORIGINS = ["title", "channel", "tracklist", "artist", "web"] as const;
+
+/**
+ * Every name an Automatic Tag goes by (ADR 0025). A tag is the row whose `canonicalId` is its own
+ * id; an alias points at its tag. `id` is the name's key, so two spellings of it are one row.
+ */
+export const autoTagNames = sqliteTable(
+  "auto_tag_names",
+  {
+    /** The usual tempo of a sound, from research. Weak evidence: it can only speak against a tag. */
+    bpmFrom: integer("bpm_from"),
+    bpmTo: integer("bpm_to"),
+    canonicalId: text("canonical_id").notNull(),
+    facet: text("facet", { enum: FACETS }).notNull(),
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    /** The links its meaning was read from, as a JSON array. */
+    sources: text("sources").notNull().default("[]"),
+  },
+  (table) => [index("auto_tag_names_by_canonical").on(table.canonicalId)]
+);
+
+/** What the last run proposed for a Set, and whether the evidence was enough to apply it. */
+export const setAutoTags = sqliteTable(
+  "set_auto_tags",
+  {
+    nameId: text("name_id")
+      .notNull()
+      .references(() => autoTagNames.id),
+    origin: text("origin", { enum: ORIGINS }).notNull(),
+    /** False for a tag that only what Orbis knows about an artist or a series brought in. */
+    proposed: integer("proposed", { mode: "boolean" }).notNull(),
+    rank: integer("rank").notNull(),
+    setId: text("set_id")
+      .notNull()
+      .references(() => sets.id, { onDelete: "cascade" }),
+    state: text("state", { enum: ["applied", "suggested"] }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.setId, table.nameId] })]
+);
+
+/** The Host's word on one tag of one Set. No run writes it. */
+export const setAutoTagDecisions = sqliteTable(
+  "set_auto_tag_decisions",
+  {
+    nameId: text("name_id")
+      .notNull()
+      .references(() => autoTagNames.id),
+    origin: text("origin", { enum: [...ORIGINS, "correction"] }).notNull(),
+    setId: text("set_id")
+      .notNull()
+      .references(() => sets.id, { onDelete: "cascade" }),
+    state: text("state", { enum: ["accepted", "rejected"] }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.setId, table.nameId] })]
+);
+
+/**
+ * What Orbis knows about its artists and series, one fact a row (ADR 0025). `value` is a tag's id for
+ * `plays`, a name's id for `spelled`, and the other act in words for `is-not`.
+ */
+export const autoTagFacts = sqliteTable(
+  "auto_tag_facts",
+  {
+    checkedAt: text("checked_at"),
+    /** `host` is the Host's word, which nothing else changes; `researched` has two sources or more. */
+    known: text("known", {
+      enum: ["host", "researched", "unverified"],
+    }).notNull(),
+    /** The Set a run read it from, `seed`, or `host`. */
+    learnedFrom: text("learned_from").notNull(),
+    rank: integer("rank").notNull(),
+    relation: text("relation", {
+      enum: ["plays", "spelled", "is-not"],
+    }).notNull(),
+    /** The links behind it, as a JSON array. */
+    sources: text("sources").notNull(),
+    subjectId: text("subject_id")
+      .notNull()
+      .references(() => autoTagNames.id),
+    value: text("value").notNull(),
+    /** The Host said it is wrong. The row stays, so research does not bring the fact back. */
+    wrong: integer("wrong", { mode: "boolean" }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.subjectId, table.relation, table.value] }),
+  ]
+);
+
+/**
+ * What one Person's own Playlists say about a Set. Only that Person reads these rows, and their
+ * names never enter `autoTagNames`, which the Group shares.
+ */
+export const personAutoTags = sqliteTable(
+  "person_auto_tags",
+  {
+    facet: text("facet", { enum: FACETS }).notNull(),
+    key: text("key").notNull(),
+    name: text("name").notNull(),
+    personId: text("person_id").notNull(),
+    rank: integer("rank").notNull(),
+    setId: text("set_id")
+      .notNull()
+      .references(() => sets.id, { onDelete: "cascade" }),
+    state: text("state", {
+      enum: ["applied", "accepted", "rejected"],
+    }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.personId, table.setId, table.key] })]
+);
+
+/** Where each background job of a Set stands (`set-jobs.ts`). */
+export const setJobs = sqliteTable(
+  "set_jobs",
+  {
+    attempts: integer("attempts").notNull().default(0),
+    /** `tags`, or `tags:<person id>` for what one Person's Playlists say. */
+    job: text("job").notNull(),
+    runId: text("run_id"),
+    runStartedAt: text("run_started_at"),
+    setId: text("set_id")
+      .notNull()
+      .references(() => sets.id, { onDelete: "cascade" }),
+    settledAt: text("settled_at"),
+  },
+  (table) => [primaryKey({ columns: [table.setId, table.job] })]
+);
 
 export const libraryEntries = sqliteTable(
   "library_entries",
@@ -407,12 +541,15 @@ export const playlistImports = sqliteTable(
 );
 
 export const schema = {
+  autoTagFacts,
+  autoTagNames,
   collections,
   downloadJobs,
   downloadRequesters,
   libraryEntries,
   listeningTime,
   listens,
+  personAutoTags,
   personTimeZones,
   playbackPositions,
   playlistEditors,
@@ -425,7 +562,10 @@ export const schema = {
   presenceSessions,
   queueEntries,
   setAnalysis,
+  setAutoTagDecisions,
+  setAutoTags,
   setCues,
+  setJobs,
   sets,
 };
 

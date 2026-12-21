@@ -28,6 +28,17 @@ export type { SetId } from "./http-api.js";
 
 export { SetIdSchema } from "./http-api.js";
 
+export type {
+  AutoTag,
+  AutoTagCount,
+  AutoTagDetail,
+  AutoTagList,
+  AutoTagRun,
+  Fact,
+  FactCheck,
+  FactList,
+} from "./auto-tags.js";
+
 export type HealthResponse = typeof HealthResponseSchema.Type;
 
 export type AppleMusicAlbum = typeof AppleMusicAlbumSchema.Type;

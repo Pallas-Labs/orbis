@@ -1,0 +1,124 @@
+import { expect, test } from "bun:test";
+
+import type { AutoTag } from "@orbis/contracts";
+import { Effect } from "effect";
+
+import { Metadata } from "./metadata.js";
+import { TagProposer } from "./tag-proposer.js";
+import { createTestApp } from "./test-app.js";
+import { idIn, request, runInOrder, transcript } from "./test-http.js";
+
+const TITLES = [
+  "Chris Stussy | Harbour",
+  "Warehouse night",
+  "Harbour: Old Pier",
+] as const;
+
+const ANSWERS = new Map<
+  string | null,
+  readonly { facet: string; name: string }[]
+>([
+  [
+    "Chris Stussy | Harbour",
+    [
+      { facet: "artist", name: "Chris Stussy" },
+      { facet: "sound", name: "Tech house" },
+      { facet: "sound", name: "Trance" },
+    ],
+  ],
+  [
+    "Harbour: Old Pier",
+    [
+      { facet: "artist", name: "Old Pier" },
+      { facet: "series", name: "Harbour" },
+    ],
+  ],
+  [
+    "Warehouse night",
+    [
+      { facet: "scene", name: "dnb" },
+      { facet: "vibe", name: "Night drive" },
+      { facet: "sound", name: "Eurobass" },
+      { facet: "sound", name: "Wave" },
+    ],
+  ],
+]);
+
+const line = (tags: readonly AutoTag[] = []) =>
+  tags.length === 0
+    ? "none"
+    : tags
+        .map(({ facet, name, origin }) => `${facet}: ${name} (${origin})`)
+        .join("; ");
+
+test("the seeded names are reused under any alias, and a series' sound says nothing about its Sets", async () => {
+  const steps = transcript();
+
+  const app = createTestApp({
+    logging: { silent: true },
+    metadata: Metadata.layerOf({
+      enrich: ({ url }) =>
+        Effect.succeed({
+          artworkLargeUrl: null,
+          artworkUrl: null,
+          creator: "Uploads",
+          durationSeconds: 60,
+          releasedAt: null,
+          title: TITLES[Number(url.slice(-1))] ?? "Unknown",
+        }),
+    }),
+    tagProposer: TagProposer.layerOf({
+      propose: ({ set }) =>
+        Effect.succeed({
+          about: [
+            {
+              facet: "series",
+              name: "Harbour",
+              tags: [
+                { facet: "sound", name: "Techno" },
+                { facet: "scene", name: "London" },
+              ],
+            },
+          ],
+          set: { id: set.id, title: set.title },
+          tags: ANSWERS.get(set.title) ?? [],
+        }),
+    }),
+  });
+
+  try {
+    await runInOrder([...TITLES.keys()], async (index) => {
+      const id = idIn(
+        await request(app, {
+          method: "POST",
+          payload: {
+            url: `https://www.youtube.com/watch?v=seedseed--${index}`,
+          },
+          url: "/sets",
+        })
+      );
+
+      const run = await request(app, {
+        method: "POST",
+        payload: { again: true },
+        url: `/sets/${id}/auto-tags/run`,
+      });
+
+      const { autoTags, newTags, suggestedAutoTags } = run.json();
+      steps.step(
+        TITLES[index] ?? "",
+        `${line(autoTags)} | suggested ${line(suggestedAutoTags)} | new ${newTags.join(", ")}`
+      );
+    });
+  } finally {
+    await app.dispose();
+  }
+
+  expect(steps.text()).toMatchInlineSnapshot(`
+    "
+    Chris Stussy | Harbour  -> artist: Chris Stassy (title); sound: Tech house (artist) | suggested sound: Trance (web); sound: Deep house (artist); sound: Deep tech (artist); sound: Minimal house (artist) | new 
+    Warehouse night  -> none | suggested sound: Drum and bass (web); sound: Eurobass (web); sound: Wave (web); vibe: Night drive (web) | new 
+    Harbour: Old Pier  -> artist: Old Pier (title); series: Harbour (title) | suggested scene: London (web) | new Old Pier, Harbour
+    "
+  `);
+});

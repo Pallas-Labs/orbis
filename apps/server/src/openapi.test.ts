@@ -173,6 +173,80 @@ const sampleKeyFor = (operationId: string): keyof typeof samples => {
   throw new Error(`No Swift sample for ${operationId}`);
 };
 
+const autoTag = {
+  facet: "sound",
+  id: "house",
+  name: "House",
+  origin: "title",
+  state: "applied",
+};
+
+const fact = {
+  checkedAt: null,
+  known: "unverified",
+  name: "House",
+  relation: "plays",
+  sources: [],
+  subject: { facet: "artist", id: "artist:ada", name: "Ada" },
+  value: "house",
+  wrong: false,
+};
+
+const autoTagDetail = {
+  aliases: ["house music"],
+  facet: "sound",
+  id: "house",
+  facts: [fact],
+  name: "House",
+  sources: [],
+};
+
+/** The Swift client has no Automatic Tags screen yet, so these samples live here. */
+const AUTO_TAG_SAMPLES = new Map<string, unknown>([
+  ["autoTags.checkFact", autoTagDetail],
+  [
+    "autoTags.decide",
+    {
+      ...samples.savedSet,
+      analysis: null,
+      autoTags: [autoTag],
+      bpm: 126,
+      rejectedAutoTags: [],
+      suggestedAutoTags: [{ ...autoTag, state: "suggested" }],
+    },
+  ],
+  ["autoTags.define", autoTagDetail],
+  ["autoTags.facts", { facts: [{ ...fact, setCount: 2 }], total: 1 }],
+  [
+    "autoTags.list",
+    {
+      autoTags: [
+        {
+          aliases: ["house music"],
+          currentCount: 1,
+          facet: "sound",
+          id: "house",
+          matchCount: 1,
+          name: "House",
+          setCount: 2,
+        },
+      ],
+      currentSetCount: 1,
+      librarySetCount: 2,
+    },
+  ],
+  ["autoTags.read", autoTagDetail],
+  [
+    "autoTags.run",
+    {
+      autoTags: [autoTag],
+      newTags: ["House"],
+      suggestedAutoTags: [],
+      tags: "stored",
+    },
+  ],
+]);
+
 const sampleFor = (operationId: string) => {
   // OrbisKit reads only `status`; the server also names its build for deploy canaries.
   if (operationId === "system.health") {
@@ -400,7 +474,9 @@ test("the served OpenAPI document accepts the Swift response samples", async () 
           continue;
         }
 
-        const sample = sampleFor(operation.operationId);
+        const sample =
+          AUTO_TAG_SAMPLES.get(operation.operationId) ??
+          sampleFor(operation.operationId);
 
         for (const [status, declared] of Object.entries(operation.responses)) {
           if (Number(status) < 200 || Number(status) >= 300) {
@@ -423,7 +499,7 @@ test("the served OpenAPI document accepts the Swift response samples", async () 
       }
     }
 
-    expect(checked).toBe(66);
+    expect(checked).toBe(73);
     expect(
       special.flatMap(([id, declared]) => (declared === undefined ? [id] : []))
     ).toEqual([]);
