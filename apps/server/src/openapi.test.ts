@@ -248,6 +248,19 @@ const AUTO_TAG_SAMPLES = new Map<string, unknown>([
       title: "not-configured",
     },
   ],
+  [
+    "autoTags.suggestPlaylists",
+    {
+      suggestions: [
+        {
+          playlistId: "a",
+          playlistName: "House",
+          score: 0.5,
+          similarSetIds: ["b"],
+        },
+      ],
+    },
+  ],
 ]);
 
 const sampleFor = (operationId: string) => {
@@ -502,7 +515,7 @@ test("the served OpenAPI document accepts the Swift response samples", async () 
       }
     }
 
-    expect(checked).toBe(73);
+    expect(checked).toBe(74);
     expect(
       special.flatMap(([id, declared]) => (declared === undefined ? [id] : []))
     ).toEqual([]);

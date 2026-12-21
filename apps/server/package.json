@@ -18,6 +18,7 @@
     "trust": "bun src/trust.ts",
     "diagnostics": "effect-tsgo diagnostics --project tsconfig.json --format text",
     "eval": "evalite run",
+    "eval:auto-tags": "bun evals/auto-tags.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "node": "bun src/node.ts",
