@@ -29,7 +29,9 @@ final class KeepSignedInTests: XCTestCase {
       session: StubProtocol.session { request in
         request.url?.path().hasSuffix("/sets") == true
           ? (200, "{\"sets\":[" + Fixtures.savedSet(title: "Night session", tags: []) + "]}")
-          : (500, "{}")
+          : request.url?.path().hasSuffix("/sign-in/code") == true
+            ? (200, #"{"key":"synthetic-new-key","person":{"id":"p1","username":"ada"}}"#)
+            : (500, "{}")
       })
   }
 
@@ -91,6 +93,43 @@ final class KeepSignedInTests: XCTestCase {
     await model.readKeyAgain()
 
     XCTAssertEqual(CarPlayCatalog(model: model).library, .signedOut)
+  }
+
+  /// Reinstalling does not clear the keychain, so a key that never becomes readable must not keep
+  /// the person out.
+  func testAKeyThatNeverBecomesReadableIsReplacedBySigningIn() async {
+    for status in [errSecMissingEntitlement, errSecDecode] {
+      let operations = FakeKeychainOperations(storedToken: "synthetic-key")
+      operations.readStatus = status
+      let model = model(operations)
+      await model.readKeyAgain()
+      XCTAssertTrue(model.isKeyUnreadable)
+
+      await model.signIn(.code("ABCD-EFGH"))
+
+      XCTAssertNil(model.signInFailure)
+      XCTAssertEqual(model.client?.token, "synthetic-new-key")
+      XCTAssertFalse(model.isKeyUnreadable)
+      XCTAssertEqual(operations.storedToken, "synthetic-new-key")
+      XCTAssertEqual(titles(model), ["Night session"])
+    }
+  }
+
+  func testASignInTheKeychainRefusesSaysSoAndKeepsTheOldKey() async {
+    for status in [errSecMissingEntitlement, errSecDecode] {
+      let operations = FakeKeychainOperations(storedToken: "synthetic-key")
+      operations.readStatus = status
+      operations.updateStatus = status
+      let model = model(operations)
+
+      await model.signIn(.code("ABCD-EFGH"))
+
+      XCTAssertEqual(model.signInFailure?.title, OrbisError.storageRefused.failure().title)
+      XCTAssertFalse(model.isConfigured)
+      XCTAssertTrue(model.isKeyUnreadable)
+      XCTAssertEqual(operations.storedToken, "synthetic-key")
+      XCTAssertFalse(operations.callOrder.contains("delete"))
+    }
   }
 
   func testProtectedDataBecomingAvailableLoadsTheLibrary() async {

@@ -335,9 +335,10 @@ struct KeychainStore {
     query[kSecReturnAttributes as String] = true
     query[kSecMatchLimit as String] = kSecMatchLimitOne
     let answer = operations.read(query: query)
+    if answer.status == errSecItemNotFound { return .absent }
     guard answer.status == errSecSuccess, let data = answer.data else {
       Self.log.error("Keychain read failed: \(answer.status, privacy: .public)")
-      return answer.status == errSecItemNotFound ? .absent : .notReadable
+      return .notReadable
     }
     upgradePolicy(from: answer.accessible)
     return .key(String(decoding: data, as: UTF8.self))
