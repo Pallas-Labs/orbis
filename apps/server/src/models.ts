@@ -29,7 +29,7 @@ export const everystate = (args: readonly string[]): Run => {
   });
 
   return {
-    exitCode: run.exitCode,
+    exitCode: run.exitCode ?? 1,
     output: `${run.stdout.toString()}${run.stderr.toString()}`,
   };
 };

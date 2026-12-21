@@ -1,3 +1,6 @@
 [install]
 # Seconds, not "3d": Bun 1.4.0 rejects a duration string and fails every install.
 minimumReleaseAge = 259200
+# Exact pins that the release-age check holds back (Bun 1.5.0 and its @types/bun / bun-types of
+# 2026-12-21). Remove each name once its version is older than minimumReleaseAge.
+minimumReleaseAgeExcludes = ["@types/bun", "bun-types"]
