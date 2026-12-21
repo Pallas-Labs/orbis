@@ -1,4 +1,6 @@
 import Foundation
+import Network
+import OrbisKit
 
 #if canImport(UIKit)
   import UIKit
@@ -7,12 +9,30 @@ import Foundation
 @MainActor
 enum OrbisSession {
   static let model: AppModel = {
-    let model = AppModel(recentStore: .standard)
+    let settings = ClientSettings.forCurrentProcess()
+    // A journey whose settings live in memory keeps no library either: nothing it does may outlive
+    // the launch.
+    let model = AppModel(
+      settings: settings, recentStore: .standard,
+      copies: settings is MemoryClientSettings
+        ? nil : LibraryCopyStore(directory: LibraryCopyStore.deviceDirectory))
     #if canImport(UIKit)
       readKeyAgain(for: model, on: UIApplication.protectedDataDidBecomeAvailableNotification)
     #endif
+    followNetwork(for: model)
     return model
   }()
+
+  /// Held for as long as the app runs: a monitor that is let go stops reporting.
+  private static let network = NWPathMonitor()
+
+  private static func followNetwork(for model: AppModel) {
+    network.pathUpdateHandler = { path in
+      let state = PlaybackDiagnostics.NetworkState(path)
+      Task { await model.networkChanged(to: state) }
+    }
+    network.start(queue: .main)
+  }
 
   /// Reads a key that was not readable each time `name` is posted, for as long as the app runs.
   static func readKeyAgain(for model: AppModel, on name: Notification.Name) {

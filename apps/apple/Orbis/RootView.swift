@@ -415,6 +415,7 @@ struct DestinationView: View {
       .macPageSearch(text: $libraryQuery, prompt: "Find in Library")
       .macSearchToolbarBackground(isSearching: librarySearchIsActive)
       .sidebarPageTitle("Library")
+      .libraryNotice(model)
       // Pinned rather than left to the default, so the large title stays large whatever the
       // tab's content state is; the Set page pins its inline counterpart the same way. A Mac
       // has no large title to pin.
@@ -547,6 +548,7 @@ struct DestinationView: View {
       }
     }
     .sidebarPageTitle("Home")
+    .libraryNotice(model)
     .largeTitleOnIOS()
     .toolbar {
       ToolbarItem {

@@ -33,7 +33,11 @@ public enum QueueOutcome: Equatable, Sendable {
 @MainActor
 @Observable
 public final class ListeningQueueStore {
-  public private(set) var state: QueueLoad = .idle
+  public private(set) var state: QueueLoad = .idle {
+    didSet { if case .loaded(let queue) = state { onLoaded?(queue) } }
+  }
+  /// Hears each queue the store shows, for the copy the app keeps on the device.
+  @ObservationIgnored public var onLoaded: (@MainActor (ListeningQueue) -> Void)?
   /// What the last queue action did, said where the action was taken.
   public var notice: String?
 
@@ -98,8 +102,14 @@ public final class ListeningQueueStore {
     notice = nil
   }
 
+  /// Shows the queue this device kept until the service answers. It only fills an empty store, and
+  /// is never sent anywhere.
+  public func showSaved(_ queue: ListeningQueue) {
+    if state == .idle { state = .loaded(queue) }
+  }
+
   /// Reads the one Listening Queue. A refresh that a newer request overtook publishes nothing,
-  /// and one cancelled by leaving the app keeps the queue already on show.
+  /// and one that fails, or is cancelled by leaving the app, keeps the queue already on show.
   public func load(from client: OrbisClient) async {
     readGeneration += 1
     let generation = readGeneration
@@ -107,16 +117,11 @@ public final class ListeningQueueStore {
       let loaded = try await client.listeningQueue()
       guard generation == readGeneration, !Task.isCancelled else { return }
       state = .loaded(loaded)
-    } catch OrbisError.cancelled {
-      guard generation == readGeneration else { return }
-      if case .loaded = state { return }
-      state = .idle
-    } catch let error as OrbisError {
-      guard generation == readGeneration else { return }
-      state = .failed(error, address: client.address)
     } catch {
       guard generation == readGeneration else { return }
-      state = .failed(.unreachable, address: client.address)
+      if case .loaded = state { return }
+      let error = error as? OrbisError ?? .unreachable
+      state = error == .cancelled ? .idle : .failed(error, address: client.address)
     }
   }
 
