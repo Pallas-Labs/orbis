@@ -157,17 +157,21 @@ export const weighTags = Effect.fn("AutoTags.weigh")(function* weighTags(
     };
   });
 
-  const scoreOf = makeWeigher(library);
+  const weigher = makeWeigher(library);
 
   const applied = new Map(
-    library.map((set) => [
-      set.id,
-      new Set(
-        set.tags.flatMap((tag) =>
-          scoreOf(set, tag) >= APPLY_SCORE ? [tag.id] : []
-        )
-      ),
-    ])
+    library.map((set) => {
+      const scoreOf = weigher(set);
+
+      return [
+        set.id,
+        new Set(
+          set.tags.flatMap((tag) =>
+            scoreOf(tag) >= APPLY_SCORE ? [tag.id] : []
+          )
+        ),
+      ];
+    })
   );
 
   for (const { nameId, setId, state: before } of found) {
