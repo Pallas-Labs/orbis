@@ -1,141 +1,23 @@
 import { and, eq } from "drizzle-orm";
-import { Array as Arr, Effect } from "effect";
+import { Effect } from "effect";
 
-import { APPLY_SCORE, makeWeigher, originOf } from "./auto-tag-evidence.js";
-import type { SetText, WeighedSet } from "./auto-tag-evidence.js";
+import { originOf } from "./auto-tag-evidence.js";
+import type { SetText } from "./auto-tag-evidence.js";
 import { loadFacts } from "./auto-tag-facts.js";
-import type { Facts } from "./auto-tag-facts.js";
 import { findOrAddTag, loadNames } from "./auto-tag-names.js";
-import type { Names, Tag } from "./auto-tag-names.js";
+import type { Tag } from "./auto-tag-names.js";
 import { acceptTags, nameId, nameKey } from "./auto-tag-rules.js";
 import type { NamedFacet } from "./auto-tag-rules.js";
+import { weighTags } from "./auto-tag-weigh.js";
 import { insertBatches } from "./db/batches.js";
 import {
   autoTagFacts,
   personAutoTags,
-  setAnalysis,
   setAutoTagDecisions,
   setAutoTags,
 } from "./db/schema.js";
 import type { Database } from "./db/service.js";
 import type { TagProposalSchema } from "./tag-proposer.js";
-
-const loadWeighed = Effect.fn("AutoTags.loadWeighed")(function* loadWeighed(
-  tx: typeof Database.Service,
-  names: Names,
-  facts: Facts
-) {
-  // bounded-read: the evidence is the whole library, a few dozen tags for each Set.
-  const found = yield* tx.select().from(setAutoTags);
-  // bounded-read: the Host's own decisions.
-  const decided = yield* tx.select().from(setAutoTagDecisions);
-
-  // bounded-read: one measured tempo for each Set.
-  const measured = yield* tx
-    .select({ bpm: setAnalysis.medianBpm, setId: setAnalysis.setId })
-    .from(setAnalysis);
-
-  const bpms = new Map(measured.map(({ bpm, setId }) => [setId, bpm]));
-  const decidedBySet = Arr.groupBy(decided, ({ setId }) => setId);
-
-  return Object.entries(Arr.groupBy(found, ({ setId }) => setId)).map(
-    ([id, rows]): WeighedSet => {
-      const decisions = (decidedBySet[id] ?? []).flatMap((decision) => {
-        const tag = names.tag(decision.nameId);
-
-        return tag ? [{ ...decision, tag }] : [];
-      });
-
-      const tags = new Map(
-        rows.flatMap((row) => {
-          const tag = names.tag(row.nameId);
-
-          return tag
-            ? [[tag.id, { ...tag, origin: row.origin, proposed: row.proposed }]]
-            : [];
-        })
-      );
-
-      for (const { state, tag } of decisions) {
-        if (state === "rejected") {
-          tags.delete(tag.id);
-        }
-      }
-
-      const accepted = new Set(
-        decisions.flatMap(({ state, tag }) =>
-          state === "accepted" ? [tag.id] : []
-        )
-      );
-
-      // An artist the Set's text names, or the Host accepted, speaks for the Set.
-      const confident = new Set(
-        [...accepted, ...tags.keys()].flatMap((subject) =>
-          names.tag(subject)?.facet === "artist" &&
-          (accepted.has(subject) ||
-            ["title", "channel"].includes(tags.get(subject)?.origin ?? ""))
-            ? facts
-                .given(subject)
-                .flatMap(({ known, tag }) =>
-                  known === "unverified" ? [] : [tag.id]
-                )
-            : []
-        )
-      );
-
-      return {
-        bpm: bpms.get(id) ?? null,
-        id,
-        tags: [...tags.values()].map((tag) => ({
-          ...tag,
-          confident: confident.has(tag.id),
-          tempo: names.tempoOf(tag.id),
-        })),
-      };
-    }
-  );
-});
-
-/**
- * Applies the tags whose evidence is enough: those of the Set just stored, and the suggestions on
- * other Sets that share one of its tags, since one more Set with a tag is evidence for it. A tag
- * already applied stays applied.
- */
-const weighAgain = Effect.fn("AutoTags.weigh")(function* weighAgain(
-  tx: typeof Database.Service,
-  setId: string,
-  names: Names,
-  facts: Facts
-) {
-  const library = yield* loadWeighed(tx, names, facts);
-  const scoreOf = makeWeigher(library);
-  const byId = new Map(library.map((set) => [set.id, set]));
-  const carried = new Set(byId.get(setId)?.tags.map(({ id }) => id));
-
-  // bounded-read: the tags that wait for more evidence.
-  const waiting = yield* tx
-    .select({ nameId: setAutoTags.nameId, setId: setAutoTags.setId })
-    .from(setAutoTags)
-    .where(eq(setAutoTags.state, "suggested"));
-
-  for (const row of waiting) {
-    const set = byId.get(row.setId);
-    const id = names.tag(row.nameId)?.id;
-    const tag = set?.tags.find((candidate) => candidate.id === id);
-
-    if (set && tag && carried.has(tag.id) && scoreOf(set, tag) >= APPLY_SCORE) {
-      yield* tx
-        .update(setAutoTags)
-        .set({ state: "applied" })
-        .where(
-          and(
-            eq(setAutoTags.setId, row.setId),
-            eq(setAutoTags.nameId, row.nameId)
-          )
-        );
-    }
-  }
-});
 
 /**
  * Stores one run's answer in place of the last one, and returns the names it added. The answer is
@@ -299,7 +181,7 @@ export const storeProposal = Effect.fn("AutoTags.store")(
       yield* tx.insert(setAutoTags).values(batch);
     }
 
-    yield* weighAgain(tx, setId, names, facts);
+    yield* weighTags(tx, names, facts);
 
     return added;
   }

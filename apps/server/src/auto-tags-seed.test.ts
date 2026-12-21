@@ -116,9 +116,9 @@ test("the seeded names are reused under any alias, and a series' sound says noth
 
   expect(steps.text()).toMatchInlineSnapshot(`
     "
-    Chris Stussy | Harbour  -> artist: Chris Stassy (title); sound: Tech house (artist) | suggested sound: Trance (web); sound: Deep house (artist); sound: Deep tech (artist); sound: Minimal house (artist) | new 
-    Warehouse night  -> none | suggested sound: Drum and bass (web); sound: Eurobass (web); sound: Wave (web); vibe: Night drive (web) | new 
-    Harbour: Old Pier  -> artist: Old Pier (title); series: Harbour (title) | suggested scene: London (web) | new Old Pier, Harbour
+    Chris Stussy | Harbour  -> artist: Chris Stassy (title); sound: Tech house (artist) | suggested sound: Trance (proposed); sound: Deep house (artist); sound: Deep tech (artist); sound: Minimal house (artist) | new 
+    Warehouse night  -> none | suggested sound: Drum and bass (proposed); sound: Eurobass (proposed); sound: Wave (proposed); vibe: Night drive (proposed) | new 
+    Harbour: Old Pier  -> artist: Old Pier (title); series: Harbour (title) | suggested scene: London (proposed) | new Old Pier, Harbour
     "
   `);
 });

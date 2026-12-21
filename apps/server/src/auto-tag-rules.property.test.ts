@@ -37,7 +37,7 @@ const tagOf = (kind: AutoTag["facet"], index: number): AutoTag => ({
   facet: kind,
   id: `${kind}${index}`,
   name: `${kind}${index}`,
-  origin: "web",
+  origin: "proposed",
   state: "applied",
 });
 
@@ -150,15 +150,16 @@ test("a name counts as found only as whole words, in any spelling", () => {
 
 test("a played artist in the Tracklist is not the Set's own", () => {
   const text = { channel: "Uploads", title: "Friday", tracklist: "Ada - Dub" };
-  expect(originOf("artist", ["Ada"], text, false)).toBe("web");
+  expect(originOf("artist", ["Ada"], text, false)).toBe("proposed");
   expect(originOf("sound", ["Dub"], text, false)).toBe("tracklist");
 });
 
 const candidate = (values: Partial<Candidate>): Candidate => ({
+  anchored: false,
   confident: false,
   facet: "sound",
   id: "house",
-  origin: "web",
+  origin: "proposed",
   proposed: true,
   tempo: null,
   ...values,
@@ -167,14 +168,15 @@ const candidate = (values: Partial<Candidate>): Candidate => ({
 const applies = (
   values: Partial<Candidate>,
   bpm: number | null = null,
-  carriers = 0
+  carriers = 0,
+  anchored = true
 ) => {
   const set = { bpm, id: "set", tags: [candidate(values)] };
 
   const others = Array.from({ length: carriers }, (_, index) => ({
     bpm: null,
     id: String(index),
-    tags: [candidate({})],
+    tags: [candidate({ anchored })],
   }));
 
   return makeWeigher([set, ...others])(set, candidate(values)) >= APPLY_SCORE;
@@ -183,9 +185,11 @@ const applies = (
 test("what applies a tag, and what only suggests it", () => {
   // The Set's own text is enough, and a model's word alone is not.
   expect(applies({ origin: "title" })).toBe(true);
-  expect(applies({ origin: "web" })).toBe(false);
+  expect(applies({ origin: "proposed" })).toBe(false);
   expect(applies({ origin: "tracklist" })).toBe(false);
   expect(applies({ origin: "tracklist" }, null, 2)).toBe(true);
+  // Sets that a model alone gave the tag are no evidence, however many they are.
+  expect(applies({ origin: "tracklist" }, null, 50, false)).toBe(false);
   // A confident artist fact needs the run, or other Sets, to agree.
   expect(applies({ confident: true })).toBe(true);
   expect(applies({ confident: true, proposed: false })).toBe(false);

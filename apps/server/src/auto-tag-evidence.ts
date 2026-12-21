@@ -15,9 +15,9 @@ const SIGNS = {
   confidentArtist: 1,
   /** The run proposed it as well, without being told. */
   confidentArtistAndRun: 2,
-  /** Enough other Sets already carry the tag. */
+  /** Enough other Sets carry the tag on evidence of their own (`anchored`). */
   knownTag: 1,
-  /** The Sets most like this one carry it. */
+  /** The Sets most like this one do. */
   similarSets: 1,
   /** The measured tempo is far from the sound's usual one, at half and double time too. */
   tempoClash: -1,
@@ -45,7 +45,7 @@ export const originOf = (
   names: readonly string[],
   text: SetText,
   known: boolean
-): "title" | "channel" | "tracklist" | "artist" | "web" => {
+): "title" | "channel" | "tracklist" | "artist" | "proposed" => {
   if (holdsName(text.title, names)) {
     return "title";
   }
@@ -58,10 +58,16 @@ export const originOf = (
     return "tracklist";
   }
 
-  return known ? "artist" : "web";
+  return known ? "artist" : "proposed";
 };
 
 export interface Candidate {
+  /**
+   * The tag stands on this Set without a model: its text names it, a checked fact about its artist
+   * gives it, or the Host accepted it. Only such a tag is evidence for another Set, or a guess made
+   * on a few Sets would confirm itself.
+   */
+  readonly anchored: boolean;
   /** Two or more sources say the Set's performer plays it. A series never counts: it books many. */
   readonly confident: boolean;
   readonly facet: AutoTag["facet"];
@@ -179,32 +185,62 @@ const mostSimilar = Order.mapInput(
   ({ score }: { readonly score: number }) => score
 );
 
-/** Scores one tag of a Set against the rest of the library. `APPLY_SCORE` applies it. */
+/** Sums of the same parts in another order can differ in their last digits. */
+const SCORE_STEPS = 1_000_000;
+
+/**
+ * Scores one tag of a Set against the rest of the library. `APPLY_SCORE` applies it. The answer
+ * depends on what each Set's tags stand on and never on which of them are applied, so the order the
+ * Sets were stored in cannot change it.
+ */
 export const makeWeigher = (library: readonly WeighedSet[]) => {
   const similarity = makeSimilarity(library);
 
-  return (set: WeighedSet, tag: Candidate): number => {
-    const others = library.filter(({ id }) => id !== set.id);
+  const anchoredOn = Arr.groupBy(
+    library.flatMap(({ id: setId, tags }) =>
+      tags.flatMap(({ anchored, id }) => (anchored ? [{ id, setId }] : []))
+    ),
+    ({ id }) => id
+  );
 
-    const carriers = new Set(
-      others.filter(({ tags }) => tags.some(({ id }) => id === tag.id))
+  /** The Sets most like this one, and every Set as near as the last of them. */
+  const nearest = (set: WeighedSet, except: string) => {
+    const similar = Arr.sort(
+      library.flatMap((other) => {
+        const score =
+          other.id === set.id
+            ? 0
+            : Math.round(similarity(set, other, except) * SCORE_STEPS);
+
+        return score > 0 ? [{ id: other.id, score }] : [];
+      }),
+      mostSimilar
     );
 
-    const similar = others.flatMap((other) => {
-      const score = similarity(set, other, tag.id);
+    const last = similar[SIMILAR_SETS - 1]?.score ?? 0;
 
-      return score > 0 ? [{ other, score }] : [];
-    });
+    return similar.filter(({ score }) => score >= last);
+  };
 
-    const agreeing = Arr.sort(similar, mostSimilar)
-      .slice(0, SIMILAR_SETS)
-      .filter(({ other }) => carriers.has(other)).length;
+  return (set: WeighedSet, tag: Candidate): number => {
+    const carriers = new Set(
+      (anchoredOn[tag.id] ?? []).flatMap(({ setId }) =>
+        setId === set.id ? [] : [setId]
+      )
+    );
+
+    const isKnown = carriers.size >= KNOWN_TAG_SETS;
+
+    const isAgreed =
+      isKnown &&
+      nearest(set, tag.id).filter(({ id }) => carriers.has(id)).length >=
+        SIMILAR_SETS_AGREEING;
 
     return (
       textSign(tag.origin) +
       artistSign(tag) +
-      (carriers.size >= KNOWN_TAG_SETS ? SIGNS.knownTag : 0) +
-      (agreeing >= SIMILAR_SETS_AGREEING ? SIGNS.similarSets : 0) +
+      (isKnown ? SIGNS.knownTag : 0) +
+      (isAgreed ? SIGNS.similarSets : 0) +
       tempoSign(set.bpm, tag.tempo)
     );
   };

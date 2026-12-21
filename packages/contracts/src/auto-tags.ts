@@ -31,7 +31,8 @@ export const DescriptiveFacet = Schema.Literals(DESCRIPTIVE_FACETS);
 
 /**
  * Where a tag came from, as the service checked it: `title`, `channel` and `tracklist` hold its name,
- * `artist` is what Orbis keeps about a performer or a series, and `web` is anything else a run proposed.
+ * `artist` is what Orbis keeps about a performer or a series, and `proposed` rests on
+ * a run alone.
  * `playlists` is what the caller's own Playlists say, and only the caller sees it. `audio` is the
  * measured tempo, and `correction` the Host's word.
  */
@@ -40,7 +41,7 @@ export const AutoTagOrigin = Schema.Literals([
   "channel",
   "tracklist",
   "artist",
-  "web",
+  "proposed",
   "audio",
   "playlists",
   "correction",

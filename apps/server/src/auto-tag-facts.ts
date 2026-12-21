@@ -5,6 +5,7 @@ import { Array as Arr, Clock, Effect, Order, Schema } from "effect";
 import { findOrAddTag, loadNames, oneOf } from "./auto-tag-names.js";
 import type { Names, Tag } from "./auto-tag-names.js";
 import { acceptTags, cleanName, nameId } from "./auto-tag-rules.js";
+import { weighTags } from "./auto-tag-weigh.js";
 import { autoTagFacts, autoTagNames } from "./db/schema.js";
 import { Database } from "./db/service.js";
 import { LibraryError } from "./errors.js";
@@ -268,6 +269,9 @@ export const checkFact = Effect.fn("AutoTags.checkFact")(function* checkFact(
       if (check.verdict === "wrong" && check.instead !== undefined) {
         yield* settle(check.instead, false);
       }
+
+      const checkedNames = yield* loadNames(tx);
+      yield* weighTags(tx, checkedNames, yield* loadFacts(tx, checkedNames));
     })
   );
 });

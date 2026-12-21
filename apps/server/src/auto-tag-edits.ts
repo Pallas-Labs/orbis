@@ -16,6 +16,7 @@ import {
   nameId,
   PERSONAL_PREFIX,
 } from "./auto-tag-rules.js";
+import { weighTags } from "./auto-tag-weigh.js";
 import {
   autoTagNames,
   personAutoTags,
@@ -165,6 +166,10 @@ export const decideTags = Effect.fn("AutoTags.decide")(function* decideTags(
           });
         }
       }
+
+      if (caller.isHost) {
+        yield* weighTags(tx, names, yield* loadFacts(tx, names));
+      }
     })
   );
 });
@@ -275,6 +280,9 @@ export const defineTag = Effect.fn("AutoTags.define")(function* defineTag(
           .values({ ...row, id: name })
           .onConflictDoUpdate({ set: row, target: autoTagNames.id });
       }
+
+      const renamed = yield* loadNames(tx);
+      yield* weighTags(tx, renamed, yield* loadFacts(tx, renamed));
     })
   );
 

@@ -34,7 +34,7 @@ const ADDED_RANK = 10_000;
 
 /** True for a tag that neither the Set's own text nor the Host stands behind. */
 const isGuess = ({ origin, state }: PlacedTag) =>
-  (origin === "web" || origin === "artist") &&
+  (origin === "proposed" || origin === "artist") &&
   (state === "applied" || state === "suggested");
 
 /** A Set's shared tags: what the last run found, then the Host's corrections, then their decisions. */

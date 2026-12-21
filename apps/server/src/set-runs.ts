@@ -27,6 +27,7 @@ import {
 } from "./db/schema.js";
 import { Database } from "./db/service.js";
 import { asLibraryError, LibraryError } from "./errors.js";
+import { HOST_PERSON_ID } from "./identity.js";
 import type { LoggingOptions } from "./logging.js";
 import { withWideEvent } from "./logging.js";
 import { claimJob, releaseJob, settleJob } from "./set-jobs.js";
@@ -291,7 +292,10 @@ export const makeSetRuns = Effect.fn("App.setRuns")(
         )
       );
 
-    /** The People with the Set in their Library and a Playlist of their own. */
+    /**
+     * Whose Playlists a run reads: the Host's alone, when they saved the Set and have a Playlist. The
+     * names go to whoever proposes tags, which no other Person has agreed to.
+     */
     const listeners = (id: string) => {
       // bounded-read: EXISTS stops at the first Playlist.
       const ownPlaylists = db
@@ -299,11 +303,17 @@ export const makeSetRuns = Effect.fn("App.setRuns")(
         .from(playlists)
         .where(eq(playlists.creatorId, libraryEntries.personId));
 
-      // bounded-read: the People of one Group who saved one Set.
+      // bounded-read: the Host's one Library entry for the Set (primary key).
       return db
         .select({ personId: libraryEntries.personId })
         .from(libraryEntries)
-        .where(and(eq(libraryEntries.setId, id), exists(ownPlaylists)));
+        .where(
+          and(
+            eq(libraryEntries.setId, id),
+            eq(libraryEntries.personId, HOST_PERSON_ID),
+            exists(ownPlaylists)
+          )
+        );
     };
 
     const readGroups = Effect.fn("SetRuns.readGroups")(function* readGroups(
@@ -418,7 +428,7 @@ export const makeSetRuns = Effect.fn("App.setRuns")(
 
     /** Whether any run of a Set is still to do, so a read of a finished Set starts nothing. */
     const isDue = Effect.fn("SetRuns.isDue")(function* isDue(id: string) {
-      // bounded-read: a Set has one job, and one more for each Person with Playlists.
+      // bounded-read: a Set has one job, and one more for the Host's Playlists.
       const jobs = yield* db
         .select({ job: setJobs.job, settledAt: setJobs.settledAt })
         .from(setJobs)

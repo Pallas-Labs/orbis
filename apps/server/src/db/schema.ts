@@ -107,7 +107,13 @@ export const setAnalysis = sqliteTable("set_analysis", {
 const FACETS = ["artist", "series", "sound", "vibe", "scene", "kind"] as const;
 
 /** Where the service itself found a tag's name, or that it came from research (ADR 0025). */
-const ORIGINS = ["title", "channel", "tracklist", "artist", "web"] as const;
+const ORIGINS = [
+  "title",
+  "channel",
+  "tracklist",
+  "artist",
+  "proposed",
+] as const;
 
 /**
  * Every name an Automatic Tag goes by (ADR 0025). A tag is the row whose `canonicalId` is its own

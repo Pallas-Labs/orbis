@@ -4,13 +4,15 @@ Nobody should have to organize the Library by hand, so Orbis gives each Set its 
 
 **One vocabulary.** A tag has one id, one facet and any number of aliases. A run reuses a known name before it adds one, and joining two names, or renaming one, fixes every Set that carries it. The migration seeds the vocabulary; it is a start, not a limit.
 
-**Evidence decides, not a model.** A run proposes tags, and the service counts the signs it can check: the name is in the Set's own title or channel, two or more sources agree on the artist, other Sets carry the tag, similar Sets carry it. `APPLY_SCORE` in `auto-tag-evidence.ts` is the one threshold. Below it a tag is only suggested. A measured tempo can count against a sound and never for one. What a series books says nothing about one Set's sound.
+**Evidence decides, not a model.** A run proposes tags, and the service counts the signs it can check: the name is in the Set's own title or channel, two or more sources agree on the artist, other Sets carry the tag, similar Sets carry it. `APPLY_SCORE` in `auto-tag-evidence.ts` is the one threshold. Below it a tag is only suggested. Another Set counts only where the tag stands on something other than a model: the Set's own text names it, a checked fact about its artist gives it, or the Host accepted it. Otherwise a guess made on a few similar Sets would confirm itself, and so would a tag that such a Set passed on. A measured tempo can count against a sound and never for one. What a series books says nothing about one Set's sound.
+
+Every tag of every Set is weighed again when evidence changes: a run's answer, a decision, a fact or a tag's names. So the order of the Sets does not matter, and a decision works both ways. Two Sets where the Host accepts a tag can apply it to similar ones, and taking one back makes those suggestions again. What the Host decided on a Set never moves.
 
 **Facts are kept and checked.** `auto_tag_facts` holds what Orbis knows about each artist and series: the tags they are known for, their other spellings, and the namesakes they are not. A fact is `host`, `researched` or `unverified`, with its links and the date it was checked. Only the first two support an applied tag. The Host confirms, corrects or refuses a fact, and no run changes that; a refused fact stays as wrong, so research does not bring it back. A read lays the Host's facts over a Set, so one correction fixes all of that artist's Sets.
 
 **The Host's decision on one Set is kept apart.** Runs write `set_auto_tags`, and the Host writes `set_auto_tag_decisions`.
 
-**Playlists stay private.** What a Person's Playlists teach is asked for in a separate call and stored for that Person alone. Nothing from a Playlist reaches the shared vocabulary, another Person or a log.
+**Playlists stay private.** What a Person's Playlists teach is asked for in a separate call and stored for that Person alone. The proposer may be another company's model, so only the Host's Playlists are read, until each Person can turn it on. Nothing from a Playlist reaches the shared vocabulary, another Person or a log.
 
 **The proposer is one service.** `TagProposer` answers for one Set. Its answer is untrusted: it is held to a schema, must repeat the Set's id and title, and is refused when it names another Set. No proposer is set up yet, so nothing is tagged until one is.
 
