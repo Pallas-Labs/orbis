@@ -3,10 +3,10 @@ import SwiftUI
 
 /// How long the splash stays up, and how it leaves.
 ///
-/// Only a launch with no kept library shows one. The splash covers the app's own first load, so its length is two answers rather than one
-/// beat: the load finishing, and a floor so the orb is seen at all. The ceiling matters most —
-/// a service that is slow, or paired but unreachable, must not leave a person looking at a logo
-/// where the sentence that explains the wait belongs.
+/// Only a launch with no kept library shows one. The splash covers the app's own first load, so
+/// its length is two answers rather than one beat: the load finishing, and a floor so the orb is
+/// seen at all. The ceiling matters most — a service that is slow, or paired but unreachable,
+/// must not leave a person looking at a logo where the sentence that explains the wait belongs.
 struct SplashTiming: Equatable {
   /// The least time the orb is on screen. Below this the splash is a flash frame, not an
   /// opening.

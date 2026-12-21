@@ -9,8 +9,21 @@ public struct LibraryCopy: Codable, Equatable, Sendable {
   public var queue: ListeningQueue?
   public var collections: [ListeningCollection]?
   public var heavyRotation: [SavedSet]?
+  /// The ids of each Playlist's Sets, in Playlist order, for the Playlists whose members the
+  /// service has sent. The Sets themselves are in `sets`.
+  public var playlistMembers: [String: [String]]?
 
   public init() {}
+
+  /// A Playlist's kept Sets, in Playlist order, or nil when its members were never kept. A Set no
+  /// longer in the library is left out.
+  public func members(ofPlaylist id: String) -> [SavedSet]? {
+    guard let sets, let ids = playlistMembers?[id] else { return nil }
+    let wanted = Set(ids)
+    let byId = Dictionary(
+      sets.lazy.filter { wanted.contains($0.id) }.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
+    return ids.compactMap { byId[$0] }
+  }
 }
 
 /// Keeps one `LibraryCopy` on this device, for the one Person signed in at one service address.
