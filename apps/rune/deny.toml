@@ -8,9 +8,11 @@ yanked = "deny"
 [bans]
 multiple-versions = "deny"
 wildcards = "deny"
+# Git dependencies (rune, rune-kit) declare no version requirement.
+allow-wildcard-paths = true
 # Ring (via ureq/rustls) pins getrandom 0.2 while uuid takes 0.4; no shared resolution.
 skip = [
-  { crate = "getrandom", reason = "ring (via ureq/rustls) pins 0.2 while uuid takes 0.4" },
+  { crate = "getrandom@0.2", reason = "ring (via ureq/rustls) pins 0.2 while uuid takes 0.4" },
 ]
 
 [licenses]
