@@ -5,10 +5,12 @@ import XCTest
 final class TVFrameJourney: XCTestCase {
   private static let tabs = ["Home", "Library", "People", "Now Playing", "Search"]
   private var app: XCUIApplication?
+  private var systemAppearance: XCUIDevice.Appearance?
 
   override func tearDown() {
     app?.terminate()
     app = nil
+    if let systemAppearance { XCUIDevice.shared.appearance = systemAppearance }
     super.tearDown()
   }
 
@@ -34,6 +36,9 @@ final class TVFrameJourney: XCTestCase {
       started.id, to: "Sunrise Session from the Far End of the Pier, the Whole Unbroken Six Hours, Part Two")
     try service.setPosition(of: started.id, to: 12)
 
+    // A TV set to light: every capture must still be dark.
+    systemAppearance = XCUIDevice.shared.appearance
+    XCUIDevice.shared.appearance = .light
     let app = launchOrbis(address: service.address, token: service.token, arguments: ["-flags", "all-on"])
     self.app = app
     let remote = XCUIRemote.shared
@@ -45,7 +50,7 @@ final class TVFrameJourney: XCTestCase {
     let downloadTile = app.buttons["home-recent-\(downloading.id)"]
     XCTAssertTrue(continueTile.waitForExistence(timeout: 30), app.debugDescription)
     XCTAssertTrue(downloadTile.waitForExistence(timeout: 10), app.debugDescription)
-    XCTAssertEqual(bar.allElementsBoundByIndex.map(\.label), Self.tabs)
+    XCTAssertEqual(bar.allElementsBoundByIndex.map { $0.label }, Self.tabs)
     XCTAssertTrue(waitUntilSettled(continueTile))
     capture("frame-tab-1-home")
 
@@ -54,7 +59,7 @@ final class TVFrameJourney: XCTestCase {
       XCTAssertTrue(pressUntil(.right, limit: 2) { bar[name].hasFocus }, "The remote must reach \(name)")
       XCTAssertTrue(screen[page].waitForExistence(timeout: 15), "\(name) must show \(page)")
       XCTAssertTrue(waitUntilSettled(screen[page]))
-      XCTAssertEqual(bar.allElementsBoundByIndex.map(\.label), Self.tabs, "No tab moves or leaves on \(name)")
+      XCTAssertEqual(bar.allElementsBoundByIndex.map { $0.label }, Self.tabs, "No tab moves or leaves on \(name)")
       capture("frame-tab-\(index + 2)-\(page)")
     }
 
@@ -117,13 +122,40 @@ final class TVFrameJourney: XCTestCase {
     let toggle = app.buttons["now-playing-play-toggle"]
     XCTAssertTrue(moveFocus(to: toggle, pressing: .down, limit: 3))
     capture("frame-now-playing")
+
+    // Paused, so the Set does not end during the next steps.
+    remote.press(.playPause)
+    XCTAssertTrue(waitUntil { toggle.label == "Play" })
+
+    // Up Next covers the tabs and is as dark as they are.
+    XCTAssertTrue(moveFocus(to: app.buttons["now-playing-queue"], pressing: .right, limit: 8))
+    remote.press(.select)
+    let queue = screen["queue-screen"]
+    XCTAssertTrue(app.buttons["queue-entry-\(ending.id)"].waitForExistence(timeout: 15))
+    XCTAssertTrue(waitUntilSettled(queue))
+    capture("frame-up-next")
+    remote.press(.menu)
+    XCTAssertTrue(waitUntil { !queue.exists }, "Menu must close Up Next")
+
+    // A jump out of Now Playing to the tab the person came from, which is the last destination the
+    // model had: an Orbis Link opens on Home.
+    app.open(try XCTUnwrap(URL(string: "orbis://s/\(portrait.id)")))
+    XCTAssertTrue(screen["tv-set-page"].waitForExistence(timeout: 15), "The link must leave Now Playing")
+    capture("frame-link-from-now-playing")
+    XCTAssertTrue(
+      pressUntil(.menu, limit: 3) { bar["Home"].hasFocus }, "The link opens on Home\n\(app.debugDescription)")
+    XCTAssertTrue(pressUntil(.right, limit: 5) { bar["Now Playing"].hasFocus })
+    XCTAssertTrue(
+      moveFocus(to: toggle, pressing: .down, limit: 3), "The Set is still in the player\n\(app.debugDescription)")
+    remote.press(.playPause)
+    XCTAssertTrue(waitUntil { toggle.label == "Pause" })
     XCTAssertTrue(
       waitUntil(timeout: 90) { screen["now-playing-rest"].exists }, "The Set must end and Now Playing rest")
     XCTAssertTrue(waitUntilSettled(screen["now-playing-rest"]))
     capture("frame-now-playing-ended")
     XCTAssertTrue(bar["Now Playing"].isSelected, "The person stays on Now Playing\n\(app.debugDescription)")
     XCTAssertFalse(screen["tv-home"].exists, "Home must not come up")
-    XCTAssertEqual(bar.allElementsBoundByIndex.map(\.label), Self.tabs)
+    XCTAssertEqual(bar.allElementsBoundByIndex.map { $0.label }, Self.tabs)
   }
 
   private func focusedTile(in app: XCUIApplication) -> XCUIElement? {

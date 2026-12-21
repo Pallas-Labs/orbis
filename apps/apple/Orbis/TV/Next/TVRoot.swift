@@ -52,6 +52,10 @@ import OrbisKit
 
     /// The bar and the model's destination move together, so a Set opened from a tab lands in that
     /// tab's own stack.
+    ///
+    /// Now Playing has no destination, and the bar follows a jump only when the destination changes.
+    /// It takes `.people`, the one place no jump from Now Playing asks for, so a jump back to the tab
+    /// the person came from is still a change, and an Orbis Link opens on Home.
     private func select(_ next: TVRootTab) {
       tab = next
       switch next {
@@ -59,11 +63,12 @@ import OrbisKit
       case .library: model.destination = libraryPlace
       case .people: model.destination = .people
       case .search: model.destination = .search
-      case .nowPlaying: break
+      case .nowPlaying: model.destination = .people
       }
     }
 
     private func follow(_ destination: Destination) {
+      if tab == .nowPlaying, destination == .people { return }
       if destination == .library || destination == .playlists { libraryPlace = destination }
       tab = TVRootTab(destination)
     }
