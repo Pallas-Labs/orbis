@@ -126,6 +126,19 @@ const bestSpelling = Order.combineAll<string>([
 
 type Speller = (facet: "artist" | "series", name: string) => string;
 
+/** The words that number a name: "2", "001", "v2" and "II". */
+const numbersIn = (name: string) =>
+  plain(name)
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((word) => /^(?:v?\d+|[ivx]{2,})$/u.test(word));
+
+/**
+ * The vocabulary joins the editions of a series, so its name can lack the number of this one:
+ * "Arcadia Online 2" is a spelling of "Arcadia Online".
+ */
+const losesNumber = (name: string, tagName: string) =>
+  numbersIn(name).some((word) => !numbersIn(tagName).includes(word));
+
 /** One spelling for each name: the vocabulary's own, or the best one these titles use. */
 const makeSpeller = (
   all: readonly TitleFacts[],
@@ -148,7 +161,8 @@ const makeSpeller = (
   return (facet, name) => {
     const tag = known.tag(nameId(facet, name));
 
-    return tag?.facet === facet
+    return tag?.facet === facet &&
+      !(facet === "series" && losesNumber(name, tag.name))
       ? tag.name
       : (best.get(nameKey(name)) ?? tidy(name));
   };

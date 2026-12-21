@@ -34,6 +34,7 @@ const KNOWN = new Map(
       ["artist", "Aestral"],
       ["artist", "Chris Stassy", "Chris Stussy"],
       ["series", "Boiler Room"],
+      ["series", "Arcadia Online", "ARCADIA ONLINE 2"],
       ["scene", "Y2K game DnB", "Low Poly Breaks"],
     ] as const
   ).flatMap(([facet, name, alias = name]) => [
