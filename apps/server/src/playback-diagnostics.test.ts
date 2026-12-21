@@ -826,24 +826,36 @@ const facets = {
   vibe: 4,
 };
 
-const batchOf = (events: readonly object[]) => {
+const batchBody = (
+  entries: readonly {
+    readonly event: object;
+    readonly snapshot?: object;
+  }[]
+) => {
   const [first] = fixture.entries;
 
   if (!first) {
     throw new Error("fixture is empty");
   }
 
-  return JSON.stringify({
+  return {
     ...batch(),
     afterSequence: 0,
-    entries: events.map((event, index) => ({
+    entries: entries.map(({ event, snapshot }, index) => ({
       ...first,
       event,
       sequence: index + 1,
+      snapshot:
+        snapshot === undefined
+          ? first.snapshot
+          : { ...first.snapshot, ...snapshot },
     })),
-    throughSequence: events.length,
-  });
+    throughSequence: entries.length,
+  };
 };
+
+const batchOf = (events: readonly object[]) =>
+  JSON.stringify(batchBody(events.map((event) => ({ event }))));
 
 test("network, surface, app-open, audio-cache, API, set-left, opened and filter entries are written with their attributes", async () => {
   const s = setup();
@@ -953,12 +965,9 @@ test("network, surface, app-open, audio-cache, API, set-left, opened and filter 
     for (const [index, record] of records.entries()) {
       expect(record).toMatchObject({
         "orbis.sequence": { intValue: String(index + 1) },
-        "playback.network.constrained": { boolValue: false },
-        "playback.network.expensive": { boolValue: false },
-        "playback.network.path": { stringValue: "wifi" },
-        "playback.surface": { stringValue: "carPlay" },
         "session.id": { stringValue: fixture.runId },
       });
+      expect(record).not.toHaveProperty("playback.carplay");
     }
 
     const [
@@ -1053,34 +1062,60 @@ test("network, surface, app-open, audio-cache, API, set-left, opened and filter 
   }
 });
 
-test("the latest network and surface in a batch are stamped on the batch's other records", async () => {
+test("each record's snapshot labels its own network and CarPlay state, and playback.loss gets none", async () => {
   const s = setup();
+  const wifi = { constrained: false, expensive: false, path: "wifi" };
+  const cellular = { constrained: true, expensive: true, path: "cellular" };
 
   try {
     const response = await s.send(
-      batchOf([
-        {
-          network: {
-            _0: { constrained: false, expensive: false, path: "wifi" },
+      JSON.stringify({
+        ...batchBody([
+          {
+            event: { network: { _0: wifi } },
+            snapshot: { carPlay: false, network: wifi },
           },
-        },
-        { sample: {} },
-        {
-          network: {
-            _0: { constrained: true, expensive: true, path: "cellular" },
+          {
+            event: { sample: {} },
+            snapshot: { carPlay: false, network: wifi },
           },
-        },
-        { surface: { _0: { phase: "connected", surface: "phone" } } },
-        { surface: { _0: { phase: "connected", surface: "carPlay" } } },
-        { sample: {} },
-        {
-          surface: { _0: { phase: "disconnected", surface: "carPlay" } },
-        },
-        { sample: {} },
-      ])
+          {
+            event: { network: { _0: cellular } },
+            snapshot: { carPlay: false, network: cellular },
+          },
+          {
+            event: { sample: {} },
+            snapshot: { carPlay: false, network: cellular },
+          },
+          {
+            event: {
+              surface: { _0: { phase: "connected", surface: "carPlay" } },
+            },
+            snapshot: { carPlay: true, network: cellular },
+          },
+          {
+            event: { sample: {} },
+            snapshot: { carPlay: true, network: cellular },
+          },
+          {
+            event: {
+              surface: { _0: { phase: "disconnected", surface: "carPlay" } },
+            },
+            snapshot: { carPlay: false, network: cellular },
+          },
+          {
+            event: { sample: {} },
+            snapshot: { carPlay: false, network: cellular },
+          },
+          { event: { sample: {} }, snapshot: {} },
+        ]),
+        lost: [{ afterSequence: 9, throughSequence: 10 }],
+        throughSequence: 10,
+      })
     );
 
     expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ accepted: 10, rejected: 0 });
     const sent = s.requests[0]?.body;
 
     if (!isOtlpBody(sent)) {
@@ -1090,47 +1125,79 @@ test("the latest network and surface in a batch are stamped on the batch's other
     const records = recordsOf(sent);
 
     const [
-      wifi,
-      firstSample,
-      cellular,
-      phone,
-      carPlay,
-      secondSample,
-      disconnected,
-      thirdSample,
+      wifiNetwork,
+      wifiSample,
+      cellularNetwork,
+      cellularSample,
+      carPlayOn,
+      carPlayOnSample,
+      carPlayOff,
+      carPlayOffSample,
+      unlabeled,
+      loss,
     ] = records;
 
-    expect(wifi).toMatchObject({
-      "playback.network.path": { stringValue: "wifi" },
+    const state = (
+      record: (typeof records)[number],
+      network: typeof wifi | typeof cellular,
+      carPlay: boolean
+    ) => {
+      expect(record).toMatchObject({
+        "playback.carplay": { boolValue: carPlay },
+        "playback.network.constrained": {
+          boolValue: network.constrained,
+        },
+        "playback.network.expensive": { boolValue: network.expensive },
+        "playback.network.path": { stringValue: network.path },
+      });
+    };
+
+    if (!wifiNetwork || !wifiSample || !cellularNetwork || !cellularSample) {
+      throw new Error("missing network records");
+    }
+
+    if (!carPlayOn || !carPlayOnSample || !carPlayOff) {
+      throw new Error("missing CarPlay records");
+    }
+
+    if (!carPlayOffSample || !unlabeled || !loss) {
+      throw new Error("missing trailing records");
+    }
+
+    expect(wifiNetwork).toMatchObject({
+      "event.name": { stringValue: "playback.network" },
     });
-    expect(firstSample).toMatchObject({
-      "playback.network.constrained": { boolValue: true },
-      "playback.network.expensive": { boolValue: true },
-      "playback.network.path": { stringValue: "cellular" },
-      "playback.surface": { stringValue: "carPlay" },
-    });
-    expect(cellular).toMatchObject({
-      "playback.network.path": { stringValue: "cellular" },
-    });
-    expect(phone).toMatchObject({
+    state(wifiNetwork, wifi, false);
+    state(wifiSample, wifi, false);
+    state(cellularNetwork, cellular, false);
+    state(cellularSample, cellular, false);
+    expect(carPlayOn).toMatchObject({
+      "event.name": { stringValue: "playback.surface" },
       "playback.phase": { stringValue: "connected" },
-      "playback.surface": { stringValue: "phone" },
-    });
-    expect(carPlay).toMatchObject({
-      "playback.phase": { stringValue: "connected" },
       "playback.surface": { stringValue: "carPlay" },
     });
-    expect(secondSample).toMatchObject({
-      "playback.network.path": { stringValue: "cellular" },
-      "playback.surface": { stringValue: "carPlay" },
-    });
-    expect(disconnected).toMatchObject({
+    state(carPlayOn, cellular, true);
+    state(carPlayOnSample, cellular, true);
+    expect(carPlayOff).toMatchObject({
+      "event.name": { stringValue: "playback.surface" },
       "playback.phase": { stringValue: "disconnected" },
       "playback.surface": { stringValue: "carPlay" },
     });
-    expect(thirdSample).toMatchObject({
-      "playback.network.path": { stringValue: "cellular" },
-      "playback.surface": { stringValue: "carPlay" },
+    state(carPlayOff, cellular, false);
+    state(carPlayOffSample, cellular, false);
+
+    for (const key of [
+      "playback.carplay",
+      "playback.network.path",
+      "playback.network.expensive",
+      "playback.network.constrained",
+    ]) {
+      expect(unlabeled).not.toHaveProperty(key);
+      expect(loss).not.toHaveProperty(key);
+    }
+
+    expect(loss).toMatchObject({
+      "event.name": { stringValue: "playback.loss" },
     });
   } finally {
     await s.close();
@@ -1325,12 +1392,41 @@ test("the new entries refuse unknown fields, wrong enums, nonfinite numbers and 
 
     expect(oversized.status).toBe(400);
     expect(s.requests).toHaveLength(0);
+
+    const invalidSnapshots: readonly object[] = [
+      {
+        network: { constrained: false, expensive: false, path: "lte" },
+      },
+      {
+        network: {
+          constrained: false,
+          expensive: false,
+          path: "wifi",
+          ssid: "private",
+        },
+      },
+      { carPlay: "yes" },
+      { carPlay: true, private: "x" },
+    ];
+
+    const snapshotStatuses = await Promise.all(
+      invalidSnapshots.map(async (snapshot) => {
+        const response = await s.send(
+          JSON.stringify(batchBody([{ event: { sample: {} }, snapshot }]))
+        );
+
+        return response.status;
+      })
+    );
+
+    expect(snapshotStatuses).toEqual(invalidSnapshots.map(() => 400));
+    expect(s.requests).toHaveLength(0);
   } finally {
     await s.close();
   }
 });
 
-test("an old app's batch still passes unchanged and gains no network or surface attributes", async () => {
+test("an old app's batch without snapshot fields still passes unchanged and gains no labels", async () => {
   const s = setup();
 
   try {
@@ -1354,6 +1450,7 @@ test("an old app's batch still passes unchanged and gains no network or surface 
       expect(record).not.toHaveProperty("playback.network.path");
       expect(record).not.toHaveProperty("playback.network.expensive");
       expect(record).not.toHaveProperty("playback.network.constrained");
+      expect(record).not.toHaveProperty("playback.carplay");
       expect(record).not.toHaveProperty("playback.surface");
     }
 

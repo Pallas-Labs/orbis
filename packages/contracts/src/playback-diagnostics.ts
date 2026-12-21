@@ -46,6 +46,20 @@ const Access = Schema.Struct({
   transferDuration: Finite,
 });
 
+const NetworkPath = Schema.Literals([
+  "wifi",
+  "cellular",
+  "wired",
+  "other",
+  "none",
+]);
+
+const Network = Schema.Struct({
+  constrained: Schema.Boolean,
+  expensive: Schema.Boolean,
+  path: NetworkPath,
+});
+
 const Snapshot = Schema.Struct({
   access: Schema.optionalKey(Access),
   actualTime: Finite,
@@ -54,10 +68,12 @@ const Snapshot = Schema.Struct({
   bufferRanges: Schema.Array(
     Schema.Struct({ duration: Finite, start: Finite })
   ).check(Schema.isMaxLength(8)),
+  carPlay: Schema.optionalKey(Schema.Boolean),
   displayedTime: Finite,
   duration: Finite,
   itemState: Schema.Literals(["none", "unknown", "ready", "failed"]),
   likelyToKeepUp: Schema.Boolean,
+  network: Schema.optionalKey(Network),
   pendingSeek: Finite,
   playbackGeneration: Sequence,
   rate: Finite,
@@ -334,11 +350,7 @@ const Event = Schema.Union([
   }),
   Schema.Struct({
     network: Schema.Struct({
-      _0: Schema.Struct({
-        constrained: Schema.Boolean,
-        expensive: Schema.Boolean,
-        path: Schema.Literals(["wifi", "cellular", "wired", "other", "none"]),
-      }),
+      _0: Network,
     }),
   }),
   Schema.Struct({

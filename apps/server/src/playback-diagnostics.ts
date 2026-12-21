@@ -479,56 +479,25 @@ const isWarning = (event: Event) => {
   return isDiagnosticEvent(event) ? false : playerWarning(event);
 };
 
-type NetworkValue = Extract<Event, { network: unknown }>["network"]["_0"];
-
-type SurfaceValue = Extract<Event, { surface: unknown }>["surface"]["_0"];
-
-/**
- * The latest network state and surface the batch itself announces. Stamping them on every
- * record of the batch needs no state between requests; a batch with neither carries none, and
- * queries join by session.id to the last event before it.
- */
-const batchFacts = (batch: PlaybackDiagnosticsPayload): Attribute[] => {
-  let network: NetworkValue | undefined;
-  let surface: SurfaceValue["surface"] | undefined;
-
-  for (const { event } of batch.entries) {
-    if ("network" in event) {
-      network = event.network._0;
-    }
-
-    if ("surface" in event) {
-      const { surface: nextSurface } = event.surface._0;
-
-      surface = nextSurface;
-    }
-  }
-
-  return [
-    ...(network === undefined
-      ? []
-      : [
-          text("playback.network.path", network.path),
-          bool("playback.network.expensive", network.expensive),
-          bool("playback.network.constrained", network.constrained),
-        ]),
-    ...(surface === undefined ? [] : [text("playback.surface", surface)]),
-  ];
-};
-
 const logsFor = (batch: PlaybackDiagnosticsPayload, environment: string) => {
   const shared = [text("session.id", batch.runId)];
-  const stamped = batchFacts(batch);
 
   const logs = batch.entries.map((entry) => {
     const { event } = entry;
     const { attributes, kind } = factsFor(event);
     const warning = isWarning(event);
-    const eventKeys = new Set(attributes.map((attribute) => attribute.key));
+    const { carPlay, network } = entry.snapshot;
 
-    const facts: Attribute[] = [
+    const baseFacts: Attribute[] = [
       ...shared,
-      ...stamped.filter((attribute) => !eventKeys.has(attribute.key)),
+      ...(network === undefined
+        ? []
+        : [
+            text("playback.network.path", network.path),
+            bool("playback.network.expensive", network.expensive),
+            bool("playback.network.constrained", network.constrained),
+          ]),
+      ...(carPlay === undefined ? [] : [bool("playback.carplay", carPlay)]),
       integer("orbis.sequence", entry.sequence),
       text("event.name", `playback.${kind}`),
       integer("playback.generation", entry.snapshot.playbackGeneration),
@@ -541,7 +510,13 @@ const logsFor = (batch: PlaybackDiagnosticsPayload, environment: string) => {
       ...(entry.snapshot.setId !== undefined && entry.snapshot.setId !== ""
         ? [text("orbis.set_id", entry.snapshot.setId)]
         : []),
-      ...attributes,
+    ];
+
+    const baseKeys = new Set(baseFacts.map((attribute) => attribute.key));
+
+    const facts = [
+      ...baseFacts,
+      ...attributes.filter((attribute) => !baseKeys.has(attribute.key)),
     ];
 
     return {
@@ -563,7 +538,6 @@ const logsFor = (batch: PlaybackDiagnosticsPayload, environment: string) => {
     logs.push({
       attributes: [
         ...shared,
-        ...stamped,
         text("event.name", "playback.loss"),
         integer(
           "playback.lost_count",
