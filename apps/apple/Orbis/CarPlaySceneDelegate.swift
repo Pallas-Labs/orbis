@@ -47,6 +47,7 @@ import OrbisKit
       didConnect interfaceController: CPInterfaceController
     ) {
       self.interfaceController = interfaceController
+      PlaybackDiagnostics.isCarPlayConnected = true
       artwork.scale = interfaceController.carTraitCollection.displayScale
       // Configured on connection rather than on push: the system can show Now Playing on its
       // own, from the car's home screen, before Orbis pushes anything.
@@ -81,6 +82,7 @@ import OrbisKit
     ) {
       guard self.interfaceController === interfaceController else { return }
       self.interfaceController = nil
+      PlaybackDiagnostics.isCarPlayConnected = false
       tracklist = nil
       CPNowPlayingTemplate.shared.remove(self)
     }
@@ -111,12 +113,11 @@ import OrbisKit
     }
 
     private func loadIfNeeded() async {
-      await model.readKeyAgain()
-      guard model.isConfigured, model.library == .idle else { return }
-      await model.loadLibrary()
-      await model.loadPlaylists()
-      await model.loadCollections()
-      await model.loadQueue()
+      if model.isKeyUnreadable {
+        await model.readKeyAgain()
+      } else {
+        await model.readFirstScreens()
+      }
     }
 
     private func draw(_ catalog: CarPlayCatalog) {
@@ -366,9 +367,7 @@ import OrbisKit
           await model.playCollection(id)
           showNowPlaying(ifPlaying: model.audioPlayer.currentSetId != nil)
         case .reload:
-          await model.loadLibrary()
-          await model.loadPlaylists()
-          await model.loadCollections()
+          await model.readFirstScreens()
         }
       }
     }
