@@ -97,6 +97,7 @@ export const findOrAddTag = Effect.fn("AutoTags.findOrAdd")(
       facet,
       id,
       name,
+      place: facet === "scene",
       sources: "[]",
     };
 

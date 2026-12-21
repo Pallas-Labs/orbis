@@ -73,10 +73,14 @@ export interface Candidate {
   readonly facet: AutoTag["facet"];
   readonly id: string;
   readonly origin: AutoTag["origin"];
+  /** It could be a city or a country, a fact about an artist or an event that similar Sets do not share. */
+  readonly place: boolean;
   /** The run named it, and did not only inherit it from an artist or a series. */
   readonly proposed: boolean;
   /** The sound's usual tempo, when research gave one. */
   readonly tempo: readonly [number, number] | null;
+  /** A series nobody has confirmed and only the channel names: perhaps just who uploaded the Set. */
+  readonly uploader: boolean;
 }
 
 export interface WeighedSet {
@@ -172,7 +176,11 @@ const artistSign = ({ confident, proposed }: Candidate): number => {
   return proposed ? SIGNS.confidentArtistAndRun : SIGNS.confidentArtist;
 };
 
-const textSign = (origin: AutoTag["origin"]): number => {
+const textSign = ({ origin, uploader }: Candidate): number => {
+  if (uploader) {
+    return 0;
+  }
+
   if (origin === "title" || origin === "channel") {
     return SIGNS.title;
   }
@@ -229,7 +237,7 @@ export const makeWeigher = (library: readonly WeighedSet[]) => {
       )
     );
 
-    const isKnown = carriers.size >= KNOWN_TAG_SETS;
+    const isKnown = !tag.place && carriers.size >= KNOWN_TAG_SETS;
 
     const isAgreed =
       isKnown &&
@@ -237,7 +245,7 @@ export const makeWeigher = (library: readonly WeighedSet[]) => {
         SIMILAR_SETS_AGREEING;
 
     return (
-      textSign(tag.origin) +
+      textSign(tag) +
       artistSign(tag) +
       (isKnown ? SIGNS.knownTag : 0) +
       (isAgreed ? SIGNS.similarSets : 0) +

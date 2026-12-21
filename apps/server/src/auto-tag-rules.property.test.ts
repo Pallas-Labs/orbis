@@ -160,8 +160,10 @@ const candidate = (values: Partial<Candidate>): Candidate => ({
   facet: "sound",
   id: "house",
   origin: "proposed",
+  place: false,
   proposed: true,
   tempo: null,
+  uploader: false,
   ...values,
 });
 
@@ -190,6 +192,11 @@ test("what applies a tag, and what only suggests it", () => {
   expect(applies({ origin: "tracklist" }, null, 2)).toBe(true);
   // Sets that a model alone gave the tag are no evidence, however many they are.
   expect(applies({ origin: "tracklist" }, null, 50, false)).toBe(false);
+  // A place is about an artist or an event, so other Sets say nothing for it.
+  expect(applies({ origin: "tracklist", place: true }, null, 50)).toBe(false);
+  expect(applies({ origin: "title", place: true })).toBe(true);
+  // Whoever uploaded a Set is not a series until somebody says so.
+  expect(applies({ origin: "channel", uploader: true })).toBe(false);
   // A confident artist fact needs the run, or other Sets, to agree.
   expect(applies({ confident: true })).toBe(true);
   expect(applies({ confident: true, proposed: false })).toBe(false);
