@@ -39,7 +39,7 @@ public enum Flag: CaseIterable, Sendable {
     public var declared: FlagState {
         switch self {
         case .webPasteTracklist: .off
-        case .tvRedesign: .off
+        case .tvRedesign: .on
         }
     }
 }
