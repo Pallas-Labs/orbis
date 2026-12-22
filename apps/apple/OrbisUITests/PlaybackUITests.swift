@@ -354,7 +354,7 @@ final class PlaybackUITests: LibraryJourney {
     let cue = app.buttons["now-playing-cue-0"]
     XCTAssertTrue(cue.waitForExistence(timeout: 5))
     capture("now-playing-sheet-tracklist")
-    cue.press(
+    cue.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(
       forDuration: 0.05, thenDragTo: artwork.withOffset(CGVector(dx: 0, dy: 480)),
       withVelocity: .fast, thenHoldForDuration: 0)
     XCTAssertTrue(
