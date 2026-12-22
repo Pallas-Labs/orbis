@@ -324,6 +324,26 @@ final class TVLibraryJourney: XCTestCase {
     XCTAssertTrue(
       waitUntil { emptyFolder.exists && emptyFolder.hasFocus },
       "Menu must leave an empty Playlist\n\(app.debugDescription)")
+
+    // Up Next shows the shuffled queue as the service plays it, from its first Set.
+    let bar = app.tabBars.buttons
+    XCTAssertTrue(moveFocus(to: bar["Library"], pressing: .menu, limit: 2), app.debugDescription)
+    XCTAssertTrue(moveFocus(to: bar["Now Playing"], pressing: .right, limit: 2))
+    remote.press(.down)
+    XCTAssertTrue(waitUntil { screen["now-playing-tape"].hasFocus }, app.debugDescription)
+    XCTAssertTrue(moveFocus(to: app.buttons["now-playing-queue"], pressing: .up, limit: 1))
+    remote.press(.select)
+    let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'queue-entry-'"))
+    XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 15), app.debugDescription)
+    XCTAssertTrue(waitUntilSettled(rows.firstMatch))
+    capture("library-playlist-queue")
+    let onScreen = rows.allElementsBoundByIndex
+      .sorted { $0.frame.minY < $1.frame.minY }
+      .map { String($0.identifier.dropFirst("queue-entry-".count)) }
+    let queue = try service.queue()
+    XCTAssertEqual(Set(queue.ids), expected)
+    XCTAssertEqual(queue.activeSetId, queue.ids.first, "The first shuffled Set plays")
+    XCTAssertEqual(onScreen, queue.ids, "Up Next shows the queue the service plays, in order")
   }
 
   func testHeavyRotationOpensFromHomeAndKeepsItsPlace() throws {
