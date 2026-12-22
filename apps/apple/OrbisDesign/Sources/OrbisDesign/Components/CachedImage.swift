@@ -15,7 +15,7 @@ final class ArtworkImages {
   private let cache = NSCache<NSURL, PlatformImage>()
   /// One download per image, shared by every view that asks while it runs. Not cancelled when one
   /// of them goes away, because another may still be waiting on it.
-  private var loads: [URL: Task<Image?, Never>] = [:]
+  private var loads: [URL: Task<Image?, any Error>] = [:]
 
   /// Bounded by decoded bytes as well as count, because a full-size picture decodes to several
   /// megabytes.
@@ -28,20 +28,24 @@ final class ArtworkImages {
     cache.object(forKey: url as NSURL).map(Image.init)
   }
 
+  /// Drops every image, as memory pressure does.
+  func empty() { cache.removeAllObjects() }
+
   /// Fetches and decodes off the main thread, so the first frame that draws the image does not
-  /// pay for decoding it.
-  func load(_ url: URL) async -> Image? {
+  /// pay for decoding it. Answers nil for a file that is no image, and throws when the network
+  /// failed, which another try may cross.
+  func load(_ url: URL) async throws -> Image? {
     if let image = image(url) { return image }
     let load =
       loads[url]
       ?? Task {
         defer { loads[url] = nil }
-        guard let decoded = await Self.fetch(url) else { return nil }
+        guard let decoded = try await Self.fetch(url) else { return nil }
         cache.setObject(decoded, forKey: url as NSURL, cost: Self.cost(decoded))
         return Image(decoded)
       }
     loads[url] = load
-    return await load.value
+    return try await load.value
   }
 
   /// The decoded size in bytes, at four bytes a pixel.
@@ -53,10 +57,9 @@ final class ArtworkImages {
     #endif
   }
 
-  @concurrent private static func fetch(_ url: URL) async -> sending PlatformImage? {
-    guard let (data, _) = try? await URLSession.shared.data(from: url),
-      let image = PlatformImage(data: data)
-    else { return nil }
+  @concurrent private static func fetch(_ url: URL) async throws -> sending PlatformImage? {
+    let (data, _) = try await URLSession.shared.data(from: url)
+    guard let image = PlatformImage(data: data) else { return nil }
     #if canImport(UIKit)
       return await image.byPreparingForDisplay() ?? image
     #else
@@ -70,7 +73,7 @@ final class ArtworkImages {
 public enum ArtworkPrefetch {
   public static func load(_ urls: [URL]) async {
     for url in urls {
-      _ = await ArtworkImages.shared.load(url)
+      _ = try? await ArtworkImages.shared.load(url)
     }
   }
 }
@@ -93,8 +96,9 @@ public struct CachedImage<Content: View, Placeholder: View>: View {
   var standIn: URL?
   @ViewBuilder let content: (Image) -> Content
   @ViewBuilder let placeholder: () -> Placeholder
-  /// The last URL that finished loading, so the view draws again when it lands in the cache.
-  @State private var loaded: URL?
+  /// The image on the screen, held here because the cache drops images when memory runs short,
+  /// and a view that asked the cache alone would turn back into its placeholder for good.
+  @State private var drawn: (url: URL, image: Image)?
 
   public init(
     url: URL, standIn: URL? = nil, @ViewBuilder content: @escaping (Image) -> Content,
@@ -108,18 +112,27 @@ public struct CachedImage<Content: View, Placeholder: View>: View {
 
   public var body: some View {
     let images = ArtworkImages.shared
-    let _ = loaded
+    let held = drawn?.url == url ? drawn?.image : nil
     Group {
-      if let image = images.image(url) ?? standIn.flatMap(images.image) {
+      if let image = held ?? images.image(url) ?? standIn.flatMap(images.image) {
         content(image)
       } else {
         placeholder()
       }
     }
     .task(id: url) {
-      // Another view may have loaded the same URL first; `load` then returns at once, and
-      // setting `loaded` still draws this view again.
-      if await images.load(url) != nil { loaded = url }
+      // A picture the network lost is asked for again while the view is on screen: after 2 s,
+      // then at twice the wait each time, up to a minute.
+      var wait = 2
+      while !Task.isCancelled {
+        do {
+          if let image = try await images.load(url) { drawn = (url, image) }
+          return
+        } catch {
+          try? await Task.sleep(for: .seconds(wait))
+          wait = min(wait * 2, 60)
+        }
+      }
     }
   }
 }

@@ -73,6 +73,49 @@ final class TVHomeJourney: XCTestCase {
     XCTAssertTrue(play.hasFocus)
   }
 
+  func testAPlayThatWaitsShowsAsLoadingAndAPressTakesItBack() throws {
+    let service = try LaneService.settingsPerson()
+    let set = try service.saveReadySet(
+      title: "Unanswered play", url: "https://www.youtube.com/watch?v=tvhomepag12")
+    addTeardownBlock { _ = try? service.removeSet(set.id) }
+    try service.setPosition(of: set.id, to: 12)
+    let name = "tv-play-waits"
+    let app = launchOrbis(
+      address: try LaneService.quietableAddress(name), token: service.token, arguments: ["-flags", "all-on"])
+    self.app = app
+    let remote = XCUIRemote.shared
+    let lead = app.buttons["home-lead-play"]
+    XCTAssertTrue(waitUntil(timeout: 30) { lead.exists && lead.hasFocus }, app.debugDescription)
+    XCTAssertEqual(lead.label, "Resume")
+    XCTAssertTrue(waitUntilSettled(lead))
+    let size = lead.frame.height
+    try service.silence(name)
+
+    // The app waits 15 s for an answer, so each look comes soon after the press.
+    remote.press(.select)
+    XCTAssertTrue(waitUntil(timeout: 5) { lead.label == "Pause" }, "The press must show at once")
+    XCTAssertEqual(lead.value as? String, "Loading audio")
+    XCTAssertEqual(lead.frame.height, size, accuracy: 1, "The spinner must not change the button's size")
+    XCTAssertTrue(lead.hasFocus, "The remote must stay on the button")
+    capture("home-play-waits")
+    remote.press(.select)
+    XCTAssertTrue(waitUntil(timeout: 5) { lead.label == "Resume" }, "A press must take the play back")
+    remote.press(.select)
+    XCTAssertTrue(waitUntil(timeout: 5) { lead.label == "Pause" })
+
+    // The Set's page shows the same wait, and why it ended.
+    XCTAssertTrue(moveFocus(to: app.buttons["home-lead-open"], pressing: .right, limit: 1))
+    remote.press(.select)
+    let play = app.buttons["detail-play-toggle"]
+    XCTAssertTrue(play.waitForExistence(timeout: 5), app.debugDescription)
+    XCTAssertEqual(play.label, "Pause")
+    XCTAssertEqual(play.value as? String, "Loading audio")
+    capture("set-page-play-waits")
+    XCTAssertTrue(app.staticTexts["detail-error"].waitForExistence(timeout: 40), app.debugDescription)
+    XCTAssertNotEqual(play.label, "Pause", "Play must be offered again")
+    capture("set-page-play-failed")
+  }
+
   func testWithNothingStartedHomeLeadsWithTheNewestSet() throws {
     let service = try LaneService.settingsPerson()
     let set = try service.saveReadySet(
@@ -87,15 +130,13 @@ final class TVHomeJourney: XCTestCase {
     capture("home-newest")
   }
 
-  func testWithNoServiceHomeSaysSoAndOffersToTryAgain() {
-    // Nothing answers here, which to the app is the same as no network.
-    let app = launchOrbis(address: "http://127.0.0.1:9", token: "none", arguments: ["-flags", "all-on"])
-    self.app = app
+  func testWithNoServiceHomeSaysSoAndOffersToTryAgain() throws {
+    let app = try launchUnanswered("tv-home-error")
     let screen = app.descendants(matching: .any)
     XCTAssertTrue(screen["home-loading"].waitForExistence(timeout: 15), app.debugDescription)
     capture("home-loading")
     let again = app.buttons["Try again"]
-    // The app tries for about a minute before it gives up.
+    // The app waits 15 s for an answer.
     XCTAssertTrue(waitUntil(timeout: 120) { again.exists && again.hasFocus }, app.debugDescription)
     XCTAssertTrue(screen["home-error"].exists)
     XCTAssertTrue(app.staticTexts["Cannot reach your library"].exists, app.debugDescription)
@@ -104,9 +145,8 @@ final class TVHomeJourney: XCTestCase {
     XCTAssertTrue(waitUntil { screen["home-loading"].exists }, "Try again must read the Library again")
   }
 
-  func testAPersonWhoLeftHomeKeepsTheRemoteWhenTheLoadEnds() {
-    let app = launchOrbis(address: "http://127.0.0.1:9", token: "none", arguments: ["-flags", "all-on"])
-    self.app = app
+  func testAPersonWhoLeftHomeKeepsTheRemoteWhenTheLoadEnds() throws {
+    let app = try launchUnanswered("tv-home-left")
     let screen = app.descendants(matching: .any)
     let bar = app.tabBars.buttons
     XCTAssertTrue(screen["home-loading"].waitForExistence(timeout: 15), app.debugDescription)
@@ -121,6 +161,16 @@ final class TVHomeJourney: XCTestCase {
       waitUntil(timeout: 3) { !bar["Home"].hasFocus },
       "Passing along the bar must stay on the bar\n\(app.debugDescription)")
     XCTAssertTrue(moveFocus(to: app.buttons["Try again"], pressing: .down, limit: 1))
+  }
+
+  /// Opens the app on a service that takes each request and never answers. One that refuses them
+  /// ends the load at once, so its loading screen is gone before a test can look.
+  private func launchUnanswered(_ name: String) throws -> XCUIApplication {
+    let address = try LaneService.quietableAddress(name)
+    try LaneService.settingsPerson().silence(name)
+    let app = launchOrbis(address: address, token: "none", arguments: ["-flags", "all-on"])
+    self.app = app
+    return app
   }
 
   private func launch(_ service: LaneService) -> XCUIApplication {

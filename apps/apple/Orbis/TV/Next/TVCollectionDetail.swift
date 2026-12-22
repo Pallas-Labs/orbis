@@ -14,7 +14,7 @@ import OrbisKit
 
     var body: some View {
       TVSetsPage(
-        model: model, title: kind.title(in: model), detail: kind.summary(in: model),
+        model: model, title: kind.title(in: model), detail: kind.summary(in: model), notice: model.libraryNotice,
         sets: model.members(of: kind), identifier: "rotation",
         emptyTitle: isRotation ? "Not enough listening yet" : "Nothing fits yet",
         emptyMessage: isRotation

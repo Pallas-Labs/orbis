@@ -190,7 +190,7 @@ final class QueueTests: XCTestCase {
     let engine = try XCTUnwrap(made().last)
     engine.ready(duration: 5400)
     XCTAssertEqual(engine.time, 600)
-    model.togglePlayback()
+    player.resume()
     XCTAssertFalse(engine.playing, "the Set sounded before the service accepted the play")
     XCTAssertEqual(player.state, .paused)
 
@@ -234,6 +234,115 @@ final class QueueTests: XCTestCase {
     XCTAssertFalse(engine.playing)
     XCTAssertTrue(engine.invalidated)
     XCTAssertNotNil(model.setFailure)
+  }
+
+  /// A play the service never answered keeps the tapped Set, failed, and reports no place for it.
+  /// Play asks again and starts at the service's place.
+  func testAFirstPlayWithNoAnswerKeepsTheSetAndPlayAsksAgain() async throws {
+    let answers = Answers([(503, #"{"message":"Try again."}"#), Self.answerAt900])
+    let (model, made) = try preloadingModel { answers.next() }
+    defer { model.signOut() }
+    let player = model.audioPlayer
+    let play = try await startPlay(model)
+    try XCTUnwrap(made().last).ready(duration: 5400)
+    await play.value
+
+    _ = try XCTUnwrap(player.currentSetId, "the failed play emptied the player")
+    XCTAssertEqual(player.state, .failed(PlaybackFailure.unanswered.message))
+    XCTAssertNil(player.settledPosition, "a place the service never confirmed would be reported")
+
+    model.togglePlayback()
+    await whenObserved { player.state == .paused }
+    let engine = try XCTUnwrap(made().last)
+    engine.ready(duration: 5400)
+    await whenObserved { player.state == .playing }
+    XCTAssertEqual(engine.time, 900)
+    XCTAssertTrue(engine.playing)
+  }
+
+  /// The retry of a play that named a place starts there, not at the service's place.
+  func testTheRetryOfAnUnansweredPlayKeepsTheChosenPlace() async throws {
+    let answers = Answers([(503, #"{"message":"Try again."}"#), Self.answerAt900])
+    let (model, made) = try preloadingModel { answers.next() }
+    defer { model.signOut() }
+    await model.playSet("a", startAt: 1200)
+    _ = try XCTUnwrap(model.audioPlayer.currentSetId, "the failed play emptied the player")
+
+    model.togglePlayback()
+    await whenObserved { model.audioPlayer.state == .paused }
+    let engine = try XCTUnwrap(made().last)
+    engine.ready(duration: 5400)
+    await whenObserved { model.audioPlayer.state == .playing }
+    XCTAssertEqual(engine.time, 1200)
+  }
+
+  /// While the service is out the mini player shows a wait, and a press takes the sound back: the
+  /// Set comes in paused. A second press asks for it again.
+  func testThePlayControlShowsAndCancelsAPlayThatWaits() async throws {
+    let (model, made) = try preloadingModel { Self.answerAt900 }
+    defer { model.signOut() }
+    let player = model.audioPlayer
+    let play = try await startPlay(model)
+    try XCTUnwrap(made().last).ready(duration: 5400)
+    XCTAssertEqual(player.shownState, .loading)
+    XCTAssertTrue(model.isPlaybackLoading(for: "a"))
+    XCTAssertTrue(model.currentSetWantsSound, "a row offers Play for a play that waits")
+    model.togglePlayback()
+    XCTAssertEqual(player.shownState, .paused)
+    XCTAssertFalse(model.isPlaybackLoading(for: "a"))
+    XCTAssertFalse(model.currentSetWantsSound)
+    model.togglePlayback()
+    XCTAssertEqual(player.shownState, .loading)
+    model.togglePlayback()
+
+    await play.value
+    XCTAssertEqual(player.currentSetId, "a")
+    XCTAssertEqual(player.state, .paused)
+    XCTAssertEqual(player.shownState, .paused)
+    XCTAssertEqual(made().last?.playing, false, "the press did not cancel the play")
+  }
+
+  /// The card of a failed play offers the play again, and goes when a play starts.
+  func testAFailedPlayOffersTheRetryAndTheNextPlayClearsTheCard() async throws {
+    let log = RequestLog()
+    let answers = Answers([(503, #"{"message":"Try again."}"#), nextQueue])
+    let model = try model(log: log) { _ in answers.next() }
+    await model.playPlaylist("closing", shuffled: true)
+    XCTAssertNotNil(model.setFailure)
+    let retry = try XCTUnwrap(model.retryFailedPlay, "the card offers no retry")
+
+    await retry()
+
+    XCTAssertNil(model.setFailure, "the card stayed over a play that started")
+    XCTAssertNil(model.retryFailedPlay)
+    XCTAssertEqual(model.audioPlayer.currentSetId, "b")
+    XCTAssertEqual(
+      log.all.filter { $0.hasPrefix("PUT /queue") }, ["PUT /queue/playlist", "PUT /queue/playlist"])
+  }
+
+  /// The Sets a filtered list plays get the same way back.
+  func testAFailedPlayOfAFilteredListOffersTheRetry() async throws {
+    let log = RequestLog()
+    let answers = Answers([(503, #"{"message":"Try again."}"#), nextQueue])
+    let model = try model(log: log) { _ in answers.next() }
+    let set = try JSONDecoder().decode(SavedSet.self, from: Data(Self.set(id: "b").utf8))
+    await model.playSets([set])
+    let retry = try XCTUnwrap(model.retryFailedPlay, "the card offers no retry")
+
+    await retry()
+
+    XCTAssertNil(model.setFailure)
+    XCTAssertEqual(model.audioPlayer.currentSetId, "b")
+    XCTAssertEqual(
+      log.all.filter { $0.hasPrefix("PUT /queue") }, ["PUT /queue/sets", "PUT /queue/sets"])
+  }
+
+  /// The same request would be refused again, so the card offers only to close it.
+  func testARefusedPlayOffersNoRetry() async throws {
+    let model = try model { _ in (400, #"{"message":"No."}"#) }
+    await model.playSet("d")
+    XCTAssertNotNil(model.setFailure)
+    XCTAssertNil(model.retryFailedPlay)
   }
 
   func testPlayNextIsSentAsAnInsertAfterTheActiveSet() async throws {
@@ -388,6 +497,31 @@ final class QueueTests: XCTestCase {
     XCTAssertEqual(queue(model)?.activeSetId, "b")
     XCTAssertEqual(model.audioPlayer.currentSetId, "b")
     XCTAssertNil(model.setFailure)
+  }
+
+  /// The Set did end, so a pause between two tries still saves the completion. It only keeps the
+  /// next Set quiet.
+  func testAPauseBetweenTheTriesOfACompletionKeepsTheNextSetQuiet() async throws {
+    let log = RequestLog()
+    let model = try finishingModel(
+      log: log, answers: [(503, #"{"message":"Try again."}"#), nextQueue])
+    model.queueStore.completionWaits = [.milliseconds(300)]
+    let sent = expectation(description: "the first try was sent")
+    sent.assertForOverFulfill = false
+    let answer = try XCTUnwrap(StubProtocol.responder)
+    StubProtocol.responder = { request in
+      if request.url?.path() == "/queue/completion" { sent.fulfill() }
+      return answer(request)
+    }
+    let finishing = Task { await model.finishedPlaying("a") }
+    await fulfillment(of: [sent])
+
+    model.audioPlayer.pause()
+    await finishing.value
+
+    XCTAssertEqual(log.all.filter { $0 == "POST /queue/completion" }.count, 2)
+    XCTAssertEqual(model.audioPlayer.currentSetId, "b")
+    XCTAssertFalse(model.playbackWantsSound(for: "b"))
   }
 
   func testACompletionThatFailsFourTimesSaysSoAfterTheFourthRequest() async throws {

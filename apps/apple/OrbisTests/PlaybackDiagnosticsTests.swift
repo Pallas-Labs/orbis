@@ -146,6 +146,14 @@ final class PlaybackDiagnosticsTests: XCTestCase {
         .api(.init(APITiming(route: .activeQueue, milliseconds: .nan, outcome: .timeout, status: nil))),
         #"{"api":{"_0":{"ms":null,"outcome":"timeout","route":"PUT /queue/active"}}}"#
       ),
+      (
+        .appOpened(.init(start: .cold, key: .found, librarySource: .disk, msToLibrary: .init(12.5))),
+        #"{"appOpened":{"_0":{"key":"found","librarySource":"disk","msToLibrary":12.5,"start":"cold"}}}"#
+      ),
+      (
+        .appOpened(.init(start: .cold, key: .absent, librarySource: .absent, msToLibrary: nil)),
+        #"{"appOpened":{"_0":{"key":"none","librarySource":"none","start":"cold"}}}"#
+      ),
     ]
     for (event, expected) in cases {
       let data = try encoder.encode(event)

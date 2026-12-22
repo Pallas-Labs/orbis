@@ -1,6 +1,6 @@
 # Feature flags
 
-A UI change can merge behind an off flag. `flags.json` declares each flag; `bun run flags generate` writes the Swift and TypeScript accessors; every build reads the declared state, and a Debug Apple build launched with `-flags all-on` reads every flag as on. [docs/development.md, "Feature flags"](../../../../docs/development.md#feature-flags) has the steps.
+`flags.json` declares each flag; `bun run flags generate` writes the Swift and TypeScript accessors; every build reads the declared state, and a Debug Apple build launched with `-flags all-on` reads every flag as on. [docs/development.md, "Feature flags"](../../../../docs/development.md#feature-flags) says when to use one, and has the steps.
 
 ## Sub-features
 

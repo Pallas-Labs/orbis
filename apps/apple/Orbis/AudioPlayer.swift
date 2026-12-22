@@ -39,7 +39,9 @@ final class AudioPlayer {
   }
 
   @ObservationIgnored var onCommand: ((Command) -> Bool)?
-  @ObservationIgnored var onReloadNeeded: ((String, TimeInterval) -> Void)?
+  /// Asked for a Set whose item can play no more, with the place to start at, or nil to leave the
+  /// place to the service.
+  @ObservationIgnored var onReloadNeeded: ((String, TimeInterval?) -> Void)?
   /// Asked before a paused or interrupted Set plays again, with the Set's id and a test that
   /// answers whether the player still waits for this check. Answers a place to move to first,
   /// when another device saved a newer one, or nil to play from where the player stands. The
@@ -55,9 +57,23 @@ final class AudioPlayer {
       let before = diagnosticState(oldValue)
       let after = diagnosticState(state)
       if before != after { record(.state(.init(from: before, to: after))) }
+      if state.wantsSound != oldValue.wantsSound { watchWantedSound() }
+      if (state == .loading) != (oldValue == .loading) { device.stayAwake(state == .loading) }
       if state == .playing, oldValue != .playing, let currentSetId {
         onStartedPlaying?(currentSetId, settledPosition ?? elapsed)
       }
+    }
+  }
+  /// Whether the play that waits for the service wants sound, or nil when none waits. The model
+  /// sets it.
+  var waitingPlayWantsSound: Bool?
+  /// What a play control shows. A play that waits for the service reads as loading, because the
+  /// person has asked for the sound and a press takes that back.
+  var shownState: PlaybackState {
+    switch waitingPlayWantsSound {
+    case true?: .loading
+    case false?: .paused
+    case nil: state
     }
   }
   private(set) var currentSetId: String?
@@ -84,10 +100,19 @@ final class AudioPlayer {
   private(set) var duration: TimeInterval?
 
   var settledPosition: TimeInterval? {
-    guard pendingSeek == nil, !isSeeking, !isCheckingResume,
-      let seconds = engine?.currentTime, seconds.isFinite, seconds >= 0
-    else { return nil }
+    guard unanswered == nil, pendingSeek == nil, !isSeeking, !isCheckingResume, let engine else {
+      return nil
+    }
+    // Nothing says a dead item keeps its time, and a 0 would send every device back to the start.
+    let seconds = isItemDead(engine) ? elapsed : engine.currentTime
+    guard seconds.isFinite, seconds >= 0 else { return nil }
     return seconds
+  }
+
+  /// Whether the item can play no more. Its clock counts for nothing then: the Set's place is that
+  /// of the last tick, at most half a second before the end.
+  private func isItemDead(_ engine: any PlaybackEngine) -> Bool {
+    itemNeedsReload || engine.status == .failed
   }
 
   /// What makes the sound for the current Set; nil when nothing is loaded.
@@ -115,6 +140,14 @@ final class AudioPlayer {
   private let resumeCheckWait: Duration
   /// The generation of a Set installed by `prepare`, while its play waits for the service.
   @ObservationIgnored private var preparedGeneration: Int?
+  /// What a retry of a play that got no answer needs.
+  private struct Unanswered {
+    /// The place the person chose, or nil to start at the service's.
+    var startAt: TimeInterval?
+  }
+  /// Held while the Set in the player is one whose play got no answer. This device guessed its
+  /// place, so the place is never reported.
+  @ObservationIgnored private var unanswered: Unanswered?
   private var sessionReady = false
   private var itemNeedsReload = false
 
@@ -125,16 +158,18 @@ final class AudioPlayer {
     let token: String
   }
   @ObservationIgnored private var source: Source?
-  /// Whether this Set already had its one automatic retry after a network failure before it
-  /// first played, and its one automatic reload after a stall. A person's Play clears both.
+  /// Whether this Set already had its one automatic reload after a media reset, and, until it has
+  /// sounded, its one automatic retry after a network failure and after a stall. A person's Play
+  /// clears them, and so does sound that holds, so a long Set recovers from each bad stretch of the
+  /// road.
   @ObservationIgnored private var retriedFailure = false
   @ObservationIgnored private var reloadedStall = false
-  /// Ends a stall, or a stall's reload, that has not played within `stallWindow`.
+  @ObservationIgnored private var reloadedReset = false
+  /// Finds sound that stopped while the engine says it plays, and ends a stall, or a stall's
+  /// reload, that lasts too long.
+  @ObservationIgnored private var watch = PlaybackWatch(at: .now)
+  /// Looks once a second while sound is wanted.
   @ObservationIgnored private var stallWatchdog: Task<Void, Never>?
-
-  /// How long a stall may last, and how long its reload may take to play, before the player
-  /// acts on its own.
-  static let stallWindow: Duration = .seconds(20)
 
   private struct TimelineSample {
     let mediaTime: TimeInterval
@@ -158,8 +193,8 @@ final class AudioPlayer {
   @ObservationIgnored private var diagnosticsEpoch = 0
   /// The guard last recorded as holding wanted sound, so each change of reason is recorded once.
   @ObservationIgnored private var heldReason: PlaybackDiagnostics.PlayHeldEvent.Reason?
-  /// When the latest play command was made, and the media time a tick first saw playing after it.
-  /// The next tick that sees the media time past that records the sound as started.
+  /// When the latest play command was made, and the media time the engine was told to play from.
+  /// The first tick that sees the media time past that records the sound as started.
   @ObservationIgnored private var awaitingSound: (since: TimeInterval, baseline: TimeInterval?)?
   /// The drag on the seek bar in progress, if any.
   @ObservationIgnored private var scrub: Scrub?
@@ -206,6 +241,26 @@ final class AudioPlayer {
 
   private let session: Session
 
+  /// What the player asks of the device. The system's answers in the app; a test gives its own.
+  struct Device {
+    /// Whether it has a network, or the system has yet to say.
+    var isOnline: @MainActor () -> Bool
+    /// The time, which goes on while the app is suspended.
+    var now: @MainActor () -> ContinuousClock.Instant
+    /// Holds off the suspension of the app while true, for as long as the system allows.
+    var stayAwake: @MainActor (Bool) -> Void
+
+    static let system = Device(
+      isOnline: { PlaybackDiagnostics.network?.path != .offline }, now: { .now },
+      stayAwake: { isWanted in
+        #if canImport(UIKit)
+          BackgroundTime.shared.set(isWanted)
+        #endif
+      })
+  }
+
+  private let device: Device
+
   /// Makes the engine for a Set. The app's chooses by the Set's source; a test passes its own.
   private let makeEngine: @MainActor (SavedSet) -> any PlaybackEngine
 
@@ -224,9 +279,11 @@ final class AudioPlayer {
   init(
     session: Session = .system,
     engines: @escaping @MainActor (SavedSet) -> any PlaybackEngine = AudioPlayer.engine(for:),
-    resumeCheckWait: Duration = .milliseconds(300)
+    resumeCheckWait: Duration = .milliseconds(300),
+    device: Device = .system
   ) {
     self.session = session
+    self.device = device
     makeEngine = engines
     self.resumeCheckWait = resumeCheckWait
     answerRemoteCommands()
@@ -285,6 +342,10 @@ final class AudioPlayer {
 
   func recordAPI(_ timing: APITiming) {
     record(.api(.init(timing)))
+  }
+
+  func recordAppOpened(_ event: PlaybackDiagnostics.AppOpenedEvent) {
+    record(.appOpened(event))
   }
 
   func recordDownload(_ event: PlaybackDiagnostics.DownloadEvent) {
@@ -541,6 +602,7 @@ final class AudioPlayer {
   ) {
     retriedFailure = false
     reloadedStall = false
+    reloadedReset = false
     load(
       set: set, baseURL: baseURL, token: token, startAt: startAt, autoplay: autoplay,
       requestedAt: requestedAt)
@@ -570,6 +632,7 @@ final class AudioPlayer {
     source = Source(set: set, baseURL: prepared.baseURL, token: prepared.token)
     retriedFailure = false
     reloadedStall = false
+    reloadedReset = false
     serviceDuration = set.durationSeconds.flatMap { $0 > 0 ? TimeInterval($0) : nil }
     durationChanged(engine.status == .ready ? engine.duration : .nan)
     let target = boundedPosition(startAt)
@@ -600,15 +663,26 @@ final class AudioPlayer {
     stop()
   }
 
+  /// Keeps the item `prepare` installed under `generation` as a failed Set, for a play that got no
+  /// answer: Play then asks for the Set again. `startAt` is the place the person chose, if any.
+  func failPrepared(_ generation: Int, startAt: TimeInterval?) {
+    guard preparedGeneration == generation, playbackGeneration == generation else { return }
+    preparedGeneration = nil
+    unanswered = Unanswered(startAt: startAt)
+    failItem(as: .unanswered)
+  }
+
   private func load(
     set: SavedSet, baseURL: URL, token: String, startAt: TimeInterval, autoplay: Bool,
     requestedAt: TimeInterval? = nil
   ) {
-    stop()
+    let engine = makeEngine(set)
+    // The system's music player needs Orbis's session gone; another item of ours takes it over.
+    unload(releasingSession: engine.isSystemMusicPlayer)
     source = Source(set: set, baseURL: baseURL, token: token)
     currentSetId = set.id
-    currentTitle = set.title
-    currentArtist = set.creator
+    currentTitle = set.shownName.title
+    currentArtist = set.shownName.byline
     cues = []
     currentArtwork = nil
     serviceDuration = set.durationSeconds.flatMap { $0 > 0 ? TimeInterval($0) : nil }
@@ -624,7 +698,6 @@ final class AudioPlayer {
     logger.info("Play \(set.id, privacy: .private(mask: .hash)) \(span, privacy: .public)")
     playbackGeneration += 1
     let generation = playbackGeneration
-    let engine = makeEngine(set)
     // The generation check drops an event that a stopped or replaced engine queued before this
     // one took over.
     engine.load(set, baseURL: baseURL, token: token) { [weak self] event in
@@ -633,6 +706,7 @@ final class AudioPlayer {
     }
     self.engine = engine
     takeSystemControls(from: engine)
+    publishNowPlaying(isPlaying: false)
     record(.item(.init(phase: .installed, error: nil)))
     observeInterruptions()
     // The screen already reads as loading, so the sound can wait for the session rather than
@@ -641,36 +715,134 @@ final class AudioPlayer {
     fetchArtwork(for: set, generation: generation)
   }
 
-  /// Loads the current Set again from `position`, as the player's own act, and keeps its Cues.
+  /// Loads the current Set again from `position`, as the player's own act, and keeps its
+  /// Cues and artwork.
   private func reloadAutomatically(from position: TimeInterval) {
     guard let source else { return }
     record(.command(.init(kind: .reload, origin: .automatic, target: .init(position))))
     logger.notice("Reloading on its own from \(clock(position), privacy: .public)")
     let keptCues = cues
+    let keptArtwork = currentArtwork
+    let keptWatch = watch
     load(
       set: source.set, baseURL: source.baseURL, token: source.token, startAt: position,
       autoplay: true)
     cues = keptCues
+    currentArtwork = keptArtwork
+    // The silence goes on until the new item sounds, so its limit does too.
+    watch = keptWatch
+    watch.clockMoves()
+    publishNowPlaying(isPlaying: false)
   }
 
-  /// Watches a stall, or the reload after one, for `stallWindow`. A newer item or a stop
-  /// cancels it, and reaching playing ends it.
-  private func armStallWatchdog() {
+  /// Looks at playback once a second from the moment sound is wanted until it is not.
+  private func watchWantedSound() {
     stallWatchdog?.cancel()
-    let generation = playbackGeneration
+    stallWatchdog = nil
+    watch = PlaybackWatch(at: device.now())
+    guard wantsSound else { return }
     stallWatchdog = Task { [weak self] in
-      try? await Task.sleep(for: Self.stallWindow)
-      guard !Task.isCancelled, let self, self.playbackGeneration == generation else { return }
-      self.stallWindowEnded()
+      while true {
+        try? await Task.sleep(for: .seconds(1))
+        guard !Task.isCancelled, let self else { return }
+        self.look()
+      }
     }
   }
 
-  /// A stall that is still loading after the window reloads the item once; one that still
-  /// does not play after its reload fails, so the screen says so instead of loading for good.
+  /// One look at whether wanted sound still sounds. An engine can say it plays while its clock
+  /// stands still, with no stall notice, so the clock decides. Internal so a test need not wait
+  /// out the seconds.
+  func look() {
+    guard wantsSound, !completionReported, let engine else { return }
+    let playing = state == .playing && !isSeeking && pendingSeek == nil
+    switch watch.look(
+      clock: engine.currentTime, playing: playing, online: device.isOnline(), at: device.now())
+    {
+    case .clockStopped:
+      stalled(engine)
+      send(.engineStalled)
+      publishNowPlaying(isPlaying: false)
+    case .windowEnded: stallWindowEnded()
+    case .reload:
+      reloadAutomatically(from: elapsed)
+      watch.stallBegan()
+    case .gaveUp:
+      logger.error("Silent for too long at \(clock(self.elapsed), privacy: .public)")
+      failItem(as: .stopped)
+    case .steady:
+      retriedFailure = false
+      reloadedStall = false
+      reloadedReset = false
+    case nil: break
+    }
+  }
+
+  /// Keeps the Set in loading, at its place, and loads it again shortly, once there is a network.
+  private func waitToReload() {
+    itemNeedsReload = true
+    timelineSample = nil
+    engine?.pause()
+    send(.engineStalled)
+    watch.reloadSoon()
+    publishNowPlaying(isPlaying: false)
+  }
+
+  /// What a broken item does next. Without a network any failure is the network's, so the Set waits
+  /// for it. With one, a network failure is often a slow path that the next try crosses: a Set that
+  /// has sounded keeps trying until the silence is too long, and one that has not tries once more
+  /// before it shows the failure.
+  private func itemFailed(_ error: PlaybackDiagnostics.NormalizedError?, as failure: PlaybackFailure) {
+    record(.item(.init(phase: .failed, error: error)))
+    if error?.isMediaServicesReset == true, reloadAfterReset() { return }
+    let isFinal = error?.isFinalFailure ?? true
+    if wantsSound, !device.isOnline() || (watch.hasSounded && !isFinal) {
+      retriedFailure = false
+      waitToReload()
+    } else if wantsSound, !retriedFailure, !isFinal {
+      retriedFailure = true
+      reloadAutomatically(from: elapsed)
+    } else {
+      failItem(as: failure)
+    }
+  }
+
+  /// Brings wanted sound back once after the system reset its media services, which took the engine
+  /// and the session with it. The item fails about half a second before the system's notice, and the
+  /// notice can come twice, so each of them starts the same wait again. Answers false, and changes
+  /// nothing, when the person wants quiet or the Set has just been brought back.
+  private func reloadAfterReset() -> Bool {
+    let isWaiting = state == .loading && itemNeedsReload
+    guard wantsSound, isWaiting || !reloadedReset else { return false }
+    reloadedReset = true
+    sessionReady = false
+    waitToReload()
+    return true
+  }
+
+  /// Leaves the Set failed, with the person's Play as the way back.
+  private func failItem(as failure: PlaybackFailure) {
+    itemNeedsReload = true
+    timelineSample = nil
+    perform(send(.engineFailed(failure)))
+    publishNowPlaying(isPlaying: false)
+  }
+
+  /// Records a stall, whether the engine told of it or its clock did.
+  private func stalled(_ engine: any PlaybackEngine) {
+    timelineSample = nil
+    record(.stalled)
+    logger.notice("Playback stalled at \(clock(self.elapsed), privacy: .public)")
+    logBuffer(engine, reason: .stalled)
+  }
+
+  /// A stall that is still loading after the window reloads the item. A Set that has sounded does so
+  /// again after each longer window; one that has not fails after its first reload, so the screen
+  /// says so instead of loading for good.
   private func stallWindowEnded() {
     guard state == .loading, let engine else { return }
     capturePosition()
-    if !reloadedStall {
+    if !reloadedStall || watch.hasSounded {
       reloadedStall = true
       // The stall's reload is its one automatic retry, so a failure of the reloaded item goes
       // to the stall's Failed state instead of a second reload.
@@ -679,14 +851,11 @@ final class AudioPlayer {
       logger.error("Playback still stalled at \(clock(self.elapsed), privacy: .public)")
       logBuffer(engine, reason: .stalled)
       reloadAutomatically(from: elapsed)
-      armStallWatchdog()
+      watch.stallBegan()
       return
     }
     logger.error("Playback did not recover at \(clock(self.elapsed), privacy: .public)")
-    itemNeedsReload = true
-    timelineSample = nil
-    perform(send(.engineFailed(.stopped)))
-    publishNowPlaying(isPlaying: false)
+    failItem(as: .stopped)
   }
 
   /// Starts the sound once the audio session is up. Every start goes through here (the first
@@ -748,6 +917,9 @@ final class AudioPlayer {
       return
     }
     heldReason = nil
+    if awaitingSound?.baseline == nil, engine.currentTime.isFinite {
+      awaitingSound?.baseline = engine.currentTime
+    }
     if engine.rate == 0 { engine.play() }
     stallChanged(status: engine.timeControl)
   }
@@ -759,28 +931,24 @@ final class AudioPlayer {
     if pendingSeek != nil { return .pendingSeek }
     if isSeeking { return .seeking }
     if !sessionReady { return .sessionNotReady }
-    if itemNeedsReload || engine.status == .failed { return .itemNeedsReload }
+    if isItemDead(engine) { return .itemNeedsReload }
     return nil
   }
 
-  /// Records the sound as started at the first tick whose media time is past the one a tick saw
-  /// playing before it. Ticks come twice a second, so the time may be late by up to a tick.
+  /// Records the sound as started at the first tick whose media time is past the place it plays
+  /// from. That tick can come half a second after the sound, so the seconds already played are
+  /// taken off the time it is seen.
   private func recordSoundIfStarted(_ engine: any PlaybackEngine) {
-    guard let awaiting = awaitingSound else { return }
+    guard let awaiting = awaitingSound, let baseline = awaiting.baseline else { return }
     let now = engine.currentTime
-    guard engine.rate > 0, !isSeeking, pendingSeek == nil, now.isFinite else {
-      awaitingSound?.baseline = nil
+    guard engine.rate > 0, !isSeeking, pendingSeek == nil, now.isFinite, now > baseline else {
       return
     }
-    guard let baseline = awaiting.baseline else {
-      awaitingSound?.baseline = now
-      return
-    }
-    guard now > baseline else { return }
     awaitingSound = nil
     heldReason = nil
-    let ms = (ProcessInfo.processInfo.systemUptime - awaiting.since) * 1_000
-    record(.soundStarted(.init(msSinceCommand: .init(ms))))
+    let seen = ProcessInfo.processInfo.systemUptime - awaiting.since
+    let played = (now - baseline) / Double(engine.rate)
+    record(.soundStarted(.init(msSinceCommand: .init(max(seen - played, 0) * 1_000))))
   }
 
   /// Moves `state` by `PlaybackStateMachine`'s rule for `event`, the one place it changes, and
@@ -879,7 +1047,11 @@ final class AudioPlayer {
 
   private func resumePlayback(checkingPosition: Bool = true) {
     if let currentSetId, itemNeedsReload || engine?.status == .failed {
-      onReloadNeeded?(currentSetId, elapsed)
+      if let unanswered {
+        onReloadNeeded?(currentSetId, unanswered.startAt)
+      } else {
+        onReloadNeeded?(currentSetId, elapsed)
+      }
       return
     }
     guard let engine, engine.status != .failed else {
@@ -993,8 +1165,9 @@ final class AudioPlayer {
       onSeeking?(currentSetId, settledPosition ?? elapsed, target)
     }
     elapsed = target
+    unanswered?.startAt = target
     timelineSample = nil
-    guard engine.status == .ready else {
+    guard engine.status == .ready, !itemNeedsReload else {
       perform(send(.seekHeld))
       logger.debug("Seek to \(clock(target), privacy: .public) held until the item is ready")
       pendingSeek = target
@@ -1048,6 +1221,12 @@ final class AudioPlayer {
   }
 
   func stop() {
+    unload(releasingSession: true)
+  }
+
+  /// Empties the player. An item that takes over from another keeps the audio session: letting it
+  /// go and taking it back between the two gives another app the moment to take the sound.
+  private func unload(releasingSession: Bool) {
     let hadPlayback = engine != nil || sessionWork != nil
     let endingGeneration = playbackGeneration
     let epoch = diagnosticsEpoch
@@ -1055,10 +1234,9 @@ final class AudioPlayer {
     // Anything the player in hand still has queued belongs to a playback that is over.
     playbackGeneration += 1
     preparedGeneration = nil
+    unanswered = nil
     artworkFetch?.cancel()
     artworkFetch = nil
-    stallWatchdog?.cancel()
-    stallWatchdog = nil
     source = nil
     currentArtwork = nil
     cues = []
@@ -1091,6 +1269,9 @@ final class AudioPlayer {
     isObservingInterruptions = false
     currentSetId = nil
     perform(send(.unload))
+    // The item that takes over writes its own title at once, so the car and the Lock Screen never
+    // go blank between two Sets.
+    guard releasingSession else { return }
     MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     let previous = sessionWork
     let endSession = session.end
@@ -1131,19 +1312,7 @@ final class AudioPlayer {
       let itemError = engine.failure
       let detail = itemError.map(Self.describe) ?? "no error"
       logger.error("Item failed: \(detail, privacy: .public)")
-      record(.item(.init(phase: .failed, error: itemError)))
-      capturePosition()
-      // A network failure before the first sound is often a slow path that the next try
-      // crosses, so the player tries once more on its own before it shows the failure.
-      if wantsSound, !hasStartedSound, !retriedFailure, itemError?.domain == .url {
-        retriedFailure = true
-        reloadAutomatically(from: elapsed)
-        return
-      }
-      itemNeedsReload = true
-      timelineSample = nil
-      perform(send(.engineFailed(reloadedStall ? .stopped : .unplayable)))
-      publishNowPlaying(isPlaying: false)
+      itemFailed(itemError, as: reloadedStall ? .stopped : .unplayable)
     case .unknown:
       break
     }
@@ -1203,6 +1372,7 @@ final class AudioPlayer {
   private func move(to seconds: TimeInterval) {
     guard let engine else { return }
     timelineSample = nil
+    watch.clockMoves()
     awaitingSound?.baseline = nil
     isSeeking = true
     latestSeek += 1
@@ -1249,6 +1419,11 @@ final class AudioPlayer {
   /// that is no longer current.
   private func engineEvent(_ event: PlaybackEngineEvent) {
     guard let engine else { return }
+    // An app that was suspended can hear from its engine before its next look.
+    if state == .loading, !completionReported, watch.hasGivenUp(at: device.now()) {
+      look()
+      return
+    }
     switch event {
     case .statusChanged:
       itemStatusChanged(engine)
@@ -1269,10 +1444,12 @@ final class AudioPlayer {
       recordSoundIfStarted(engine)
       sampleTimeline()
       let seconds = engine.currentTime
-      guard !isSeeking, pendingSeek == nil, seconds.isFinite else { return }
+      guard !isSeeking, pendingSeek == nil, !isItemDead(engine), seconds.isFinite else { return }
       if let end = prematureEnd, abs(seconds - end.position) > 0.5 { prematureEnd = nil }
       let previousCue = currentCue?.position
       elapsed = seconds
+      // The clock moves again after it stood still, which no other event tells.
+      if watch.hasStopped { stallChanged(status: engine.timeControl) }
       if currentCue?.position != previousCue {
         publishNowPlaying(isPlaying: state == .playing)
       }
@@ -1285,12 +1462,7 @@ final class AudioPlayer {
       logger.error(
         "Playback broke at \(clock(self.elapsed), privacy: .public): \(detail, privacy: .public)"
       )
-      record(.item(.init(phase: .failed, error: error)))
-      capturePosition()
-      itemNeedsReload = true
-      timelineSample = nil
-      perform(send(.engineFailed(.stopped)))
-      publishNowPlaying(isPlaying: false)
+      itemFailed(error, as: .stopped)
     case .pausedBySystem:
       record(.command(.init(kind: .pause, origin: .systemRemote)))
       logger.debug("Paused by the system's controls")
@@ -1298,11 +1470,8 @@ final class AudioPlayer {
     case .stalled:
       // The engine's own stall notice says the network fell behind, which reads the same as a
       // stuck load from outside.
-      timelineSample = nil
-      record(.stalled)
-      logger.notice("Playback stalled at \(clock(self.elapsed), privacy: .public)")
-      logBuffer(engine, reason: .stalled)
-      armStallWatchdog()
+      stalled(engine)
+      watch.stallBegan()
     case .streamError(let entry):
       logger.notice("Stream error\(entry.map { "; " + Self.describe($0) } ?? "", privacy: .public)")
       if let entry { record(.error(entry)) }
@@ -1511,10 +1680,11 @@ final class AudioPlayer {
   func stallChanged(status: PlaybackEngineTimeControl) {
     switch status {
     case .playing:
-      if state == .loading, sessionReady, pendingSeek == nil, !isSeeking, !itemNeedsReload {
+      if state == .loading, sessionReady, pendingSeek == nil, !isSeeking, !itemNeedsReload,
+        engine.map({ watch.canPlay(at: $0.currentTime) }) ?? true
+      {
+        watch.played()
         send(.engineStarted)
-        stallWatchdog?.cancel()
-        stallWatchdog = nil
         if !hasStartedSound {
           hasStartedSound = true
           let delay = soundRequestedAt.map { ProcessInfo.processInfo.systemUptime - $0 } ?? 0
@@ -1729,7 +1899,10 @@ final class AudioPlayer {
           MainActor.assumeIsolated {
             guard let self else { return }
             self.record(.reset)
-            self.capturePosition()
+            if self.reloadAfterReset() {
+              logger.notice("Media services reset; loading the audio again")
+              return
+            }
             self.pause(origin: .internalOperation)
             self.playbackGeneration += 1
             self.sessionReady = false

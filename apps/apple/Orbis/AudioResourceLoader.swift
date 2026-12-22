@@ -91,6 +91,7 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
   private var nextTick: UInt64 = 1
   private var activeFetchIndex: Int?
   private var warmLookedUp = false
+  private var writeEpoch: SparseAudioStore.WriteEpoch?
   private var fileSize: Int64?
   private var key: SparseAudioStore.Key?
   private var resolvedURL: URL?
@@ -251,8 +252,12 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
     let setId = self.setId
     let fingerprint = self.fingerprint
     Task { [weak self] in
+      let epoch = await store.epoch(for: setId)
       let key = await store.cachedKey(setId: setId, fingerprint: fingerprint)
-      self?.queue.async { [weak self] in self?.warmLookupFinished(key) }
+      self?.queue.async { [weak self] in
+        self?.writeEpoch = epoch
+        self?.warmLookupFinished(key)
+      }
     }
   }
   private func warmLookupFinished(_ cached: SparseAudioStore.Key?) {
@@ -474,7 +479,7 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
       retryAfterAuthFailure(index, state)
       return
     }
-    if response.statusCode == 408 || response.statusCode == 429 || (500...599).contains(response.statusCode) {
+    if AudioRetryPolicy.shouldRetry(statusCode: response.statusCode) {
       retryAfterFailure(index, state)
       return
     }
@@ -554,10 +559,11 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
     state.assembler = nil
     state.authRetried = false
     state.earlyEndRetries = 0
-    if let key {
+    if let key, let writeEpoch {
       let store = self.store
       Task { [weak self] in
-        let held = (try? await store.write(page: index, of: key, data: data)) ?? false
+        let held =
+          (try? await store.write(page: index, of: key, data: data, epoch: writeEpoch)) ?? false
         self?.queue.async { [weak self] in
           self?.storeWriteFinished(index: index, state: state, held: held)
         }

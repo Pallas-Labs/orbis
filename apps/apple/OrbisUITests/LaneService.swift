@@ -137,6 +137,22 @@ struct LaneService {
     try "\(seedAddress())/via"
   }
 
+  /// The proxy under a name of the journey's own, which `silence(_:)` turns quiet.
+  static func quietableAddress(_ name: String) throws -> String {
+    try "\(seedAddress())/quiet/\(name)"
+  }
+
+  /// A service that is down: every request fails at once.
+  static func downAddress() throws -> String {
+    try "\(seedAddress())/down"
+  }
+
+  /// From now on the service at `quietableAddress(name)` takes every request and answers none, as
+  /// on a weak signal.
+  func silence(_ name: String) throws {
+    try seed("silence/\(name)")
+  }
+
   /// The playback diagnostics the app sent through the proxy for `id`, oldest first.
   func proxiedDiagnostics(for id: String) throws -> [[String: Any]] {
     let answer = try seedJSON("via-diagnostics?setId=\(id)")
@@ -189,6 +205,57 @@ struct LaneService {
     try seed("analysis/\(id)")
   }
 
+  /// What `seedAutoTags` leaves on a Set. The tags are ids of the service's seeded vocabulary.
+  struct AutoTagSeed: Encodable {
+    struct Artist: Encodable {
+      let name: String
+      let plays: [String]
+    }
+
+    /// A tag the seeded vocabulary lacks. The service finds it by its name's letters and digits.
+    struct Name: Encodable {
+      let id: String
+      let facet: String
+      let name: String
+    }
+
+    var names: [Name] = []
+    var accepted: [String] = []
+    var suggested: [String] = []
+    /// Names the Set "Harbour Sessions <episode>" by `performers`, "Mira Vale b2b Odd Tide" when
+    /// nil, under the source's own `title`.
+    var episode: String?
+    var title: String?
+    var performers: [String]?
+    var artist: Artist?
+  }
+
+  /// Tags and names the Set as the service's own runs do, which need a model the lane has not.
+  func seedAutoTags(_ id: String, _ tags: AutoTagSeed) throws {
+    try seed("auto-tags/\(id)", body: JSONEncoder().encode(tags))
+  }
+
+  struct SetTags: Decodable {
+    struct Tag: Decodable { let id: String }
+    let autoTags: [Tag]
+    let suggestedAutoTags: [Tag]
+    let rejectedAutoTags: [Tag]
+  }
+
+  struct TagFacts: Decodable {
+    struct Fact: Decodable {
+      let name: String
+      let known: String
+      let wrong: Bool
+    }
+    let facts: [Fact]
+  }
+
+  /// What the service holds about one artist.
+  func tagFacts(_ id: String) throws -> TagFacts { try send("GET", "auto-tags/\(id)", nil) }
+
+  func autoTags(of id: String) throws -> SetTags { try send("GET", "sets/\(id)", nil) }
+
   /// Settles the Set's Tracklist as none found, as Versos leaves a Set it has no source for.
   func seedNoTracklist(_ id: String) throws {
     try seed("no-tracklist/\(id)")
@@ -217,7 +284,7 @@ struct LaneService {
     try send("GET", "sets/\(id)/audio/state", nil)
   }
 
-  private func seed(_ path: String) throws {
+  private func seed(_ path: String, body: Data? = nil) throws {
     guard let seedAddress = ProcessInfo.processInfo.environment["ORBIS_UI_TEST_SEED_ADDRESS"],
       let endpoint = URL(string: "\(seedAddress)/\(path)")
     else {
@@ -225,6 +292,7 @@ struct LaneService {
     }
     var request = URLRequest(url: endpoint)
     request.httpMethod = "POST"
+    request.httpBody = body
     var status = 0
     let done = DispatchSemaphore(value: 0)
     URLSession.shared.dataTask(with: request) { _, response, _ in

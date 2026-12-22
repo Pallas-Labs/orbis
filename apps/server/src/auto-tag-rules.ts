@@ -59,7 +59,7 @@ export const holdsName = (
   text: string | null,
   names: readonly string[]
 ): boolean => {
-  const words = wordsOf((text ?? "").replaceAll("&", " and "));
+  const words = spokenWordsOf(text ?? "");
   const keys = new Set(names.map(nameKey));
   const longest = Math.max(0, ...[...keys].map((key) => key.length));
 
@@ -80,6 +80,24 @@ export const holdsName = (
 
     return false;
   });
+};
+
+/** The words of a name, with "&" as the word it stands for. */
+const spokenWordsOf = (name: string): string[] =>
+  wordsOf(name.replaceAll("&", " and "));
+
+/**
+ * Whether a tag's name holds the words searched for from the start of one of its own: "house" finds
+ * "Deep house" and not "Warehouse".
+ */
+export const answersSearch = (name: string, search: string): boolean => {
+  const wanted = spokenWordsOf(search).join(" ");
+  const words = spokenWordsOf(name);
+
+  return (
+    wanted !== "" &&
+    words.some((_, start) => words.slice(start).join(" ").startsWith(wanted))
+  );
 };
 
 /** Marks a tag that only its Person sees, because no shared tag has its name. */

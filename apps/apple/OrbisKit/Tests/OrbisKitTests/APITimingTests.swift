@@ -52,7 +52,7 @@ final class APITimingTests: XCTestCase {
   func testAFailedConnectionReportsNoStatus() async throws {
     for (failure, outcome) in [
       (URLError(.timedOut), APITiming.Outcome.timeout),
-      (URLError(.notConnectedToInternet), .transport),
+      (URLError(.cannotConnectToHost), .transport),
       (URLError(.cancelled), .cancelled),
     ] {
       let timings = Timings()

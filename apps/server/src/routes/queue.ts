@@ -1,5 +1,7 @@
+import type { PlayTurnSchema } from "@orbis/contracts/http-api";
 import {
   OrbisApi,
+  PlaySetPayload,
   QueueEntryPayload,
   QueueHeavyRotationPayload,
   QueuePlaylistPayload,
@@ -11,8 +13,24 @@ import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 
 import { Queue } from "../queue.js";
+import type { PlayTurn } from "../queue.js";
 import type { RouteDeps } from "./deps.js";
 import { withFailureResponse } from "./support.js";
+
+/** The turn a play carries, or none from an app that does not number its plays. */
+const turnOf = Effect.fn("App.turnOf")(function* turnOf(
+  play: typeof PlayTurnSchema.Type | undefined
+) {
+  const { keyId } = yield* SetCaller;
+
+  if (play === undefined || keyId === null) {
+    return;
+  }
+
+  const turn: PlayTurn = { ...play, keyId };
+
+  return turn;
+});
 
 export const queueGroup = ({
   announceForCaller,
@@ -34,11 +52,13 @@ export const queueGroup = ({
         withFailureResponse(
           Effect.gen(function* setActiveQueueEntry() {
             const input =
-              yield* HttpServerRequest.schemaBodyJson(QueueSetPayload);
+              yield* HttpServerRequest.schemaBodyJson(PlaySetPayload);
 
             const queue = yield* Queue;
 
-            return { queue: yield* queue.play(input.setId) };
+            return {
+              queue: yield* queue.play(input.setId, yield* turnOf(input.play)),
+            };
           }).pipe(
             Effect.tap(() => announceForCaller("listen-history", seesPerson))
           )
@@ -83,7 +103,8 @@ export const queueGroup = ({
               queue: yield* queue.replaceWithPlaylist(
                 input.playlistId,
                 creatorId,
-                input.order
+                input.order,
+                yield* turnOf(input.play)
               ),
             };
           }).pipe(
@@ -99,7 +120,25 @@ export const queueGroup = ({
             return {
               queue: yield* queue.replaceWithCollection(
                 payload.collectionId,
-                payload.order
+                payload.order,
+                yield* turnOf(payload.play)
+              ),
+            };
+          }).pipe(
+            Effect.tap(() => announceForCaller("listen-history", seesPerson))
+          )
+        )
+      )
+      .handle("replaceWithSets", ({ payload }) =>
+        withFailureResponse(
+          Effect.gen(function* replaceQueueFromSets() {
+            const queue = yield* Queue;
+
+            return {
+              queue: yield* queue.replaceWithSets(
+                payload.setIds,
+                payload.order,
+                yield* turnOf(payload.play)
               ),
             };
           }).pipe(
@@ -119,7 +158,8 @@ export const queueGroup = ({
             return {
               queue: yield* queue.replaceWithHeavyRotation(
                 input.range,
-                input.order
+                input.order,
+                yield* turnOf(input.play)
               ),
             };
           }).pipe(

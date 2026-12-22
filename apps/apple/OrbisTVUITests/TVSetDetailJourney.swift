@@ -1,7 +1,8 @@
 import XCTest
 
 /// The new Set page, behind `tv-redesign`: Resume and Start Over, the More menu, the tag line, and a
-/// Tracklist that opens where the person stopped.
+/// Tracklist that opens where the person stopped. Also the page of an Apple Music Set this TV cannot
+/// play.
 final class TVSetDetailJourney: XCTestCase {
   private var app: XCUIApplication?
 
@@ -81,6 +82,57 @@ final class TVSetDetailJourney: XCTestCase {
     XCTAssertFalse(app.buttons["detail-play-from-beginning"].exists, "There is no place to start over from")
     XCTAssertFalse(app.staticTexts["detail-tags"].exists)
     capture("set-page-no-tracklist")
+  }
+
+  /// An Apple Music Set on the TV (ADR 0021). MusicKit does not play in the simulator, which has no
+  /// Apple Music subscription either, so the journey proves the path a Person without access or a
+  /// subscription takes: the page shows the Tracklist and Play, the first Play asks for Apple Music
+  /// access, and once the answer is no, the page says to open the album in Apple Music instead of
+  /// offering Play. Playing a real mix needs a device.
+  func testAnAppleMusicSetAsksOnFirstPlayThenSaysToOpenAppleMusic() throws {
+    let service = try LaneService.settingsPerson()
+    let set = try service.saveAppleMusicSet(title: "Apple Music DJ mix")
+    addTeardownBlock { _ = try? service.removeSet(set.id) }
+    // Every run asks afresh, whatever an earlier run answered on this simulator.
+    XCUIApplication().resetAuthorizationStatus(for: .mediaLibrary)
+    let app = open(set, on: service)
+    let remote = XCUIRemote.shared
+    let play = app.buttons["detail-play-toggle"]
+    let thirdSong = app.descendants(matching: .any)["cue-2"].firstMatch
+
+    XCTAssertTrue(waitUntil { play.hasFocus }, "The page must open on Play\n\(app.debugDescription)")
+    XCTAssertTrue(
+      thirdSong.waitForExistence(timeout: 30), "The album's songs are the Tracklist\n\(app.debugDescription)")
+    XCTAssertTrue(waitUntilSettled(thirdSong))
+    capture("set-page-apple-music")
+    XCTAssertFalse(
+      app.descendants(matching: .any)["detail-download"].exists, "An Apple Music Set never offers Download")
+    remote.press(.select)
+
+    // The answer is no, as for a Person who refuses; a simulator that answers without asking reads as
+    // no subscription and lands in the same place.
+    var asked = false
+    let refusals = [app, XCUIApplication(bundleIdentifier: "com.apple.PineBoard")].map {
+      $0.alerts.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Don'")).firstMatch
+    }
+    if waitUntil(timeout: 15, { refusals.contains { $0.exists } }) {
+      asked = true
+      capture("set-page-apple-music-prompt")
+      let button = refusals.first { $0.exists }!
+      XCTAssertTrue(
+        moveFocus(to: button, pressing: .down, limit: 3) || moveFocus(to: button, pressing: .up, limit: 3),
+        "Don't Allow must take focus")
+      remote.press(.select)
+    }
+
+    let note = app.descendants(matching: .any)["detail-apple-music-note"].firstMatch
+    XCTAssertTrue(
+      note.waitForExistence(timeout: 30), "Without access the page must say so\n\(app.debugDescription)")
+    XCTAssertFalse(play.exists, "Without access the page offers no Play")
+    XCTAssertTrue(thirdSong.exists, "The Tracklist stays on the page")
+    XCTAssertTrue(waitUntilSettled(note))
+    capture("set-page-apple-music-no-access")
+    try record("set-page-apple-music", ["setId": set.id, "askedForAccess": asked, "note": note.label])
   }
 
   /// A track's row, which has the focus and not the button inside it.

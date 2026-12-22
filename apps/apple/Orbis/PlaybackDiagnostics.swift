@@ -1,12 +1,20 @@
 import Foundation
+import Network
 import OrbisKit
 
+@MainActor
 final class PlaybackDiagnostics {
   static let retainedEntryLimit = 256
   static let reportByteLimit = 256 * 1_024
   /// The most entries kept for delivery before the oldest unsent one is evicted and declared
   /// lost. Separate from the report's ring, which may evict a sample the moment it arrives.
   static let unsentEntryLimit = 1_024
+
+  /// The device's network, or nil before the system has named it, and whether a car is connected.
+  /// Every entry's snapshot carries both as they are when it is recorded. They belong to the
+  /// device rather than to a player, so there is one of each.
+  static var network: NetworkState?
+  static var isCarPlayConnected = false
 
   struct Finite: Codable, Equatable, Sendable {
     let value: Double?
@@ -76,6 +84,24 @@ final class PlaybackDiagnostics {
       self.code = code
     }
 
+    /// The system reset its media services under the item: `AVErrorMediaServicesWereReset`.
+    var isMediaServicesReset: Bool { domain == .avFoundation && code == -11819 }
+
+    /// True for a failure that will not clear by trying again: everything that is not a URL
+    /// error, and the URL answers that mean the request itself was refused or malformed. Every
+    /// other URL error may clear when the connection or service returns, including the server
+    /// errors AVPlayer reports as `resourceUnavailable` or `badServerResponse`.
+    var isFinalFailure: Bool {
+      guard domain == .url else { return true }
+      switch URLError.Code(rawValue: code) {
+      case .fileDoesNotExist, .noPermissionsToReadFile, .userAuthenticationRequired,
+        .badURL, .unsupportedURL:
+        return true
+      default:
+        return false
+      }
+    }
+
     private nonisolated static func domain(for value: String) -> ErrorDomain {
       switch value {
       case NSURLErrorDomain: .url
@@ -101,6 +127,38 @@ final class PlaybackDiagnostics {
     let downloadedDuration: Finite
   }
 
+  struct NetworkState: Codable, Equatable, Sendable {
+    enum Path: String, Codable, Sendable {
+      case wifi, cellular, wired, other
+      case offline = "none"
+    }
+    let path: Path
+    let expensive: Bool
+    let constrained: Bool
+
+    init(path: Path, expensive: Bool, constrained: Bool) {
+      self.path = path
+      self.expensive = expensive
+      self.constrained = constrained
+    }
+
+    init(_ path: NWPath) {
+      let kind: Path =
+        if path.status == .unsatisfied {
+          .offline
+        } else if path.usesInterfaceType(.wifi) {
+          .wifi
+        } else if path.usesInterfaceType(.cellular) {
+          .cellular
+        } else if path.usesInterfaceType(.wiredEthernet) {
+          .wired
+        } else {
+          .other
+        }
+      self.init(path: kind, expensive: path.isExpensive, constrained: path.isConstrained)
+    }
+  }
+
   struct Snapshot: Codable, Equatable, Sendable {
     var state: PlaybackState = .idle
     var itemState: ItemState = .none
@@ -120,6 +178,8 @@ final class PlaybackDiagnostics {
     var bufferRanges: [BufferRange] = []
     var access: AccessMetrics?
     var setId: String?
+    var network: NetworkState?
+    var carPlay: Bool?
   }
 
   struct CommandEvent: Codable, Equatable, Sendable {
@@ -290,6 +350,24 @@ final class PlaybackDiagnostics {
     }
   }
 
+  /// The app opened, and where the library it first showed came from.
+  struct AppOpenedEvent: Codable, Equatable, Sendable {
+    enum Start: String, Codable, Sendable { case cold, warm }
+    enum Key: String, Codable, Sendable {
+      case found, unavailable
+      case absent = "none"
+    }
+    enum LibrarySource: String, Codable, Sendable {
+      case disk, network
+      case absent = "none"
+    }
+    let start: Start
+    let key: Key
+    let librarySource: LibrarySource
+    /// Absent when no library arrived, or when a person had to sign in first.
+    let msToLibrary: Finite?
+  }
+
   enum Event: Codable, Equatable, Sendable {
     case command(CommandEvent)
     case state(StateEvent)
@@ -316,6 +394,7 @@ final class PlaybackDiagnostics {
     case download(DownloadEvent)
     case scrub(ScrubEvent)
     case api(APIEvent)
+    case appOpened(AppOpenedEvent)
   }
 
   struct Entry: Codable, Equatable, Sendable {
@@ -412,7 +491,7 @@ final class PlaybackDiagnostics {
   ) {
     let entry = Entry(
       sequence: nextSequence, wallTime: wallTime, uptime: Finite(uptime), event: event,
-      snapshot: snapshot)
+      snapshot: Self.onThisDevice(snapshot))
     entries.append(entry)
     nextSequence += 1
     if entries.count > maxEntries {
@@ -426,6 +505,13 @@ final class PlaybackDiagnostics {
       let index = unsent.firstIndex { $0.sequence > inFlight?.through ?? 0 } ?? unsent.startIndex
       declareLost(unsent.remove(at: index).sequence)
     }
+  }
+
+  private static func onThisDevice(_ snapshot: Snapshot) -> Snapshot {
+    var snapshot = snapshot
+    snapshot.network = network
+    snapshot.carPlay = isCarPlayConnected
+    return snapshot
   }
 
   var tail: Int { nextSequence - 1 }
@@ -490,6 +576,7 @@ final class PlaybackDiagnostics {
   }
 
   func report(current: Snapshot) -> String {
+    let current = Self.onThisDevice(current)
     let generatedAt = Date()
     let generatedUptime = Finite(ProcessInfo.processInfo.systemUptime)
     func encoded(_ retained: [Entry]) -> Data? {

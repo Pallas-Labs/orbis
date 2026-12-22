@@ -19,10 +19,10 @@ struct SetPageV2<Controls: View>: View {
     // About This Set opens only for a Set the node has measured and found a beat in.
     let bpm = analysis?.medianBpm.map { Int($0.rounded()) }
     SetPage(
-      title: set.title,
+      title: set.shownName.title,
       source: set.source.label,
-      creator: set.creator,
-      showCreator: { model.showCreator(of: set) },
+      creator: set.shownName.byline,
+      showCreator: model.showByline(of: set),
       length: set.durationSeconds.flatMap { $0 > 0 ? SetPresentation.length($0) : nil },
       artwork: SetPresentation.pageArtwork(set),
       artworkStandIn: SetPresentation.row(set).artwork,
@@ -37,10 +37,12 @@ struct SetPageV2<Controls: View>: View {
         finishCount: set.finishCount,
         lastHeard: set.lastListenedAt.map(SetPresentation.day)
       ),
+      sourceTitle: SetPresentation.sourceTitle(of: set),
       retryName: { Task { await model.nameAgain(set.id) } },
       bpm: bpm,
       showAbout: bpm == nil ? nil : { isShowingAbout = true },
       controls: controls,
+      underControls: { SetTagLine(model: model, set: set) },
       tracklist: {
         TracklistSection(model: model, set: set, hidesNone: true)
           .orbisAnimation(.tracklistArrived, value: model.tracklists[set.id]?.cues.count)
@@ -52,7 +54,7 @@ struct SetPageV2<Controls: View>: View {
     .scrollEdgeEffectHidden(true, for: .top)
     .scrollEdgeEffectStyle(.soft, for: .bottom)
     .toolbarTitleDisplayMode(.inline)
-    .task(id: set.id) { await model.loadAnalysis(set.id) }
+    .task(id: set.id) { await model.loadSetPage(set.id) }
     #if os(iOS)
       .sheet(isPresented: $isShowingAbout) {
         if let analysis {
@@ -75,7 +77,8 @@ struct SetPageV2<Controls: View>: View {
               model.openSet(other.id)
             } label: {
               SetCard(
-                title: SetPage.displayTitle(other.title, creator: other.creator),
+                title: SetPage.displayTitle(
+                  other.shownName.title, creator: other.shownName.byline),
                 detail: other.durationSeconds.flatMap { $0 > 0 ? SetPresentation.length($0) : nil },
                 artwork: SetPresentation.row(other).artwork,
                 progress: SetPresentation.progress(of: other)

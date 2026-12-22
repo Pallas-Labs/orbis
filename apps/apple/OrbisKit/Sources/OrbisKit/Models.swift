@@ -2,13 +2,14 @@ import Foundation
 
 /// Mirrors the server contract. Only the fields the Library needs are decoded, so a
 /// server that adds a field does not break this client.
-public struct SavedSet: Identifiable, Decodable, Hashable, Sendable {
+public struct SavedSet: Identifiable, Codable, Hashable, Sendable {
   enum CodingKeys: String, CodingKey {
     case id, url, title, source, tags, createdAt, releasedAt, creator, creatorId, artworkUrl, durationSeconds
     case artworkLargeUrl
     case metadataState, downloadState, playlistIds, playbackPositionSeconds
     case listenCount, finishCount, lastListenedAt
     case tracklistState
+    case titleEditedByUser, cleanTitle, artistLine, autoTags, bpm
   }
 
   public let id: String
@@ -32,6 +33,15 @@ public struct SavedSet: Identifiable, Decodable, Hashable, Sendable {
   public let finishCount: Int
   public let lastListenedAt: String?
   public var tracklistState: TracklistState = .none
+  /// Whether the reader wrote `title`, which then always names the Set. Read a Set's name from
+  /// `name(clean:)`.
+  public var titleEditedByUser = false
+  public var cleanTitle: String? = nil
+  public var artistLine: String? = nil
+  /// The Automatic Tags on the Set, the best fit first in each facet.
+  public var autoTags: [AutoTag] = []
+  /// The measured median tempo, which the tempo tag stands for.
+  public var bpm: Double? = nil
 }
 
 extension SavedSet {
@@ -90,10 +100,15 @@ extension SavedSet {
     finishCount = try values.decode(Int.self, forKey: .finishCount)
     lastListenedAt = try values.decodeIfPresent(String.self, forKey: .lastListenedAt)
     tracklistState = try values.decodeIfPresent(TracklistState.self, forKey: .tracklistState) ?? .none
+    titleEditedByUser = try values.decodeIfPresent(Bool.self, forKey: .titleEditedByUser) ?? false
+    cleanTitle = try values.decodeIfPresent(String.self, forKey: .cleanTitle)
+    artistLine = try values.decodeIfPresent(String.self, forKey: .artistLine)
+    autoTags = try values.decodeKnown(AutoTag.self, forKey: .autoTags)
+    bpm = try values.decodeIfPresent(Double.self, forKey: .bpm)
   }
 }
 
-public enum TracklistState: String, Decodable, Hashable, Sendable {
+public enum TracklistState: String, Codable, Hashable, Sendable {
   case pending
   case ready
   case none
@@ -163,20 +178,25 @@ public struct SetAnalysis: Decodable, Equatable, Sendable {
 /// audio node has measured it.
 public struct SetPage: Decodable, Sendable {
   enum CodingKeys: String, CodingKey {
-    case analysis
+    case analysis, suggestedAutoTags, rejectedAutoTags
   }
 
   public let set: SavedSet
   public let analysis: SetAnalysis?
+  /// Tags without enough evidence to apply, which wait for a decision.
+  public let suggestedAutoTags: [AutoTag]
+  public let rejectedAutoTags: [AutoTag]
 
   public init(from decoder: any Decoder) throws {
     set = try SavedSet(from: decoder)
-    analysis = try decoder.container(keyedBy: CodingKeys.self)
-      .decodeIfPresent(SetAnalysis.self, forKey: .analysis)
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    analysis = try values.decodeIfPresent(SetAnalysis.self, forKey: .analysis)
+    suggestedAutoTags = try values.decodeKnown(AutoTag.self, forKey: .suggestedAutoTags)
+    rejectedAutoTags = try values.decodeKnown(AutoTag.self, forKey: .rejectedAutoTags)
   }
 }
 
-public enum SetSource: Hashable, Decodable, Sendable {
+public enum SetSource: Hashable, Codable, Sendable {
   case youtube
   case soundcloud
   /// An Apple Music album, which plays through Apple Music and is never downloaded (ADR 0021).
@@ -231,6 +251,17 @@ extension SetSource {
     case "soundcloud": self = .soundcloud
     case "apple-music": self = .appleMusic
     case let name: self = .unknown(name)
+    }
+  }
+
+  /// Writes the service's own name back, so a copy kept on the device reads as the answer did.
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.singleValueContainer()
+    switch self {
+    case .youtube: try container.encode("youtube")
+    case .soundcloud: try container.encode("soundcloud")
+    case .appleMusic: try container.encode("apple-music")
+    case .unknown(let name): try container.encode(name)
     }
   }
 }
@@ -291,7 +322,7 @@ public struct AudioState: Decodable, Equatable, Sendable {
 
 /// Mirrors the server contract. The count comes from the server so a sidebar does not ask once
 /// per playlist, and the creation date is left out because nothing shows it.
-public struct Playlist: Identifiable, Decodable, Hashable, Sendable {
+public struct Playlist: Identifiable, Codable, Hashable, Sendable {
   public let id: String
   public let name: String
   public let setCount: Int
@@ -381,7 +412,7 @@ public struct ImportedPlaylist: Equatable, Sendable {
 
 /// The one Listening Queue, in play order. `activeSetId` is the Set playing now, and at most one
 /// entry ever matches it.
-public struct ListeningQueue: Decodable, Equatable, Sendable {
+public struct ListeningQueue: Codable, Equatable, Sendable {
   public let activeSetId: String?
   public let entries: [SavedSet]
 
@@ -539,7 +570,7 @@ public struct CollectionFilter: Equatable, Sendable {
 }
 
 /// One Person's saved filter over their listening, ranked as Heavy Rotation is.
-public struct ListeningCollection: Identifiable, Decodable, Hashable, Sendable {
+public struct ListeningCollection: Identifiable, Codable, Hashable, Sendable {
   public let id: String
   public let name: String
   public let range: ListeningRange
@@ -590,6 +621,12 @@ public struct CollectionRequest: Encodable, Sendable {
     try container.encode(filter.tag, forKey: .tag)
     try container.encode(filter.minimumMinutes, forKey: .minimumMinutes)
   }
+}
+
+/// `order` left out keeps the order of `setIds`.
+struct SetsQueueRequest: Encodable {
+  let setIds: [String]
+  let order: String?
 }
 
 public struct CollectionQueueRequest: Encodable, Sendable {

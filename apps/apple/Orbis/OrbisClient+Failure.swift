@@ -8,7 +8,7 @@ extension OrbisError {
   func failure(at address: URL? = nil) -> OrbisFailure {
     var failure: OrbisFailure
     switch self {
-    case .unreachable:
+    case .unreachable, .offline:
       failure = OrbisFailure(
         title: "Cannot reach your library",
         message: message,
@@ -60,6 +60,13 @@ extension OrbisError {
     }
     failure.address = address?.absoluteString
     return failure
+  }
+
+  /// One line for a page that stays on screen though a refresh of it failed, worded as
+  /// `AppModel.libraryNotice` words it.
+  static func notice(for error: any Error) -> String {
+    let known = (error as? OrbisError) ?? .unreachable
+    return known == .unreachable ? "Offline" : known.failure().title
   }
 }
 

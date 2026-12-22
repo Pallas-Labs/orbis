@@ -440,6 +440,35 @@ final class AudioPlayerTests: XCTestCase {
     engine.send(.tick)
   }
 
+  /// The recorded start is when the sound began, not when a tick saw it: a tick that finds 4 s
+  /// already played takes them off (PAL-4331).
+  func testTheSoundStartIsWhenItBeganNotWhenATickSawIt() async throws {
+    var made: FakeEngine?
+    let player = AudioPlayer(
+      session: OwnSession().session,
+      engines: { set in
+        let engine = FakeEngine(source: set.source)
+        made = engine
+        return engine
+      })
+    defer { player.stop() }
+    player.play(
+      set: set(durationSeconds: 5400), baseURL: try silentAddress, token: "token", startAt: 600,
+      requestedAt: ProcessInfo.processInfo.systemUptime - 10)
+    let engine = try XCTUnwrap(made)
+    engine.ready(duration: 5400)
+    await whenObserved { player.state == .playing }
+    engine.send(.tick)
+    engine.time = 604
+    engine.send(.tick)
+    let starts = try entries(player).compactMap { entry -> Double? in
+      guard case .soundStarted(let sound) = entry.event else { return nil }
+      return sound.msSinceCommand.value
+    }
+    XCTAssertEqual(starts.count, 1)
+    XCTAssertEqual(try XCTUnwrap(starts.first), 6_000, accuracy: 500)
+  }
+
   /// PAL-3530: a resume whose `GET /queue` is held 2 s records the guard that held the sound,
   /// then the sound's start, so SigNoz can say where the 2 s went. The first play records its
   /// wait for the queue request and its start the same way. Then a drag and a Download tap, and
@@ -512,7 +541,8 @@ final class AudioPlayerTests: XCTestCase {
     XCTAssertEqual(check.outcome, .ok)
     XCTAssertEqual(check.status, 200)
     XCTAssertGreaterThanOrEqual(try XCTUnwrap(check.ms.value), 1_900)
-    XCTAssertGreaterThanOrEqual(try XCTUnwrap(sound.msSinceCommand.value), 1_900)
+    // The tick that saw the sound found half a second played, which the fake clock moved at once.
+    XCTAssertGreaterThanOrEqual(try XCTUnwrap(sound.msSinceCommand.value), 1_400)
 
     // The first play: its hold on the queue request, its timing, and its start.
     let first = all.filter { $0.sequence <= resumedAt }.map(\.event)

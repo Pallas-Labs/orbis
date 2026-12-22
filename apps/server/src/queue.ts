@@ -5,12 +5,19 @@ import type {
   SavedSet,
 } from "@orbis/contracts";
 import { isPlayableSet, SetIdSchema } from "@orbis/contracts";
-import { and, asc, desc, eq, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, notInArray } from "drizzle-orm";
 import type { Stream } from "effect";
 import { Context, DateTime, Effect, Random } from "effect";
 
 import { insertBatches } from "./db/batches.js";
-import { listens, playlistSets, playlists, queueEntries } from "./db/schema.js";
+import {
+  apiKeys,
+  listens,
+  playlistSets,
+  playlists,
+  playOrders,
+  queueEntries,
+} from "./db/schema.js";
 import { Database } from "./db/service.js";
 import type { DatabaseClient } from "./db/service.js";
 import { asLibraryError, LibraryError } from "./errors.js";
@@ -28,6 +35,13 @@ const notPlayable = () =>
     message: "Only sets with audio can be added to the queue.",
     statusCode: 400,
   });
+
+/** Which play of which device a request is (`PlayTurnSchema`). The key stands for the device. */
+export interface PlayTurn {
+  readonly keyId: string;
+  readonly number: number;
+  readonly run: string;
+}
 
 interface QueueRow {
   readonly isActive: boolean;
@@ -172,8 +186,15 @@ export class Queue extends Context.Service<
     readonly changes: Stream.Stream<boolean>;
     readonly notify: Effect.Effect<void>;
     readonly read: Effect.Effect<ListeningQueue, LibraryError>;
-    /** Makes a Set the active one, which is what tapping a playable Set does. */
-    readonly play: (id: string) => Effect.Effect<ListeningQueue, LibraryError>;
+    /**
+     * Makes a Set the active one, which is what tapping a playable Set does. This and each
+     * `replaceWith…` leave the queue as it is when `turn` is older than the newest play taken
+     * from its device.
+     */
+    readonly play: (
+      id: string,
+      turn?: PlayTurn
+    ) => Effect.Effect<ListeningQueue, LibraryError>;
     readonly insert: (
       id: string,
       placement: QueuePlacement
@@ -182,17 +203,26 @@ export class Queue extends Context.Service<
     readonly replaceWithPlaylist: (
       playlistId: string,
       creatorId?: string,
-      order?: PlaylistOrder
+      order?: PlaylistOrder,
+      turn?: PlayTurn
     ) => Effect.Effect<ListeningQueue, LibraryError>;
     /** Replaces the queue with the playable Sets in Heavy Rotation over a range. */
     readonly replaceWithHeavyRotation: (
       range: ListeningRange,
-      order?: "ranked" | "shuffled"
+      order?: "ranked" | "shuffled",
+      turn?: PlayTurn
     ) => Effect.Effect<ListeningQueue, LibraryError>;
     /** Replaces the queue with the playable Sets in one of this Person's Collections. */
     readonly replaceWithCollection: (
       collectionId: string,
-      order?: "ranked" | "shuffled"
+      order?: "ranked" | "shuffled",
+      turn?: PlayTurn
+    ) => Effect.Effect<ListeningQueue, LibraryError>;
+    /** Replaces the queue with the playable Sets among these, in the order given or shuffled. */
+    readonly replaceWithSets: (
+      ids: readonly string[],
+      order?: "listed" | "shuffled",
+      turn?: PlayTurn
     ) => Effect.Effect<ListeningQueue, LibraryError>;
     /** Removes the finished Set, resets its position, and starts what followed it. */
     readonly complete: (
@@ -247,6 +277,48 @@ export class Queue extends Context.Service<
       }
     );
 
+    /**
+     * Whether a play is still the newest of its device, which it then becomes. A play that a
+     * newer one replaced may arrive after it, because a cancelled request can still land.
+     */
+    const takeTurn = Effect.fn("Queue.takeTurn")(function* takeNewestTurn(
+      tx: DatabaseClient,
+      { keyId, number, run }: PlayTurn
+    ) {
+      const [newest] = yield* tx
+        .select({ number: playOrders.number, run: playOrders.run })
+        .from(playOrders)
+        .where(eq(playOrders.keyId, keyId))
+        .limit(1);
+
+      if (newest?.run === run && number < newest.number) {
+        return false;
+      }
+
+      yield* tx
+        .insert(playOrders)
+        .values({ keyId, number, personId, run })
+        .onConflictDoUpdate({
+          set: { number, run },
+          target: playOrders.keyId,
+        });
+
+      // A device that signed out leaves its row behind, and its key never plays again.
+      yield* tx
+        .delete(playOrders)
+        .where(
+          and(
+            eq(playOrders.personId, personId),
+            notInArray(
+              playOrders.keyId,
+              tx.select({ id: apiKeys.id }).from(apiKeys)
+            )
+          )
+        );
+
+      return true;
+    });
+
     // The one writer of the queue and of the Listens it stands for. The decision reads the stored
     // queue inside the transaction that writes it, so the entries, the Finish and the new Listen
     // commit together or not at all.
@@ -255,11 +327,16 @@ export class Queue extends Context.Service<
     // transaction, and positions stay consecutive instead of drifting into gaps that need
     // renumbering later.
     const change = Effect.fn("Queue.change")(function* changeQueue(
-      decide: (rows: readonly QueueRow[]) => QueueChange | null
+      decide: (rows: readonly QueueRow[]) => QueueChange | null,
+      turn?: PlayTurn
     ) {
       const left = yield* execute(
         db.transaction((tx) =>
           Effect.gen(function* changeQueueTransaction() {
+            if (turn !== undefined && !(yield* takeTurn(tx, turn))) {
+              return null;
+            }
+
             const rows = yield* queueRows(tx, personId);
             const next = decide(rows);
 
@@ -336,10 +413,10 @@ export class Queue extends Context.Service<
       return set;
     });
 
-    const play = Effect.fn("Queue.play")((id: string) =>
+    const play = Effect.fn("Queue.play")((id: string, turn?: PlayTurn) =>
       Effect.gen(function* playSet() {
         yield* playable(id);
-        yield* change(played(id));
+        yield* change(played(id), turn);
 
         return yield* read.pipe(Effect.tap(notify));
       })
@@ -356,9 +433,9 @@ export class Queue extends Context.Service<
     );
 
     /** Replaces the queue with the playable Sets among `members`, in their order or shuffled. */
-    const replaceWithSets = Effect.fn("Queue.replaceWithSets")(
-      (members: readonly SavedSet[], shuffled: boolean) =>
-        Effect.gen(function* replaceQueueWithSets() {
+    const replaceWithMembers = Effect.fn("Queue.replaceWithMembers")(
+      (members: readonly SavedSet[], shuffled: boolean, turn?: PlayTurn) =>
+        Effect.gen(function* replaceQueueWithMembers() {
           const playableIds = members.flatMap((set) =>
             isPlayableSet(set) ? [set.id] : []
           );
@@ -367,7 +444,7 @@ export class Queue extends Context.Service<
             ? yield* Random.shuffle(playableIds)
             : playableIds;
 
-          yield* change(replaced(ids));
+          yield* change(replaced(ids), turn);
 
           return yield* read.pipe(Effect.tap(notify));
         })
@@ -377,7 +454,8 @@ export class Queue extends Context.Service<
       (
         playlistId: string,
         creatorId: string = personId,
-        playlistOrder: PlaylistOrder = "playlist"
+        playlistOrder: PlaylistOrder = "playlist",
+        turn?: PlayTurn
       ) =>
         Effect.gen(function* replaceQueueFromPlaylist() {
           const [playlist] = yield* execute(
@@ -415,21 +493,27 @@ export class Queue extends Context.Service<
             memberIds.map((member) => member.setId)
           );
 
-          return yield* replaceWithSets(members, playlistOrder === "shuffled");
+          return yield* replaceWithMembers(
+            members,
+            playlistOrder === "shuffled",
+            turn
+          );
         })
     );
 
     const replaceWithCollection = Effect.fn("Queue.replaceWithCollection")(
       (
         collectionId: string,
-        collectionOrder: "ranked" | "shuffled" = "ranked"
+        collectionOrder: "ranked" | "shuffled" = "ranked",
+        turn?: PlayTurn
       ) =>
         Effect.gen(function* replaceQueueFromCollection() {
           const members = yield* library.collectionSets(collectionId);
 
-          return yield* replaceWithSets(
+          return yield* replaceWithMembers(
             members,
-            collectionOrder === "shuffled"
+            collectionOrder === "shuffled",
+            turn
           );
         })
     );
@@ -439,12 +523,41 @@ export class Queue extends Context.Service<
     )(
       (
         range: ListeningRange,
-        rotationOrder: "ranked" | "shuffled" = "ranked"
+        rotationOrder: "ranked" | "shuffled" = "ranked",
+        turn?: PlayTurn
       ) =>
         Effect.gen(function* replaceQueueFromHeavyRotation() {
           const members = yield* library.heavyRotation(range);
 
-          return yield* replaceWithSets(members, rotationOrder === "shuffled");
+          return yield* replaceWithMembers(
+            members,
+            rotationOrder === "shuffled",
+            turn
+          );
+        })
+    );
+
+    const replaceWithSets = Effect.fn("Queue.replaceWithSets")(
+      (
+        ids: readonly string[],
+        listOrder: "listed" | "shuffled" = "listed",
+        turn?: PlayTurn
+      ) =>
+        Effect.gen(function* replaceQueueFromList() {
+          const saved = new Map<string, SavedSet>(
+            (yield* library.list({})).map((set) => [set.id, set])
+          );
+
+          // A Set another device removed since the list was read is left out.
+          const members = [...new Set(ids)].flatMap(
+            (id) => saved.get(id) ?? []
+          );
+
+          return yield* replaceWithMembers(
+            members,
+            listOrder === "shuffled",
+            turn
+          );
         })
     );
 
@@ -471,6 +584,7 @@ export class Queue extends Context.Service<
       replaceWithCollection,
       replaceWithHeavyRotation,
       replaceWithPlaylist,
+      replaceWithSets,
     });
   });
 

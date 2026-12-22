@@ -6,9 +6,9 @@
       "issue": "PAL-4130",
       "owner": "Parth",
       "purpose": "The Host pastes a Set's Tracklist from the web Set page's More menu, with a preview before Save.",
-      "state": "off",
-      "onAt": null,
-      "removeBy": null
+      "state": "on",
+      "onAt": "2026-12-19",
+      "removeBy": "2026-12-26"
     },
     {
       "key": "audio-cache",
@@ -26,6 +26,16 @@
       "issue": "PAL-4292",
       "owner": "Parth",
       "purpose": "The Apple TV app's new design: five labelled tabs, one tile and one shelf on every screen, and a Now Playing tape.",
+      "state": "on",
+      "onAt": "2026-12-22",
+      "removeBy": "2026-12-29"
+    },
+    {
+      "key": "automatic-tags",
+      "kind": "release",
+      "issue": "PAL-4325",
+      "owner": "Parth",
+      "purpose": "Automatic tags and clean titles in the Apple apps: names, the Set page, the Library filter, facts to check and CarPlay lists.",
       "state": "off",
       "onAt": null,
       "removeBy": null

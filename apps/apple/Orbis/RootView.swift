@@ -328,9 +328,13 @@ struct DestinationView: View {
   @State private var libraryQuery = ""
   /// The Set whose Tags are open for editing from its row's menu.
   @State private var taggingSet: SavedSet?
+  /// The filter sheet over the Library.
+  @State private var isFiltering = false
   /// The Sets picked in the Library's selection mode, or nil when it is not selecting.
   @State private var selectedIds: Set<String>?
   @State private var isBulkTagging = false
+  /// How often the Library was sent to its top.
+  @State private var libraryTopRequests = 0
   /// A Set's page zooms out of the artwork that opened it.
   @Namespace private var setZoomNamespace
   @State private var setZoomOrigin: String?
@@ -341,11 +345,7 @@ struct DestinationView: View {
         !libraryQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
       else { return model.visibleSets }
       return .loaded(
-        sets.filter { set in
-          set.title.localizedCaseInsensitiveContains(libraryQuery)
-            || (set.creator?.localizedCaseInsensitiveContains(libraryQuery) ?? false)
-            || set.tags.contains { $0.localizedCaseInsensitiveContains(libraryQuery) }
-        })
+        sets.filter { SetPresentation.matches(libraryQuery, $0) })
     }
   #endif
 
@@ -373,7 +373,7 @@ struct DestinationView: View {
         ),
         failureContext: "loading the library",
         hiddenTags: model.activeTags,
-        filters: clearFilters,
+        filters: usesFilterSheet ? nil : clearFilters,
         // Only a filter can hide every Set. Without one, an empty list is an empty collection
         // and keeps the empty collection's copy.
         noMatches: librarySearchIsActive
@@ -388,15 +388,16 @@ struct DestinationView: View {
                 .accessibilityIdentifier("library-no-matches")
             ),
         hero: MacPageTitle.slot("Library"),
-        rails: (model.availableTags.isEmpty && model.activeCreator == nil) || librarySearchIsActive
-          ? nil : tagTiles,
+        rails: libraryRails,
         footer: librarySearchIsActive ? "\(libraryMatchCount) sets" : libraryFooter,
         retry: { await model.loadLibrary() },
         select: { set in model.openSet(set.id) },
         currentSetId: model.audioPlayer.currentSetId,
-        isPlaying: model.audioPlayer.state == .playing,
+        isPlaying: model.currentSetWantsSound,
         togglePlayback: { set in model.togglePlayback(set.id) },
         groupsByDay: model.librarySort == .newest,
+        animatesChanges: isFiltering,
+        topRequests: libraryTopRequests,
         menuTags: model.availableTags,
         toggleTag: { set, tag in
           Task { await model.setTag(tag, on: [set.id], to: !set.tags.contains(tag)) }
@@ -408,6 +409,18 @@ struct DestinationView: View {
         },
         backdrop: .artwork(libraryLead.flatMap(SetPresentation.pageArtwork))
       )
+      .sheet(isPresented: $isFiltering) { LibraryFilterSheet(model: model) }
+      // A Set or another tab opened behind the half-height sheet takes its place.
+      .onChange(of: model.openedSets[.library]) { isFiltering = false }
+      .onChange(of: model.destination) { isFiltering = false }
+      .onChange(of: isFiltering) { _, isFiltering in
+        // Closed by a Set or another tab, the list keeps the place the person comes back to.
+        guard !isFiltering, model.openedSets[.library] == nil, model.destination == .library
+        else { return }
+        libraryTopRequests += 1
+      }
+      .onChange(of: model.libraryFilter.tags) { filterChanged() }
+      .onChange(of: model.activeCreator) { filterChanged() }
       .refreshable { await model.refreshLibraryQuietly() }
       // The first screenful's Tracklists, so a Set opened from here lands with its Tracklist
       // rather than pushing its facts down mid-zoom.
@@ -415,6 +428,7 @@ struct DestinationView: View {
       .macPageSearch(text: $libraryQuery, prompt: "Find in Library")
       .macSearchToolbarBackground(isSearching: librarySearchIsActive)
       .sidebarPageTitle("Library")
+      .staleNotice(model.libraryNotice)
       // Pinned rather than left to the default, so the large title stays large whatever the
       // tab's content state is; the Set page pins its inline counterpart the same way. A Mac
       // has no large title to pin.
@@ -513,6 +527,9 @@ struct DestinationView: View {
           rails
         }
       }
+      // Full width even with nothing in it. An empty column narrows the page to its padding,
+      // which squeezes the state laid over it and draws the glow as a strip down the middle.
+      .frame(maxWidth: .infinity, alignment: .leading)
       .padding(.horizontal)
       .padding(.top, 8)
       .padding(.bottom, 32)
@@ -547,6 +564,7 @@ struct DestinationView: View {
       }
     }
     .sidebarPageTitle("Home")
+    .staleNotice(model.libraryNotice)
     .largeTitleOnIOS()
     .toolbar {
       ToolbarItem {
@@ -624,20 +642,33 @@ struct DestinationView: View {
     #endif
   }
 
+  /// Automatic Tags lead the Library once it has some; until then the Person's own do.
+  private var usesFilterSheet: Bool {
+    TagFilter.usesSheet && !model.tagOptions.offered.isEmpty
+  }
+
+  /// The list keeps still under the open sheet, and goes to its top once the sheet is closed.
+  private func filterChanged() {
+    if usesFilterSheet, !isFiltering { libraryTopRequests += 1 }
+  }
+
+  private var libraryRails: AnyView? {
+    guard !librarySearchIsActive else { return nil }
+    if usesFilterSheet {
+      // The sheet says what is chosen while it is open, so the list alone shows behind it.
+      guard !isFiltering, selectedIds == nil else { return nil }
+      let shown = if case .loaded(let sets) = librarySets { sets } else { [SavedSet]() }
+      return AnyView(
+        LibraryFilterHeader(model: model, sets: shown, openFilter: { isFiltering = true }))
+    }
+    return model.availableTags.isEmpty && model.activeCreator == nil ? nil : tagTiles
+  }
+
   private var tagTiles: AnyView {
     AnyView(
       VStack(alignment: .leading, spacing: 10) {
         if let creator = model.activeCreator {
-          Button {
-            model.activeCreator = nil
-          } label: {
-            Label(creator.name, systemImage: "xmark.circle.fill")
-              .font(.orbis.detail)
-          }
-          .buttonStyle(.bordered)
-          .tint(Color.orbis.tint)
-          .accessibilityLabel("Showing sets by \(creator.name). Clear.")
-          .accessibilityIdentifier("creator-filter")
+          CreatorFilterChip(creator: creator) { model.activeCreator = nil }
         }
         ScrollView(.horizontal, showsIndicators: false) {
           GlassEffectContainer(spacing: 8) {
@@ -667,14 +698,14 @@ struct DestinationView: View {
 
   /// The count, and while a filter is on, what the filter is, so a short list explains itself.
   private var libraryFooter: String {
+    // The filter's own line says what is chosen.
+    if usesFilterSheet { return model.visibleCount == 1 ? "1 set" : "\(model.visibleCount) sets" }
     guard model.isFilteringLibrary else {
       let total = model.totalCount
       return total == 1 ? "1 set" : "\(total) sets"
     }
     var parts = [model.visibleCount == 1 ? "1 set" : "\(model.visibleCount) sets"]
-    if !model.activeTags.isEmpty {
-      parts.append("tagged \(model.activeTags.formatted(.list(type: .and)))")
-    }
+    if !model.libraryFilter.tags.isEmpty { parts.append("tagged \(model.libraryFilter.summary)") }
     if let creator = model.activeCreator { parts.append("by \(creator.name)") }
     return parts.joined(separator: " ")
   }
@@ -723,6 +754,12 @@ struct DestinationView: View {
   @ToolbarContentBuilder
   private var libraryToolbar: some ToolbarContent {
     if selectedIds == nil {
+      if usesFilterSheet {
+        ToolbarItem {
+          Button("Filter", systemImage: "line.3.horizontal.decrease") { isFiltering = true }
+            .accessibilityIdentifier("library-filter")
+        }
+      }
       ToolbarItem {
         Button("File a set", systemImage: "plus") { openFilingSheet() }
           .tint(Color.orbis.tint)
@@ -815,9 +852,6 @@ struct HomeRails: View {
         playlistGrid
       }
     }
-    // Full width even with nothing in it. A new Person's Home is empty, and an empty column
-    // narrowed the page to its padding, which drew the glow as a strip down the middle.
-    .frame(maxWidth: .infinity, alignment: .leading)
     // A Set's page opens with its Tracklist in place, rather than pushing its facts down once
     // the Tracklist arrives mid-zoom.
     .task(id: shown.map(\.id)) { await model.loadTracklists(shown) }
@@ -847,7 +881,7 @@ struct HomeRails: View {
   private func card(_ set: SavedSet, detail: String?) -> SetCard {
     let isCurrent = model.audioPlayer.currentSetId == set.id
     return SetCard(
-      title: set.title,
+      title: set.shownName.title,
       detail: detail,
       artwork: SetPresentation.row(set).artwork,
       progress: SetPresentation.progress(of: set),
@@ -862,7 +896,7 @@ struct HomeRails: View {
     let isCurrent = model.audioPlayer.currentSetId == set.id
     if let playback = SetPresentation.playback(
       of: set, currentSetId: model.audioPlayer.currentSetId,
-      isPlaying: isCurrent && model.audioPlayer.state == .playing)
+      isPlaying: model.playbackWantsSound(for: set.id))
     {
       Button(playback.label, systemImage: playback.symbol) { model.togglePlayback(set.id) }
       if !isCurrent {
@@ -888,9 +922,9 @@ struct HomeRails: View {
     VStack(alignment: .leading, spacing: 10) {
       Artwork(url: SetPresentation.pageArtwork(set), seed: set.title, size: .header)
       VStack(alignment: .leading, spacing: 2) {
-        Text(set.title).font(.headline).lineLimit(2)
-        if let creator = set.creator {
-          Text(creator).font(.subheadline).foregroundStyle(.secondary)
+        Text(set.shownName.title).font(.headline).lineLimit(2)
+        if let byline = set.shownName.byline {
+          Text(byline).font(.subheadline).foregroundStyle(.secondary)
         }
       }
     }
@@ -924,7 +958,7 @@ struct HomeRails: View {
         zoom?.open(from: "rotation")
         model.openSet(set.id)
       } label: {
-        card(set, detail: set.creator)
+        card(set, detail: set.shownName.byline)
           .zoomsSetPage(set.id, place: "rotation")
       }
       .buttonStyle(.orbisPressable)
@@ -945,7 +979,8 @@ struct HomeRails: View {
       } label: {
         card(
           set,
-          detail: set.creator ?? set.durationSeconds.flatMap { $0 > 0 ? SetPresentation.length($0) : nil }
+          detail: set.shownName.byline
+            ?? set.durationSeconds.flatMap { $0 > 0 ? SetPresentation.length($0) : nil }
         )
         .zoomsSetPage(set.id, place: "recent")
       }
@@ -1067,8 +1102,8 @@ private struct HomeHero: View {
   /// The artwork spans a phone's width; beside the words in a wide window it is a cover's size.
   private var maxArtworkWidth: CGFloat { hero.isBeside ? 440 : 560 }
 
-  private var isCurrent: Bool { model.audioPlayer.currentSetId == set.id }
-  private var isPlaying: Bool { isCurrent && model.audioPlayer.state == .playing }
+  private var isPlaying: Bool { model.playbackWantsSound(for: self.set.id) }
+  private var isLoading: Bool { model.isPlaybackLoading(for: self.set.id) }
   private var canPlay: Bool { self.set.downloadState == "ready" }
 
   private var playLabel: String {
@@ -1093,17 +1128,17 @@ private struct HomeHero: View {
         .frame(maxWidth: maxArtworkWidth)
       }
       .buttonStyle(.orbisPressable)
-      .accessibilityLabel("Open \(set.title)")
+      .accessibilityLabel("Open \(set.shownName.title)")
       .accessibilityIdentifier("home-hero-\(set.id)")
       VStack(alignment: hero.alignment, spacing: 16) {
         VStack(alignment: hero.alignment, spacing: 6) {
           Eyebrow(isResume ? "Continue listening" : "Fresh in your library")
-          Text(set.title)
+          Text(set.shownName.title)
             .font(hero.isBeside ? Font.orbis.largeTitle : Font.orbis.title)
             .multilineTextAlignment(hero.textAlignment)
             .lineLimit(3)
-          if let creator = set.creator, !creator.isEmpty {
-            Text(creator)
+          if let byline = set.shownName.byline, !byline.isEmpty {
+            Text(byline)
               .font(.subheadline)
               .foregroundStyle(.secondary)
           }
@@ -1120,16 +1155,18 @@ private struct HomeHero: View {
         Button {
           model.togglePlayback(set.id)
         } label: {
-          Label(playLabel, systemImage: isPlaying ? "pause.fill" : "play.fill")
+          PlayLabel(word: playLabel, isPlaying: isPlaying, isLoading: isLoading)
+            // The button's own tint would hide the spinner.
+            .tint(.white)
             .font(.headline)
             .monospacedDigit()
-            .orbisSymbolReplace()
             .padding(.horizontal, 6)
         }
         .buttonStyle(.glassProminent)
         .tint(Color.orbis.tint)
         .controlSize(.large)
         .sensoryFeedback(.impact(weight: .medium), trigger: isPlaying)
+        .accessibilityValue(isLoading ? "Loading audio" : "")
         .accessibilityIdentifier("home-hero-play")
         if model.canPlayFromBeginning(set) {
           Button {
@@ -1406,7 +1443,7 @@ struct SearchDestination: View {
       // A result is something to open, which is the whole reason to search.
       select: { set in model.openSet(set.id) },
       currentSetId: model.audioPlayer.currentSetId,
-      isPlaying: model.audioPlayer.state == .playing,
+      isPlaying: model.currentSetWantsSound,
       togglePlayback: { set in model.togglePlayback(set.id) },
       backdrop: backdrop
     )
@@ -1640,7 +1677,8 @@ private struct TopResult: View {
 
   var body: some View {
     let isCurrent = model.audioPlayer.currentSetId == set.id
-    let isPlaying = isCurrent && model.audioPlayer.state == .playing
+    let isPlaying = model.playbackWantsSound(for: set.id)
+    let isLoading = model.isPlaybackLoading(for: set.id)
     VStack(alignment: .leading, spacing: 12) {
       Button {
         model.openSet(set.id)
@@ -1652,11 +1690,11 @@ private struct TopResult: View {
           )
           .zoomsSetPage(set.id)
           VStack(alignment: .leading, spacing: 2) {
-            Text(set.title)
+            Text(set.shownName.title)
               .font(.headline)
               .lineLimit(3)
               .foregroundStyle(isCurrent ? Color.orbis.tint : Color.primary)
-            Text(["Set", set.creator].compactMap { $0 }.joined(separator: " · "))
+            Text(["Set", set.shownName.byline].compactMap { $0 }.joined(separator: " · "))
               .font(.subheadline)
               .foregroundStyle(.secondary)
           }
@@ -1666,7 +1704,7 @@ private struct TopResult: View {
       }
       .buttonStyle(.orbisPressable)
       .accessibilityElement(children: .ignore)
-      .accessibilityLabel(set.title)
+      .accessibilityLabel(set.shownName.title)
       .accessibilityAddTraits(.isButton)
       .accessibilityIdentifier("search-top-result")
       if set.downloadState == "ready" {
@@ -1674,16 +1712,18 @@ private struct TopResult: View {
           Button {
             model.togglePlayback(set.id)
           } label: {
-            Label(
-              isPlaying ? "Pause" : SetPresentation.timeLeft(set) ?? "Play",
-              systemImage: isPlaying ? "pause.fill" : "play.fill"
+            PlayLabel(
+              word: isPlaying ? "Pause" : SetPresentation.timeLeft(set) ?? "Play",
+              isPlaying: isPlaying, isLoading: isLoading
             )
+            .tint(.white)
             .font(.headline)
             .monospacedDigit()
             .frame(maxWidth: .infinity)
           }
           .buttonStyle(.glassProminent)
           .tint(Color.orbis.tint)
+          .accessibilityValue(isLoading ? "Loading audio" : "")
           Button {
             Task { await model.playNext(set.id) }
           } label: {
@@ -1726,7 +1766,7 @@ private struct TracklistMatches: View {
               Text(match.cue.title)
                 .font(.body.weight(.semibold))
                 .lineLimit(1)
-              Text("\(match.cue.artist) · in \(match.set.title)")
+              Text("\(match.cue.artist) · in \(match.set.shownName.title)")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)

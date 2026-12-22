@@ -29,21 +29,25 @@ public enum Flag: CaseIterable, Sendable {
     case audioCache
     /// The Apple TV app's new design: five labelled tabs, one tile and one shelf on every screen, and a Now Playing tape. (PAL-4292, release).
     case tvRedesign
+    /// Automatic tags and clean titles in the Apple apps: names, the Set page, the Library filter, facts to check and CarPlay lists. (PAL-4325, release).
+    case automaticTags
 
     public var key: String {
         switch self {
         case .webPasteTracklist: "web-paste-tracklist"
         case .audioCache: "audio-cache"
         case .tvRedesign: "tv-redesign"
+        case .automaticTags: "automatic-tags"
         }
     }
 
     /// The declared state on this commit: the compiled default.
     public var declared: FlagState {
         switch self {
-        case .webPasteTracklist: .off
+        case .webPasteTracklist: .on
         case .audioCache: .on
-        case .tvRedesign: .off
+        case .tvRedesign: .on
+        case .automaticTags: .off
         }
     }
 }
