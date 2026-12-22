@@ -606,7 +606,7 @@ final class AudioPlayer {
   /// play, so the time to the first sound counts from the tap.
   func play(
     set: SavedSet, baseURL: URL, token: String, startAt: TimeInterval = 0,
-    autoplay: Bool = true, requestedAt: TimeInterval? = nil
+    autoplay: Bool = true, requestedAt: TimeInterval? = nil, startedByQueue: Bool = false
   ) {
     retriedFailure = false
     reloadedStall = false
@@ -614,6 +614,7 @@ final class AudioPlayer {
     load(
       set: set, baseURL: baseURL, token: token, startAt: startAt, autoplay: autoplay,
       requestedAt: requestedAt)
+    if startedByQueue { watch.keepTrying() }
   }
 
   /// Installs a Set's item quietly, so its audio loads while the play that asked for it waits
@@ -803,7 +804,7 @@ final class AudioPlayer {
   private func itemFailed(_ error: PlaybackDiagnostics.NormalizedError?, as failure: PlaybackFailure) {
     record(.item(.init(phase: .failed, error: error)))
     if error?.isMediaServicesReset == true, reloadAfterReset() { return }
-    if wantsSound, !device.isOnline() || (watch.hasSounded && error?.domain == .url) {
+    if wantsSound, !device.isOnline() || (watch.keepsTrying && error?.domain == .url) {
       retriedFailure = false
       waitToReload()
     } else if wantsSound, !retriedFailure, error?.domain == .url {
@@ -849,7 +850,7 @@ final class AudioPlayer {
   private func stallWindowEnded() {
     guard state == .loading, let engine else { return }
     capturePosition()
-    if !reloadedStall || watch.hasSounded {
+    if !reloadedStall || watch.keepsTrying {
       reloadedStall = true
       // The stall's reload is its one automatic retry, so a failure of the reloaded item goes
       // to the stall's Failed state instead of a second reload.

@@ -28,7 +28,7 @@ public struct PlaybackWatch: Equatable, Sendable {
   /// How many looks with a network a reload waits. A network that has just come back often refuses
   /// the first request, and the system can tell of one media reset twice.
   public static let reloadLooks = 2
-  /// The longest a Set that has sounded goes between two tries.
+  /// The longest a Set that keeps trying goes between two tries.
   public static let longestGap = 60
 
   private var lastClock: Double?
@@ -42,12 +42,16 @@ public struct PlaybackWatch: Equatable, Sendable {
   private var silentSince: ContinuousClock.Instant?
   /// The reloads since sound last held. Each one doubles the wait for the next.
   private var tries = 0
-  /// Whether sound came since it was wanted. Such a Set keeps trying through a dead stretch of the
-  /// road; one that never sounded fails soon, so a person who just pressed Play learns of it.
-  public private(set) var hasSounded = false
+  /// Whether the Set keeps trying through a dead stretch of the road: sound came since it was wanted,
+  /// or the queue started it by itself. Any other fails soon, so a person who just pressed Play learns
+  /// of it.
+  public private(set) var keepsTrying = false
 
   /// Sound is wanted from `start`.
   public init(at start: ContinuousClock.Instant) { lastLook = start }
+
+  /// Nobody pressed Play for this Set, so nobody waits to learn that it failed.
+  public mutating func keepTrying() { keepsTrying = true }
 
   /// A stall began, or its reload did: the window counts from here.
   public mutating func stallBegan() { windowLeft = gap(from: Self.windowLooks) }
@@ -56,7 +60,7 @@ public struct PlaybackWatch: Equatable, Sendable {
   public mutating func reloadSoon() { reloadIn = gap(from: Self.reloadLooks) }
 
   private func gap(from first: Int) -> Int {
-    hasSounded ? min(first << min(tries, 5), Self.longestGap) : first
+    keepsTrying ? min(first << min(tries, 5), Self.longestGap) : first
   }
 
   /// The clock is about to move for another reason, such as a seek, so what was seen of it is
@@ -100,7 +104,7 @@ public struct PlaybackWatch: Equatable, Sendable {
       if let lastClock, place != lastClock {
         windowLeft = nil
         silentSince = nil
-        hasSounded = true
+        keepsTrying = true
         moved += 1
       }
       still = place == lastClock ? still + 1 : 0

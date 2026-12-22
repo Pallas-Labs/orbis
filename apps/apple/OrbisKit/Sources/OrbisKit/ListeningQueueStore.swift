@@ -24,7 +24,8 @@ public enum QueueOutcome: Equatable, Sendable {
 
 /// The Listening Queue's state and the rules that keep it true: the service's queue is the only
 /// queue, so each answer replaces the one on show, and an answer that arrives after a newer
-/// request began is dropped instead of published over it.
+/// request began is dropped instead of published over it. Only the end of a Set moves the queue on
+/// show ahead of the service (`advance(past:)`), until the answer to that end replaces it.
 ///
 /// Mutations run one at a time, in the order they were asked. A play cancels the request of the
 /// play it replaces, so a slow one never holds up the next. A refresh may overlap them, because it
@@ -39,6 +40,9 @@ public final class ListeningQueueStore {
   }
   /// Hears each queue the store shows, for the copy the app keeps on the device.
   @ObservationIgnored public var onLoaded: (@MainActor (ListeningQueue) -> Void)?
+  /// Runs in the turn of a play, just before its request, and is cut off with it when a newer play
+  /// replaces it. What it sends reaches the service before the play does.
+  @ObservationIgnored public var beforePlay: (@MainActor () async -> Void)?
   /// What the last queue action did, said where the action was taken.
   public var notice: String?
 
@@ -109,6 +113,20 @@ public final class ListeningQueueStore {
   /// is never sent anywhere.
   public func showSaved(_ queue: ListeningQueue) {
     if state == .idle { state = .loaded(queue) }
+  }
+
+  /// A Set ended here, and the service does not know yet: shows the queue the service will answer
+  /// with, and returns it. Nil, and nothing changes, when the queue on show does not say what
+  /// follows the Set.
+  public func advance(past id: String) -> ListeningQueue? {
+    guard case .loaded(let queue) = state,
+      let at = queue.entries.firstIndex(where: { $0.id == id }), at + 1 < queue.entries.count
+    else { return nil }
+    let next = ListeningQueue(
+      activeSetId: queue.entries[at + 1].id, entries: queue.entries.filter { $0.id != id })
+    readGeneration += 1
+    state = .loaded(next)
+    return next
   }
 
   /// Reads the one Listening Queue. A refresh that a newer request overtook publishes nothing,
@@ -252,11 +270,13 @@ public final class ListeningQueueStore {
   ///
   /// `reportLastPlace` sends the Set's last place. The try waits for it in the queue, so the
   /// completion's reset to the start lands after it. It is sent again with a try that follows one
-  /// made with no network, and must not wait for a network itself.
+  /// made with no network, and must not wait for a network itself. `sendEarlier` runs in each try,
+  /// before the completion, and its failure is the try's.
   public func finished(
     _ id: String, client: OrbisClient, currentToken: @escaping @MainActor () -> String?,
     isCurrent: @escaping @MainActor () -> Bool = { true },
-    after reportLastPlace: @MainActor () -> Task<Bool, Never>? = { nil }
+    after reportLastPlace: @MainActor () -> Task<Bool, Never>? = { nil },
+    sendEarlier: @escaping @MainActor () async throws -> Void = {}
   ) async -> QueueOutcome {
     let deadline = ContinuousClock.now + completionLimit
     var answered = completionWaits[...]
@@ -267,6 +287,7 @@ public final class ListeningQueueStore {
         client: client.withoutNetworkWait, currentToken: currentToken, isCurrent: isCurrent,
         notice: nil
       ) { [lastPlace] in
+        try await sendEarlier()
         _ = await lastPlace?.value
         return try await $0.reportCompletion(id)
       }
@@ -324,6 +345,10 @@ public final class ListeningQueueStore {
     if isPlay { playRequest?.cancel() }
     let submission = submit(currentToken: currentToken) {
       guard isCurrent() else { throw CancellationError() }
+      if isPlay, let beforePlay = self.beforePlay {
+        await beforePlay()
+        guard isCurrent(), !Task.isCancelled else { throw CancellationError() }
+      }
       return try await call(client)
     }
     if isPlay { playRequest = submission.request }

@@ -134,4 +134,22 @@ struct PlaybackWatchTests {
     #expect(verdicts.firstIndex(of: .steady) == PlaybackWatch.steadyLooks)
     #expect(verdicts.filter { $0 != nil }.count == 1)
   }
+
+  /// A Set the queue started by itself waits longer each time, as one that has sounded does. One a
+  /// person started keeps the short window, so they learn of the failure.
+  @Test func aSetTheQueueStartedKeepsTryingBeforeItSounds() {
+    func secondWindow(_ looks: inout Looks) -> Int? {
+      looks.watch.reloadSoon()
+      for _ in 0..<PlaybackWatch.reloadLooks { _ = looks.look(clock: 0, playing: false, online: true) }
+      looks.watch.stallBegan()
+      let verdicts = (0..<60).map { _ in looks.look(clock: 0, playing: false, online: true) }
+      return verdicts.firstIndex(of: .windowEnded).map { $0 + 1 }
+    }
+    var person = Looks()
+    var queue = Looks()
+    queue.watch.keepTrying()
+    #expect(!person.watch.keepsTrying && queue.watch.keepsTrying)
+    #expect(secondWindow(&person) == PlaybackWatch.windowLooks)
+    #expect(secondWindow(&queue) == 2 * PlaybackWatch.windowLooks)
+  }
 }

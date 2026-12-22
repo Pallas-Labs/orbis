@@ -354,9 +354,22 @@ final class AppModel {
       copies.writeUnsentPlaces(unsentPlaces, owner: Self.owner(of: client))
     }
   }
-  /// Position reports not yet answered. The app stays awake for them.
-  @ObservationIgnored private var positionWritesLeft = 0 {
-    didSet { stayAwake(positionWritesLeft > 0) }
+  /// The Sets that ended here and that the service has not confirmed, the oldest first. Kept on the
+  /// device too. They go out in this order, because the service counts only the end of its active Set.
+  @ObservationIgnored private var unsentEnds: [UnsentEnd] = [] {
+    didSet {
+      guard unsentEnds != oldValue, let copies, let client else { return }
+      copies.writeUnsentEnds(unsentEnds, owner: Self.owner(of: client))
+    }
+  }
+  /// The start the end of a Set made here, until the service answers with its queue.
+  @ObservationIgnored private var queueStart: (generation: Int, at: ContinuousClock.Instant)?
+  /// How long after that start the service's queue may still replace what plays. Later, the Set goes
+  /// on, and the queue decides again at its end. A test shortens it.
+  @ObservationIgnored var followsServiceFor = Duration.seconds(10)
+  /// Position reports and ends not yet answered. The app stays awake for them.
+  @ObservationIgnored private var reportsLeft = 0 {
+    didSet { stayAwake(reportsLeft > 0) }
   }
   /// Holds off the suspension of the app while true. A test gives its own.
   @ObservationIgnored var stayAwake: @MainActor (Bool) -> Void = { isWanted in
@@ -649,6 +662,7 @@ final class AppModel {
     guard let client, let copies else { return }
     let owner = Self.owner(of: client)
     unsentPlaces = copies.readUnsentPlaces(owner: owner)
+    unsentEnds = copies.readUnsentEnds(owner: owner)
     guard let copy = copies.read(owner: owner) else { return }
     kept = copy
     if let sets = copy.heavyRotation {
@@ -668,6 +682,7 @@ final class AppModel {
   /// Call it while `client` still holds the key being let go, so that key's reads are cancelled.
   private func forgetKeptCopy() {
     unsentPlaces = [:]
+    unsentEnds = []
     kept = LibraryCopy()
     hasReadLibrary = false
     libraryRefreshError = nil
@@ -691,7 +706,7 @@ final class AppModel {
       isAskedAgain = false
       async let library: Void = readLibraryForScreens()
       async let playlists: Void = loadPlaylists()
-      async let queue: Void = loadQueue()
+      async let queue: Void = sendUnsentEndsAndLoadQueue()
       async let collections: Void = loadCollections()
       async let places: Void = sendUnsentPlaces()
       _ = await (library, playlists, queue, collections, places)
@@ -1448,6 +1463,8 @@ final class AppModel {
   /// queue holds next are the model's work.
   private func wirePlayerToQueue() {
     queueStore.onLoaded = { [weak self] queue in self?.keep { $0.queue = queue } }
+    // A play takes the active place from the Set that ended, whose end then no longer counts.
+    queueStore.beforePlay = { [weak self] in _ = try? await self?.landEnds() }
     audioPlayer.onFinished = { [weak self] setId in
       Task { await self?.finishedPlaying(setId) }
     }
@@ -1564,6 +1581,8 @@ final class AppModel {
     switch outcome {
     case .applied(let queue):
       recordPendingActivation(.accepted)
+      // An end that did not go out before the play would now end the wrong Listen.
+      unsentEnds = []
       return queue
     case .superseded:
       recordPendingActivation(.cancelled)
@@ -2026,10 +2045,11 @@ final class AppModel {
     playActiveEntry(of: loaded, from: client, autoplay: wantsSound, requestedAt: requestedAt)
   }
 
-  /// Plays the active entry of a queue, or stops when it holds none.
+  /// Plays the active entry of a queue, or stops when it holds none. `startedByQueue` says that the
+  /// end of a Set asked for it, not a person.
   private func playActiveEntry(
     of loaded: ListeningQueue, from client: OrbisClient, autoplay: Bool = true,
-    requestedAt: TimeInterval? = nil
+    requestedAt: TimeInterval? = nil, startedByQueue: Bool = false
   ) {
     guard let active = loaded.active else {
       audioPlayer.stop()
@@ -2040,14 +2060,15 @@ final class AppModel {
     audioPlayer.play(
       set: active, baseURL: client.address, token: client.token,
       startAt: startPosition(of: active),
-      autoplay: autoplay, requestedAt: requestedAt)
+      autoplay: autoplay, requestedAt: requestedAt, startedByQueue: startedByQueue)
     attachTracklist(to: active)
     startReportingPosition(active.id)
   }
 
-  /// The active Set reached its natural end. The Listen finishes on Vanta, the queue advances, and
-  /// whatever it holds next starts here, which is what lets a queue play on untouched. An empty
-  /// queue stops.
+  /// The active Set reached its natural end. What the queue on this device holds next starts at once,
+  /// because iOS suspends a quiet app, and the end goes to the service behind it. The end is held
+  /// until it lands. When this device does not know what follows, the service's answer starts it. An
+  /// empty queue stops.
   func finishedPlaying(_ id: String) async {
     guard let client else { return }
     guard pendingActivation == nil else { return }
@@ -2057,28 +2078,117 @@ final class AppModel {
     // the last tick count and the completion's reset to the start lands after it.
     let lastPlace =
       audioPlayer.currentSetId == id ? audioPlayer.settledPosition ?? audioPlayer.elapsed : nil
+    holdUnsentEnd(id, at: lastPlace ?? 0)
     playGeneration += 1
     let generation = playGeneration
-    pendingActivation = PendingActivation(
-      setId: nil, wantsSound: true, requestedAt: ProcessInfo.processInfo.systemUptime)
-    recordPendingActivation(.began)
+    queueStart = (generation, .now)
+    if let next = queueStore.advance(past: id) {
+      playActiveEntry(of: next, from: client, startedByQueue: true)
+    } else {
+      pendingActivation = PendingActivation(
+        setId: nil, wantsSound: true, requestedAt: ProcessInfo.processInfo.systemUptime)
+      recordPendingActivation(.began)
+    }
+    reportsLeft += 1
     defer {
+      reportsLeft -= 1
       if generation == playGeneration { pendingActivation = nil }
     }
     let outcome = await queueStore.finished(
-      id, client: client, currentToken: currentToken, isCurrent: isCurrent(generation),
-      after: { lastPlace.map { reportPositionNow(id, at: $0) } })
-    guard generation == playGeneration else { return }
-    guard let loaded = acceptedQueue(outcome, at: client.address) else { return }
-    // The completion sent the Set back to its start, so a place left unsent before it is old.
-    unsentPlaces[id] = nil
-    let wantsSound = pendingActivation?.wantsSound ?? false
-    pendingActivation = nil
-    playActiveEntry(of: loaded, from: client, autoplay: wantsSound)
+      id, client: client, currentToken: currentToken,
+      isCurrent: { [weak self] in self?.unsentEnds.contains { $0.setId == id } ?? false },
+      after: { lastPlace.map { reportPositionNow(id, at: $0) } },
+      sendEarlier: { [weak self] in _ = try await self?.landEnds(before: id) })
+    if case .failed(let error) = outcome, ListeningQueueStore.isRefusal(error) {
+      unsentEnds.removeAll { $0.setId == id }
+    }
+    guard case .applied(let queue) = outcome else {
+      // With the next Set playing there is nothing to tell: the end goes out again later.
+      if generation == playGeneration, pendingActivation != nil {
+        _ = acceptedQueue(outcome, at: client.address)
+      }
+      return
+    }
+    unsentEnds.removeAll { $0.setId == id }
+    follow(queue)
     // The finished Set left the queue and its position went back to the beginning, so the
     // Library is read again rather than patched. Read quietly, because a spinner where the list
     // was would be a flicker the person did not ask for.
     await refreshLibraryQuietly()
+  }
+
+  /// Plays what the service's queue holds, once it knows of every end: when the answer had to say
+  /// what follows, or when another device changed the queue and this one started something else. A
+  /// newer place of the same Set counts only until it sounds.
+  private func follow(_ queue: ListeningQueue) {
+    guard unsentEnds.isEmpty, let client, let start = queueStart else { return }
+    queueStart = nil
+    guard start.generation == playGeneration else { return }
+    let wantsSound: Bool
+    if let pendingActivation {
+      recordPendingActivation(.accepted)
+      wantsSound = pendingActivation.wantsSound
+      self.pendingActivation = nil
+    } else {
+      let isSamePlace =
+        queue.active.flatMap { savedPosition?.fromHere.contains($0.playbackPositionSeconds) } == true
+      let isSame =
+        queue.activeSetId == audioPlayer.currentSetId
+        && (audioPlayer.state == .playing || isSamePlace)
+      guard !isSame, ContinuousClock.now - start.at < followsServiceFor else { return }
+      wantsSound = currentSetWantsSound
+    }
+    playActiveEntry(of: queue, from: client, autoplay: wantsSound, startedByQueue: true)
+  }
+
+  /// Holds the end of a Set in place of its unsent place, which the completion resets.
+  private func holdUnsentEnd(_ id: String, at elapsed: TimeInterval) {
+    var fromHere = unsentPlaces[id]?.fromHere ?? []
+    if let savedPosition, savedPosition.setId == id { fromHere.formUnion(savedPosition.fromHere) }
+    unsentPlaces[id] = nil
+    unsentEnds.append(
+      UnsentEnd(
+        setId: id, place: UnsentPlace(seconds: Self.placeSeconds(elapsed), fromHere: fromHere)))
+  }
+
+  /// Sends the held ends, the oldest first, up to the one of `id`. An end goes out only while its Set
+  /// is the service's active one, at a place that came from this device. Else it was counted already,
+  /// or a later play somewhere else took its place. Answers the service's queue after the last one,
+  /// and throws when one got no answer. Runs in the turn of a queue action, so two never run at once.
+  private func landEnds(before id: String? = nil) async throws -> ListeningQueue? {
+    var queue: ListeningQueue?
+    while let client = client?.withoutNetworkWait, let end = unsentEnds.first, end.setId != id {
+      let held = try await client.listeningQueue()
+      queue = held
+      if let place = held.active?.playbackPositionSeconds, held.isActive(end.setId),
+        place == end.place.seconds || end.place.fromHere.contains(place)
+      {
+        if place != end.place.seconds {
+          _ = try await client.reportPosition(end.setId, seconds: end.place.seconds)
+        }
+        queue = try await client.reportCompletion(end.setId)
+      }
+      guard unsentEnds.first?.setId == end.setId else { return queue }
+      unsentEnds.removeFirst()
+    }
+    return queue
+  }
+
+  /// One more try for the ends the service has not confirmed.
+  private func sendUnsentEnds() async {
+    guard !unsentEnds.isEmpty else { return }
+    let sending = queueStore.submit(currentToken: currentToken) { [weak self] in
+      try await self?.landEnds()
+    }
+    guard let queue = try? await sending.request.value else { return }
+    queueStore.publish(queue, revision: sending.revision)
+    follow(queue)
+  }
+
+  /// In this order, because the read would show the queue from before the ends.
+  private func sendUnsentEndsAndLoadQueue() async {
+    await sendUnsentEnds()
+    await loadQueue()
   }
 
   /// Reads the one Listening Queue. A failure keeps its reason, so the queue screen can say what
@@ -2120,6 +2230,8 @@ final class AppModel {
         // The next tick sends the place the player holds then, so a retry is never older than
         // what this loop already sent.
         if !answered { self.positionReports.forget() }
+        // The service answers again.
+        if answered { await self.sendUnsentEnds() }
       }
     }
   }
@@ -2133,11 +2245,11 @@ final class AppModel {
   private func reportPositionInOrder(_ id: String, seconds: Int, settled: Bool) -> Task<Bool, Never> {
     let previous = positionWrites
     let unsent = unsentPlaces[id]?.seconds
-    positionWritesLeft += 1
+    reportsLeft += 1
     let write = Task { [weak self] in
       _ = await previous?.value
       guard let self else { return true }
-      defer { self.positionWritesLeft -= 1 }
+      defer { self.reportsLeft -= 1 }
       let answered = await self.reportPosition(id, seconds: seconds, settled: settled)
       // A place held since this report was made is newer, and still has to go out.
       guard self.unsentPlaces[id]?.seconds == unsent else { return answered }
@@ -2156,7 +2268,11 @@ final class AppModel {
   /// here (PAL-2133).
   @discardableResult
   private func reportPositionNow(_ id: String, at elapsed: TimeInterval) -> Task<Bool, Never> {
-    reportPositionInOrder(id, seconds: max(Int(elapsed.rounded(.down)), 0), settled: false)
+    reportPositionInOrder(id, seconds: Self.placeSeconds(elapsed), settled: false)
+  }
+
+  private static func placeSeconds(_ elapsed: TimeInterval) -> Int {
+    max(Int(elapsed.rounded(.down)), 0)
   }
 
   /// Sends the place a Set was left at, at once: iOS suspends a quiet app within seconds. It is held
@@ -2168,6 +2284,8 @@ final class AppModel {
   }
 
   private func holdUnsentPlace(_ id: String, seconds: Int) {
+    // The held end of the Set carries its last place.
+    guard !unsentEnds.contains(where: { $0.setId == id }) else { return }
     let fromHere = savedPosition?.setId == id ? savedPosition?.fromHere : unsentPlaces[id]?.fromHere
     unsentPlaces[id] = UnsentPlace(seconds: seconds, fromHere: fromHere ?? [])
   }
@@ -2232,6 +2350,9 @@ final class AppModel {
       if error != .offline {
         if savedPosition?.setId == id { savedPosition?.fromHere.insert(seconds) }
         unsentPlaces[id]?.fromHere.insert(seconds)
+        if let end = unsentEnds.firstIndex(where: { $0.setId == id }) {
+          unsentEnds[end].place.fromHere.insert(seconds)
+        }
       }
       return false
     } catch {

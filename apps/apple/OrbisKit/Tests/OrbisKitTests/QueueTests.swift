@@ -496,6 +496,60 @@ final class QueueTests: XCTestCase {
     XCTAssertEqual(log.all, ["POST /queue/completion", "PUT /queue/active"])
   }
 
+  /// The queue moves on as the service's own `completed` does, before the service has answered.
+  func testTheQueueMovesPastAnEndedSetBeforeTheServiceAnswers() async throws {
+    let entries = ["z", "a", "b", "c"].map { Self.set(id: $0) }
+    let client = try client { _ in (200, Self.queueBody(active: "a", entries: entries)) }
+    let store = ListeningQueueStore()
+    XCTAssertNil(store.advance(past: "a"), "no queue is known")
+    await store.load(from: client)
+
+    let next = store.advance(past: "a")
+    XCTAssertEqual(next?.activeSetId, "b")
+    XCTAssertEqual(next?.entries.map(\.id), ["z", "b", "c"])
+    XCTAssertEqual(loaded(store), next)
+
+    XCTAssertNil(store.advance(past: "c"), "nothing follows the last Set")
+    XCTAssertNil(store.advance(past: "gone"))
+    XCTAssertEqual(loaded(store), next)
+  }
+
+  /// What must reach the service before a play goes out in the play's own turn. A play that was
+  /// replaced meanwhile is not sent.
+  func testWhatGoesBeforeAPlayIsSentFirstAndAReplacedPlayIsNot() async throws {
+    let log = RequestLog()
+    let client = try client(log: log) { _ in
+      (200, Self.queueBody(active: "b", entries: [Self.set(id: "b")]))
+    }
+    let store = ListeningQueueStore()
+    var isWanted = true
+    store.beforePlay = { _ = try? await client.reportCompletion("a") }
+    _ = await store.play("b", client: client, currentToken: signedIn, isCurrent: { isWanted })
+    XCTAssertEqual(log.all, ["POST /queue/completion", "PUT /queue/active"])
+
+    store.beforePlay = { isWanted = false }
+    let replaced = await store.play(
+      "b", client: client, currentToken: signedIn, isCurrent: { isWanted })
+    XCTAssertEqual(replaced, .superseded)
+    XCTAssertEqual(log.all.count, 2)
+  }
+
+  /// An earlier end that got no answer keeps the later one back, and both go again.
+  func testAnEarlierEndGoesOutBeforeEachTryOfALaterOne() async throws {
+    let log = RequestLog()
+    let (store, client) = try finishing(log: log, answers: [Self.nextQueue])
+    var tries = 0
+    let outcome = await store.finished(
+      "b", client: client, currentToken: signedIn,
+      sendEarlier: {
+        tries += 1
+        if tries == 1 { throw OrbisError.server(status: 503, message: "Try again.") }
+      })
+    guard case .applied = outcome else { return XCTFail("\(outcome)") }
+    XCTAssertEqual(tries, 2)
+    XCTAssertEqual(log.all, ["POST /queue/completion"])
+  }
+
   func testTheQueueIsReadWithAGet() async throws {
     let client = try client { _ in
       (200, Self.queueBody(active: "a", entries: [Self.set(id: "a"), Self.set(id: "b")]))
