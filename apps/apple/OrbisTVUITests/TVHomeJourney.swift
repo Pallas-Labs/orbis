@@ -14,14 +14,12 @@ final class TVHomeJourney: XCTestCase {
 
   func testHomeOpensOnResumeAndItsShelvesFollow() throws {
     let service = try LaneService.settingsPerson()
-    var sets: [LaneService.Set] = []
-    addTeardownBlock { for set in sets { _ = try? service.removeSet(set.id) } }
-    for index in 1...6 {
-      sets.append(
-        try service.saveReadySet(
-          title: "Night \(index) at the Harbour", url: "https://www.youtube.com/watch?v=tvhomepag0\(index)",
-          tags: index == 1 ? ["harbour", "rare"] : ["harbour"]))
+    let sets = try (1...6).map { index in
+      try service.saveReadySet(
+        title: "Night \(index) at the Harbour", url: "https://www.youtube.com/watch?v=tvhomepag0\(index)",
+        tags: index == 1 ? ["harbour", "rare"] : ["harbour"])
     }
+    addTeardownBlock { for set in sets { _ = try? service.removeSet(set.id) } }
     let started = [sets[1], sets[2]]
     for set in started { try service.setPosition(of: set.id, to: 12) }
 
