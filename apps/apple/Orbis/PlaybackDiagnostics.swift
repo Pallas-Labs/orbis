@@ -87,6 +87,21 @@ final class PlaybackDiagnostics {
     /// The system reset its media services under the item: `AVErrorMediaServicesWereReset`.
     var isMediaServicesReset: Bool { domain == .avFoundation && code == -11819 }
 
+    /// True for a failure that will not clear by trying again: everything that is not a URL
+    /// error, and the URL answers that mean the request itself was refused or malformed. Every
+    /// other URL error may clear when the connection or service returns, including the server
+    /// errors AVPlayer reports as `resourceUnavailable` or `badServerResponse`.
+    var isFinalFailure: Bool {
+      guard domain == .url else { return true }
+      switch URLError.Code(rawValue: code) {
+      case .fileDoesNotExist, .noPermissionsToReadFile, .userAuthenticationRequired,
+        .badURL, .unsupportedURL:
+        return true
+      default:
+        return false
+      }
+    }
+
     private nonisolated static func domain(for value: String) -> ErrorDomain {
       switch value {
       case NSURLErrorDomain: .url

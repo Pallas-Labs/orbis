@@ -199,11 +199,13 @@ export class Library extends Context.Service<
     /**
      * Saves where this Person is in a Set and credits the Listening Time since the last save.
      * A known `timeZone` from the client becomes this Person's, and draws the day it credits.
+     * `savedAt` says when the place was heard, or now without it. A place heard before the one
+     * held changes nothing: the Set it answers with then has a later `playbackPositionSavedAt`.
      */
     readonly setPlaybackPosition: (
       id: string,
       seconds: number,
-      timeZone?: string
+      options?: { readonly savedAt?: number; readonly timeZone?: string }
     ) => Effect.Effect<SavedSet, LibraryError>;
     readonly recordEnrichment: (
       id: string,
@@ -368,6 +370,7 @@ export class Library extends Context.Service<
               INNER JOIN ${playlists} ON ${playlists.id} = ${playlistSets.playlistId}
               WHERE ${playlistSets.setId} = ${sets.id} AND ${playlists.creatorId} = ${personId}
             )`,
+          positionSavedAt: playbackPositions.savedAt,
           positionSeconds: playbackPositions.seconds,
           set: sets,
         })
@@ -437,6 +440,9 @@ export class Library extends Context.Service<
         id: SetIdSchema.make(row.id),
         lastListenedAt: built.lastListenedAt,
         listenCount: built.listenCount ?? 0,
+        ...(built.positionSavedAt !== null && {
+          playbackPositionSavedAt: built.positionSavedAt,
+        }),
         playbackPositionSeconds: built.positionSeconds ?? 0,
         playlistIds: yield* decodeJsonArray(built.playlistIds),
         tags,
@@ -863,7 +869,14 @@ export class Library extends Context.Service<
     // second is not a value the app can read back, so both are settled here rather than stored
     // and explained later.
     const setPlaybackPosition = Effect.fn("Library.setPlaybackPosition")(
-      (id: string, seconds: number, timeZone?: string) =>
+      (
+        id: string,
+        seconds: number,
+        {
+          savedAt,
+          timeZone,
+        }: { readonly savedAt?: number; readonly timeZone?: string } = {}
+      ) =>
         execute(
           Effect.gen(function* setPlaybackPositionEffect() {
             const current = yield* resolve(id);
@@ -879,6 +892,7 @@ export class Library extends Context.Service<
             yield* db.transaction((tx) =>
               Effect.gen(function* savePositionTransaction() {
                 const now = yield* Clock.currentTimeMillis;
+                const at = Math.min(savedAt ?? now, now);
 
                 const [previous] = yield* tx
                   .select({
@@ -894,16 +908,21 @@ export class Library extends Context.Service<
                   )
                   .limit(1);
 
+                // The place held was heard later, here or on another device.
+                if (savedAt !== undefined && at < (previous?.savedAt ?? 0)) {
+                  return;
+                }
+
                 yield* tx
                   .insert(playbackPositions)
                   .values({
                     personId,
-                    savedAt: now,
+                    savedAt: at,
                     seconds: bounded,
                     setId: id,
                   })
                   .onConflictDoUpdate({
-                    set: { savedAt: now, seconds: bounded },
+                    set: { savedAt: at, seconds: bounded },
                     target: [
                       playbackPositions.personId,
                       playbackPositions.setId,
@@ -915,7 +934,7 @@ export class Library extends Context.Service<
                   bounded,
                   previous === undefined || previous.savedAt === null
                     ? null
-                    : (now - previous.savedAt) / 1000
+                    : (at - previous.savedAt) / 1000
                 );
 
                 // A time zone this runtime does not know is dropped rather than refused, so a
@@ -940,7 +959,7 @@ export class Library extends Context.Service<
                   yield* tx
                     .insert(listeningTime)
                     .values({
-                      day: dayIn(now, stored?.timeZone ?? null),
+                      day: dayIn(at, stored?.timeZone ?? null),
                       personId,
                       seconds: heard,
                       setId: id,

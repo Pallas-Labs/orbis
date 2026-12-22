@@ -795,10 +795,11 @@ final class AudioPlayer {
   private func itemFailed(_ error: PlaybackDiagnostics.NormalizedError?, as failure: PlaybackFailure) {
     record(.item(.init(phase: .failed, error: error)))
     if error?.isMediaServicesReset == true, reloadAfterReset() { return }
-    if wantsSound, !device.isOnline() || (watch.hasSounded && error?.domain == .url) {
+    let isFinal = error?.isFinalFailure ?? true
+    if wantsSound, !device.isOnline() || (watch.hasSounded && !isFinal) {
       retriedFailure = false
       waitToReload()
-    } else if wantsSound, !retriedFailure, error?.domain == .url {
+    } else if wantsSound, !retriedFailure, !isFinal {
       retriedFailure = true
       reloadAutomatically(from: elapsed)
     } else {
