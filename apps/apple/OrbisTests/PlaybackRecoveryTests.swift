@@ -202,6 +202,29 @@ final class PlaybackRecoveryTests: XCTestCase {
     XCTAssertEqual(engines.count, 2)
   }
 
+  func testAnHTTPFailureAfterSoundEndsTheSetAtOnce() async throws {
+    for failure in [
+      PlaybackDiagnostics.NormalizedError(
+        domain: NSURLErrorDomain, code: URLError.Code.fileDoesNotExist.rawValue),
+      PlaybackDiagnostics.NormalizedError(
+        domain: NSURLErrorDomain, code: URLError.Code.noPermissionsToReadFile.rawValue),
+      PlaybackDiagnostics.NormalizedError(
+        domain: NSURLErrorDomain, code: URLError.Code.resourceUnavailable.rawValue),
+      PlaybackDiagnostics.NormalizedError(
+        domain: AVFoundationErrorDomain, code: -11850),
+    ] {
+      let player = try await playing()
+      defer { player.stop() }
+      sound(player, try XCTUnwrap(engines.last), seconds: 5)
+      let engine = try XCTUnwrap(engines.last)
+      engine.status = .failed
+      engine.failure = failure
+      engine.send(.statusChanged)
+      XCTAssertEqual(player.state, .failed("This audio would not play."))
+      XCTAssertEqual(engines.count, 1, "an HTTP failure is not a dead stretch of the road")
+    }
+  }
+
   func testABrokenFileFailsAtOnceThoughTheSetHasSounded() async throws {
     let player = try await playing()
     defer { player.stop() }

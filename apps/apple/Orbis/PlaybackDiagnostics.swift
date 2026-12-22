@@ -87,6 +87,21 @@ final class PlaybackDiagnostics {
     /// The system reset its media services under the item: `AVErrorMediaServicesWereReset`.
     var isMediaServicesReset: Bool { domain == .avFoundation && code == -11819 }
 
+    /// True for a URL error that says the connection or route failed, which may clear on a fresh
+    /// request. An HTTP status such as 403, 404 or 500 is an answer from the service, and a bad
+    /// file will not improve by trying again.
+    var isConnectionFailure: Bool {
+      guard domain == .url else { return false }
+      switch URLError.Code(rawValue: code) {
+      case .timedOut, .cannotFindHost, .cannotConnectToHost, .networkConnectionLost,
+        .dnsLookupFailed, .notConnectedToInternet, .internationalRoamingOff, .callIsActive,
+        .dataNotAllowed, .secureConnectionFailed, .cannotLoadFromNetwork:
+        return true
+      default:
+        return false
+      }
+    }
+
     private nonisolated static func domain(for value: String) -> ErrorDomain {
       switch value {
       case NSURLErrorDomain: .url
