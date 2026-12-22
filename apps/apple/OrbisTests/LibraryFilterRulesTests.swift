@@ -55,15 +55,6 @@ struct LibraryFilterRulesTests {
     #expect(!filter.isFiltering)
   }
 
-  @MainActor @Test func aSetPageAsksAboutTheBestSuggestionOfEachFacetFirst() {
-    let suggested = [
-      tag(.sound, "House"), tag(.sound, "Techno"), tag(.vibe, "Dark"), tag(.vibe, "Rave"),
-      tag(.vibe, "Euphoric"),
-    ]
-    #expect(SetTagLine.firstAsked(suggested).map(\.name) == ["Dark", "House", "Rave"])
-    #expect(SetTagLine.firstAsked(Array(suggested.prefix(1))).map(\.name) == ["House"])
-  }
-
   @Test func theCarListsVibesThenSoundsThatThreeSetsShare() {
     let dark = tag(.vibe, "Dark")
     let house = tag(.sound, "House")

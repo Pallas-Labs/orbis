@@ -149,6 +149,16 @@ struct TagFilterTests {
     #expect(lists.map(\.setCount).min() == 4)
   }
 
+  @Test func theStrongestTagsAreTheBestOfEachFacetInTurn() {
+    let tags = [
+      Self.tag(.sound, 0), Self.tag(.sound, 1), Self.tag(.vibe, 0), Self.tag(.vibe, 1),
+      Self.tag(.vibe, 2),
+    ]
+    #expect(AutoTag.strongest(tags, limit: 3).map(\.id) == ["vibe-0", "sound-0", "vibe-1"])
+    #expect(AutoTag.strongest(tags, limit: 9).count == 5)
+    #expect(AutoTag.strongest([], limit: 3).isEmpty)
+  }
+
   @Test func aSecondToggleTakesAChoiceOut() {
     var filter = TagFilter(tags: ["live"])
     let garage = Self.choice(Self.tag(.sound, 0))

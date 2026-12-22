@@ -36,22 +36,11 @@ struct SetTagLine: View {
     .padding(.top, 12)
     .orbisAnimation(.tracklistArrived, value: asked.isEmpty)
     .onChange(of: model.suggestedTags[set.id], initial: true) { _, suggested in
-      if asked.isEmpty { asked = Self.firstAsked(suggested ?? []) }
+      if asked.isEmpty { asked = AutoTag.strongest(suggested ?? [], limit: Self.askedLimit) }
     }
     .sheet(isPresented: $isShowingAll, onDismiss: readAnswers) {
       AllSetTags(model: model, setId: set.id)
     }
-  }
-
-  /// The best suggestion of each facet, then the next best of each, until there are enough: the
-  /// service ranks tags only within a facet.
-  static func firstAsked(_ suggested: [AutoTag]) -> [AutoTag] {
-    let ranked = AutoTagFacet.allCases.flatMap { facet in
-      suggested.filter { $0.facet == facet }.enumerated().map { (rank: $0.offset, tag: $0.element) }
-    }
-    let rounds = Set(ranked.map(\.rank)).sorted()
-    let inTurn = rounds.flatMap { round in ranked.filter { $0.rank == round }.map(\.tag) }
-    return Array(inTurn.prefix(askedLimit))
   }
 
   /// Whether the sheet holds suggestions that the page does not ask about.

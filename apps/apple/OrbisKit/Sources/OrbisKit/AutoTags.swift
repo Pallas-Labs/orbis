@@ -31,6 +31,19 @@ public struct AutoTag: Identifiable, Codable, Hashable, Sendable {
   public let origin: Origin
 }
 
+extension AutoTag {
+  /// The best tag of each facet, then the next best of each, up to `limit`: the service ranks tags
+  /// only within a facet.
+  public static func strongest(_ tags: [AutoTag], limit: Int) -> [AutoTag] {
+    let ranked = AutoTagFacet.allCases.flatMap { facet in
+      tags.filter { $0.facet == facet }.enumerated().map { (rank: $0.offset, tag: $0.element) }
+    }
+    let rounds = Set(ranked.map(\.rank)).sorted()
+    let inTurn = rounds.flatMap { round in ranked.filter { $0.rank == round }.map(\.tag) }
+    return Array(inTurn.prefix(limit))
+  }
+}
+
 /// The word on a suggested or applied tag. `undecided` takes an earlier one back.
 public enum AutoTagDecision: String, Encodable, Sendable {
   case accepted, rejected, undecided
