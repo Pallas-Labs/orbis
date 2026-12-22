@@ -32,6 +32,9 @@ import XCTest
 /// 10. Orbis brings up its own audio session for an Apple Music Set. MusicKit plays out of process,
 ///     so its start interrupts that session, and Orbis pauses MusicKit for the interruption: Play
 ///     and Resume do nothing (PAL-1160).
+/// 11. A change between two Sets that Orbis plays lets the audio session go and takes it back, so
+///     another app can take the sound in between; or, with the session kept, Apple Music starts
+///     under it, or the Set after Apple Music plays without one (PAL-4331).
 @MainActor
 final class AppleMusicPlaybackTests: XCTestCase {
   // MARK: - Mix time
@@ -274,6 +277,53 @@ final class AppleMusicPlaybackTests: XCTestCase {
     player.stop()
   }
 
+  /// Failure 11: a change between two Sets that Orbis plays keeps its session, and only a stop
+  /// lets it go.
+  func testAChangeOfSetKeepsTheAudioSession() async throws {
+    let session = OwnSession()
+    let player = makePlayer(session: session)
+    player.play(set: set(id: "a", source: .youtube), baseURL: try address, token: "t")
+    await settle()
+    player.play(set: set(id: "b", source: .youtube), baseURL: try address, token: "t")
+    try XCTUnwrap(engines.last).ready(duration: 60)
+    await settle()
+    XCTAssertEqual(player.state, .playing)
+    XCTAssertTrue(session.isActive)
+    XCTAssertEqual(session.ends, 0, "the change of Set let the session go")
+
+    player.stop()
+    await player.sessionWork?.value
+    XCTAssertFalse(session.isActive)
+    XCTAssertEqual(session.ends, 1)
+  }
+
+  /// Failure 11, the other way round: Apple Music plays only once Orbis's session is gone, and a
+  /// Set after it brings the session back.
+  func testAppleMusicTakesTheSessionAndGivesItBack() async throws {
+    let session = OwnSession()
+    let player = makePlayer(session: session)
+    player.play(set: set(id: "yt", source: .youtube), baseURL: try address, token: "t")
+    try XCTUnwrap(engines.last).ready(duration: 60)
+    await settle()
+    XCTAssertTrue(session.isActive)
+
+    player.play(set: set(id: "am", source: .appleMusic), baseURL: try address, token: "t")
+    let music = try XCTUnwrap(engines.last)
+    music.interrupts = session
+    music.ready(duration: 60)
+    await settle()
+    XCTAssertFalse(session.isActive, "Apple Music started under Orbis's session")
+    XCTAssertEqual(session.ends, 1)
+    XCTAssertEqual(player.state, .playing)
+
+    player.play(set: set(id: "yt2", source: .youtube), baseURL: try address, token: "t")
+    try XCTUnwrap(engines.last).ready(duration: 60)
+    await settle()
+    XCTAssertTrue(session.isActive, "the Set after Apple Music plays without a session")
+    XCTAssertEqual(player.state, .playing)
+    player.stop()
+  }
+
   // MARK: - Helpers
 
   /// An address in a block no host answers, so the item waits and never sounds.
@@ -329,6 +379,8 @@ final class AppleMusicPlaybackTests: XCTestCase {
 @MainActor
 final class OwnSession {
   private(set) var isActive = false
+  /// How often the session was let go.
+  private(set) var ends = 0
 
   nonisolated var session: AudioPlayer.Session {
     AudioPlayer.Session(
@@ -339,7 +391,10 @@ final class OwnSession {
       end: { await self.setActive(false) })
   }
 
-  private func setActive(_ active: Bool) { isActive = active }
+  private func setActive(_ active: Bool) {
+    isActive = active
+    if !active { ends += 1 }
+  }
 }
 
 /// An engine that plays nothing and reports what the test tells it to. It owns Now Playing for an

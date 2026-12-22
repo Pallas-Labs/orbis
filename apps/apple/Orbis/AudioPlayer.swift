@@ -604,7 +604,9 @@ final class AudioPlayer {
     set: SavedSet, baseURL: URL, token: String, startAt: TimeInterval, autoplay: Bool,
     requestedAt: TimeInterval? = nil
   ) {
-    stop()
+    let engine = makeEngine(set)
+    // The system's music player needs Orbis's session gone; another item of ours takes it over.
+    unload(releasingSession: engine.isSystemMusicPlayer)
     source = Source(set: set, baseURL: baseURL, token: token)
     currentSetId = set.id
     currentTitle = set.title
@@ -624,7 +626,6 @@ final class AudioPlayer {
     logger.info("Play \(set.id, privacy: .private(mask: .hash)) \(span, privacy: .public)")
     playbackGeneration += 1
     let generation = playbackGeneration
-    let engine = makeEngine(set)
     // The generation check drops an event that a stopped or replaced engine queued before this
     // one took over.
     engine.load(set, baseURL: baseURL, token: token) { [weak self] event in
@@ -1048,6 +1049,12 @@ final class AudioPlayer {
   }
 
   func stop() {
+    unload(releasingSession: true)
+  }
+
+  /// Empties the player. An item that takes over from another keeps the audio session: letting it
+  /// go and taking it back between the two gives another app the moment to take the sound.
+  private func unload(releasingSession: Bool) {
     let hadPlayback = engine != nil || sessionWork != nil
     let endingGeneration = playbackGeneration
     let epoch = diagnosticsEpoch
@@ -1092,6 +1099,7 @@ final class AudioPlayer {
     currentSetId = nil
     perform(send(.unload))
     MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+    guard releasingSession else { return }
     let previous = sessionWork
     let endSession = session.end
     let requestID = latestStart
