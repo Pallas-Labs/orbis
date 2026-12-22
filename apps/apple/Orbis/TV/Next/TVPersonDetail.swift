@@ -275,13 +275,14 @@ import OrbisKit
           .frame(maxWidth: .infinity, minHeight: 300)
           .accessibilityIdentifier("person-loading")
       case .failed(let failure):
-        TVPageState {
-          UnavailableState(failure: failure, context: "loading \(person.username)’s Library") {
-            Task { await friend.load() }
-          }
-          .focused($focus, equals: .retry)
-          .onAppear(perform: handOver)
+        UnavailableState(failure: failure, context: "loading \(person.username)’s Library") {
+          Task { await friend.load() }
         }
+        .focused($focus, equals: .retry)
+        .onAppear(perform: handOver)
+        // As tall as its words, like `message`: a taller one scrolls the tab bar half away.
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity)
         .accessibilityIdentifier("person-error")
       case .loaded(let content):
         let shelves = shelves(content)
