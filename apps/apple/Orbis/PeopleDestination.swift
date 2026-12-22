@@ -22,6 +22,7 @@ struct PeopleDestination: View {
   var body: some View {
     content
       .sidebarPageTitle("People")
+      .staleNotice(people.notice)
       .largeTitleOnIOS()
       // Runs on every appearance, so Social turned on in Settings shows when People opens again.
       .task(id: model.client?.token) { await people.load() }
@@ -374,6 +375,7 @@ struct PersonScreen: View {
     }
     // The name sits in the bar only once the header's name has scrolled away.
     .navigationTitle(showsTitle ? person?.username ?? "" : "")
+    .staleNotice(friend.notice)
     .toolbarTitleDisplayMode(.inline)
     .task(id: person?.see) {
       guard person?.see == true else { return }

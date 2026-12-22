@@ -91,6 +91,27 @@ final class PeopleUITests: PlaylistJourney {
     XCTAssertTrue(save.isEnabled, "Save must be there to press again")
   }
 
+  /// People reads itself again when a friend's page closes. With no answer it once lost everything.
+  func testComingBackOnAWeakSignalKeepsPeople() throws {
+    let (app, host, set) = try openPeople(quietable: "people-back")
+    let card = app.buttons["group-new-\(set.id)"]
+    XCTAssertTrue(card.waitForExistence(timeout: 30), app.debugDescription)
+    let person = app.buttons["person-\(try LaneService.settingsPerson().me().username)"]
+    XCTAssertTrue(person.waitForExistence(timeout: 30), app.debugDescription)
+    tapAtCentre(of: person, in: app)
+    let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", set.title)).firstMatch
+    XCTAssertTrue(row.waitForExistence(timeout: 30), app.debugDescription)
+    try host.silence("people-back")
+
+    app.navigationBars.buttons.firstMatch.tap()
+    XCTAssertTrue(card.waitForExistence(timeout: 15), app.debugDescription)
+    // The app waits about a minute for an answer.
+    XCTAssertTrue(app.staticTexts["Offline"].waitForExistence(timeout: 120), app.debugDescription)
+    XCTAssertTrue(person.exists)
+    XCTAssertTrue(card.exists, "The Group Library must stay too")
+    capture("people-offline")
+  }
+
   /// People as the host sees it, with one new Set from a friend.
   private func openPeople(
     quietable name: String
