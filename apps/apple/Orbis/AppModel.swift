@@ -176,11 +176,27 @@ final class AppModel {
   var collectionItems: [ListeningCollection] {
     if case .loaded(let items) = collections { items } else { [] }
   }
-  /// Whether this device had the Playlists before the service sent them.
-  private var hadKeptPlaylists = false
+  /// Whether the Playlists show without the Collections: this device kept them, or they have
+  /// waited long enough.
+  private var showsPlaylistsAlone = false
   /// Whether the Playlists wait for the Collections drawn before them, which would push every
-  /// Playlist along. Playlists this device kept never wait.
-  var isWaitingForCollections: Bool { !hadKeptPlaylists && collections == .loading }
+  /// Playlist along.
+  var isWaitingForCollections: Bool { !showsPlaylistsAlone && collections == .loading }
+
+  /// Lets the Playlists wait one second for the Collections, and no longer on a weak signal.
+  func waitForCollections() async {
+    guard (try? await sleep(.seconds(1))) != nil else { return }
+    showsPlaylistsAlone = true
+  }
+
+  /// Reads what the Playlists page shows and has not read yet, all at once: the folders show their
+  /// Sets' artwork, which the Library holds.
+  func readPlaylistsPage() async {
+    async let playlists: Void = playlists == .idle ? loadPlaylists() : ()
+    async let collections: Void = collections == .idle ? loadCollections() : ()
+    async let library: Void = library == .idle ? loadLibrary() : ()
+    _ = await (playlists, collections, library)
+  }
 
   /// Each saved Collection's Sets, read when its page shows it.
   private(set) var collectionMembers: [String: Loadable<[SavedSet]>] = [:]
@@ -659,7 +675,7 @@ final class AppModel {
     }
     if let items = copy.playlists {
       playlists = .loaded(items)
-      hadKeptPlaylists = true
+      showsPlaylistsAlone = true
     }
     if let items = copy.collections { collections = .loaded(items) }
     if let queue = copy.queue { queueStore.showSaved(queue) }
@@ -673,7 +689,7 @@ final class AppModel {
   /// Call it while `client` still holds the key being let go, so that key's reads are cancelled.
   private func forgetKeptCopy() {
     kept = LibraryCopy()
-    hadKeptPlaylists = false
+    showsPlaylistsAlone = false
     hasReadLibrary = false
     libraryRefreshError = nil
     copies?.erase()

@@ -58,6 +58,39 @@ final class PlaylistScreensUITests: PlaylistJourney {
     }
   }
 
+  /// The Library and the Playlists take their light from the newest Set, here one of each cover,
+  /// so a person can compare the two pages and measure their titles.
+  func testTheListTakesTheLibrarysLight() throws {
+    let service = try LaneService()
+    appearance = XCUIDevice.shared.appearance
+    let playlist = try service.createPlaylist(named: "Under this light")
+    addTeardownBlock { try? service.deletePlaylist(playlist.id) }
+    for (number, cover) in [(1, "red"), (2, "yellow"), (3, "green"), (5, "white")] {
+      let set = try service.saveSet(
+        title: "", url: "https://www.youtube.com/watch?v=laneColor0\(number)")
+      addTeardownBlock { _ = try? service.removeSet(set.id) }
+      try service.setMembers(of: playlist.id, to: [set.id])
+      let app = try launch()
+      selectTab("Library", in: app)
+      XCTAssertTrue(
+        app.descendants(matching: .any)["set-row-\(set.id)"].waitForExistence(timeout: 30),
+        "the newest Set must lead the Library\n\(app.debugDescription)")
+      captureInBothModes("light-of-\(cover)-library")
+      openPlaylists(in: app)
+      XCTAssertTrue(folder(playlist, in: app).waitForExistence(timeout: 30), app.debugDescription)
+      captureInBothModes("light-of-\(cover)-playlists")
+      app.terminate()
+    }
+  }
+
+  private func captureInBothModes(_ name: String) {
+    for (mode, appearance) in [("light", XCUIDevice.Appearance.light), ("dark", .dark)] {
+      XCUIDevice.shared.appearance = appearance
+      settle()
+      capture("\(name)-\(mode)")
+    }
+  }
+
   private func walk(_ seed: Seed, in app: XCUIApplication, named prefix: String) throws {
     selectTab("Library", in: app)
     settle()

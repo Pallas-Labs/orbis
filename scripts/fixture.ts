@@ -161,6 +161,7 @@ const LANE_VIDEOS = [
   ["laneColor02", "Yellow Hour", "Second Look", "yellow.png"],
   ["laneColor03", "Green House", "Lone Creator", "green.png"],
   ["laneColor04", "Blue Square", "Quiet Creator", "square.png"],
+  ["laneColor05", "White Morning", "Kai Moreno", "white.png"],
 ] as const;
 
 const LANE_ART = "/lane-art/";

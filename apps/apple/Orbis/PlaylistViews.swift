@@ -89,19 +89,7 @@ struct PlaylistsDestination: View {
     } message: {
       Text("The Sets stay in your Library. Only this playlist and its order are removed.")
     }
-    .task {
-      // First, because they are drawn first.
-      if model.collections == .idle {
-        await model.loadCollections()
-      }
-      if model.playlists == .idle {
-        await model.loadPlaylists()
-      }
-      // The folders show their Sets' artwork, which the Library holds.
-      if case .idle = model.library {
-        await model.loadLibrary()
-      }
-    }
+    .task { await model.readPlaylistsPage() }
   }
 
   private var playlistList: some View {
@@ -111,6 +99,7 @@ struct PlaylistsDestination: View {
         loadingGrid
       case .loaded where model.isWaitingForCollections:
         loadingGrid
+          .task { await model.waitForCollections() }
       case .failed(let failure):
         UnavailableState(failure: failure, context: "loading playlists") {
           Task { await model.loadPlaylists() }
@@ -596,11 +585,9 @@ struct PlaylistDetailView: View {
         .frame(
           minWidth: 0, idealWidth: 0, maxWidth: .infinity,
           alignment: Alignment(horizontal: layout.alignment, vertical: .center))
-        // An empty Playlist has nothing to play; its one action is Add Sets.
-        if count > 0 {
-          playButtons
-            .disabled(members.isEmpty)
-        }
+        // An empty Playlist has nothing to play; its one action is Add Sets. The service knows
+        // the Sets, so playing one does not wait for them here.
+        if count > 0 { playButtons }
       }
       .frame(maxWidth: layout.isBeside ? CGFloat.infinity : nil, alignment: .leading)
     }
@@ -743,6 +730,23 @@ struct AddSetsToPlaylistSheet: View {
     return .loaded(library.filter { !memberIds.contains($0.id) })
   }
 
+  /// Why there is nothing to choose: no Set is saved yet, or the Playlist has them all.
+  @ViewBuilder private var nothingToAdd: some View {
+    if model.library == .loaded([]) {
+      ContentUnavailableView {
+        Label("Your Library Is Empty", systemImage: "music.note.list")
+      } description: {
+        Text("Save a Set first, then add it here.")
+      }
+    } else {
+      ContentUnavailableView {
+        Label("Nothing to Add", systemImage: "checkmark.circle")
+      } description: {
+        Text("Every Set in your Library is in this Playlist already.")
+      }
+    }
+  }
+
   private func retry() async {
     if case .failed = model.library { await model.loadLibrary() }
     if case .failed = model.playlistMembers { await model.loadPlaylistMembers(playlistId) }
@@ -761,12 +765,8 @@ struct AddSetsToPlaylistSheet: View {
           }
           .accessibilityIdentifier("add-sets-error")
         case .loaded(let sets) where sets.isEmpty:
-          ContentUnavailableView {
-            Label("Nothing to Add", systemImage: "checkmark.circle")
-          } description: {
-            Text("Every Set in your Library is in this Playlist already.")
-          }
-          .accessibilityIdentifier("add-sets-none")
+          nothingToAdd
+            .accessibilityIdentifier("add-sets-none")
         case .loaded(let sets):
           List(sets) { set in
             Button {

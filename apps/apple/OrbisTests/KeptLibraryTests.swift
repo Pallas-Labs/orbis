@@ -215,23 +215,55 @@ final class KeptLibraryTests: XCTestCase {
     XCTAssertEqual(model.libraryNotice, "Offline")
   }
 
-  /// The Collections are drawn before the Playlists, so late ones would push every Playlist along.
-  func testPlaylistsWaitForTheCollectionsOnlyWhenNoneWereKept() async {
-    let holding: @Sendable (URLRequest) -> TimeInterval = {
-      Service.path($0) == "/collections" ? 0.5 : 0
-    }
-    let first = launch(Service(), holding: holding)
-    async let collections: Void = first.loadCollections()
-    await first.loadPlaylists()
-    XCTAssertTrue(first.isWaitingForCollections)
-    await collections
-    XCTAssertFalse(first.isWaitingForCollections)
+  /// The service sends everything but the Collections, which never come.
+  private nonisolated static func withoutCollections(_ request: URLRequest) -> TimeInterval {
+    Service.path(request) == "/collections" ? 3600 : 0
+  }
 
-    let second = launch(Service(), holding: holding)
-    async let refreshed: Void = second.readFirstScreens()
-    XCTAssertFalse(second.isWaitingForCollections, "kept Playlists show at once")
-    await refreshed
-    XCTAssertFalse(second.isWaitingForCollections)
+  /// The Collections are drawn before the Playlists, so late ones would push every Playlist along.
+  /// Ones that never come must not hide the Playlists.
+  func testNewPlaylistsWaitASecondAtMostForCollectionsThatNeverAnswer() async {
+    let service = Service()
+    let reads: Set = ["/collections", "/playlists", "/sets"]
+    let started = expectation(description: "every read is out at once")
+    started.expectedFulfillmentCount = reads.count
+    started.assertForOverFulfill = false
+    let model = AppModel(
+      settings: settings(),
+      session: StubProtocol.session(
+        responder: { request in
+          defer { if reads.contains(Service.path(request)) { started.fulfill() } }
+          return service.answer(request)
+        }, holding: Self.withoutCollections), copies: store)
+    model.sleep = { XCTAssertEqual($0, .seconds(1)) }
+    async let page: Void = model.readPlaylistsPage()
+    await fulfillment(of: [started], timeout: 10)
+    await model.loadPlaylists()
+    XCTAssertEqual(model.playlistItems.map(\.name), ["Long drives"])
+    XCTAssertTrue(model.isWaitingForCollections)
+
+    await model.waitForCollections()
+
+    XCTAssertTrue(isWaiting(model.collections))
+    XCTAssertFalse(model.isWaitingForCollections)
+
+    // Ends the read that would otherwise wait out the test.
+    model.signOut()
+    await page
+  }
+
+  func testKeptPlaylistsNeverWaitForTheCollections() async {
+    await launch(Service()).loadPlaylists()
+    let model = launch(Service(), holding: Self.withoutCollections)
+    XCTAssertEqual(model.playlistItems.map(\.name), ["Long drives"])
+    async let collections: Void = model.loadCollections()
+    await model.loadPlaylists()
+
+    XCTAssertTrue(isWaiting(model.collections))
+    XCTAssertFalse(model.isWaitingForCollections)
+
+    model.signOut()
+    await collections
   }
 
   func testADeviceWithNoCopyStillShowsTheFailure() async {
