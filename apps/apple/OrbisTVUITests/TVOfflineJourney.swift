@@ -38,7 +38,7 @@ final class TVOfflineJourney: XCTestCase {
     app.launchArguments = ["-orbisServiceAddress", address, "-flags", "all-on"]
     app.launch()
     XCTAssertTrue(waitUntil(timeout: 15) { lead.exists && lead.hasFocus }, "The kept library must not wait")
-    // The app waits about a minute for an answer.
+    // The app waits 15 s for an answer.
     XCTAssertTrue(waitUntil(timeout: 120) { self.notice(on: "tv-home", in: app).exists }, app.debugDescription)
     XCTAssertTrue(lead.hasFocus, "The line must not take the remote")
     XCTAssertEqual(lead.frame, place, "The line must not move the page")

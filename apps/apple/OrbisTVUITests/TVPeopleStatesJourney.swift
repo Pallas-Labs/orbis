@@ -91,7 +91,7 @@ final class TVPeopleStatesJourney: XCTestCase {
     let screen = app.descendants(matching: .any)
     XCTAssertTrue(screen["person-loading"].waitForExistence(timeout: 15), app.debugDescription)
     capture("people-friend-loading")
-    // The app waits about a minute for an answer.
+    // The app waits 15 s for an answer.
     let again = app.buttons["Try again"].firstMatch
     XCTAssertTrue(
       waitUntil(timeout: 120) { again.exists && again.hasFocus },
