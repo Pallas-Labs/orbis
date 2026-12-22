@@ -791,6 +791,7 @@ final class AppModel {
     analyses.removeAll()
     settings.store(deviceToken: nil)
     forgetKeptCopy()
+    AudioCache.clear()
     client = nil
     signInFailure = nil
     refusedCode = nil
@@ -2657,6 +2658,7 @@ final class AppModel {
     let request = enqueueQueueMutation { try await client.deleteSet(id) }
     do {
       let removed = try await request.value
+      AudioCache.remove(setId: removed.id)
       guard self.client?.token == client.token, !Task.isCancelled else { return }
       if case .loaded(let sets) = library {
         libraryEdits += 1
