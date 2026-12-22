@@ -32,10 +32,6 @@ struct Transport: View {
   /// is visible before it is heard.
   var cueStarts: [TimeInterval] = []
 
-  /// The track skips and the plain Play glyph grow with the text size from these default sizes.
-  @ScaledMetric(relativeTo: .title) private var cueSkipSize: CGFloat = 30
-  @ScaledMetric(relativeTo: .largeTitle) private var plainPlaySize: CGFloat = 48
-
   private var isPlaying: Bool {
     isCurrent && player.shownState.wantsSound
   }
@@ -51,45 +47,57 @@ struct Transport: View {
         cueStarts: cueStarts
       )
       if showsControls {
-        HStack {
-          if showsCueSkips {
-            backButton
-            Spacer()
-            Button("Previous track", systemImage: "backward.fill") { player.skipToPreviousCue() }
-              .font(.system(size: cueSkipSize))
-              .disabled(!isCurrent || cueStarts.isEmpty)
-              .accessibilityIdentifier("\(identifierPrefix)-previous-cue")
-            Spacer()
-            playButton
-            Spacer()
-            Button("Next track", systemImage: "forward.fill") { player.skipToNextCue() }
-              .font(.system(size: cueSkipSize))
-              .disabled(!isCurrent || player.nextCue == nil)
-              .accessibilityIdentifier("\(identifierPrefix)-next-cue")
-            Spacer()
-            forwardButton
-          } else {
-            slot(leading)
-            Spacer()
-            backButton
-            Spacer()
-            playButton
-            Spacer()
-            forwardButton
-            Spacer()
-            slot(trailing)
-          }
+        // The row grows no further than a toolbar's, so its five buttons never lie over each
+        // other. The second is for a page too narrow for that, such as a zoomed display.
+        ViewThatFits(in: .horizontal) {
+          controls.dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+          controls.dynamicTypeSize(...DynamicTypeSize.large)
         }
-        .buttonStyle(.orbisIcon)
-        .labelStyle(.iconOnly)
-        .font(prominentPlay ? .title2 : .title3)
       }
       if isCurrent, case .failed(let message) = player.state {
         Text(message)
           .font(.orbis.detail)
+          .modifier(ShrinksAtLargeText())
           .foregroundStyle(.secondary)
       }
     }
+  }
+
+  private var controls: some View {
+    HStack {
+      if showsCueSkips {
+        backButton
+        Spacer(minLength: 0)
+        Button("Previous track", systemImage: "backward.fill") { player.skipToPreviousCue() }
+          .modifier(CueSkipGlyph())
+          .disabled(!isCurrent || cueStarts.isEmpty)
+          .accessibilityShowsLargeContentViewer()
+          .accessibilityIdentifier("\(identifierPrefix)-previous-cue")
+        Spacer(minLength: 0)
+        playButton
+        Spacer(minLength: 0)
+        Button("Next track", systemImage: "forward.fill") { player.skipToNextCue() }
+          .modifier(CueSkipGlyph())
+          .disabled(!isCurrent || player.nextCue == nil)
+          .accessibilityShowsLargeContentViewer()
+          .accessibilityIdentifier("\(identifierPrefix)-next-cue")
+        Spacer(minLength: 0)
+        forwardButton
+      } else {
+        slot(leading)
+        Spacer()
+        backButton
+        Spacer()
+        playButton
+        Spacer()
+        forwardButton
+        Spacer()
+        slot(trailing)
+      }
+    }
+    .buttonStyle(.orbisIcon)
+    .labelStyle(.iconOnly)
+    .font(prominentPlay ? .title2 : .title3)
   }
 
   private var backButton: some View {
@@ -97,6 +105,7 @@ struct Transport: View {
       player.skip(by: -AudioPlayer.skipBack)
     }
     .disabled(!isCurrent)
+    .accessibilityShowsLargeContentViewer()
     .accessibilityIdentifier("\(identifierPrefix)-back")
   }
 
@@ -105,6 +114,7 @@ struct Transport: View {
       player.skip(by: AudioPlayer.skipAhead)
     }
     .disabled(!isCurrent)
+    .accessibilityShowsLargeContentViewer()
     .accessibilityIdentifier("\(identifierPrefix)-forward")
   }
 
@@ -119,7 +129,8 @@ struct Transport: View {
       }
     }
     .orbisSymbolReplace()
-    .playStyle(prominent: prominentPlay, plainSize: plainPlaySize)
+    .playStyle(prominent: prominentPlay)
+    .accessibilityShowsLargeContentViewer()
     .sensoryFeedback(.impact(weight: .medium), trigger: isPlaying)
     .accessibilityIdentifier("\(identifierPrefix)-play-toggle")
   }
@@ -240,6 +251,8 @@ private struct PlaybackProgress: View {
       }
       .font(.orbis.detail)
       .monospacedDigit()
+      .lineLimit(1)
+      .modifier(ShrinksAtLargeText())
       .foregroundStyle(.secondary)
       .accessibilityHidden(true)
     }
@@ -262,16 +275,44 @@ private struct PlaybackProgress: View {
 }
 
 extension View {
-  @ViewBuilder fileprivate func playStyle(prominent: Bool, plainSize: CGFloat) -> some View {
+  @ViewBuilder fileprivate func playStyle(prominent: Bool) -> some View {
     if prominent {
       buttonStyle(.glassProminent)
         .tint(Color.orbis.tint)
         .controlSize(.extraLarge)
     } else {
-      font(.system(size: plainSize))
-        .frame(width: plainSize + 28, height: plainSize + 28)
-        .contentShape(.circle)
+      modifier(PlainPlayGlyph())
     }
+  }
+}
+
+/// Text that shrinks rather than lose its end where the largest text sizes leave it too little room.
+/// At the other sizes the page gives way instead, and the text keeps its size.
+private struct ShrinksAtLargeText: ViewModifier {
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+  func body(content: Content) -> some View {
+    content.minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 0.5 : 1)
+  }
+}
+
+/// The track skips' glyph, which grows with the text size of the row it is in.
+private struct CueSkipGlyph: ViewModifier {
+  @ScaledMetric(relativeTo: .title) private var size: CGFloat = 30
+
+  func body(content: Content) -> some View {
+    content.font(.system(size: size))
+  }
+}
+
+/// Play's plain glyph and its round target, which grow with the text size of the row they are in.
+private struct PlainPlayGlyph: ViewModifier {
+  @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 48
+
+  func body(content: Content) -> some View {
+    content.font(.system(size: size))
+      .frame(width: size + 28, height: size + 28)
+      .contentShape(.circle)
   }
 }
 

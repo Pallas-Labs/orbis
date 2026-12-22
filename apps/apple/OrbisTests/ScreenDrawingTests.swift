@@ -35,6 +35,50 @@ final class ScreenDrawingTests: XCTestCase {
     return try XCTUnwrap(pixels.max())
   }
 
+  #if os(iOS)
+    /// The player's five controls stay apart at every text size, on a 375-point iPhone and on one
+    /// whose display is zoomed to 320 (PAL-4381). A Mac has no text sizes to test.
+    func testThePlayersControlsStayApartAtEveryTextSize() throws {
+      let player = AudioPlayer(session: .init(start: { false }, end: {}))
+      for page in [320.0, 375.0] {
+        for size in DynamicTypeSize.allCases {
+          let renderer = ImageRenderer(
+            content: Transport(
+              player: player, fallbackDuration: 30, prominentPlay: false, showsCueSkips: true
+            )
+            .frame(width: page - 48)
+            .dynamicTypeSize(size))
+          renderer.scale = 2
+          let image = try XCTUnwrap(renderer.cgImage)
+          // The row is at the bottom, and its middle is less than 60 points up.
+          let row = try XCTUnwrap(
+            image.cropping(
+              to: CGRect(x: 0, y: image.height - 120, width: image.width, height: 120)))
+          let picture = XCTAttachment(image: UIImage(cgImage: image))
+          picture.name = "transport-\(Int(page))-\(size)"
+          picture.lifetime = .keepAlways
+          add(picture)
+          XCTAssertEqual(try glyphs(row), 5, "\(size) on a page \(page) points wide")
+        }
+      }
+    }
+
+    /// How many shapes stand side by side with an empty column between them.
+    private func glyphs(_ image: CGImage) throws -> Int {
+      var alpha = [UInt8](repeating: 0, count: image.width * image.height)
+      let context = try XCTUnwrap(
+        CGContext(
+          data: &alpha, width: image.width, height: image.height, bitsPerComponent: 8,
+          bytesPerRow: image.width, space: CGColorSpaceCreateDeviceGray(),
+          bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue))
+      context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+      let isDrawn = (0..<image.width).map { x in
+        (0..<image.height).contains { alpha[$0 * image.width + x] > 20 }
+      }
+      return isDrawn.indices.filter { isDrawn[$0] && ($0 == 0 || !isDrawn[$0 - 1]) }.count
+    }
+  #endif
+
   func testATracklistThatHasNotBeenReadIsLoadingAndNotForRefresh() {
     XCTAssertTrue(TracklistSection.isReading(nil, saved: .ready))
     XCTAssertFalse(TracklistSection.isReading(Tracklist(state: .ready, cues: []), saved: .ready))
