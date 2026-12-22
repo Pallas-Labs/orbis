@@ -95,7 +95,6 @@
         "apps/apple/Orbis/AudioResourceLoader.swift",
         "apps/apple/Orbis/AVPlayerEngine.swift",
         "apps/apple/Orbis/MusicKitEngine.swift",
-        "apps/apple/Orbis/NetworkPath.swift",
         "apps/apple/Orbis/PlaybackEngine.swift",
         "apps/apple/Orbis/Transport.swift",
         "apps/apple/Orbis/PositionReporting.swift",
@@ -240,8 +239,7 @@
     {
       "paths": [
         "apps/apple/Orbis/AudioPlayer.swift",
-        "apps/apple/Orbis/BackgroundTime.swift",
-        "apps/apple/Orbis/NetworkPath.swift"
+        "apps/apple/Orbis/BackgroundTime.swift"
       ],
       "platform": "ios",
       "tests": [
@@ -404,7 +402,6 @@
         "apps/apple/Orbis/Flags.swift",
         "apps/apple/Orbis/LibraryFilter.swift",
         "apps/apple/Orbis/MusicKitEngine.swift",
-        "apps/apple/Orbis/NetworkPath.swift",
         "apps/apple/Orbis/OrbisApp.swift",
         "apps/apple/Orbis/OrbisClient+Failure.swift",
         "apps/apple/Orbis/OrbisLink.swift",

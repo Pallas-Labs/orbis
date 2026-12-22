@@ -219,7 +219,7 @@ final class AudioPlayer {
 
   /// What the player asks of the device. The system's answers in the app; a test gives its own.
   struct Device {
-    /// Whether it has a network.
+    /// Whether it has a network, or the system has yet to say.
     var isOnline: @MainActor () -> Bool
     /// The time, which goes on while the app is suspended.
     var now: @MainActor () -> ContinuousClock.Instant
@@ -227,7 +227,7 @@ final class AudioPlayer {
     var stayAwake: @MainActor (Bool) -> Void
 
     static let system = Device(
-      isOnline: NetworkPath.shared.isOnline, now: { .now },
+      isOnline: { PlaybackDiagnostics.network?.path != .offline }, now: { .now },
       stayAwake: { isWanted in
         #if canImport(UIKit)
           BackgroundTime.shared.set(isWanted)
