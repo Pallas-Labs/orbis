@@ -25,6 +25,36 @@ final class SearchUITests: LibraryJourney {
     capture("04-search-no-results")
   }
 
+  /// On a weak signal the service takes the search and never answers. What the Library shows is
+  /// found all the same, and stays when the request fails.
+  func testAWeakSignalStillFindsWhatTheLibraryHolds() throws {
+    let service = try LaneService()
+    let own = try saveOwnSet("Weak")
+    addTeardownBlock { _ = try? service.removeSet(own.set.id) }
+    let app = launchOrbis(address: try LaneService.quietableAddress(own.word), token: service.token)
+    openLibrary(in: app)
+    let row = app.descendants(matching: .any)["set-row-\(own.set.id)"]
+    XCTAssertTrue(row.waitForExistence(timeout: 60), app.debugDescription)
+    try service.silence(own.word)
+
+    submitSearch(own.word, in: app, spot: openSearch(in: app))
+    let result = app.descendants(matching: .any)
+      .matching(NSPredicate(format: "label CONTAINS %@", own.title)).firstMatch
+    XCTAssertTrue(
+      result.waitForExistence(timeout: 5),
+      "the search must not wait for an answer\n\(app.debugDescription)")
+    capture("search-weak-signal")
+    let place = result.frame
+
+    // The app waits 15 s for an answer.
+    let line = app.staticTexts.matching(
+      NSPredicate(format: "label CONTAINS %@", "Could not search the rest of your library")
+    ).firstMatch
+    XCTAssertTrue(line.waitForExistence(timeout: 90), app.debugDescription)
+    XCTAssertEqual(result.frame, place, "the line must not move the result")
+    capture("search-weak-signal-failed")
+  }
+
   /// A Set found by search is the reason to search, so the result has to open. The Library row
   /// in the same component opens the same page, on the same build, in the same pass.
   func testOpensASetFromASearchResult() throws {

@@ -22,6 +22,7 @@ import OrbisKit
       }
       .scrollClipDisabled()
       .background { TintGlow() }
+      .tvNotice(model.searchNotice)
       .searchable(text: $model.searchQuery, prompt: "Title, creator, tag, or source link")
       .searchSuggestions { suggestions }
       .onSubmit(of: .search) { remember() }
