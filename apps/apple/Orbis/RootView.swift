@@ -43,8 +43,6 @@ import SwiftUI
     /// True when the window is wide and lies on its side, where a grid of cards takes an even
     /// count of columns so the middle gap, not a card, meets the fold.
     @State private var prefersEvenColumns = false
-    /// The shell's size, which Now Playing's sheet asks for where the window is wide.
-    @State private var windowSize = CGSize.zero
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
@@ -92,14 +90,11 @@ import SwiftUI
       .sheet(isPresented: $model.isNowPlayingOpen) {
         NowPlayingScreen(model: model)
           .presentationDetents([.large])
-          .presentationSizing(WindowSizing(window: windowSize))
+          // Wide enough for the panel on an unfolded iPhone Duo. A narrow window sizes its sheets by
+          // detent instead.
+          .presentationSizing(.page)
           // Dark like the page, whatever the phone is set to, so its menus match it.
           .preferredColorScheme(.dark)
-      }
-      .onGeometryChange(for: CGSize.self) {
-        $0.size
-      } action: {
-        windowSize = $0
       }
       .onGeometryChange(for: Bool.self) { proxy in
         proxy.size.width > proxy.size.height
@@ -119,18 +114,6 @@ import SwiftUI
           model.nowPlayingPanel = nil
         }
       }
-    }
-  }
-
-  /// A sheet as large as the window allows, so Now Playing has room for its panel on an iPad or an
-  /// unfolded iPhone Duo. A narrow window sizes its sheets by detent instead.
-  private struct WindowSizing: PresentationSizing {
-    let window: CGSize
-
-    func proposedSize(
-      for root: PresentationSizingRoot, context: PresentationSizingContext
-    ) -> ProposedViewSize {
-      ProposedViewSize(window)
     }
   }
 

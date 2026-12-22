@@ -35,10 +35,12 @@ struct NowPlayingScreen: View {
     let set = model.playingSet ?? lastSet
     Group {
       if let set {
+        // An emptied player's page leaves with the look it had, and nothing on it acts.
         content(set)
-          .disabled(player.currentSetId == nil)
+          .allowsHitTesting(player.currentSetId != nil)
           .accessibilityElement(children: .contain)
           .accessibilityIdentifier("now-playing")
+          .accessibilityHidden(player.currentSetId == nil)
       } else {
         ContentUnavailableView {
           Label("Nothing playing", systemImage: "play.slash")
@@ -101,6 +103,13 @@ struct NowPlayingScreen: View {
   }
 
   private var isStacked: Bool { isSplit && !isSideBySide }
+
+  /// The Tracklist takes the artwork's place in the column, and stays there under Up Next.
+  private var showsTracklistInPlace: Bool {
+    guard !isSplit else { return false }
+    let panel = model.nowPlayingPanel == .upNext ? panelBeforeQueue : model.nowPlayingPanel
+    return panel == .tracklist
+  }
 
   /// Up Next is a sheet only in the column; in the split the panel shows it. The sheet waits for
   /// the first layout, which tells the two apart.
@@ -172,7 +181,7 @@ struct NowPlayingScreen: View {
         layout {
           playerColumn(
             set, cues: cues,
-            showsTracklistInPlace: !isSplit && model.nowPlayingPanel == .tracklist,
+            showsTracklistInPlace: showsTracklistInPlace,
             includesBottomRow: !isStacked
           )
           .frame(maxWidth: isSideBySide ? Self.splitPlayerWidth + 48 : .infinity)
@@ -252,7 +261,6 @@ struct NowPlayingScreen: View {
         } label: {
           HStack(spacing: 12) {
             Artwork(url: SetPresentation.pageArtwork(set), seed: set.title, size: .row)
-              .frame(width: 70)
             VStack(alignment: .leading, spacing: 1) {
               Text(set.shownName.title)
                 .font(.headline)
@@ -292,7 +300,7 @@ struct NowPlayingScreen: View {
         identifierPrefix: "now-playing",
         prominentPlay: false,
         showsCueSkips: true,
-        cueStarts: player.cueStarts
+        cueStarts: cues.compactMap(\.startSeconds)
       )
       .padding(.top, 20)
       if !showsTracklistInPlace {
@@ -321,7 +329,7 @@ struct NowPlayingScreen: View {
   /// and Up Next opens a sheet; in the split, each chooses the panel's segment.
   private func bottomRow(cues: [Cue]) -> some View {
     let shown = shownPanel(cues: cues)
-    let showsTracklist = isSplit ? shown == .tracklist : model.nowPlayingPanel == .tracklist
+    let showsTracklist = isSplit ? shown == .tracklist : showsTracklistInPlace
     return HStack {
       #if os(iOS)
         Button("Tracklist", systemImage: showsTracklist ? "quote.bubble.fill" : "quote.bubble") {
