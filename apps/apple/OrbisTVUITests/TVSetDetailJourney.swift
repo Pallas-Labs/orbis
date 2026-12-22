@@ -22,7 +22,7 @@ final class TVSetDetailJourney: XCTestCase {
     let app = open(set, on: service)
     let remote = XCUIRemote.shared
     let play = app.buttons["detail-play-toggle"]
-    let stopped = app.buttons["cue-1"]
+    let stopped = track("Second Cue", in: app)
 
     XCTAssertTrue(waitUntil { play.hasFocus }, "The page must open on Play\n\(app.debugDescription)")
     XCTAssertEqual(play.label, "Resume from 0:14")
@@ -32,8 +32,9 @@ final class TVSetDetailJourney: XCTestCase {
     XCTAssertTrue(waitUntilSettled(play))
     capture("set-page-resume")
 
-    // More holds the queue actions.
-    XCTAssertTrue(moveFocus(to: app.buttons["detail-more"], pressing: .right, limit: 3), app.debugDescription)
+    // More, after Start Over, holds the queue actions. A menu's button does not say it has focus.
+    XCTAssertTrue(moveFocus(to: app.buttons["detail-play-from-beginning"], pressing: .right, limit: 1))
+    remote.press(.right)
     remote.press(.select)
     let queue = app.buttons["Add to Queue"]
     XCTAssertTrue(queue.waitForExistence(timeout: 10), app.debugDescription)
@@ -49,8 +50,8 @@ final class TVSetDetailJourney: XCTestCase {
     capture("set-page-tracklist")
     remote.press(.down)
     XCTAssertTrue(
-      waitUntil { app.descendants(matching: .any)["cue-2"].hasFocus }, "An untimed track must take focus")
-    let first = app.buttons["cue-0"]
+      waitUntil { self.track("Untimed Cue", in: app).hasFocus }, "An untimed track must take focus")
+    let first = track("First Cue", in: app)
     XCTAssertTrue(moveFocus(to: first, pressing: .up, limit: 3))
     remote.press(.select)
     XCTAssertTrue(waitUntil(timeout: 20) { play.label == "Pause" }, "A press on a track must play it")
@@ -76,6 +77,11 @@ final class TVSetDetailJourney: XCTestCase {
     XCTAssertFalse(app.buttons["detail-play-from-beginning"].exists, "There is no place to start over from")
     XCTAssertFalse(app.staticTexts["detail-tags"].exists)
     capture("set-page-no-tracklist")
+  }
+
+  /// A track's row, which has the focus and not the button inside it.
+  private func track(_ title: String, in app: XCUIApplication) -> XCUIElement {
+    app.cells.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
   }
 
   private func open(_ set: LaneService.Set, on service: LaneService) -> XCUIApplication {

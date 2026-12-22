@@ -145,7 +145,7 @@ final class TVFrameJourney: XCTestCase {
     XCTAssertTrue(screen["tv-set-page"].waitForExistence(timeout: 15), "The link must leave Now Playing")
     capture("frame-link-from-now-playing")
     XCTAssertTrue(
-      pressUntil(.menu, limit: 3) { bar["Home"].hasFocus }, "The link opens on Home\n\(app.debugDescription)")
+      moveFocus(to: bar["Home"], pressing: .menu, limit: 3), "The link opens on Home\n\(app.debugDescription)")
     XCTAssertTrue(pressUntil(.right, limit: 5) { bar["Now Playing"].hasFocus })
     XCTAssertTrue(
       moveFocus(to: tape, pressing: .down, limit: 3), "The Set is still in the player\n\(app.debugDescription)")
