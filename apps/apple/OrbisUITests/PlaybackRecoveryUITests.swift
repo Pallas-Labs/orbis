@@ -107,8 +107,8 @@ final class PlaybackRecoveryUITests: LibraryJourney {
   /// A service that stops answering: the mini player shows the wait, then the reason, and keeps the
   /// tapped Set. The card on Home can be closed, and its Try Again plays the Set again.
   func testTheMiniPlayerShowsAPlayThatWaitsAndWhyItFailed() throws {
-    // Home must lead with this Set. The host's Home leads with whatever another journey, on the
-    // other simulator of this run, left part-way, so the lane's second Person plays this one.
+    // Home must lead with this Set. The host's Home leads with whatever an earlier journey on
+    // this simulator left part-way, so the lane's second Person plays this one.
     let service = try LaneService.settingsPerson()
     let seeded = try service.saveReadySet(
       title: "Unanswered play", url: "https://www.youtube.com/watch?v=unanswered1")
