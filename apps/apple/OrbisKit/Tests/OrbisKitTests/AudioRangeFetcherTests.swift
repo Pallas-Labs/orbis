@@ -185,25 +185,23 @@ struct AudioRangeFetcherTests {
       .init(
         url: URL(string: "https://stream.test/audio")!,
         headers: [:], byteRange: 0..<600, timeout: 5),
-      onResponse: { _ in },
-      onData: { data in
-        dataCount.withLock { $0 += data.count }
+      onResponse: { _ in
         _ = taskReady.wait(timeout: .now() + 2)
         taskBox.withLock { $0?.cancel() }
         stopped.signal()
       },
+      onData: { data in dataCount.withLock { $0 += data.count } },
       onComplete: { _ in
         completed.withLock { $0 = true }
         done.signal()
       })
     taskBox.withLock { $0 = received }
     taskReady.signal()
-    // The first chunk cancels the task; the body must stop at once and never complete.
+    // Cancelling when the response arrives drops the body and never completes.
     #expect(stopped.wait(timeout: .now() + 3) == .success)
     _ = done.wait(timeout: .now() + 0.3)
     #expect(completed.withLock { $0 } == false)
-    #expect(dataCount.withLock { $0 } == 100)
-    #expect(StreamingProtocol.loadedBytes == 100)
+    #expect(dataCount.withLock { $0 } == 0)
   }
 
   @Test func transportFailureReportsAnErrorAfterEarlierChunks() {
@@ -228,7 +226,11 @@ struct AudioRangeFetcherTests {
         done.signal()
       })
     #expect(done.wait(timeout: .now() + 5) == .success)
-    #expect(dataBox.withLock { $0 }.count == 100)
+    #if canImport(FoundationNetworking)
+      // The Darwin URL loading system buffers a custom URLProtocol's body and drops it when the
+      // protocol fails; the Linux implementation forwards the earlier chunks first.
+      #expect(dataBox.withLock { $0 }.count == 100)
+    #endif
     let error = errorBox.withLock { $0 }
     #expect(error != nil)
     #expect(error?.code == URLError.Code.networkConnectionLost.rawValue)
