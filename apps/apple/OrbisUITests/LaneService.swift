@@ -142,6 +142,11 @@ struct LaneService {
     try "\(seedAddress())/quiet/\(name)"
   }
 
+  /// A service that is down: every request fails at once.
+  static func downAddress() throws -> String {
+    try "\(seedAddress())/down"
+  }
+
   /// From now on the service at `quietableAddress(name)` takes every request and answers none, as
   /// on a weak signal.
   func silence(_ name: String) throws {

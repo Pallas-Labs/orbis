@@ -514,6 +514,9 @@ struct DestinationView: View {
           rails
         }
       }
+      // Full width even with nothing in it. An empty column narrows the page to its padding,
+      // which squeezes the state laid over it and draws the glow as a strip down the middle.
+      .frame(maxWidth: .infinity, alignment: .leading)
       .padding(.horizontal)
       .padding(.top, 8)
       .padding(.bottom, 32)
@@ -817,9 +820,6 @@ struct HomeRails: View {
         playlistGrid
       }
     }
-    // Full width even with nothing in it. A new Person's Home is empty, and an empty column
-    // narrowed the page to its padding, which drew the glow as a strip down the middle.
-    .frame(maxWidth: .infinity, alignment: .leading)
     // A Set's page opens with its Tracklist in place, rather than pushing its facts down once
     // the Tracklist arrives mid-zoom.
     .task(id: shown.map(\.id)) { await model.loadTracklists(shown) }

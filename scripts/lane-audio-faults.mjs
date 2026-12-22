@@ -31,6 +31,9 @@ import { decodePlaybackDiagnosticsBatch } from "../packages/contracts/dist/playb
 // `<seed>/quiet/<name>` is `/via` for one journey, until it posts to `/silence/<name>`. From then
 // on every request is taken and never answered, as on a weak signal. The app keeps its service
 // address across the launches on each side of that, and no other journey is touched.
+//
+// `<seed>/down` answers every request with a 502 at once, as a proxy in front of a stopped
+// service does.
 
 // Headers that belong to one connection, so the proxy sets its own. Bodies pass through
 // still encoded (`decompress: false`), so `content-encoding` and `content-length` stay true.
@@ -371,6 +374,12 @@ export const makeAudioFaults = ({
   /** Answers a request this module owns; false for one it does not. */
   const route = async (requested, request, response) => {
     if (control(requested, request, response)) {
+      return true;
+    }
+
+    if (requested.startsWith("/down/")) {
+      response.writeHead(502).end();
+
       return true;
     }
 
