@@ -113,7 +113,7 @@ import OrbisKit
       let place =
         duration.map { "\(SetPresentation.spoken(player.elapsed)) of \(SetPresentation.spoken($0))" }
         ?? SetPresentation.spoken(player.elapsed)
-      return player.state.wantsSound ? place : "\(place), paused"
+      return player.shownState.wantsSound ? place : "\(place), paused"
     }
 
     /// The time picked, and the track that plays there.
@@ -198,10 +198,10 @@ import OrbisKit
 
     private var clock: some View {
       HStack(spacing: 14) {
-        if player.state == .loading {
+        if player.shownState == .loading {
           ProgressView()
             .accessibilityLabel("Loading audio")
-        } else if !player.state.wantsSound {
+        } else if !player.shownState.wantsSound {
           Image(systemName: "pause.fill")
             .accessibilityLabel("Paused")
             .accessibilityIdentifier("now-playing-paused")

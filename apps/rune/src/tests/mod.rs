@@ -3,7 +3,7 @@
 //! they share are here.
 
 // Tests make scratch files and run this test binary as a child.
-#![allow(clippy::disallowed_types, clippy::disallowed_methods)]
+#![allow(clippy::disallowed_types, clippy::disallowed_methods, reason = "tests make scratch files and run this test binary as a child")]
 
 mod account;
 mod artwork;
