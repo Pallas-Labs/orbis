@@ -200,13 +200,16 @@ const JobOutcome = Schema.Literals([
   "failed",
 ]);
 
-/** A run of one Set's tags, with the Set as it leaves them or, dry, would. */
+/** A run of one Set's tags and clean title, with the Set as it leaves them or, dry, would. */
 export const AutoTagRunSchema = Schema.Struct({
+  artistLine: Schema.NullOr(Schema.String),
   autoTags: Schema.Array(AutoTagSchema),
+  cleanTitle: Schema.NullOr(Schema.String),
   /** The names the run added to the Group's tags. */
   newTags: Schema.Array(Schema.String),
   suggestedAutoTags: Schema.Array(AutoTagSchema),
   tags: JobOutcome,
+  title: JobOutcome,
 });
 
 export type AutoTag = typeof AutoTagSchema.Type;

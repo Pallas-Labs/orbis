@@ -10,7 +10,7 @@ const names = (tags: readonly { readonly name: string }[]) =>
   tags.map(({ name }) => name).join(", ");
 
 /**
- * Tags every Set in the Host's Library that has no Automatic Tags yet, one Set at a
+ * Tags every Set in the Host's Library that has no Automatic Tags or clean title yet, one Set at a
  * time. The library lives in the Group, so this asks the service over HTTP. The service skips a Set
  * it has finished, so a second run goes on where the first one stopped.
  */
@@ -42,10 +42,11 @@ export const backfillAutoTags = Effect.fn("backfillAutoTags")(
           Effect.catch((error) =>
             Effect.succeed({
               autoTags: [],
+              cleanTitle: null,
               newTags: [],
               suggestedAutoTags: [],
               tags: "failed" as const,
-              reason: error.message,
+              title: `failed: ${error.message}`,
             })
           )
         );
@@ -55,10 +56,11 @@ export const backfillAutoTags = Effect.fn("backfillAutoTags")(
       options.report(
         [
           `${index + 1}/${sets.length} ${set.title}`,
-          "reason" in run ? `  failed: ${run.reason}` : `  ${run.tags}`,
+          `  tags ${run.tags}, title ${run.title}`,
           `  applied: ${names(run.autoTags)}`,
           `  suggested: ${names(run.suggestedAutoTags)}`,
           `  new: ${run.newTags.join(", ")}`,
+          `  clean title: ${run.cleanTitle ?? "none"}`,
         ].join("\n")
       );
     }

@@ -25,6 +25,7 @@ import {
 } from "./db/schema.js";
 import { Database } from "./db/service.js";
 import { LibraryError } from "./errors.js";
+import { storeCleanTitles } from "./title-store.js";
 
 const tagNotFound = () =>
   new LibraryError({ message: "Tag not found.", statusCode: 404 });
@@ -283,6 +284,9 @@ export const defineTag = Effect.fn("AutoTags.define")(function* defineTag(
 
       const renamed = yield* loadNames(tx);
       yield* weighTags(tx, renamed, yield* loadFacts(tx, renamed));
+
+      // A clean title shows the names of its performers and series.
+      yield* storeCleanTitles(tx);
     })
   );
 

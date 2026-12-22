@@ -9,8 +9,8 @@ import { AiError, LanguageModel } from "effect/ai";
 import type { EnrichedMetadata } from "./metadata.js";
 import { Metadata } from "./metadata.js";
 import { createTestApp as createApp } from "./test-app.js";
-import { request } from "./test-http.js";
-import { TitleReviserError } from "./title-reviser-error.js";
+import { idIn, pollUntil, request, transcript } from "./test-http.js";
+import type { TitleFacts } from "./title-lines.js";
 import { TitleReviser } from "./title-reviser.js";
 
 const PROVIDER_RESULT: EnrichedMetadata = {
@@ -98,77 +98,129 @@ const saveSet = (app: ReturnType<typeof createApp>, title?: string) =>
     url: "/sets",
   });
 
-test("stores the revised title when the model answers", async () => {
+const factsOf = (facts: Partial<TitleFacts>): TitleFacts => ({
+  event: null,
+  mixName: null,
+  month: null,
+  numbers: [],
+  performers: [{ connector: null, name: "Ada Lovelace" }],
+  series: null,
+  year: null,
+  ...facts,
+});
+
+const reading = (facts: Partial<TitleFacts>) =>
+  TitleReviser.layerOf({
+    readTitle: () => Effect.succeed(factsOf(facts)),
+  });
+
+interface TitledSet {
+  readonly artistLine?: string | null;
+  readonly cleanTitle?: string;
+  readonly title: string;
+}
+
+/** The three titles of a Set as a client reads them. */
+const titles = ({ artistLine, cleanTitle, title }: TitledSet) =>
+  `title "${title}", clean "${cleanTitle ?? "absent"}", artist "${artistLine ?? "absent"}"`;
+
+test("a run stores the clean title beside the source's own, and a Person's title wins", async () => {
   const server = await startApp({
-    reviser: TitleReviser.layerOf({
-      revise: () => Effect.succeed("Ada Lovelace - Analytical Engine"),
-    }),
+    reviser: reading({ mixName: "Analytical Engine" }),
+  });
+
+  const steps = transcript();
+
+  try {
+    const saved = await saveSet(server.app);
+    const url = `/sets/${idIn(saved)}`;
+
+    const read = async () => {
+      const response = await request(server.app, { method: "GET", url });
+
+      return response.json();
+    };
+
+    steps.step("save, before the run", `title "${saved.json().title}"`);
+
+    steps.step(
+      "read, after the run",
+      titles(
+        await pollUntil(async () => {
+          const set = await read();
+
+          return set.cleanTitle === undefined ? null : set;
+        })
+      )
+    );
+
+    await request(server.app, {
+      method: "PATCH",
+      payload: { title: "Mine" },
+      url: `${url}/title`,
+    });
+    steps.step("give the Set my own title", titles(await read()));
+  } finally {
+    await server.dispose();
+  }
+
+  expect(steps.text()).toMatchInlineSnapshot(`
+    "
+    save, before the run  -> title "Analytical Engine live | SoundCloud"
+    read, after the run  -> title "Analytical Engine live | SoundCloud", clean "Analytical Engine", artist "Ada Lovelace"
+    give the Set my own title  -> title "Mine", clean "absent", artist "absent"
+    "
+  `);
+});
+
+test("a fact with a word its source lacks is refused", async () => {
+  const server = await startApp({
+    reviser: reading({ mixName: "Difference Engine" }),
   });
 
   try {
     const saved = await saveSet(server.app);
-    expect(saved.statusCode).toBe(201);
-    expect(saved.json()).toMatchObject({
-      metadataState: "enriched",
-      title: "Ada Lovelace - Analytical Engine",
-      titleEditedByUser: false,
+
+    const run = await request(server.app, {
+      method: "POST",
+      payload: { dryRun: true },
+      url: `/sets/${idIn(saved)}/auto-tags/run`,
     });
+
+    expect(run.json()).toMatchObject({ cleanTitle: null, title: "failed" });
   } finally {
     await server.dispose();
   }
 });
 
-test("keeps the provider title when revision fails", async () => {
-  const server = await startApp({
-    reviser: TitleReviser.layerOf({
-      revise: () =>
-        Effect.fail(
-          new TitleReviserError({
-            message: "The title model did not answer.",
-            reason: "model-unavailable",
-          })
-        ),
-    }),
-  });
-
-  try {
-    const saved = await saveSet(server.app);
-    expect(saved.statusCode).toBe(201);
-    expect(saved.json()).toMatchObject({
-      metadataState: "enriched",
-      title: "Analytical Engine live | SoundCloud",
-    });
-  } finally {
-    await server.dispose();
-  }
-});
-
-test("the model layer returns the revised title it was given", async () => {
+test("the model layer returns the facts it was given", async () => {
   const reviser = await loadReviser(
     TitleReviser.layerWithModel(
-      modelAnswering('{"title": "Ada Lovelace - Analytical Engine"}')
+      modelAnswering(JSON.stringify(factsOf({ mixName: "Analytical Engine" })))
     )
   );
 
-  const title = await Effect.runPromise(
-    reviser.revise({
+  const facts = await Effect.runPromise(
+    reviser.readTitle({
       creator: "Ada Lovelace",
       source: "youtube",
       title: "Analytical Engine live | SoundCloud",
     })
   );
 
-  expect(title).toBe("Ada Lovelace - Analytical Engine");
+  expect(facts).toEqual(factsOf({ mixName: "Analytical Engine" }));
 });
 
-test("the model layer reports an empty model answer as unexpected", async () => {
+test("the model layer reports an answer outside the schema as unavailable", async () => {
   const reviser = await loadReviser(
-    TitleReviser.layerWithModel(modelAnswering('{"title": "  "}'))
+    TitleReviser.layerWithModel(
+      modelAnswering('{"title": "Analytical Engine"}')
+    )
   );
 
   const error = await Effect.runPromise(
     reviser
-      .revise({
+      .readTitle({
         creator: null,
         source: "youtube",
         title: "Analytical Engine live",
@@ -176,7 +228,7 @@ test("the model layer reports an empty model answer as unexpected", async () => 
       .pipe(Effect.flip)
   );
 
-  expect(error.reason).toBe("unexpected-response");
+  expect(error.reason).toBe("model-unavailable");
 });
 
 test("the model layer reports a model failure as unavailable", async () => {
@@ -186,7 +238,7 @@ test("the model layer reports a model failure as unavailable", async () => {
 
   const error = await Effect.runPromise(
     reviser
-      .revise({
+      .readTitle({
         creator: null,
         source: "youtube",
         title: "Analytical Engine live",
@@ -204,7 +256,7 @@ test("layer without a key or model stays unconfigured", async () => {
 
   const error = await Effect.runPromise(
     reviser
-      .revise({ creator: null, source: "youtube", title: "Any" })
+      .readTitle({ creator: null, source: "youtube", title: "Any" })
       .pipe(Effect.flip)
   );
 
@@ -226,7 +278,7 @@ test("the config layer needs both the key and the model", async () => {
 
   const error = await Effect.runPromise(
     reviser
-      .revise({ creator: null, source: "youtube", title: "Any" })
+      .readTitle({ creator: null, source: "youtube", title: "Any" })
       .pipe(Effect.flip)
   );
 

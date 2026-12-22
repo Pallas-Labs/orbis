@@ -19,7 +19,7 @@ export const JOB_LEASE_MS = 5 * 60_000;
 /** The most runs the service starts by itself. The Host's own run is not counted against it. */
 const MAX_ATTEMPTS = 3;
 
-export type SetJob = "tags" | `tags:${string}`;
+export type SetJob = "tags" | "title" | `tags:${string}`;
 
 export interface JobClaim {
   readonly job: SetJob;

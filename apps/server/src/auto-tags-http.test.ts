@@ -1403,10 +1403,10 @@ test("a dry run stores nothing, and a finished Set is skipped unless asked again
     const run = async (payload: Record<string, boolean>) => {
       const url = `/sets/${id}/auto-tags/run`;
       const response = await server.call("host", "POST", url, payload);
-      const { newTags, tags } = response.json();
+      const { newTags, tags, title } = response.json();
       steps.step(
         `run ${JSON.stringify(payload)}`,
-        `tags ${tags}, new [${newTags.join(", ")}], ${page(response.json())}`
+        `tags ${tags}, title ${title}, new [${newTags.join(", ")}], ${page(response.json())}`
       );
     };
 
@@ -1429,12 +1429,12 @@ test("a dry run stores nothing, and a finished Set is skipped unless asked again
 
   expect(steps.text()).toMatchInlineSnapshot(`
     "
-    run {"dryRun":true}  -> tags planned, new [Nova Kay], artist: Nova Kay (title) | suggested sound: Trance (proposed)
+    run {"dryRun":true}  -> tags planned, title not-configured, new [Nova Kay], artist: Nova Kay (title) | suggested sound: Trance (proposed)
     rows the dry run stored  -> 0
-    run {}  -> tags stored, new [Nova Kay], artist: Nova Kay (title) | suggested sound: Trance (proposed)
-    run {"dryRun":true}  -> tags already-stored, new [], artist: Nova Kay (title) | suggested sound: Trance (proposed)
-    run {}  -> tags already-stored, new [], artist: Nova Kay (title) | suggested sound: Trance (proposed)
-    run {"again":true}  -> tags stored, new [], artist: Nova Kay (title) | suggested sound: Trance (proposed)
+    run {}  -> tags stored, title not-configured, new [Nova Kay], artist: Nova Kay (title) | suggested sound: Trance (proposed)
+    run {"dryRun":true}  -> tags already-stored, title not-configured, new [], artist: Nova Kay (title) | suggested sound: Trance (proposed)
+    run {}  -> tags already-stored, title not-configured, new [], artist: Nova Kay (title) | suggested sound: Trance (proposed)
+    run {"again":true}  -> tags stored, title not-configured, new [], artist: Nova Kay (title) | suggested sound: Trance (proposed)
     "
   `);
 });

@@ -28,6 +28,7 @@ import {
   playlistSets,
   playlists,
   setCues,
+  setJobs,
   sets,
 } from "./db/schema.js";
 import { Database } from "./db/service.js";
@@ -373,6 +374,8 @@ export class Library extends Context.Service<
 
       // The source details stay on the server; the client contract does not carry them.
       const {
+        artistLine,
+        cleanTitle,
         creatorUrl: _creatorUrl,
         description: _description,
         detailsState: _detailsState,
@@ -386,8 +389,16 @@ export class Library extends Context.Service<
         ...visible
       } = row;
 
+      const titleEditedByUser =
+        built.entrySavedAt === null
+          ? personId === "host" && row.titleEditedByUser
+          : built.entryTitleOverride !== null;
+
       return {
         ...visible,
+        // The Person's own title always wins, so the clean one is not offered beside it.
+        ...(cleanTitle !== null &&
+          !titleEditedByUser && { artistLine, cleanTitle }),
         autoTags: setTags?.autoTags ?? [],
         ...(setTags && setTags.bpm !== null && { bpm: setTags.bpm }),
         createdAt: built.entrySavedAt ?? row.createdAt,
@@ -399,10 +410,7 @@ export class Library extends Context.Service<
         playlistIds: yield* decodeJsonArray(built.playlistIds),
         tags,
         title: built.entryTitleOverride ?? row.title,
-        titleEditedByUser:
-          built.entrySavedAt === null
-            ? personId === "host" && row.titleEditedByUser
-            : built.entryTitleOverride !== null,
+        titleEditedByUser,
       };
     });
 
@@ -953,6 +961,25 @@ export class Library extends Context.Service<
 
             const row = yield* db.transaction((tx) =>
               Effect.gen(function* recordEnrichmentRows() {
+                const [before] = yield* tx
+                  .select({ creator: sets.creator, title: sets.title })
+                  .from(sets)
+                  .where(eq(sets.id, id))
+                  .limit(1);
+
+                // The clean title was read from the old words, so new words need a new one.
+                const renamed =
+                  before?.title !== metadata.title ||
+                  before.creator !== metadata.creator;
+
+                if (renamed) {
+                  yield* tx
+                    .delete(setJobs)
+                    .where(
+                      and(eq(setJobs.setId, id), eq(setJobs.job, "title"))
+                    );
+                }
+
                 const [updated] = yield* tx
                   .update(sets)
                   .set({
@@ -970,6 +997,11 @@ export class Library extends Context.Service<
                     metadataState: "enriched",
                     releasedAt: metadata.releasedAt,
                     title: metadata.title,
+                    ...(renamed && {
+                      artistLine: null,
+                      cleanTitle: null,
+                      titleFacts: null,
+                    }),
                   })
                   .where(eq(sets.id, id))
                   .returning();
