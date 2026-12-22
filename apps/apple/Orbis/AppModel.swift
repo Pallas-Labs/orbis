@@ -1803,7 +1803,7 @@ final class AppModel {
     if set != savedSet(id) { replace(set) }
   }
 
-  private func takeTags(from page: SetPage, of id: String) {
+  private func takeTags(from page: OrbisKit.SetPage, of id: String) {
     suggestedTags[id] = page.suggestedAutoTags.filter(mayDecide)
     refusedTags[id] = Set(page.rejectedAutoTags.map(\.id))
   }
