@@ -68,6 +68,7 @@ import OrbisKit
           }
         }
         .padding(.vertical, 40)
+        .tvNotice(friend.notice)
       }
       .scrollClipDisabled()
       .background {
