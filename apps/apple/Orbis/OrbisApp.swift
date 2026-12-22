@@ -33,6 +33,7 @@ struct OrbisApp: App {
         RootView(model: model)
           .frame(minWidth: 320, minHeight: 320)
           .orbisReduceMotion(Self.forcedReduceMotion)
+          .modifier(JourneyAppearance())
       }
       .windowResizability(.contentMinSize)
     #else
@@ -53,6 +54,24 @@ struct OrbisApp: App {
     #endif
     return nil
   }()
+}
+
+/// A Debug journey launched with `-orbisAppearance dark` sees the app in the dark: a leased
+/// simulator ignores a test that turns its appearance. Otherwise it adds nothing, because even an
+/// empty preference here would replace the one a screen such as sign-in states for itself.
+private struct JourneyAppearance: ViewModifier {
+  private static let isDark: Bool = {
+    #if DEBUG
+      let arguments = ProcessInfo.processInfo.arguments
+      return zip(arguments, arguments.dropFirst()).contains { $0 == ("-orbisAppearance", "dark") }
+    #else
+      return false
+    #endif
+  }()
+
+  @ViewBuilder func body(content: Content) -> some View {
+    if Self.isDark { content.preferredColorScheme(.dark) } else { content }
+  }
 }
 
 struct RootView: View {

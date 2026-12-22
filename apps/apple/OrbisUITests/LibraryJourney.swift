@@ -135,6 +135,7 @@ class LibraryJourney: XCTestCase {
   /// its own frame names. The point is measured from the window rather than from the element's
   /// coordinate space, which is the difference that makes the tap land.
   func tapAtCentre(of element: XCUIElement, in app: XCUIApplication) {
+    uncover(element, in: app)
     let frame = element.frame
     app.coordinate(withNormalizedOffset: .zero)
       .withOffset(CGVector(dx: frame.midX, dy: frame.midY))
@@ -304,5 +305,18 @@ class LibraryJourney: XCTestCase {
       return alert
     }
     return app.buttons[label]
+  }
+}
+
+extension XCTestCase {
+  /// Scrolls until the centre of an element is above the tab bar. Another journey can save newer
+  /// Sets at any time, and a row they pushed under the bar would open a tab instead.
+  func uncover(_ element: XCUIElement, in app: XCUIApplication) {
+    let bar = app.tabBars.firstMatch
+    let middle = app.windows.firstMatch.frame.midY
+    for _ in 0..<4 {
+      guard bar.exists, bar.frame.minY > middle, element.frame.midY > bar.frame.minY else { return }
+      app.swipeUp(velocity: .slow)
+    }
   }
 }

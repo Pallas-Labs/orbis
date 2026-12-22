@@ -60,10 +60,10 @@ struct SetDetailScreen: View {
       }
     } else {
       SetDetail(
-        title: set.title,
+        title: set.shownName.title,
         source: set.source.label,
-        creator: set.creator,
-        showCreator: { model.showCreator(of: set) },
+        creator: set.shownName.byline,
+        showCreator: model.showByline(of: set),
         length: set.durationSeconds.flatMap { $0 > 0 ? SetPresentation.length($0) : nil },
         artwork: SetPresentation.pageArtwork(set),
         artworkStandIn: SetPresentation.row(set).artwork,
@@ -78,6 +78,7 @@ struct SetDetailScreen: View {
           finishCount: set.finishCount,
           lastHeard: set.lastListenedAt.map(SetPresentation.day)
         ),
+        sourceTitle: SetPresentation.sourceTitle(of: set),
         retryName: { Task { await model.nameAgain(set.id) } }
       ) {
         audioSection(set, layout: .today)

@@ -453,6 +453,33 @@ final class QueueTests: XCTestCase {
     XCTAssertEqual(loaded(store)?.activeSetId, "b")
   }
 
+  /// The Sets a filtered list plays are a play like any other: the next filter's cancels them.
+  func testAFilteredListsPlayDoesNotWaitForTheOneItReplaces() async throws {
+    let log = RequestLog()
+    let isSlow = { @Sendable (request: URLRequest) in
+      request.httpBody.map { String(decoding: $0, as: UTF8.self).contains("slow") } ?? false
+    }
+    let client = try client(
+      log: log, holding: { isSlow($0) ? 5 : 0 },
+      responder: { request in
+        let id = isSlow(request) ? "slow" : "b"
+        return (200, Self.queueBody(active: id, entries: [Self.set(id: id)]))
+      })
+    let store = ListeningQueueStore()
+    let slow = Task { await store.playSets(["slow"], client: client, currentToken: signedIn) }
+    while log.all.isEmpty { await Task.yield() }
+
+    let tapped = ContinuousClock.now
+    let outcome = await store.playSets(["b"], client: client, currentToken: signedIn)
+    let wait = ContinuousClock.now - tapped
+
+    XCTAssertLessThan(wait, .seconds(2), "the second play waited for the first")
+    guard case .applied = outcome else { return XCTFail("\(outcome)") }
+    let replaced = await slow.value
+    XCTAssertEqual(replaced, .superseded)
+    XCTAssertEqual(loaded(store)?.activeSetId, "b")
+  }
+
   /// A finished Set's Listen counts, so a play waits for its completion instead of cancelling it.
   func testAPlayLetsACompletionFinishFirst() async throws {
     let log = RequestLog()

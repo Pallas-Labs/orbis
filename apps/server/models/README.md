@@ -74,7 +74,7 @@ One Person's Listening Queue (`queue_entries`) and the Listen it keeps open. Bou
 | --- | --- |
 | `Play` | `played`, from `Queue.play` (`PUT /queue/active`). |
 | `Insert` | `inserted` with placement `next` (Play Next) or `end` (Add to Queue), from `Queue.insert`. |
-| `Replace` | `replaced`, from `replaceWithPlaylist`, `replaceWithCollection` and `replaceWithHeavyRotation`. |
+| `Replace` | `replaced`, from `replaceWithPlaylist`, `replaceWithCollection`, `replaceWithHeavyRotation` and `replaceWithSets`. |
 | `Complete` | `completed`, from `Queue.complete` (`POST /queue/completion`). |
 
 Each action is one `Queue.change` transaction: the entries, the Finish of the completed Set's Listen, and the Listen of a Set that becomes active. A decision that returns `null` is a step that changes nothing.

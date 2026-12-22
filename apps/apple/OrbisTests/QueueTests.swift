@@ -320,6 +320,23 @@ final class QueueTests: XCTestCase {
       log.all.filter { $0.hasPrefix("PUT /queue") }, ["PUT /queue/playlist", "PUT /queue/playlist"])
   }
 
+  /// The Sets a filtered list plays get the same way back.
+  func testAFailedPlayOfAFilteredListOffersTheRetry() async throws {
+    let log = RequestLog()
+    let answers = Answers([(503, #"{"message":"Try again."}"#), nextQueue])
+    let model = try model(log: log) { _ in answers.next() }
+    let set = try JSONDecoder().decode(SavedSet.self, from: Data(Self.set(id: "b").utf8))
+    await model.playSets([set])
+    let retry = try XCTUnwrap(model.retryFailedPlay, "the card offers no retry")
+
+    await retry()
+
+    XCTAssertNil(model.setFailure)
+    XCTAssertEqual(model.audioPlayer.currentSetId, "b")
+    XCTAssertEqual(
+      log.all.filter { $0.hasPrefix("PUT /queue") }, ["PUT /queue/sets", "PUT /queue/sets"])
+  }
+
   /// The same request would be refused again, so the card offers only to close it.
   func testARefusedPlayOffersNoRetry() async throws {
     let model = try model { _ in (400, #"{"message":"No."}"#) }

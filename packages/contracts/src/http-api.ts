@@ -453,6 +453,15 @@ export const QueueCollectionPayload = Schema.Struct({
   order: Schema.optionalKey(Schema.Literals(["ranked", "shuffled"])),
 });
 
+/** The Sets a list shows, in its order, for a client to play them all. */
+export const QueueSetsPayload = Schema.Struct({
+  order: Schema.optionalKey(Schema.Literals(["listed", "shuffled"])),
+  setIds: Schema.Array(RequestSetId).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(MAX_SETS_PER_PLAYLIST)
+  ),
+});
+
 export const PositionPayload = Schema.Struct({
   seconds: Schema.Number.check(
     Schema.isGreaterThanOrEqualTo(0),
@@ -1074,6 +1083,11 @@ export const OrbisApi = AutoTagsApi.add(
       HttpApiEndpoint.put("replaceWithCollection", "/queue/collection", {
         error: [BadRequest, NotFound, InternalError],
         payload: QueueCollectionPayload,
+        success: QueueResponse,
+      }),
+      HttpApiEndpoint.put("replaceWithSets", "/queue/sets", {
+        error: [BadRequest, InternalError],
+        payload: QueueSetsPayload,
         success: QueueResponse,
       }),
       HttpApiEndpoint.post("complete", "/queue/completion", {

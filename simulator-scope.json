@@ -224,6 +224,33 @@
       "tests": ["OrbisUITests/SetPageUITests", "OrbisUITests/SetPageV2UITests"]
     },
     {
+      "paths": [
+        "apps/apple/Orbis/AVPlayerEngine.swift",
+        "apps/apple/Orbis/AddToPlaylistSheet.swift",
+        "apps/apple/Orbis/AudioCache.swift",
+        "apps/apple/Orbis/AudioPlayer.swift",
+        "apps/apple/Orbis/AudioResourceLoader.swift",
+        "apps/apple/Orbis/FactsModel.swift",
+        "apps/apple/Orbis/FactsView.swift",
+        "apps/apple/Orbis/LibraryFilterViews.swift",
+        "apps/apple/Orbis/MusicKitEngine.swift",
+        "apps/apple/Orbis/OrbisLink.swift",
+        "apps/apple/Orbis/PlaybackDiagnostics.swift",
+        "apps/apple/Orbis/PlaybackEngine.swift",
+        "apps/apple/Orbis/PlaylistChoices.swift",
+        "apps/apple/Orbis/SetDetailScreen.swift",
+        "apps/apple/Orbis/SetManagementSection.swift",
+        "apps/apple/Orbis/SetTagLine.swift",
+        "apps/apple/Orbis/Transport.swift"
+      ],
+      "platform": "ios",
+      "tests": [
+        "OrbisUITests/AutoTagsUITests",
+        "OrbisUITests/SetPageUITests",
+        "OrbisUITests/SetPageV2UITests"
+      ]
+    },
+    {
       "paths": ["apps/apple/Orbis/FilingSheet.swift"],
       "platform": "ios",
       "tests": [
@@ -357,7 +384,10 @@
       ]
     },
     {
-      "paths": ["apps/apple/Orbis/SetManagementSection.swift"],
+      "paths": [
+        "apps/apple/Orbis/SetManagementSection.swift",
+        "apps/apple/Orbis/SetTagLine.swift"
+      ],
       "platform": "ios",
       "tests": [
         "OrbisUITests/LayoutUITests",
@@ -440,6 +470,8 @@
         "apps/apple/Orbis/AudioResourceLoader.swift",
         "apps/apple/Orbis/ClientSettings.swift",
         "apps/apple/Orbis/CollectionViews.swift",
+        "apps/apple/Orbis/FactsModel.swift",
+        "apps/apple/Orbis/FactsView.swift",
         "apps/apple/Orbis/Flags.swift",
         "apps/apple/Orbis/LibraryFilter.swift",
         "apps/apple/Orbis/MusicKitEngine.swift",

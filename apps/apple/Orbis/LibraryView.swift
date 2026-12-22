@@ -50,6 +50,9 @@ struct SetList: View {
   /// False when the list is in an order other than the day each Set was filed, where grouping
   /// by day would scatter one day across the list.
   var groupsByDay = true
+  /// Whether a change of Sets is drawn as rows leaving and arriving, for a list in view behind the
+  /// filter that changes it.
+  var animatesChanges = false
   /// The Tags a row's long-press menu offers to put on or take off, and what that does. Absent
   /// on a screen that only reads, such as Search.
   var menuTags: [String] = []
@@ -70,6 +73,7 @@ struct SetList: View {
   }
 
   @Environment(\.openURL) private var openURL
+  @Environment(\.reducesMotion) private var reduceMotion
   /// The rows under their headings, built when the Sets change rather than on every render,
   /// because grouping parses each Set's date.
   @State private var groups: [DayGroup] = []
@@ -94,7 +98,10 @@ struct SetList: View {
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .onChange(of: state, initial: true) { regroup() }
+    .onChange(of: state, initial: true) {
+      let motion = OrbisMotion.tagToggled.curve(reduceMotion: reduceMotion).animation
+      withAnimation(animatesChanges ? motion : nil) { regroup() }
+    }
     .onChange(of: groupsByDay) { regroup() }
     .background {
       switch backdrop {

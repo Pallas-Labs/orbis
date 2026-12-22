@@ -131,7 +131,7 @@ A UI change in `apps/apple`, `apps/web` or `apps/raycast` can merge behind an of
 2. Read it through its accessor: `Flags.client.getBooleanValue(.roundsV2)` in Swift, `flags.roundsV2()` in the web app. An undeclared flag does not compile, and `bun run flags:check` fails while no code reads a declared flag.
 3. Leave `state` alone. When the issue is Live, the factory opens the flip PR that turns the flag on, and Parth merges it. A change to `apps/apple` ships an internal TestFlight build, so that merge is the release.
 
-Every build reads the declared states, internal TestFlight included. A Debug build launched with `-flags all-on` reads every flag as on (`apps/apple/Orbis/Flags.swift`). The generated Swift sits in `apps/apple/Flags/`, outside `Orbis/`, because its indentation is not this repo's swift-format style; `project.yml` adds it to the app target. `scripts/flags/flags.bundle` is the factory's `flags` CLI; [its README](../scripts/flags/README.md) says how to rebuild it.
+Every build reads the declared states, internal TestFlight included. A Debug build launched with `-flags all-on` reads every flag as on, and with `-flags <key>` that flag alone (`apps/apple/Orbis/Flags.swift`). The generated Swift sits in `apps/apple/Flags/`, outside `Orbis/`, because its indentation is not this repo's swift-format style; `project.yml` adds it to the app target. `scripts/flags/flags.bundle` is the factory's `flags` CLI; [its README](../scripts/flags/README.md) says how to rebuild it.
 
 ## Verification lanes
 

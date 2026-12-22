@@ -103,6 +103,15 @@ final class AppModel {
   /// Each Set's tempo and loudness, by Set, once the audio node has measured it. A Set the node
   /// has not measured has no entry.
   private(set) var analyses: [String: SetAnalysis] = [:]
+  /// Each Set's suggested Automatic Tags that this Person may decide on, once its page was read.
+  private(set) var suggestedTags: [String: [AutoTag]] = [:]
+  /// Whether the Host is signed in here, who decides on the Group's Automatic Tags. Nil until the
+  /// service says.
+  private(set) var isHost: Bool?
+  /// Decisions on tags go out one at a time, so the last answer holds them all. These wait their
+  /// turn.
+  private var isDecidingTags = false
+  @ObservationIgnored private var waitingDecisions: [CheckedContinuation<Void, Never>] = []
   /// The playlist the Library is showing. Nil is everything the library holds.
   var selectedPlaylistId: String?
   var searchQuery = ""
@@ -145,6 +154,7 @@ final class AppModel {
   var availableTags: [String] { libraryView.availableTags }
   var tagCounts: [String: Int] { libraryView.tagCounts }
   var visibleSets: Loadable<[SavedSet]> { libraryView.visibleSets }
+  var tagOptions: TagFilter.Options { libraryView.options }
 
   /// The Sets on Home's Heavy Rotation shelf, ranked by the service. Empty hides the shelf.
   private(set) var heavyRotation: [SavedSet] = [] {
@@ -482,6 +492,9 @@ final class AppModel {
   /// Adds a Tag to the filter, or takes it out when the filter already holds it.
   func toggleTagFilter(_ tag: String) { libraryFilter.toggle(tag) }
 
+  /// Adds an Automatic Tag to the filter, or takes it out when it is chosen already.
+  func toggleAutoTag(_ choice: TagFilter.Choice) { libraryFilter.toggle(choice) }
+
   /// Puts Tags just added to a Set at the front of the recent ones.
   private func rememberTags(_ tags: [String]) { libraryFilter.rememberTags(tags) }
 
@@ -493,6 +506,14 @@ final class AppModel {
     destination = .library
   }
 
+  /// Opens the Library on whoever the line under a Set's title names: the creator, or the artists
+  /// of an artist line. Nil when Orbis knows none of those artists by a tag.
+  func showByline(of set: SavedSet) -> (() -> Void)? {
+    if set.shownName.byline == set.creator { return { self.showCreator(of: set) } }
+    let artists = set.autoTags.filter { $0.facet == .artist }
+    return artists.isEmpty ? nil : { self.showAutoTags(artists) }
+  }
+
   /// Goes to the Library filtered by one Tag, from Home, Search, or a Set's page.
   func showTag(_ tag: String) {
     showTags([tag])
@@ -501,6 +522,13 @@ final class AppModel {
   /// Goes to the Library filtered by every one of these Tags, as a recent filter asks.
   func showTags(_ tags: [String]) {
     libraryFilter.show(tags: tags)
+    openedSets[.library] = nil
+    destination = .library
+  }
+
+  /// Goes to the Library filtered by these Automatic Tags, from a Set's page.
+  func showAutoTags(_ tags: [AutoTag]) {
+    libraryFilter.show(tags.map(TagFilter.Choice.init))
     openedSets[.library] = nil
     destination = .library
   }
@@ -791,8 +819,11 @@ final class AppModel {
     tracklistReaders.removeAll()
     tracklists.removeAll()
     analyses.removeAll()
+    suggestedTags.removeAll()
+    isHost = nil
     settings.store(deviceToken: nil)
     forgetKeptCopy()
+    AudioCache.clear()
     client = nil
     signInFailure = nil
     refusedCode = nil
@@ -1748,13 +1779,50 @@ final class AppModel {
 
   /// Reads a Set's tempo and loudness for its page. A measured Set does not change, so it is read
   /// once; a Set the node has not measured is read again each time its page opens.
-  func loadAnalysis(_ id: String) async {
-    guard let client, analyses[id] == nil else { return }
+  func loadSetPage(_ id: String) async {
+    let readsTags = Flags.client.getBooleanValue(.automaticTags)
+    guard let client, readsTags || analyses[id] == nil else { return }
     // A sign-out moves the generation on, so it drops an answer that arrives after it.
     let generation = tracklistGeneration
     guard let page = try? await client.setPage(id) else { return }
-    guard generation == tracklistGeneration, let analysis = page.analysis else { return }
-    analyses[id] = analysis
+    let host = readsTags && isHost == nil ? try? await client.me().host : isHost
+    guard generation == tracklistGeneration else { return }
+    if let analysis = page.analysis { analyses[id] = analysis }
+    isHost = host
+    if readsTags { suggestedTags[id] = page.suggestedAutoTags.filter(mayDecide) }
+  }
+
+  /// The Host decides on every Automatic Tag, and each Person on those their own Playlists gave.
+  func mayDecide(on tag: AutoTag) -> Bool { isHost == true || tag.origin == .playlists }
+
+  /// Decides on Automatic Tags of one Set and answers whether the service took it. With no network
+  /// it says so and changes nothing, as every change to a Set does.
+  func decideTags(_ id: String, _ decisions: [String: AutoTagDecision]) async -> Bool {
+    guard let client else { return false }
+    setFailure = nil
+    if isDecidingTags {
+      await withCheckedContinuation { waitingDecisions.append($0) }
+    }
+    isDecidingTags = true
+    defer {
+      if waitingDecisions.isEmpty {
+        isDecidingTags = false
+      } else {
+        waitingDecisions.removeFirst().resume()
+      }
+    }
+    guard self.client?.token == client.token else { return false }
+    do {
+      let page = try await client.decideAutoTags(id, decisions)
+      guard self.client?.token == client.token else { return false }
+      suggestedTags[id] = page.suggestedAutoTags.filter(mayDecide)
+      await publish(page.set)
+      return true
+    } catch {
+      let error = error as? OrbisError ?? .unreachable
+      if error != .cancelled { setFailure = error.failure(at: client.address) }
+      return false
+    }
   }
 
   /// What a screen keys its Tracklist read on. A retry makes a failed Tracklist pending again, and
@@ -1872,6 +1940,17 @@ final class AppModel {
     await replaceQueue { store, client, token, isCurrent in
       await store.playCollection(
         id, shuffled: shuffled, client: client, currentToken: token, isCurrent: isCurrent)
+    }
+  }
+
+  /// Replaces the queue with the playable Sets a list shows, in its order or shuffled. A list with
+  /// none leaves the queue alone.
+  func playSets(_ sets: [SavedSet], shuffled: Bool = false) async {
+    let ids = sets.filter(\.isPlayable).map(\.id)
+    guard !ids.isEmpty else { return }
+    await replaceQueue { store, client, token, isCurrent in
+      await store.playSets(
+        ids, shuffled: shuffled, client: client, currentToken: token, isCurrent: isCurrent)
     }
   }
 
@@ -2691,6 +2770,7 @@ final class AppModel {
     let request = enqueueQueueMutation { try await client.deleteSet(id) }
     do {
       let removed = try await request.value
+      AudioCache.remove(setId: removed.id)
       guard self.client?.token == client.token, !Task.isCancelled else { return }
       if case .loaded(let sets) = library {
         libraryEdits += 1
