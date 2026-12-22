@@ -36,6 +36,7 @@ struct AddToPlaylistSheet: View {
         }
       }
       .listStyle(.plain)
+      .paperSheet()
       .overlay {
         switch model.playlists {
         case .idle, .loading:
@@ -107,12 +108,16 @@ struct AddToPlaylistSheet: View {
       choose(playlist, isMember: isMember)
     } label: {
       HStack(spacing: 14) {
-        PlaylistCover(name: playlist.name)
+        SleeveStack(
+          artwork: model.artwork(ofPlaylist: playlist.id), count: playlist.setCount, peek: 4,
+          radius: Radius.artwork
+        )
+        .frame(width: 80)
         VStack(alignment: .leading, spacing: 2) {
           Text(playlist.name)
             .font(.orbis.body)
             .foregroundStyle(.primary)
-            .lineLimit(1)
+            .lineLimit(2)
           Text(playlist.setCount == 1 ? "1 set" : "\(playlist.setCount) sets")
             .font(.orbis.detail)
             .monospacedDigit()
@@ -129,6 +134,7 @@ struct AddToPlaylistSheet: View {
       .contentShape(.rect)
     }
     .buttonStyle(.plain)
+    .listRowBackground(Color.clear)
     .disabled(model.isWorkingOnSet)
     .accessibilityLabel(playlist.name)
     .accessibilityValue(isMember ? "Added" : "")
@@ -172,30 +178,6 @@ struct AddToPlaylistSheet: View {
   private func remember(_ playlistId: String) {
     recentStore = PlaylistChoices.remembering(playlistId, in: choices.recentIds).joined(separator: ",")
     dismiss()
-  }
-}
-
-struct PlaylistCover: View {
-  let name: String
-  var size: CGFloat = 56
-
-  var body: some View {
-    let tone = SetPresentation.category(for: name).dot
-    RoundedRectangle(cornerRadius: Radius.button)
-      .fill(
-        LinearGradient(
-          colors: [tone, tone.mix(with: .black, by: 0.45)],
-          startPoint: .topLeading, endPoint: .bottomTrailing)
-      )
-      .overlay(alignment: .topLeading) {
-        Text(name)
-          .font(.system(size: size * 0.16, weight: .semibold))
-          .foregroundStyle(.white)
-          .lineLimit(2)
-          .padding(size * 0.1)
-      }
-      .frame(width: size, height: size)
-      .accessibilityHidden(true)
   }
 }
 

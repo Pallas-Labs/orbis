@@ -49,6 +49,18 @@ import Testing
     }
   }
 
+  @Test func `a stack is as tall with no Sets as with three, so nothing under it moves`() {
+    let picture = URL(string: "https://pictures.example.test/1")
+    let empty = measured(SleeveStack(artwork: []), width: 178, textSize: .large)
+    #expect(abs(empty.height - (178 * 9 / 16 + 14)) < 1)
+    for count in 1...4 {
+      let waiting = SleeveStack(artwork: [], count: count)
+      let shown = SleeveStack(artwork: Array(repeating: picture, count: count), count: count)
+      #expect(measured(waiting, width: 178, textSize: .large) == empty)
+      #expect(measured(shown, width: 178, textSize: .large) == empty)
+    }
+  }
+
   /// A provider's thumbnail can arrive letterboxed: YouTube's `high` image is 480x360 with the
   /// picture inside a 16:9 window and black bars above and below it. The box has to keep its own
   /// 16:9 shape and crop them away, or every Set a provider sends that way is drawn 4:3, taller

@@ -194,13 +194,21 @@ final class AppModel {
   /// leaving the tab and coming back keeps the order a person chose.
   var librarySort: LibrarySort = .newest
 
+  /// The Set at the top of the Library as it is ordered and filtered now. The Library and the
+  /// Playlists take their light from it, so the page keeps its colour from one tab to the other.
+  var libraryLead: SavedSet? {
+    guard case .loaded(let sets) = visibleSets else { return nil }
+    return librarySort.ordered(sets).first
+  }
+
   /// Every change to the library or the filter lands here, so the Library cannot drift from it.
   private func refreshDerivedState() {
     libraryView = libraryFilter.derive(from: library)
   }
 
-  /// The artwork of the first three Sets in each Playlist, in Library order, keyed by Playlist.
-  /// Built once per library change, because every Playlist folder on screen reads it.
+  /// The artwork of the first three Sets in each Playlist, keyed by Playlist: in the Playlist's own
+  /// order once its members are known, as its page shows them, and in Library order until then.
+  /// Built once per change, because every Playlist folder on screen reads it.
   private(set) var playlistArtwork: [String: [URL?]] = [:]
 
   private func refreshPlaylistArtwork() {
@@ -208,13 +216,28 @@ final class AppModel {
       playlistArtwork = [:]
       return
     }
-    var artwork: [String: [URL?]] = [:]
+    let order = (kept.playlistMembers ?? [:])
+      .merging(lastPlaylistMembers.mapValues { $0.map(\.id) }) { $1 }
+    let artwork = Self.folderArtwork(sets, order: order)
+    if artwork != playlistArtwork { playlistArtwork = artwork }
+  }
+
+  static func folderArtwork(_ sets: [SavedSet], order: [String: [String]]) -> [String: [URL?]] {
+    let byId = Dictionary(sets.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
+    var leads = order.reduce(into: [String: [SavedSet]]()) { leads, playlist in
+      // The Library is read more often than each Playlist, so it says which Sets are still in one.
+      leads[playlist.key] = Array(
+        playlist.value.lazy.compactMap { byId[$0] }
+          .filter { $0.playlistIds.contains(playlist.key) }.prefix(3))
+    }
     for set in sets {
-      for id in set.playlistIds where artwork[id, default: []].count < 3 {
-        artwork[id, default: []].append(set.artworkUrl.flatMap(URL.init(string:)))
+      for id in set.playlistIds {
+        let known = leads[id, default: []]
+        guard known.count < 3, !known.contains(where: { $0.id == set.id }) else { continue }
+        leads[id, default: []].append(set)
       }
     }
-    playlistArtwork = artwork
+    return leads.mapValues { $0.map { $0.artworkUrl.flatMap(URL.init(string:)) } }
   }
 
   func artwork(ofPlaylist id: String) -> [URL?] {
@@ -2853,6 +2876,7 @@ final class AppModel {
     didSet {
       let ids = lastPlaylistMembers.mapValues { $0.map(\.id) }
       keep { $0.playlistMembers = ($0.playlistMembers ?? [:]).merging(ids) { $1 } }
+      refreshPlaylistArtwork()
     }
   }
   /// Whether the service has answered with the opened Playlist's members since it was opened.

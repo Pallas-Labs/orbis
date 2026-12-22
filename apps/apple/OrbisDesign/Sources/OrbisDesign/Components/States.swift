@@ -183,11 +183,37 @@ public struct UnavailableState: View {
   }
 }
 
-/// Rows that have not arrived yet.
+/// Rows that have not arrived yet, for a list that already shows what stands over them.
 ///
 /// The real `SetRow` layout is drawn with placeholder content and then redacted, so the
 /// silhouette on screen is the one the Sets will take. A bare spinner would say the same thing
 /// with less truth, and the list would jump when the content landed.
+public struct LoadingRows: View {
+  let count: Int
+
+  public init(count: Int) {
+    self.count = count
+  }
+
+  public var body: some View {
+    ForEach(0..<count, id: \.self) { index in
+      SetRow(
+        title: "A Set title the row will hold when it arrives",
+        source: "Source",
+        creator: "Whoever made it",
+        length: "1h 00m",
+        tags: [.init("tag", .pink), .init("another", .teal)]
+      )
+      .redacted(reason: .placeholder)
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel(LoadingState.announcement)
+      // Heard once, however many rows wait.
+      .accessibilityHidden(index > 0)
+    }
+  }
+}
+
+/// A page of rows that have not arrived yet.
 public struct LoadingState: View {
   /// A state that is still coming has nothing to recover from, so it states no action.
   public static let recoveryLabel: String? = nil
@@ -202,19 +228,10 @@ public struct LoadingState: View {
   public var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 8) {
-        ForEach(0..<rows, id: \.self) { _ in
-          SetRow(
-            title: "A Set title the row will hold when it arrives",
-            source: "Source",
-            creator: "Whoever made it",
-            length: "1h 00m",
-            tags: [.init("tag", .pink), .init("another", .teal)]
-          )
-        }
+        LoadingRows(count: rows)
       }
       .padding()
     }
-    .redacted(reason: .placeholder)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(Self.announcement)
   }

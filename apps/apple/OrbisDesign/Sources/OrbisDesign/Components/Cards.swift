@@ -202,19 +202,99 @@ public struct GlassTagChip: View {
   }
 }
 
-/// A Playlist as a folder with its Sets tucked inside: up to three pieces of artwork fan out
-/// above a pocket of tinted glass, and the glass bends the artwork behind it.
+/// A Playlist's Sets as a stack of sleeves: the first Set's artwork in front, as wide as the stack,
+/// with the edges of up to two more above it. Its height is the same whatever it holds and however
+/// late the artwork arrives, so nothing under it moves.
+public struct SleeveStack: View {
+  let artwork: [URL?]
+  let count: Int
+  /// How far each sleeve behind stands above the one in front of it.
+  let peek: CGFloat
+  let radius: CGFloat
+  /// What the front sleeve shows when there is no artwork to draw.
+  let symbol: String
+  @Environment(\.artworkTransition) private var transition
+
+  public init(
+    artwork: [URL?], count: Int = 0, peek: CGFloat = 7, radius: CGFloat = Radius.cover,
+    symbol: String = "music.note.list"
+  ) {
+    self.artwork = Array(artwork.prefix(Self.most))
+    self.count = count
+    self.peek = peek
+    self.radius = radius
+    self.symbol = symbol
+  }
+
+  private static let most = 3
+  /// How much of the page's colour lies over each sleeve, front to back, so the front one leads.
+  private static let veils: [Double] = [0, 0.25, 0.45]
+
+  /// The sleeves drawn, which the count gives before the artwork arrives.
+  static func sleeves(artwork: Int, count: Int) -> Int {
+    min(max(artwork, count, 1), most)
+  }
+
+  public var body: some View {
+    sleeve(0)
+      .transitionSource(transition, radius: radius)
+      .shadow(color: .black.opacity(0.25), radius: 3)
+      .background(alignment: .top) {
+        ZStack(alignment: .top) {
+          ForEach((1..<Self.most).reversed(), id: \.self) { index in
+            if index < Self.sleeves(artwork: artwork.count, count: count) {
+              sleeve(index)
+                .scaleEffect(1 - 0.09 * Double(index), anchor: .top)
+                .offset(y: -peek * CGFloat(index))
+            }
+          }
+        }
+      }
+      .padding(.top, peek * CGFloat(Self.most - 1))
+      .accessibilityHidden(true)
+  }
+
+  private func sleeve(_ index: Int) -> some View {
+    let url = artwork.indices.contains(index) ? artwork[index] : nil
+    return Artwork.box(size: .header, radius: radius) {
+      Color.orbis.paperRaised
+        .overlay {
+          if let url {
+            CachedImage(url: url) { image in
+              image.resizable().aspectRatio(contentMode: .fill)
+            } placeholder: {
+              Color.clear
+            }
+          } else if index == 0 {
+            Image(systemName: symbol)
+              .font(.title2.weight(.semibold))
+              .foregroundStyle(.secondary)
+          }
+        }
+        .overlay { Color.orbis.paper.opacity(Self.veils[index]) }
+    }
+    .overlay {
+      // The box's own edge is white, which light paper hides.
+      RoundedRectangle(cornerRadius: radius).strokeBorder(.quaternary, lineWidth: 0.5)
+    }
+  }
+}
+
+/// A Playlist in a grid: its Sets' artwork as a stack, then its name and how many it holds, the way
+/// `SetCard` lays out a Set. On a television it is a folder with the artwork fanned out of a pocket.
 public struct PlaylistSleeve: View {
   let name: String
   let count: Int
   let artwork: [URL?]
+  /// The colour of the television folder's pocket. Elsewhere the artwork is the only colour.
   let category: OrbisColor.Category
-  /// How wide each piece of artwork in the fan is drawn, and how tall the whole folder stands.
-  /// The defaults fit a phone's grid; a television passes larger ones.
+  /// How wide each piece of artwork in the television's fan is drawn, and how tall its folder
+  /// stands. Elsewhere the card is as wide as its column.
   let fanWidth: CGFloat
   let height: CGFloat
   /// The line under the name in place of the count, for a folder whose Sets are not counted.
   let detail: String?
+  @Environment(\.dynamicTypeSize) private var typeSize
 
   public init(
     name: String, count: Int, artwork: [URL?], category: OrbisColor.Category,
@@ -229,44 +309,77 @@ public struct PlaylistSleeve: View {
     self.height = height
   }
 
-  private var scale: CGFloat { height / 150 }
-
   public var body: some View {
-    ZStack(alignment: .bottom) {
-      SleeveFan(seed: name, artwork: artwork, category: category, width: fanWidth).frame(
-        maxHeight: .infinity, alignment: .top
-      )
-      .padding(.top, 4 * scale)
-      VStack(alignment: .leading, spacing: 2) {
-        Text(name)
-          .font(scale > 1 ? .title3.weight(.semibold) : .subheadline.weight(.semibold))
-          .lineLimit(1)
-        Text(caption)
-          .font(scale > 1 ? .body : .caption)
-          .foregroundStyle(.secondary)
-          .lineLimit(1)
-      }
-      .padding(12 * scale)
-      .frame(maxWidth: .infinity, minHeight: 74 * scale, alignment: .bottomLeading)
-      .background { pocket }
-    }
-    .frame(height: height)
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel("\(name), \(caption)")
+    #if os(tvOS)
+      folder
+    #else
+      card
+    #endif
   }
 
   private var caption: String { detail ?? (count == 1 ? "1 set" : "\(count) sets") }
 
-  /// The pocket the Sets are tucked into. Tinted glass, except on a television, where the folder
-  /// sits inside a focus platter that is glass already and the pocket is a plain tinted surface.
-  @ViewBuilder private var pocket: some View {
-    #if os(tvOS)
-      RoundedRectangle(cornerRadius: 20 * scale).fill(category.dot.opacity(0.3))
-    #else
-      Color.clear.glassEffect(
-        .regular.tint(category.dot.opacity(0.35)), in: .rect(cornerRadius: 20 * scale))
-    #endif
+  #if os(tvOS)
+    private var scale: CGFloat { height / 150 }
+
+    private var folder: some View {
+      ZStack(alignment: .bottom) {
+        SleeveFan(seed: name, artwork: artwork, category: category, width: fanWidth).frame(
+          maxHeight: .infinity, alignment: .top
+        )
+        .padding(.top, 4 * scale)
+        VStack(alignment: .leading, spacing: 2) {
+          Text(name)
+            .font(scale > 1 ? .title3.weight(.semibold) : .subheadline.weight(.semibold))
+            .lineLimit(1)
+          Text(caption)
+            .font(scale > 1 ? .body : .caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+        }
+        .padding(12 * scale)
+        .frame(maxWidth: .infinity, minHeight: 74 * scale, alignment: .bottomLeading)
+        // Not glass: the folder sits inside a focus platter that is glass already.
+        .background {
+          RoundedRectangle(cornerRadius: 20 * scale).fill(category.dot.opacity(0.3))
+        }
+      }
+      .frame(height: height)
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel("\(name), \(caption)")
+    }
+  #else
+    private var card: some View {
+      VStack(alignment: .leading, spacing: 8) {
+        SleeveStack(artwork: artwork, count: count)
+        VStack(alignment: .leading, spacing: 1) {
+          Text(name)
+            .fontWeight(.medium)
+          Text(caption)
+            .monospacedDigit()
+            // On a page lit by artwork the system's secondary grey falls under 4.5:1.
+            .foregroundStyle(Color.orbis.muted)
+        }
+        .font(.subheadline)
+        .multilineTextAlignment(.leading)
+        .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel("\(name), \(caption)")
+    }
+  #endif
+}
+
+#Preview("Playlist cards") {
+  let columns = [GridItem(.adaptive(minimum: 160), spacing: 14, alignment: .top)]
+  LazyVGrid(columns: columns, spacing: 22) {
+    PlaylistSleeve(name: "Morning Coffee", count: 8, artwork: [nil, nil, nil], category: .pink)
+    PlaylistSleeve(name: "One Set", count: 1, artwork: [nil], category: .green)
+    PlaylistSleeve(name: "To File", count: 0, artwork: [], category: .blue)
   }
+  .padding()
+  .background(Color.orbis.paper)
 }
 
 #Preview("Cards") {

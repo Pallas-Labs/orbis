@@ -26,7 +26,7 @@ extension EnvironmentValues {
 }
 
 extension View {
-  @ViewBuilder fileprivate func transitionSource(
+  @ViewBuilder func transitionSource(
     _ transition: ArtworkTransition?, radius: CGFloat
   ) -> some View {
     if let transition {
