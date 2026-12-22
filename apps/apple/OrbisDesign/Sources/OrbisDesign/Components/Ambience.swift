@@ -33,7 +33,7 @@ public struct ArtworkGlow: View {
                 .frame(width: proxy.size.width * 1.6, height: proxy.size.height * reach * 1.1)
                 .blur(radius: 70, opaque: true)
                 .saturation(1.5)
-                .opacity(colorScheme == .dark ? 0.85 : 0.5)
+                .opacity(colorScheme == .dark ? 0.6 : 0.5)
                 .frame(width: proxy.size.width, height: proxy.size.height * reach)
                 .clipped()
             } placeholder: {

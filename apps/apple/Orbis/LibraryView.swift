@@ -157,7 +157,8 @@ struct SetList: View {
           .padding(.bottom, 12)
       }
       HStack(alignment: .firstTextBaseline) {
-        ListingLabel(footer)
+        // Over the brightest of the page's light, where only full ink stays above 4.5:1.
+        ListingLabel(footer, tint: .primary)
         Spacer()
         if let filters {
           filters

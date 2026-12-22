@@ -19,7 +19,7 @@ public struct SectionHeading: View {
       if let subtitle {
         Text(subtitle)
           .font(.orbis.detail)
-          .foregroundStyle(.secondary)
+          .foregroundStyle(Color.orbis.muted)
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
@@ -38,7 +38,7 @@ public struct Eyebrow: View {
     Text(text.uppercased())
       .font(.caption.weight(.bold))
       .tracking(1.2)
-      .foregroundStyle(.secondary)
+      .foregroundStyle(Color.orbis.muted)
   }
 }
 
@@ -83,7 +83,7 @@ public struct SetCard: View {
         if let detail {
           Text(detail)
             .font(.subheadline)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.orbis.muted)
             .lineLimit(1)
         }
       }
@@ -379,7 +379,6 @@ public struct PlaylistSleeve: View {
             .fontWeight(.medium)
           Text(caption)
             .monospacedDigit()
-            // On a page lit by artwork the system's secondary grey falls under 4.5:1.
             .foregroundStyle(Color.orbis.muted)
             .accessibilityIdentifier(detail == nil ? "" : detailIdentifier)
         }

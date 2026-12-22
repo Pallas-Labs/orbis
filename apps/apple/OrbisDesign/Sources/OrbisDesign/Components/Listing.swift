@@ -15,7 +15,7 @@ public struct ListingLabel: View {
   public var body: some View {
     Text(text)
       .font(.orbis.label)
-      .foregroundStyle(tint.map(AnyShapeStyle.init) ?? AnyShapeStyle(.secondary))
+      .foregroundStyle(tint ?? Color.orbis.muted)
       .accessibilityLabel(text)
   }
 }
@@ -63,7 +63,7 @@ public struct TagWord: View {
       Text(name)
     }
     .font(.orbis.detail)
-    .foregroundStyle(.secondary)
+    .foregroundStyle(Color.orbis.muted)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(name)
   }

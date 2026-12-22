@@ -217,19 +217,6 @@ final class PlaylistScreensUITests: PlaylistJourney {
     for _ in 0..<4 { app.swipeDown() }
   }
 
-  /// Waits until two pictures in a row are the same, because artwork fades in and pages zoom. A
-  /// blinking caret or a playing Set never rests, so a screen still moving after 6 s is kept too.
-  private func settle() {
-    var last = Data()
-    let still = NSPredicate { _, _ in
-      let picture = XCUIScreen.main.screenshot().pngRepresentation
-      defer { last = picture }
-      return picture == last
-    }
-    let settled = XCTNSPredicateExpectation(predicate: still, object: nil)
-    _ = XCTWaiter.wait(for: [settled], timeout: 6)
-  }
-
   /// Keeps what the system's own audit says, for a person to read: it also names the system's bars.
   @MainActor private func audit(_ name: String, _ app: XCUIApplication) throws {
     var found: [[String: Any]] = []
@@ -241,5 +228,20 @@ final class PlaylistScreensUITests: PlaylistJourney {
       return true
     }
     try record(name, found)
+  }
+}
+
+extension PlaylistJourney {
+  /// Waits until two pictures in a row are the same, because artwork fades in and pages zoom. A
+  /// blinking caret or a playing Set never rests, so a screen still moving after 6 s is kept too.
+  func settle() {
+    var last = Data()
+    let still = NSPredicate { _, _ in
+      let picture = XCUIScreen.main.screenshot().pngRepresentation
+      defer { last = picture }
+      return picture == last
+    }
+    let settled = XCTNSPredicateExpectation(predicate: still, object: nil)
+    _ = XCTWaiter.wait(for: [settled], timeout: 6)
   }
 }

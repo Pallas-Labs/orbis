@@ -41,7 +41,6 @@ struct PlaylistsDestination: View {
       if inlinePlaylist == nil {
         ToolbarItem {
           Button("New playlist", systemImage: "plus") { beginCreate() }
-            .tint(Color.orbis.tint)
             .accessibilityIdentifier("playlist-create")
         }
         ToolbarItem {
@@ -319,11 +318,6 @@ extension View {
       #if os(iOS)
         .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
       #endif
-  }
-
-  /// A Set's row on a page lit by artwork, where the system's secondary grey falls under 4.5:1.
-  func pageSetRow() -> some View {
-    pageRow().foregroundStyle(Color.primary, Color.orbis.muted)
   }
 
   /// A List whose rows are `pageRow`s, over the page's own background.
@@ -702,7 +696,7 @@ struct PlaylistDetailView: View {
       // Named apart from the page under it, which can show the same Set on Home.
       .zoomsSetPage(set.id, place: PlaylistZoom.place)
       .accessibilityIdentifier("playlist-member-\(set.id)")
-      .pageSetRow()
+      .pageRow()
       .swipeActions(edge: .trailing, allowsFullSwipe: true) {
         Button("Remove", role: .destructive) {
           remove([set])
@@ -788,7 +782,7 @@ struct AddSetsToPlaylistSheet: View {
               AddableRow(set: set)
             }
             .buttonStyle(.orbisPressable)
-            .pageSetRow()
+            .pageRow()
             .accessibilityIdentifier("playlist-add-\(set.id)")
           }
           .pageList()
