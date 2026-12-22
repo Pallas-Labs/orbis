@@ -35,6 +35,13 @@ final class ScreenDrawingTests: XCTestCase {
     return try XCTUnwrap(pixels.max())
   }
 
+  func testATracklistThatHasNotBeenReadIsLoadingAndNotForRefresh() {
+    XCTAssertTrue(TracklistSection.isReading(nil, saved: .ready))
+    XCTAssertFalse(TracklistSection.isReading(Tracklist(state: .ready, cues: []), saved: .ready))
+    XCTAssertFalse(TracklistSection.isReading(nil, saved: .none))
+    XCTAssertFalse(TracklistSection.isReading(nil, saved: .failed))
+  }
+
   #if os(macOS)
     /// Counts the pictures asked for: each row that is built asks for its own.
     private final class PictureRequests: URLProtocol {

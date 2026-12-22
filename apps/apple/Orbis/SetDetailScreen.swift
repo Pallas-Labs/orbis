@@ -445,19 +445,15 @@ struct TracklistSection: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tracklist")
+      } else if Self.isReading(tracklist, saved: set.tracklistState) {
+        progressRow("Loading tracklist…")
+          .accessibilityIdentifier("tracklist-loading")
       } else if state == .ready {
         refreshButton
       }
       if state == .pending {
-        HStack(spacing: 8) {
-          ProgressView()
-            .controlSize(.small)
-          Text("Finding tracklist…")
-            .foregroundStyle(.secondary)
-        }
-        .font(.orbis.detail)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("tracklist-pending")
+        progressRow("Finding tracklist…")
+          .accessibilityIdentifier("tracklist-pending")
       }
     case .none:
       if !hidesNone {
@@ -477,6 +473,23 @@ struct TracklistSection: View {
       .font(.orbis.detail)
       .accessibilityIdentifier("tracklist-retry")
     }
+  }
+
+  /// Whether the Library knows of a Tracklist that has not been read yet. Refresh is for one that
+  /// has: offered before, it starts a scan nobody needs, then jumps away as the Cues arrive.
+  static func isReading(_ tracklist: Tracklist?, saved: TracklistState) -> Bool {
+    tracklist == nil && saved == .ready
+  }
+
+  private func progressRow(_ text: LocalizedStringKey) -> some View {
+    HStack(spacing: 8) {
+      ProgressView()
+        .controlSize(.small)
+      Text(text)
+        .foregroundStyle(.secondary)
+    }
+    .font(.orbis.detail)
+    .accessibilityElement(children: .combine)
   }
 
   /// Asks Versos to scan the Set again, for a tracklist the upload gained after it was saved.
