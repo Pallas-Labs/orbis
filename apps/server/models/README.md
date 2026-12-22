@@ -60,7 +60,7 @@ Assumptions:
 
 One Person's Playback Position for one Set, shared by two devices. Bounds: two devices (symmetric), positions 0 to 1.
 
-- The server keeps the last save that arrives (`Library.setPlaybackPosition`).
+- The server keeps the last save that arrives (`Library.setPlaybackPosition`). The model leaves out a save that says when its place was heard: the server refuses one heard before the place it holds (PAL-4361), which `src/place-time-http.test.ts` covers.
 - Each device sends one report at a time, in order (`AppModel.startReportingPosition`; `write` in the web `player.tsx`), and sends a report again when it gets no answer: the request failed or the answer was lost, which the device cannot tell apart. The new report carries the player's position at that time.
 - On resume, a device moves to the stored position only when it differs from the last one it heard (`AppModel.newerSavedPosition`).
 

@@ -1,3 +1,5 @@
+import Foundation
+
 /// Which Sets a choice of tags shows, and what each tag would show.
 ///
 /// The choices stand in groups: each facet of Automatic Tags is one, and each Tag a Person typed is
@@ -138,6 +140,22 @@ extension TagFilter.Option {
 extension TagFilter.Options {
   /// The few tags to start a filter with.
   public var starters: [TagFilter.Option] { leading(each: 5) }
+
+  /// The Person's own Tags to stand after `vibes` in one row, the most used first. A Tag with the
+  /// name of a vibe in the row is left out, because the two would read as the same button.
+  public func ownTags(after vibes: [TagFilter.Option]) -> [String] {
+    tagCounts.keys
+      .filter { tag in
+        !vibes.contains {
+          $0.choice.name.compare(tag, options: [.caseInsensitive, .diacriticInsensitive])
+            == .orderedSame
+        }
+      }
+      .sorted { left, right in
+        let (more, fewer) = (tagCounts[left, default: 0], tagCounts[right, default: 0])
+        return more == fewer ? left < right : more > fewer
+      }
+  }
 
   /// The `each` most used vibes, then as many sounds: how a Set feels comes before what it is. A
   /// common tag is never one of them, nor one on fewer Sets than `atLeast`. When there are too few
