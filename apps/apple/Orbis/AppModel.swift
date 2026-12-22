@@ -154,6 +154,7 @@ final class AppModel {
   var availableTags: [String] { libraryView.availableTags }
   var tagCounts: [String: Int] { libraryView.tagCounts }
   var visibleSets: Loadable<[SavedSet]> { libraryView.visibleSets }
+  var tagOptions: TagFilter.Options { libraryView.options }
 
   /// The Sets on Home's Heavy Rotation shelf, ranked by the service. Empty hides the shelf.
   private(set) var heavyRotation: [SavedSet] = [] {
@@ -488,6 +489,9 @@ final class AppModel {
 
   /// Adds a Tag to the filter, or takes it out when the filter already holds it.
   func toggleTagFilter(_ tag: String) { libraryFilter.toggle(tag) }
+
+  /// Adds an Automatic Tag to the filter, or takes it out when it is chosen already.
+  func toggleAutoTag(_ choice: TagFilter.Choice) { libraryFilter.toggle(choice) }
 
   /// Puts Tags just added to a Set at the front of the recent ones.
   private func rememberTags(_ tags: [String]) { libraryFilter.rememberTags(tags) }

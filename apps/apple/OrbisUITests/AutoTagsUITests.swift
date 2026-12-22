@@ -107,6 +107,184 @@ final class AutoTagsUITests: LibraryJourney {
     capture("auto-tags-05-library")
   }
 
+  /// Ten playable Sets: Night drive on three, Dark on two of those, UK garage on three with one
+  /// Night drive among them, Breakbeat on two more. No tag is on enough of them to count as common.
+  private func seedLibrary(_ service: LaneService) throws -> [String] {
+    let tags: [[String]] = [
+      ["nightdrive", "ukgarage"], ["nightdrive", "dark"], ["nightdrive", "dark", "breakbeat"],
+      ["ukgarage"], ["ukgarage", "euphoric"], ["breakbeat", "euphoric"], ["techno"], ["techno"],
+      [], [],
+    ]
+    let ids = try tags.map { accepted in
+      let word = String((0..<8).map { _ in "abcdefghijklmnopqrstuvwxyz".randomElement() ?? "a" })
+      let set = try service.saveReadySet(
+        title: word, url: "https://www.youtube.com/watch?v=\(word)tag")
+      let episode = episode()
+      try service.seedAutoTags(
+        set.id, .init(accepted: accepted, episode: episode, title: "Harbour Sessions #\(episode)"))
+      return set.id
+    }
+    addTeardownBlock { for id in ids { _ = try? service.removeSet(id) } }
+    return ids
+  }
+
+  private func count(in app: XCUIApplication) -> Int? {
+    Int(app.staticTexts["filter-count"].label.split(separator: " ").first ?? "")
+  }
+
+  func testTheFilterChangesTheListInViewAndPlaysExactlyIt() throws {
+    guard UIDevice.current.userInterfaceIdiom == .phone else {
+      throw XCTSkip("the filter sheet is an iPhone sheet")
+    }
+    let service = try LaneService()
+    let ids = try seedLibrary(service)
+    let app = launchWithFlagsOn(service)
+    openLibrary(in: app)
+
+    let vibe = app.buttons["library-vibe-nightdrive"]
+    XCTAssertTrue(vibe.waitForExistence(timeout: 60), "\(app.debugDescription)")
+    capture("auto-tags-06-library-vibes")
+    app.buttons["library-filter"].tap()
+    let garage = app.buttons["filter-tag-ukgarage"]
+    XCTAssertTrue(garage.waitForExistence(timeout: 10), "\(app.debugDescription)")
+    let everything = try XCTUnwrap(count(in: app))
+    let window = app.windows.firstMatch.frame
+    XCTAssertGreaterThan(garage.frame.minY, window.midY * 0.8, "the list stays in view")
+    capture("auto-tags-07-sheet")
+
+    // One facet narrows, the other narrows it further, and a second tag of it widens again.
+    let night = app.buttons["filter-tag-nightdrive"]
+    let breakbeat = app.buttons["filter-tag-breakbeat"]
+    let places = [night.frame, garage.frame, breakbeat.frame]
+    night.tap()
+    let title = app.staticTexts["filter-count"]
+    XCTAssertTrue(waitUntil(title, NSPredicate(format: "label != '\(everything) Sets'"), timeout: 5))
+    let nights = try XCTUnwrap(count(in: app))
+    garage.tap()
+    XCTAssertTrue(waitUntil(title, NSPredicate(format: "label != '\(nights) Sets'"), timeout: 5))
+    let both = try XCTUnwrap(count(in: app))
+    breakbeat.tap()
+    XCTAssertTrue(waitUntil(garage, NSPredicate(format: "selected == true"), timeout: 5))
+    let wider = try XCTUnwrap(count(in: app))
+    XCTAssertLessThan(both, nights)
+    XCTAssertGreaterThan(wider, both)
+    XCTAssertEqual([night.frame, garage.frame, breakbeat.frame], places, "no tag moves")
+    capture("auto-tags-08-sheet-chosen")
+    app.buttons["filter-done"].tap()
+
+    let choice = app.buttons["library-filter-choice"]
+    XCTAssertTrue(choice.waitForExistence(timeout: 10), "\(app.debugDescription)")
+    XCTAssertTrue(choice.label.contains("Night drive · "), choice.label)
+    let play = app.buttons["library-play-shown"]
+    XCTAssertEqual(play.label, "Play \(wider) Sets")
+    capture("auto-tags-09-filtered")
+    play.tap()
+    XCTAssertTrue(waitForService { try service.queue().ids.count == wider })
+    let queued = try service.queue().ids
+    // The Library lists the newest first, and the queue takes that order.
+    let mine = queued.filter(ids.contains)
+    XCTAssertEqual(mine, [ids[2], ids[0]], "the queue is the list")
+    app.buttons["library-clear-filters"].tap()
+    XCTAssertTrue(vibe.waitForExistence(timeout: 10))
+  }
+
+  /// How light the screen is, from 0 to 1.
+  @MainActor private func brightness() throws -> Double {
+    let screen = try XCTUnwrap(XCUIScreen.main.screenshot().image.cgImage)
+    var pixel: UInt8 = 0
+    let context = try XCTUnwrap(
+      CGContext(
+        data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 1,
+        space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+    context.interpolationQuality = .medium
+    context.draw(screen, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+    return Double(pixel) / 255
+  }
+
+  /// The same screens in the dark and at the largest text, with an artist line and a tag as long
+  /// as they come.
+  @MainActor
+  func testLongNamesAndTheLargestText() async throws {
+    guard UIDevice.current.userInterfaceIdiom == .phone else {
+      throw XCTSkip("these are iPhone screens")
+    }
+    let service = try LaneService()
+    _ = try seedLibrary(service)
+    let own = try saveOwnSet("Long")
+    addTeardownBlock { _ = try? service.removeSet(own.set.id) }
+    let long = "The Warehouse at the End of the Harbour Road (Full Vinyl)"
+    let episode = episode()
+    try service.seedAutoTags(
+      own.set.id,
+      .init(
+        names: [
+          .init(id: "thewarehouseattheendoftheharbourroadfullvinyl", facet: "scene", name: long)
+        ],
+        accepted: [
+          "nightdrive", "ukgarage", "thewarehouseattheendoftheharbourroadfullvinyl", "dark",
+        ],
+        suggested: ["bassline", "warehouse", "rave", "speedgarage"], episode: episode,
+        title: "Long #\(episode)",
+        performers: ["Interplanetary Mira Vale", "The Odd Tide Sound System", "Anouk Reyes"]))
+    try service.seedTracklist(own.set.id)
+    addTeardownBlock { @MainActor in XCUIDevice.shared.appearance = .light }
+
+    for (name, look, size) in [
+      ("dark", XCUIDevice.Appearance.dark, nil),
+      ("largest-text", .light, "UICTContentSizeCategoryAccessibilityXXXL"),
+    ] {
+      XCUIDevice.shared.appearance = look
+      let app = launchOrbis(
+        address: service.address, token: service.token,
+        arguments: ["-flags", "all-on"]
+          + (size.map { ["-UIPreferredContentSizeCategoryName", $0] } ?? []))
+      openSet(own.set.id, in: app)
+      let suggested = app.buttons["detail-suggested-bassline"]
+      XCTAssertTrue(suggested.waitForExistence(timeout: 20), "\(app.debugDescription)")
+      capture("auto-tags-\(name)-set-page")
+      if look == .dark {
+        // The page asks about three; the fourth waits behind the dots.
+        XCTAssertTrue(app.buttons["detail-suggested-rave"].exists)
+        XCTAssertFalse(app.buttons["detail-suggested-speedgarage"].exists)
+        app.buttons["detail-all-tags"].tap()
+        let fourth = app.buttons["all-suggested-speedgarage"]
+        XCTAssertTrue(fourth.waitForExistence(timeout: 10), "\(app.debugDescription)")
+        for _ in 0..<4 where !fourth.isHittable { app.swipeUp() }
+        capture("auto-tags-\(name)-all-tags")
+        fourth.tap()
+        XCTAssertTrue(
+          waitForTags(of: own.set.id, on: service) {
+            $0.autoTags.contains { $0.id == "speedgarage" }
+          })
+        app.buttons["all-tags-done"].tap()
+      }
+      let window = app.windows.firstMatch.frame
+      for button in app.buttons.matching(
+        NSPredicate(format: "identifier BEGINSWITH 'detail-auto-tag-'")
+      ).allElementsBoundByIndex {
+        XCTAssertGreaterThanOrEqual(button.frame.minX, window.minX, button.identifier)
+        XCTAssertLessThanOrEqual(button.frame.maxX, window.maxX, button.identifier)
+      }
+      app.navigationBars.buttons.firstMatch.tap()
+      let filter = app.buttons["library-filter"]
+      XCTAssertTrue(filter.waitForExistence(timeout: 10))
+      capture("auto-tags-\(name)-library")
+      if look == .dark {
+        XCTAssertLessThan(try brightness(), 0.4, "the simulator must have turned dark")
+      }
+      filter.tap()
+      XCTAssertTrue(app.staticTexts["filter-count"].waitForExistence(timeout: 10))
+      capture("auto-tags-\(name)-sheet")
+      app.buttons["filter-tag-nightdrive"].tap()
+      app.buttons["filter-done"].tap()
+      let clear = app.buttons["library-clear-filters"]
+      XCTAssertTrue(clear.waitForExistence(timeout: 10), "\(app.debugDescription)")
+      XCTAssertLessThanOrEqual(clear.frame.maxX, window.maxX)
+      capture("auto-tags-\(name)-filtered")
+      app.terminate()
+    }
+  }
+
   /// The Host strikes out one tag and says the rest is right, and the service keeps both.
   func testTheHostSaysWhatAnArtistPlays() throws {
     guard UIDevice.current.userInterfaceIdiom == .phone else {

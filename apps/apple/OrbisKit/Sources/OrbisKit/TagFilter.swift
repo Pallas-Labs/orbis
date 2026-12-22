@@ -63,6 +63,9 @@ public struct TagFilter: Equatable, Sendable {
   }
 
   public struct Options: Equatable, Sendable {
+    /// Nothing to offer, before a Library has arrived.
+    public static let none = Options(offered: [], tagCounts: [:])
+
     /// The Automatic Tags in facet order, the most used first in each and the common ones last. The
     /// order comes from the whole Library, so no tag moves as others are chosen.
     public let offered: [Option]

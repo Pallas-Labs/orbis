@@ -157,6 +157,7 @@
         "apps/apple/Orbis/AudioPlayer.swift",
         "apps/apple/Orbis/FactsModel.swift",
         "apps/apple/Orbis/FactsView.swift",
+        "apps/apple/Orbis/LibraryFilterViews.swift",
         "apps/apple/Orbis/MusicKitEngine.swift",
         "apps/apple/Orbis/OrbisLink.swift",
         "apps/apple/Orbis/PlaybackDiagnostics.swift",

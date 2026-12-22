@@ -328,6 +328,8 @@ struct DestinationView: View {
   @State private var libraryQuery = ""
   /// The Set whose Tags are open for editing from its row's menu.
   @State private var taggingSet: SavedSet?
+  /// The filter sheet over the Library.
+  @State private var isFiltering = false
   /// The Sets picked in the Library's selection mode, or nil when it is not selecting.
   @State private var selectedIds: Set<String>?
   @State private var isBulkTagging = false
@@ -369,7 +371,7 @@ struct DestinationView: View {
         ),
         failureContext: "loading the library",
         hiddenTags: model.activeTags,
-        filters: clearFilters,
+        filters: usesFilterSheet ? nil : clearFilters,
         // Only a filter can hide every Set. Without one, an empty list is an empty collection
         // and keeps the empty collection's copy.
         noMatches: librarySearchIsActive
@@ -384,8 +386,7 @@ struct DestinationView: View {
                 .accessibilityIdentifier("library-no-matches")
             ),
         hero: MacPageTitle.slot("Library"),
-        rails: (model.availableTags.isEmpty && model.activeCreator == nil) || librarySearchIsActive
-          ? nil : tagTiles,
+        rails: libraryRails,
         footer: librarySearchIsActive ? "\(libraryMatchCount) sets" : libraryFooter,
         retry: { await model.loadLibrary() },
         select: { set in model.openSet(set.id) },
@@ -393,6 +394,7 @@ struct DestinationView: View {
         isPlaying: model.audioPlayer.state == .playing,
         togglePlayback: { set in model.togglePlayback(set.id) },
         groupsByDay: model.librarySort == .newest,
+        animatesChanges: isFiltering,
         menuTags: model.availableTags,
         toggleTag: { set, tag in
           Task { await model.setTag(tag, on: [set.id], to: !set.tags.contains(tag)) }
@@ -404,6 +406,10 @@ struct DestinationView: View {
         },
         backdrop: .artwork(libraryLead.flatMap(SetPresentation.pageArtwork))
       )
+      .sheet(isPresented: $isFiltering) { LibraryFilterSheet(model: model) }
+      // A Set or another tab opened behind the half-height sheet takes its place.
+      .onChange(of: model.openedSets[.library]) { isFiltering = false }
+      .onChange(of: model.destination) { isFiltering = false }
       .refreshable { await model.refreshLibraryQuietly() }
       // The first screenful's Tracklists, so a Set opened from here lands with its Tracklist
       // rather than pushing its facts down mid-zoom.
@@ -625,20 +631,28 @@ struct DestinationView: View {
     #endif
   }
 
+  /// Automatic Tags lead the Library once it has some; until then the Person's own do.
+  private var usesFilterSheet: Bool {
+    TagFilter.usesSheet && !model.tagOptions.offered.isEmpty
+  }
+
+  private var libraryRails: AnyView? {
+    guard !librarySearchIsActive else { return nil }
+    if usesFilterSheet {
+      // The sheet says what is chosen while it is open, so the list alone shows behind it.
+      guard !isFiltering, selectedIds == nil else { return nil }
+      let shown = if case .loaded(let sets) = librarySets { sets } else { [SavedSet]() }
+      return AnyView(
+        LibraryFilterHeader(model: model, sets: shown, openFilter: { isFiltering = true }))
+    }
+    return model.availableTags.isEmpty && model.activeCreator == nil ? nil : tagTiles
+  }
+
   private var tagTiles: AnyView {
     AnyView(
       VStack(alignment: .leading, spacing: 10) {
         if let creator = model.activeCreator {
-          Button {
-            model.activeCreator = nil
-          } label: {
-            Label(creator.name, systemImage: "xmark.circle.fill")
-              .font(.orbis.detail)
-          }
-          .buttonStyle(.bordered)
-          .tint(Color.orbis.tint)
-          .accessibilityLabel("Showing sets by \(creator.name). Clear.")
-          .accessibilityIdentifier("creator-filter")
+          CreatorFilterChip(creator: creator) { model.activeCreator = nil }
         }
         ScrollView(.horizontal, showsIndicators: false) {
           GlassEffectContainer(spacing: 8) {
@@ -668,6 +682,8 @@ struct DestinationView: View {
 
   /// The count, and while a filter is on, what the filter is, so a short list explains itself.
   private var libraryFooter: String {
+    // The filter's own line says what is chosen.
+    if usesFilterSheet { return model.visibleCount == 1 ? "1 set" : "\(model.visibleCount) sets" }
     guard model.isFilteringLibrary else {
       let total = model.totalCount
       return total == 1 ? "1 set" : "\(total) sets"
@@ -722,6 +738,12 @@ struct DestinationView: View {
   @ToolbarContentBuilder
   private var libraryToolbar: some ToolbarContent {
     if selectedIds == nil {
+      if usesFilterSheet {
+        ToolbarItem {
+          Button("Filter", systemImage: "line.3.horizontal.decrease") { isFiltering = true }
+            .accessibilityIdentifier("library-filter")
+        }
+      }
       ToolbarItem {
         Button("File a set", systemImage: "plus") { openFilingSheet() }
           .tint(Color.orbis.tint)

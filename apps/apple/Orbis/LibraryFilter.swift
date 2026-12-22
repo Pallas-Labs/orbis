@@ -45,6 +45,9 @@ struct LibraryFilter: Equatable {
     }
   }
 
+  /// Adds an Automatic Tag to the filter, or takes it out when it is chosen already.
+  mutating func toggle(_ choice: TagFilter.Choice) { tags.toggle(choice) }
+
   /// Filters by every one of these Tags and no creator, as a Tag or a recent filter asks.
   mutating func show(tags: [String]) {
     self.tags = TagFilter(tags: tags)
@@ -105,6 +108,8 @@ struct LibraryFilter: Equatable {
     /// holds all of them.
     var availableTags: [String] = []
     var tagCounts: [String: Int] = [:]
+    /// The Automatic Tags to offer, and what each tag, typed or automatic, would show.
+    var options = TagFilter.Options.none
     /// The Sets the filter admits. Unfiltered, it is the library itself.
     var visibleSets: Loadable<[SavedSet]> = .idle
   }
@@ -114,6 +119,7 @@ struct LibraryFilter: Equatable {
     return Derived(
       availableTags: SetPresentation.orderedTags(sets, recent: recentTags),
       tagCounts: SetPresentation.tagCounts(sets),
+      options: tags.options(in: sets) { activeCreator?.admits($0) ?? true },
       visibleSets: .loaded(
         sets.filter { set in
           tags.admits(set) && (activeCreator?.admits(set) ?? true)
