@@ -55,6 +55,7 @@ final class AudioPlayer {
       let before = diagnosticState(oldValue)
       let after = diagnosticState(state)
       if before != after { record(.state(.init(from: before, to: after))) }
+      if state.wantsSound != oldValue.wantsSound { watchWantedSound() }
       if state == .playing, oldValue != .playing, let currentSetId {
         onStartedPlaying?(currentSetId, settledPosition ?? elapsed)
       }
@@ -129,12 +130,11 @@ final class AudioPlayer {
   /// first played, and its one automatic reload after a stall. A person's Play clears both.
   @ObservationIgnored private var retriedFailure = false
   @ObservationIgnored private var reloadedStall = false
-  /// Ends a stall, or a stall's reload, that has not played within `stallWindow`.
+  /// Finds sound that stopped while the engine says it plays, and ends a stall, or a stall's
+  /// reload, that lasts too long.
+  @ObservationIgnored private var watch = PlaybackWatch()
+  /// Looks once a second while sound is wanted.
   @ObservationIgnored private var stallWatchdog: Task<Void, Never>?
-
-  /// How long a stall may last, and how long its reload may take to play, before the player
-  /// acts on its own.
-  static let stallWindow: Duration = .seconds(20)
 
   private struct TimelineSample {
     let mediaTime: TimeInterval
@@ -659,16 +659,43 @@ final class AudioPlayer {
     publishNowPlaying(isPlaying: false)
   }
 
-  /// Watches a stall, or the reload after one, for `stallWindow`. A newer item or a stop
-  /// cancels it, and reaching playing ends it.
-  private func armStallWatchdog() {
+  /// Looks at playback once a second from the moment sound is wanted until it is not.
+  private func watchWantedSound() {
     stallWatchdog?.cancel()
-    let generation = playbackGeneration
+    stallWatchdog = nil
+    watch = PlaybackWatch()
+    guard wantsSound else { return }
     stallWatchdog = Task { [weak self] in
-      try? await Task.sleep(for: Self.stallWindow)
-      guard !Task.isCancelled, let self, self.playbackGeneration == generation else { return }
-      self.stallWindowEnded()
+      while true {
+        try? await Task.sleep(for: .seconds(1))
+        guard !Task.isCancelled, let self else { return }
+        self.look()
+      }
     }
+  }
+
+  /// One look at whether wanted sound still sounds. An engine can say it plays while its clock
+  /// stands still, with no stall notice, so the clock decides. Internal so a test need not wait
+  /// out the seconds.
+  func look() {
+    guard wantsSound, let engine else { return }
+    let playing = state == .playing && !isSeeking && pendingSeek == nil && !completionReported
+    switch watch.look(clock: engine.currentTime, playing: playing) {
+    case .clockStopped:
+      stalled(engine)
+      send(.engineStalled)
+      publishNowPlaying(isPlaying: false)
+    case .windowEnded: stallWindowEnded()
+    case nil: break
+    }
+  }
+
+  /// Records a stall, whether the engine told of it or its clock did.
+  private func stalled(_ engine: any PlaybackEngine) {
+    timelineSample = nil
+    record(.stalled)
+    logger.notice("Playback stalled at \(clock(self.elapsed), privacy: .public)")
+    logBuffer(engine, reason: .stalled)
   }
 
   /// A stall that is still loading after the window reloads the item once; one that still
@@ -685,7 +712,7 @@ final class AudioPlayer {
       logger.error("Playback still stalled at \(clock(self.elapsed), privacy: .public)")
       logBuffer(engine, reason: .stalled)
       reloadAutomatically(from: elapsed)
-      armStallWatchdog()
+      watch.stallBegan()
       return
     }
     logger.error("Playback did not recover at \(clock(self.elapsed), privacy: .public)")
@@ -1068,8 +1095,6 @@ final class AudioPlayer {
     preparedGeneration = nil
     artworkFetch?.cancel()
     artworkFetch = nil
-    stallWatchdog?.cancel()
-    stallWatchdog = nil
     source = nil
     currentArtwork = nil
     cues = []
@@ -1217,6 +1242,7 @@ final class AudioPlayer {
   private func move(to seconds: TimeInterval) {
     guard let engine else { return }
     timelineSample = nil
+    watch.clockMoves()
     awaitingSound?.baseline = nil
     isSeeking = true
     latestSeek += 1
@@ -1287,6 +1313,8 @@ final class AudioPlayer {
       if let end = prematureEnd, abs(seconds - end.position) > 0.5 { prematureEnd = nil }
       let previousCue = currentCue?.position
       elapsed = seconds
+      // The clock moves again after it stood still, which no other event tells.
+      if watch.hasStopped { stallChanged(status: engine.timeControl) }
       if currentCue?.position != previousCue {
         publishNowPlaying(isPlaying: state == .playing)
       }
@@ -1312,11 +1340,8 @@ final class AudioPlayer {
     case .stalled:
       // The engine's own stall notice says the network fell behind, which reads the same as a
       // stuck load from outside.
-      timelineSample = nil
-      record(.stalled)
-      logger.notice("Playback stalled at \(clock(self.elapsed), privacy: .public)")
-      logBuffer(engine, reason: .stalled)
-      armStallWatchdog()
+      stalled(engine)
+      watch.stallBegan()
     case .streamError(let entry):
       logger.notice("Stream error\(entry.map { "; " + Self.describe($0) } ?? "", privacy: .public)")
       if let entry { record(.error(entry)) }
@@ -1525,10 +1550,11 @@ final class AudioPlayer {
   func stallChanged(status: PlaybackEngineTimeControl) {
     switch status {
     case .playing:
-      if state == .loading, sessionReady, pendingSeek == nil, !isSeeking, !itemNeedsReload {
+      if state == .loading, sessionReady, pendingSeek == nil, !isSeeking, !itemNeedsReload,
+        engine.map({ watch.canPlay(at: $0.currentTime) }) ?? true
+      {
+        watch.played()
         send(.engineStarted)
-        stallWatchdog?.cancel()
-        stallWatchdog = nil
         if !hasStartedSound {
           hasStartedSound = true
           let delay = soundRequestedAt.map { ProcessInfo.processInfo.systemUptime - $0 } ?? 0

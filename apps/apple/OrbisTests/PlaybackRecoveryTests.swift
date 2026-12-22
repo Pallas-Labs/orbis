@@ -1,0 +1,195 @@
+import AVFoundation
+import Foundation
+import OrbisKitTesting
+import XCTest
+
+@testable import Orbis
+@testable import OrbisKit
+
+/// `AudioPlayer` with a stub engine whose clock can stand still while it says it plays, as an
+/// iPhone's did for 44 s and 11 s (PAL-4331). Each test calls `look()` itself, once for each second
+/// that passes.
+///
+/// Ways this could go wrong:
+/// - "Playing" stays on the screen over silence.
+/// - The watch takes a seek, a pause or an interruption for a stall, and shows loading or loads the
+///   Set again under the person.
+/// - Sound that comes back stays on loading.
+/// - The next report from the engine says playing again while the clock still stands.
+@MainActor
+final class PlaybackRecoveryTests: XCTestCase {
+  /// SplitMix64, so a seed names one sequence on every machine.
+  private struct SeededGenerator: RandomNumberGenerator {
+    var state: UInt64
+    mutating func next() -> UInt64 {
+      state &+= 0x9E37_79B9_7F4A_7C15
+      var mixed = state
+      mixed = (mixed ^ (mixed >> 30)) &* 0xBF58_476D_1CE4_E5B9
+      mixed = (mixed ^ (mixed >> 27)) &* 0x94D0_49BB_1331_11EB
+      return mixed ^ (mixed >> 31)
+    }
+  }
+
+  private var engines: [FakeEngine] = []
+
+  private func playing() async throws -> AudioPlayer {
+    engines = []
+    let player = AudioPlayer(
+      session: OwnSession().session,
+      engines: { [unowned self] set in
+        let engine = FakeEngine(source: set.source)
+        self.engines.append(engine)
+        return engine
+      })
+    let set = Fixtures.savedSet(title: "Night session", tags: [], downloadState: "ready")
+    player.play(
+      set: try JSONDecoder().decode(SavedSet.self, from: Data(set.utf8)),
+      baseURL: try XCTUnwrap(URL(string: "http://10.255.255.1:9")), token: "token")
+    try XCTUnwrap(engines.last).ready(duration: 5400)
+    await player.sessionWork?.value
+    XCTAssertEqual(player.state, .playing)
+    return player
+  }
+
+  func testAStillClockShowsLoadingAndSoundThatReturnsShowsPlaying() async throws {
+    let player = try await playing()
+    defer { player.stop() }
+    let engine = try XCTUnwrap(engines.last)
+    engine.time = 30
+    engine.send(.tick)
+    for _ in 0..<4 { player.look() }
+    XCTAssertEqual(player.state, .loading, "the player says it plays over silence")
+    // The engine still says it plays, and more audio arrives; the clock has not moved.
+    engine.send(.timeControlChanged)
+    engine.send(.bufferChanged)
+    XCTAssertEqual(player.state, .loading)
+
+    engine.time = 30.5
+    engine.send(.tick)
+    XCTAssertEqual(player.state, .playing)
+  }
+
+  func testAClockThatStaysStillLoadsTheSetAgainAtItsPlaceThenFails() async throws {
+    let player = try await playing()
+    defer { player.stop() }
+    let first = try XCTUnwrap(engines.last)
+    first.time = 30
+    first.send(.tick)
+    for _ in 0..<(4 + PlaybackWatch.windowLooks) { player.look() }
+    XCTAssertEqual(engines.count, 2, "a stall that lasts loads the Set again")
+    let second = try XCTUnwrap(engines.last)
+    second.ready(duration: 5400)
+    await player.sessionWork?.value
+    XCTAssertEqual(second.time, 30)
+    for _ in 0..<(4 + PlaybackWatch.windowLooks) { player.look() }
+    XCTAssertEqual(player.state, .failed("The audio stopped loading."))
+    XCTAssertEqual(engines.count, 2)
+  }
+
+  func testPlayingOverAStillClockNeverLastsInAnyOrderOfEvents() async throws {
+    var stops = 0
+    var returns = 0
+    for seed in UInt64(1)...200 {
+      var random = SeededGenerator(state: seed)
+      let player = try await playing()
+      var trace: [String] = []
+      // Looks in a row that began with the player playing and found the clock where it was.
+      var still = 0
+      for _ in 0..<80 {
+        let engine = try XCTUnwrap(engines.last)
+        let step = Int.random(in: 0..<20, using: &random)
+        switch step {
+        case 0..<11:
+          let moves = step < 5 && engine.playing && !engine.waiting && !engine.isSeekHeld
+          trace.append(moves ? "sound" : "silence")
+          let before = player.state
+          let made = engines.count
+          if moves {
+            engine.time += 1
+            engine.send(.tick)
+            still = 0
+            if before.wantsSound, engine.status == .ready {
+              XCTAssertEqual(player.state, .playing, "sound reads as loading; seed \(seed): \(trace)")
+              if before == .loading { returns += 1 }
+            }
+          }
+          for _ in 0..<(moves ? 1 : Int.random(in: 1...5, using: &random)) {
+            let shown = player.state
+            player.look()
+            if shown == .playing, !engine.isSeekHeld {
+              still += 1
+              if still > PlaybackWatch.stillLooks {
+                XCTAssertEqual(player.state, .loading, "playing over silence; seed \(seed): \(trace)")
+                stops += 1
+                still = 0
+              } else {
+                XCTAssertEqual(player.state, .playing, "stopped too soon; seed \(seed): \(trace)")
+              }
+            } else if shown != .loading {
+              XCTAssertEqual(player.state, shown, "a look changed a quiet Set; seed \(seed): \(trace)")
+              XCTAssertEqual(engines.count, made, "a look loaded a quiet Set; seed \(seed): \(trace)")
+            }
+            if shown != .playing { still = 0 }
+          }
+        case 11, 12:
+          trace.append("seek")
+          engine.holdsSeeks = Bool.random(using: &random)
+          player.seek(to: Double(Int.random(in: 0..<5000, using: &random)))
+          still = 0
+        case 13:
+          trace.append("land")
+          if engine.isSeekHeld { still = 0 }
+          engine.landSeek()
+        case 14:
+          trace.append("pause")
+          player.pause()
+          still = 0
+        case 15, 16:
+          trace.append("play")
+          if !player.state.wantsSound { still = 0 }
+          player.resume()
+          await player.sessionWork?.value
+        case 17:
+          trace.append("stall")
+          engine.send(.stalled)
+        case 18:
+          trace.append(engine.waiting ? "filled" : "waits")
+          engine.waiting.toggle()
+          engine.send(.timeControlChanged)
+          still = 0
+        default:
+          if engine.status == .unknown {
+            trace.append("ready")
+            engine.ready(duration: 5400)
+            still = 0
+          } else {
+            #if !os(macOS)
+              trace.append("interruption")
+              interrupt(.began)
+              if Bool.random(using: &random) { interrupt(.ended) }
+              still = 0
+            #endif
+          }
+          await player.sessionWork?.value
+        }
+      }
+      player.stop()
+    }
+    // Properties that hold because nothing stops would prove nothing.
+    XCTAssertGreaterThan(stops, 50)
+    XCTAssertGreaterThan(returns, 50)
+  }
+
+  #if !os(macOS)
+    /// A phone call, which the Mac does not have.
+    private func interrupt(_ type: AVAudioSession.InterruptionType) {
+      NotificationCenter.default.post(
+        name: AVAudioSession.interruptionNotification, object: nil,
+        userInfo: [
+          AVAudioSessionInterruptionTypeKey: type.rawValue,
+          AVAudioSessionInterruptionOptionKey:
+            AVAudioSession.InterruptionOptions.shouldResume.rawValue,
+        ])
+    }
+  #endif
+}

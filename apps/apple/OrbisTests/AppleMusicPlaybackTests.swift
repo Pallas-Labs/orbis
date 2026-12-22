@@ -435,6 +435,12 @@ final class FakeEngine: PlaybackEngine {
   /// Orbis's session, when this engine starts out of process as MusicKit does: a start while that
   /// session is active interrupts it, as the system did on Parth's iPhone.
   var interrupts: OwnSession?
+  /// Whether the engine waits for data while asked to play.
+  var waiting = false
+  /// Whether a seek waits for `landSeek()`; it lands at once otherwise.
+  var holdsSeeks = false
+  private var heldSeek: (@MainActor (Bool) -> Void)?
+  var isSeekHeld: Bool { heldSeek != nil }
 
   init(source: SetSource) { self.source = source }
 
@@ -470,8 +476,23 @@ final class FakeEngine: PlaybackEngine {
   }
   func pause() { playing = false }
   func seek(to seconds: TimeInterval, completion: @escaping @MainActor (Bool) -> Void) {
+    let interrupted = heldSeek
+    heldSeek = nil
+    interrupted?(false)
+    guard !holdsSeeks else {
+      heldSeek = { [weak self] finished in
+        if finished { self?.time = seconds }
+        completion(finished)
+      }
+      return
+    }
     time = seconds
     completion(true)
+  }
+  func landSeek() {
+    let landed = heldSeek
+    heldSeek = nil
+    landed?(true)
   }
   func invalidate() {
     invalidated = true
@@ -481,7 +502,7 @@ final class FakeEngine: PlaybackEngine {
   var currentTime: TimeInterval { time }
   var duration: TimeInterval { length }
   var rate: Float { playing ? 1 : 0 }
-  var timeControl: PlaybackEngineTimeControl { playing ? .playing : .paused }
+  var timeControl: PlaybackEngineTimeControl { playing ? (waiting ? .waiting : .playing) : .paused }
   var waitingReason: PlaybackDiagnostics.WaitingReason { .none }
   var waitingReasonName: String? { nil }
   var failure: PlaybackDiagnostics.NormalizedError? { nil }
