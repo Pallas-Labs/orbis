@@ -67,7 +67,7 @@ import OrbisKit
       .background {
         if let lead = home.lead {
           TVArtworkBackdrop(set: lead)
-            .overlay(.black.opacity(isPastLead ? 0.7 : 0).ignoresSafeArea())
+            .overlay { Color.black.opacity(isPastLead ? 0.7 : 0).ignoresSafeArea() }
         } else {
           TintGlow()
         }

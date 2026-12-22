@@ -16,13 +16,6 @@ import OrbisKit
               if self.set.hasSquareArtwork {
                 filled(image)
                   .blur(radius: 60, opaque: true)
-                  .overlay(alignment: .topTrailing) {
-                    image.resizable().aspectRatio(contentMode: .fit)
-                      .frame(width: 400, height: 400)
-                      .clipShape(.rect(cornerRadius: Radius.cover))
-                      .padding(.top, 140)
-                      .padding(.trailing, 80)
-                  }
               } else {
                 filled(image)
                   .overlay {
@@ -51,6 +44,20 @@ import OrbisKit
               .init(color: .black.opacity(0.85), location: 1),
             ],
             startPoint: .top, endPoint: .bottom)
+        }
+        // Over the shade, which is for the words.
+        .overlay(alignment: .topTrailing) {
+          if self.set.hasSquareArtwork, let url = SetPresentation.pageArtwork(set) {
+            CachedImage(url: url) { image in
+              image.resizable().aspectRatio(contentMode: .fit)
+                .clipShape(.rect(cornerRadius: Radius.cover))
+            } placeholder: {
+              Color.clear
+            }
+            .frame(width: 400, height: 400)
+            .padding(.top, 140)
+            .padding(.trailing, 80)
+          }
         }
         .clipped()
         .ignoresSafeArea()
