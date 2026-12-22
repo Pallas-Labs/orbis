@@ -235,6 +235,17 @@ final class AutoTagsUITests: LibraryJourney {
     XCTAssertTrue(vibe.waitForExistence(timeout: 10))
   }
 
+  /// The whole element is in view. A tap also reaches one that is half under the toolbar.
+  private func assertInView(
+    _ element: XCUIElement, in app: XCUIApplication, line: UInt = #line
+  ) {
+    XCTAssertTrue(
+      waitUntil(element, NSPredicate(format: "hittable == true"), timeout: 5),
+      "\(app.debugDescription)", line: line)
+    XCTAssertGreaterThanOrEqual(
+      element.frame.minY, app.navigationBars.firstMatch.frame.maxY, element.identifier, line: line)
+  }
+
   /// Wherever a person was in the list, a new filter shows its own line and Play, and only a new
   /// filter moves the list. At the largest text, so the filtered list is still longer than the
   /// screen.
@@ -255,7 +266,6 @@ final class AutoTagsUITests: LibraryJourney {
     XCTAssertTrue(vibe.waitForExistence(timeout: 60), "\(app.debugDescription)")
     let choice = app.buttons["library-filter-choice"]
     let play = app.buttons["library-play-shown"]
-    let hittable = NSPredicate(format: "hittable == true")
     let count = app.staticTexts.matching(NSPredicate(format: "label MATCHES '[0-9]+ sets?'"))
       .firstMatch
     let isAboveTheScreen = { !count.exists || count.frame.maxY < 100 }
@@ -273,8 +283,8 @@ final class AutoTagsUITests: LibraryJourney {
     XCTAssertTrue(isAboveTheScreen(), "the list must not move under the open sheet")
     capture("auto-tags-14-still-under-the-sheet")
     app.buttons["filter-done"].tap()
-    XCTAssertTrue(waitUntil(choice, hittable, timeout: 5), "\(app.debugDescription)")
-    XCTAssertTrue(waitUntil(play, hittable, timeout: 5), "\(app.debugDescription)")
+    assertInView(choice, in: app)
+    assertInView(play, in: app)
     capture("auto-tags-15-top-after-done")
 
     // A Set opened from further down, and back: the same place.
@@ -286,7 +296,7 @@ final class AutoTagsUITests: LibraryJourney {
     tapAtCentre(of: row, in: app)
     XCTAssertTrue(app.staticTexts["detail-title"].waitForExistence(timeout: 30))
     app.navigationBars.buttons.firstMatch.tap()
-    XCTAssertTrue(waitUntil(row, hittable, timeout: 10), "\(app.debugDescription)")
+    XCTAssertTrue(waitUntil(row, NSPredicate(format: "hittable == true"), timeout: 10), "\(app.debugDescription)")
     XCTAssertEqual(row.frame.minY, place, accuracy: 2, "the list keeps its place")
 
     // Cleared in the sheet, and with one tap on a vibe and on the cross.
@@ -294,11 +304,11 @@ final class AutoTagsUITests: LibraryJourney {
     XCTAssertTrue(app.buttons["filter-clear"].waitForExistence(timeout: 10))
     app.buttons["filter-clear"].tap()
     app.buttons["filter-done"].tap()
-    XCTAssertTrue(waitUntil(vibe, hittable, timeout: 5), "\(app.debugDescription)")
+    assertInView(vibe, in: app)
     vibe.tap()
-    XCTAssertTrue(waitUntil(play, hittable, timeout: 5), "\(app.debugDescription)")
+    assertInView(choice, in: app)
     app.buttons["library-clear-filters"].tap()
-    XCTAssertTrue(waitUntil(vibe, hittable, timeout: 5), "\(app.debugDescription)")
+    assertInView(vibe, in: app)
   }
 
   /// The filter reads the library this device kept, so a service that has gone quiet holds nothing

@@ -201,11 +201,9 @@ struct SetList: View {
       .padding()
     }
     .scrollPosition($position)
-    .onChange(of: topRequests) {
-      withAnimation(OrbisMotion.tagToggled.curve(reduceMotion: reduceMotion).animation) {
-        position.scrollTo(edge: .top)
-      }
-    }
+    // Not animated: at the largest text an animated scroll stops short, with the first line still
+    // under the toolbar.
+    .onChange(of: topRequests) { position.scrollTo(edge: .top) }
     .scrollEdgeEffectStyle(.soft, for: .top)
     .scrollEdgeEffectStyle(.soft, for: .bottom)
     .accessibilityIdentifier(listIdentifier)
