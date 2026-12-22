@@ -139,7 +139,8 @@ struct SettingsView: View {
             CopyFailureButton(report: FailureReport(failure: failure, context: "loading settings"))
           }
           .buttonStyle(.borderless)
-          .frame(minHeight: 32)
+          // The buttons' touch area reaches past their words, into the card's own margin.
+          .padding(.vertical, -8)
         }
         .frame(minHeight: Self.cardHeight)
       } else {

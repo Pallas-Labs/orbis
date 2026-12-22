@@ -402,31 +402,41 @@ private struct TrackTitle: View {
   let set: SavedSet
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 2) {
+    ZStack(alignment: .topLeading) {
+      // A Cue takes the place that the Set's own lines had, so nothing moves when one arrives.
+      setLines.hidden()
       if let cue = player.currentCue {
-        Text(cue.title)
-          .font(.title3.weight(.bold))
-          .lineLimit(1)
-          .accessibilityLabel("\(cue.title) · \(cue.artist)")
-          .accessibilityIdentifier("now-playing-cue")
-        Text(set.shownName.title)
-          .font(.title3)
-          .foregroundStyle(.secondary)
-          .lineLimit(1)
-          .accessibilityLabel(set.shownName.title)
-          .accessibilityIdentifier("now-playing-title")
+        VStack(alignment: .leading, spacing: 2) {
+          Text(cue.title)
+            .font(.title3.weight(.bold))
+            .lineLimit(1)
+            .accessibilityLabel("\(cue.title) · \(cue.artist)")
+            .accessibilityIdentifier("now-playing-cue")
+          Text(set.shownName.title)
+            .font(.title3)
+            .foregroundStyle(.secondary)
+            .lineLimit(2)
+            .accessibilityLabel(set.shownName.title)
+            .accessibilityIdentifier("now-playing-title")
+        }
       } else {
-        Text(set.shownName.title)
-          .font(.title3.weight(.bold))
-          .lineLimit(2)
-          .accessibilityIdentifier("now-playing-title")
-        Text(set.shownName.byline ?? set.source.label)
-          .font(.title3)
-          .foregroundStyle(.secondary)
-          .lineLimit(1)
+        setLines
       }
     }
     .orbisAnimation(.cueChanged, value: player.currentCue?.position)
+  }
+
+  private var setLines: some View {
+    VStack(alignment: .leading, spacing: 2) {
+      Text(set.shownName.title)
+        .font(.title3.weight(.bold))
+        .lineLimit(2)
+        .accessibilityIdentifier("now-playing-title")
+      Text(set.shownName.byline ?? set.source.label)
+        .font(.title3)
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+    }
   }
 }
 
