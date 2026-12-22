@@ -60,10 +60,10 @@ struct SetDetailScreen: View {
       }
     } else {
       SetDetail(
-        title: set.title,
+        title: set.shownName.title,
         source: set.source.label,
-        creator: set.creator,
-        showCreator: { model.showCreator(of: set) },
+        creator: set.shownName.byline,
+        showCreator: model.showByline(of: set),
         length: set.durationSeconds.flatMap { $0 > 0 ? SetPresentation.length($0) : nil },
         artwork: SetPresentation.pageArtwork(set),
         artworkStandIn: SetPresentation.row(set).artwork,
@@ -78,6 +78,7 @@ struct SetDetailScreen: View {
           finishCount: set.finishCount,
           lastHeard: set.lastListenedAt.map(SetPresentation.day)
         ),
+        sourceTitle: SetPresentation.sourceTitle(of: set),
         retryName: { Task { await model.nameAgain(set.id) } }
       ) {
         audioSection(set, layout: .today)
@@ -152,6 +153,12 @@ struct SetDetailScreen: View {
         .orbisAnimation(.playbackToggled, value: model.canPlayFromBeginning(set))
         if layout == .today, isCurrent {
           transport(set, isCurrent: true)
+        } else if isCurrent, case .failed(let message) = model.audioPlayer.state {
+          // The seek bar says this on the other layout.
+          Text(message)
+            .font(.orbis.detail)
+            .foregroundStyle(.secondary)
+            .accessibilityIdentifier("detail-playback-failure")
         }
         if let notice = model.queueNotice {
           Text(notice)
@@ -220,6 +227,8 @@ struct SetDetailScreen: View {
   /// pauses it when it is the one playing.
   private func playButton(_ set: SavedSet, isCurrent: Bool) -> some View {
     let isPlaying = model.playbackWantsSound(for: set.id)
+    // From the tap: the Set is not in the player until the service has answered.
+    let isLoading = isPlaying && !(isCurrent && model.audioPlayer.state == .playing)
     let resumes = !isCurrent && set.playbackPositionSeconds > 0
     let word = isPlaying ? "Pause" : resumes ? "Resume" : "Play"
     let left = resumes ? SetPresentation.timeLeft(set) : nil
@@ -229,8 +238,8 @@ struct SetDetailScreen: View {
     } label: {
       // The time left rides in the button it describes; it gives way first when space is short.
       ViewThatFits(in: .horizontal) {
-        playLabel(word, isPlaying: isPlaying, left: left)
-        playLabel(word, isPlaying: isPlaying, left: nil)
+        playLabel(word, isPlaying: isPlaying, isLoading: isLoading, left: left)
+        playLabel(word, isPlaying: isPlaying, isLoading: isLoading, left: nil)
       }
       .albumButton()
       .overlay(alignment: .bottom) {
@@ -239,15 +248,22 @@ struct SetDetailScreen: View {
     }
     .buttonStyle(.plain)
     .accessibilityLabel(word)
-    .accessibilityValue(left ?? "")
+    .accessibilityValue(isLoading ? "Loading audio" : left ?? "")
     .sensoryFeedback(.impact(weight: .medium), trigger: isPlaying)
     .accessibilityIdentifier("detail-play-toggle")
   }
 
-  private func playLabel(_ word: String, isPlaying: Bool, left: String?) -> some View {
+  private func playLabel(
+    _ word: String, isPlaying: Bool, isLoading: Bool, left: String?
+  ) -> some View {
     HStack(spacing: 8) {
-      Label(word, systemImage: isPlaying ? "pause.fill" : "play.fill")
-        .orbisSymbolReplace()
+      if isLoading {
+        ProgressView().controlSize(.small)
+        Text(word)
+      } else {
+        Label(word, systemImage: isPlaying ? "pause.fill" : "play.fill")
+          .orbisSymbolReplace()
+      }
       if let left {
         Text(left)
           .font(.footnote.weight(.medium))
@@ -430,19 +446,15 @@ struct TracklistSection: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tracklist")
+      } else if Self.isReading(tracklist, saved: set.tracklistState) {
+        progressRow("Loading tracklist…")
+          .accessibilityIdentifier("tracklist-loading")
       } else if state == .ready {
         refreshButton
       }
       if state == .pending {
-        HStack(spacing: 8) {
-          ProgressView()
-            .controlSize(.small)
-          Text("Finding tracklist…")
-            .foregroundStyle(.secondary)
-        }
-        .font(.orbis.detail)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("tracklist-pending")
+        progressRow("Finding tracklist…")
+          .accessibilityIdentifier("tracklist-pending")
       }
     case .none:
       if !hidesNone {
@@ -462,6 +474,23 @@ struct TracklistSection: View {
       .font(.orbis.detail)
       .accessibilityIdentifier("tracklist-retry")
     }
+  }
+
+  /// Whether the Library knows of a Tracklist that has not been read yet. Refresh is for one that
+  /// has: offered before, it starts a scan nobody needs, then jumps away as the Cues arrive.
+  static func isReading(_ tracklist: Tracklist?, saved: TracklistState) -> Bool {
+    tracklist == nil && saved == .ready
+  }
+
+  private func progressRow(_ text: LocalizedStringKey) -> some View {
+    HStack(spacing: 8) {
+      ProgressView()
+        .controlSize(.small)
+      Text(text)
+        .foregroundStyle(.secondary)
+    }
+    .font(.orbis.detail)
+    .accessibilityElement(children: .combine)
   }
 
   /// Asks Versos to scan the Set again, for a tracklist the upload gained after it was saved.

@@ -390,6 +390,31 @@ final class QueueTests: XCTestCase {
     XCTAssertNil(model.setFailure)
   }
 
+  /// The Set did end, so a pause between two tries still saves the completion. It only keeps the
+  /// next Set quiet.
+  func testAPauseBetweenTheTriesOfACompletionKeepsTheNextSetQuiet() async throws {
+    let log = RequestLog()
+    let model = try finishingModel(
+      log: log, answers: [(503, #"{"message":"Try again."}"#), nextQueue])
+    model.queueStore.completionWaits = [.milliseconds(300)]
+    let sent = expectation(description: "the first try was sent")
+    sent.assertForOverFulfill = false
+    let answer = try XCTUnwrap(StubProtocol.responder)
+    StubProtocol.responder = { request in
+      if request.url?.path() == "/queue/completion" { sent.fulfill() }
+      return answer(request)
+    }
+    let finishing = Task { await model.finishedPlaying("a") }
+    await fulfillment(of: [sent])
+
+    model.audioPlayer.pause()
+    await finishing.value
+
+    XCTAssertEqual(log.all.filter { $0 == "POST /queue/completion" }.count, 2)
+    XCTAssertEqual(model.audioPlayer.currentSetId, "b")
+    XCTAssertFalse(model.playbackWantsSound(for: "b"))
+  }
+
   func testACompletionThatFailsFourTimesSaysSoAfterTheFourthRequest() async throws {
     let log = RequestLog()
     let failure = (503, #"{"message":"Try again."}"#)

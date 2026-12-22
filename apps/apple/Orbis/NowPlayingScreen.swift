@@ -70,7 +70,6 @@ struct NowPlayingScreen: View {
         resize(to: $0)
       }
     #endif
-    .environment(\.colorScheme, .dark)
     .setChangeStatus(model)
     .sheet(isPresented: isShowingQueue) {
       // Dark like the player it opens over, not the light of the app behind.
@@ -88,6 +87,8 @@ struct NowPlayingScreen: View {
       // and from Escape.
       .overlay(alignment: .topLeading) { closeButton(systemImage: "xmark").padding(12) }
     #endif
+    // Below the overlays, so the close button is as light as the rest when the phone is not dark.
+    .environment(\.colorScheme, .dark)
     .accessibilityAction(.escape) { closeScreen() }
     .onChange(of: player.currentSetId) { _, id in
       if id == nil { closeScreen() }
@@ -148,6 +149,10 @@ struct NowPlayingScreen: View {
       .labelStyle(.iconOnly)
       .buttonStyle(.orbisIcon)
       .font(.title3)
+      // Its own frame, not the page's: a reader's focus and a UI test's tap go to the middle of
+      // the frame it reports.
+      .frame(width: Self.closeClearance, height: Self.closeClearance)
+      .contentShape([.interaction, .accessibility], .rect)
       .keyboardShortcut(.cancelAction)
       .accessibilityIdentifier("now-playing-close")
   }
@@ -260,7 +265,7 @@ struct NowPlayingScreen: View {
             Artwork(url: SetPresentation.pageArtwork(set), seed: set.title, size: .row)
               .frame(width: 70)
             VStack(alignment: .leading, spacing: 1) {
-              Text(set.title)
+              Text(set.shownName.title)
                 .font(.headline)
                 .lineLimit(1)
               Text(cues.count == 1 ? "1 track · tap one to jump" : "\(cues.count) tracks · tap one to jump")
@@ -396,18 +401,18 @@ private struct TrackTitle: View {
           .lineLimit(1)
           .accessibilityLabel("\(cue.title) · \(cue.artist)")
           .accessibilityIdentifier("now-playing-cue")
-        Text(set.title)
+        Text(set.shownName.title)
           .font(.title3)
           .foregroundStyle(.secondary)
           .lineLimit(1)
-          .accessibilityLabel(set.title)
+          .accessibilityLabel(set.shownName.title)
           .accessibilityIdentifier("now-playing-title")
       } else {
-        Text(set.title)
+        Text(set.shownName.title)
           .font(.title3.weight(.bold))
           .lineLimit(2)
           .accessibilityIdentifier("now-playing-title")
-        Text(set.creator ?? set.source.label)
+        Text(set.shownName.byline ?? set.source.label)
           .font(.title3)
           .foregroundStyle(.secondary)
           .lineLimit(1)

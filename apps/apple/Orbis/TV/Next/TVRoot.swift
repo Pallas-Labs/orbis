@@ -35,6 +35,9 @@ import OrbisKit
     @State private var tab: TVRootTab
     /// The half of Library last on screen, `.library` or `.playlists`, which the tab returns to.
     @State private var libraryPlace: Destination
+    /// Whether Home may move the remote onto its first content when that arrives. Not once the person
+    /// has gone to another tab, however long the Library takes.
+    @State private var homeTakesFocus = true
     /// Up Next covers the whole root, so playback ending while it is open leaves it open.
     @State private var isShowingQueue = false
 
@@ -95,6 +98,7 @@ import OrbisKit
       .task(id: model.client?.token) { await people.load() }
       // Read again whenever People opens, so Social turned on from a phone shows here too.
       .onChange(of: tab) { _, next in
+        homeTakesFocus = false
         if next == .people { Task { await people.load() } }
       }
       .task(id: PresenceKey(token: model.client?.token, isSocial: people.isSocial)) {
@@ -106,7 +110,7 @@ import OrbisKit
     @ViewBuilder private func page(_ tab: TVRootTab) -> some View {
       switch tab {
       case .home:
-        TVHomePage(model: model, people: people)
+        TVHomePage(model: model, people: people, takesFocus: $homeTakesFocus)
       case .library:
         TVLibraryPage(
           model: model,
@@ -121,6 +125,22 @@ import OrbisKit
     }
   }
 
+  private enum TVRoute: Hashable {
+    case set(String)
+    case collection(CollectionKind)
+  }
+
+  private struct TVHoldsFocus: ViewModifier {
+    @FocusState private var isFocused: Bool
+
+    func body(content: Content) -> some View {
+      content
+        .focusable()
+        .focused($isFocused)
+        .onAppear { isFocused = true }
+    }
+  }
+
   extension View {
     /// Pushes the Set that `model.openSet` opened on `place`'s stack.
     func tvSetDetail(_ model: AppModel, in place: Destination) -> some View {
@@ -128,6 +148,49 @@ import OrbisKit
         TVSetDetail(model: model, setId: id).id(id)
       }
     }
+
+    /// The same for a page that opens collections too. One rule pushes either, because a Set opened
+    /// from a collection is that page's to push: two rules here would both answer it, and the Set
+    /// would take the collection's place.
+    func tvSetOrCollectionDetail(_ model: AppModel, in place: Destination) -> some View {
+      let set = openedSet(model, place)
+      let route = Binding<TVRoute?>(
+        get: {
+          if let collection = model.openedCollection, collection.place == place { return .collection(collection.kind) }
+          return set.wrappedValue.map(TVRoute.set)
+        },
+        set: { route in
+          guard route == nil else { return }
+          if model.openedCollection?.place == place { model.closeCollection() }
+          set.wrappedValue = nil
+        })
+      return navigationDestination(item: route) { route in
+        switch route {
+        case .set(let id): TVSetDetail(model: model, setId: id).id(id)
+        case .collection(let kind): TVCollectionDetail(model: model, kind: kind, place: place)
+        }
+      }
+    }
+
+    /// Says in the margin above a page that the library on it may be old. Drawn over the page and not
+    /// in it, so nothing moves under the remote when it comes or goes.
+    func tvNotice(_ notice: String?) -> some View {
+      overlay(alignment: .topLeading) {
+        if let notice {
+          Label(notice, systemImage: "icloud.slash")
+            .font(.callout)
+            .foregroundStyle(.white.opacity(0.7))
+            .shadow(color: .black.opacity(0.6), radius: 8)
+            // Between the tab bar and the page, clear of both.
+            .offset(y: -14)
+            .accessibilityIdentifier("library-notice")
+        }
+      }
+    }
+
+    /// Keeps the remote on a pushed page that has nothing to press. On the tab bar, Menu would leave
+    /// the app rather than go back.
+    func tvHoldsFocus() -> some View { modifier(TVHoldsFocus()) }
 
     /// Pushes the collection that `model.openCollection` opened on `place`'s stack.
     func tvCollectionDetail(_ model: AppModel, in place: Destination) -> some View {

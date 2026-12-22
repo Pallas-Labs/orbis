@@ -26,7 +26,8 @@ const SIGNS = {
   unheard: -2,
 } as const;
 
-const KNOWN_TAG_SETS = 2;
+/** How many other Sets have to carry a tag before that says something about this one. */
+export const KNOWN_TAG_SETS = 2;
 
 /** The Sets most like one that are asked. Two of them have to carry the tag. */
 const SIMILAR_SETS = 5;

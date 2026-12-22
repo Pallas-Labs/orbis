@@ -454,6 +454,15 @@ private struct HostSections: View {
       Text("The passcode you shared stops working.")
     }
 
+    if Flags.client.getBooleanValue(.automaticTags) {
+      Section {
+        NavigationLink("Help Orbis Learn") { FactsView(app: settings.app) }
+          .accessibilityIdentifier("settings-facts")
+      } footer: {
+        Text("Say what the artists in your Library play, and Orbis tags their Sets better.")
+      }
+    }
+
     Section("People") {
       switch settings.people {
       case .idle, .loading:

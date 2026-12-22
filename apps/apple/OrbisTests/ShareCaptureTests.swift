@@ -84,7 +84,7 @@ final class ShareCaptureTests: XCTestCase {
   func testSaveReportsUnreachable() async throws {
     let settings = MemoryClientSettings()
     XCTAssertTrue(settings.store(deviceToken: "synthetic-token"))
-    let session = StubProtocol.session(failure: URLError(.notConnectedToInternet))
+    let session = StubProtocol.session(failure: URLError(.cannotConnectToHost))
     let client = OrbisClient(
       address: try XCTUnwrap(URL(string: "https://orbis.example.test")),
       token: "synthetic-token",

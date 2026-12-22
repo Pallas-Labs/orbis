@@ -47,6 +47,8 @@ import SwiftUI
     @State private var isMoving = false
     /// How far a drag has pulled the open player down.
     @State private var pull: CGFloat = 0
+    /// True while a finger pulls. It turns false even when the system takes the drag over.
+    @GestureState private var isPulling = false
     /// The window's bounds, which the player fills when open.
     @State private var screen = CGRect.zero
     /// Changes when the window changes size mid-move, which ends the move where it was going,
@@ -112,6 +114,12 @@ import SwiftUI
         if !isPresented, isExpanded { collapse() }
       }
       .onChange(of: screen.size) { landMove() }
+      .onChange(of: isPulling) { _, isPulling in
+        // A drag the system takes over ends with no `onEnded`, which would leave the page part way
+        // down.
+        guard !isPulling, isExpanded, !isMoving, pull != 0 else { return }
+        withAnimation(animation) { pull = 0 }
+      }
     }
 
     /// Ends a move at its target without animation, when the window changes size under it, as
@@ -183,6 +191,7 @@ import SwiftUI
 
     private var pullDown: some Gesture {
       DragGesture(minimumDistance: 12)
+        .updating($isPulling) { _, isPulling, _ in isPulling = true }
         .onChanged { drag in
           guard drag.translation.height > abs(drag.translation.width) else { return }
           pull = max(drag.translation.height, 0)

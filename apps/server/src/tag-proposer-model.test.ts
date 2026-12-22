@@ -819,28 +819,37 @@ test("a Person's Playlists go to the separate prompt and never to a log", async 
         )
         .join(", ")
     );
+    await server.call("PATCH", playlist, { name: "Nightdrive mix" });
+    steps.step("renamed to a tag's alias", page(await server.read(id)));
     steps.step(
-      "log events that hold the playlist name",
+      "log events that hold either name",
       String(
-        events.filter((event) => JSON.stringify(event).includes(secret)).length
+        events.filter((event) =>
+          [secret, "Nightdrive mix", "Night drive"].some((name) =>
+            JSON.stringify(event).includes(name)
+          )
+        ).length
       )
     );
   } finally {
     await server.dispose();
   }
 
-  expect(
-    model.requests.find(
-      ({ objectName }) => objectName === "personal_tag_proposal"
-    )?.prompt
-  ).toContain(
+  const personalPrompt = model.requests.find(
+    ({ objectName }) => objectName === "personal_tag_proposal"
+  )?.prompt;
+
+  expect(personalPrompt).toContain(
     "Answer with set and tags only; every tag facet must be sound, vibe or scene."
   );
+  expect(personalPrompt).toContain("Use only names from the vocabulary.");
+  expect(personalPrompt).not.toContain("make a new name");
   expect(steps.text()).toMatchInlineSnapshot(`
     "
-    the owner reads the Set  -> sound: Jungle (title); vibe: Heartbreak drives (playlists)
+    the owner reads the Set  -> sound: Jungle (title)
     the personal prompt groups  -> Heartbreak drives (true, 0)
-    log events that hold the playlist name  -> 0
+    renamed to a tag's alias  -> sound: Jungle (title); vibe: Night drive (playlists)
+    log events that hold either name  -> 0
     "
   `);
 });

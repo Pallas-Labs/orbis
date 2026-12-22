@@ -99,10 +99,17 @@ class LibraryJourney: XCTestCase {
   /// fold ends, together with the player's hit testing.
   func closeNowPlaying(in app: XCUIApplication) {
     let close = app.buttons["now-playing-close"]
-    close.tap()
+    tapClose(close)
     XCTAssertTrue(
       waitUntil(close, NSPredicate(format: "exists == false OR enabled == false"), timeout: 5),
       "Now Playing must fold into the mini player")
+  }
+
+  /// Taps the chevron, which sits at the top of its frame. The simulator has reported the button
+  /// with the page's frame, whose middle is the artwork (PAL-4305).
+  func tapClose(_ close: XCUIElement) {
+    close.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
+      .withOffset(CGVector(dx: 0, dy: 22)).tap()
   }
 
   static func elapsedSeconds(_ value: String?) -> Int? {
@@ -128,6 +135,7 @@ class LibraryJourney: XCTestCase {
   /// its own frame names. The point is measured from the window rather than from the element's
   /// coordinate space, which is the difference that makes the tap land.
   func tapAtCentre(of element: XCUIElement, in app: XCUIApplication) {
+    uncover(element, in: app)
     let frame = element.frame
     app.coordinate(withNormalizedOffset: .zero)
       .withOffset(CGVector(dx: frame.midX, dy: frame.midY))
@@ -297,5 +305,18 @@ class LibraryJourney: XCTestCase {
       return alert
     }
     return app.buttons[label]
+  }
+}
+
+extension XCTestCase {
+  /// Scrolls until the centre of an element is above the tab bar. Another journey can save newer
+  /// Sets at any time, and a row they pushed under the bar would open a tab instead.
+  func uncover(_ element: XCUIElement, in app: XCUIApplication) {
+    let bar = app.tabBars.firstMatch
+    let middle = app.windows.firstMatch.frame.midY
+    for _ in 0..<4 {
+      guard bar.exists, bar.frame.minY > middle, element.frame.midY > bar.frame.minY else { return }
+      app.swipeUp(velocity: .slow)
+    }
   }
 }
