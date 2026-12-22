@@ -118,7 +118,7 @@ kit-root	group	kit-root	-	-	0,0,1180,780	#00000000	-	1.00
               #1	text	-	-	Type this code on the new device's sign-in page.	430,634,308.1,20	#00000000	#a3a0acff	1.00
              #1	group	-	-	-	754.1,616,227.9,34	#00000000	-	1.00
               #0	group	-	-	-	754.1,616,141.3,34	#00000000	-	1.00
-               sign-in-code-shown	text	sign-in-code-shown	-	K7Q2 M9XH	796.1,616,99.3,20	#00000000	#eeeaf7ff	1.00
+               sign-in-code-shown	text	sign-in-code-shown	-	K7Q2 M9XH	789.4,616,106,20	#00000000	#eeeaf7ff	1.00
                #1	text	-	-	Works once, for 10 minutes	754.1,638,141.3,12	#00000000	#76737eff	1.00
               new-sign-in-code	button	new-sign-in-code	New Code	-	907.4,623,74.6,20	#00000000	-	1.00
                label	text	label	-	New Code	917.4,627,54.6,12	#00000000	#eeeaf7ff	1.00

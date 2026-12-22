@@ -12,7 +12,7 @@ find_manifest() {
 }
 manifest=$(find_manifest)
 if [ -z "$manifest" ]; then
-  cargo fetch --quiet
+  cargo fetch --locked --quiet
   manifest=$(find_manifest)
 fi
 if [ -z "$manifest" ]; then
