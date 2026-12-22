@@ -127,10 +127,11 @@ final class AudioPlayer {
   }
   @ObservationIgnored private var source: Source?
   /// Whether this Set already had its one automatic retry after a network failure, and its one
-  /// automatic reload after a stall. A person's Play clears both, and so does sound that holds, so
-  /// a long Set recovers from each bad stretch of the road.
+  /// automatic reload after a stall and after a media reset. A person's Play clears them, and so
+  /// does sound that holds, so a long Set recovers from each bad stretch of the road.
   @ObservationIgnored private var retriedFailure = false
   @ObservationIgnored private var reloadedStall = false
+  @ObservationIgnored private var reloadedReset = false
   /// Finds sound that stopped while the engine says it plays, and ends a stall, or a stall's
   /// reload, that lasts too long.
   @ObservationIgnored private var watch = PlaybackWatch()
@@ -547,6 +548,7 @@ final class AudioPlayer {
   ) {
     retriedFailure = false
     reloadedStall = false
+    reloadedReset = false
     load(
       set: set, baseURL: baseURL, token: token, startAt: startAt, autoplay: autoplay,
       requestedAt: requestedAt)
@@ -576,6 +578,7 @@ final class AudioPlayer {
     source = Source(set: set, baseURL: prepared.baseURL, token: prepared.token)
     retriedFailure = false
     reloadedStall = false
+    reloadedReset = false
     serviceDuration = set.durationSeconds.flatMap { $0 > 0 ? TimeInterval($0) : nil }
     durationChanged(engine.status == .ready ? engine.duration : .nan)
     let target = boundedPosition(startAt)
@@ -701,6 +704,7 @@ final class AudioPlayer {
     case .steady:
       retriedFailure = false
       reloadedStall = false
+      reloadedReset = false
     case nil: break
     }
   }
@@ -721,6 +725,7 @@ final class AudioPlayer {
   private func itemFailed(_ error: PlaybackDiagnostics.NormalizedError?, as failure: PlaybackFailure) {
     record(.item(.init(phase: .failed, error: error)))
     capturePosition()
+    if error?.isMediaServicesReset == true, reloadAfterReset() { return }
     if wantsSound, !isOnline() {
       retriedFailure = false
       waitToReload()
@@ -730,6 +735,19 @@ final class AudioPlayer {
     } else {
       failItem(as: failure)
     }
+  }
+
+  /// Brings wanted sound back once after the system reset its media services, which took the engine
+  /// and the session with it. The item fails about half a second before the system's notice, and the
+  /// notice can come twice, so each of them starts the same wait again. Answers false, and changes
+  /// nothing, when the person wants quiet or the Set has just been brought back.
+  private func reloadAfterReset() -> Bool {
+    let isWaiting = state == .loading && itemNeedsReload
+    guard wantsSound, isWaiting || !reloadedReset else { return false }
+    reloadedReset = true
+    sessionReady = false
+    waitToReload()
+    return true
   }
 
   /// Leaves the Set failed, with the person's Play as the way back.
@@ -1800,6 +1818,10 @@ final class AudioPlayer {
             guard let self else { return }
             self.record(.reset)
             self.capturePosition()
+            if self.reloadAfterReset() {
+              logger.notice("Media services reset; loading the audio again")
+              return
+            }
             self.pause(origin: .internalOperation)
             self.playbackGeneration += 1
             self.sessionReady = false

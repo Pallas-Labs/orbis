@@ -20,6 +20,10 @@ import XCTest
 /// - A stream that breaks after it started waits for the person, though the network is back.
 /// - The player spends its one reload while there is no network to load from.
 /// - Sound starts by itself long after the person gave up.
+/// - A media reset stops the music in the car until the person presses Play, or the system's second
+///   notice of the same reset uses up the one reload. An iPhone logged the item's failure, then a
+///   notice 0.52 s later and another 13 ms after that.
+/// - A reset brings back a Set the person had paused.
 @MainActor
 final class PlaybackRecoveryTests: XCTestCase {
   /// SplitMix64, so a seed names one sequence on every machine.
@@ -184,6 +188,66 @@ final class PlaybackRecoveryTests: XCTestCase {
     for _ in 0..<30 { other.look() }
     XCTAssertEqual(engines.count, 1, "the Set came back long after")
   }
+
+  #if !os(macOS)
+    /// One reset, as an iPhone logged it.
+    private func resetMediaServices(_ engine: FakeEngine) {
+      engine.status = .failed
+      engine.failure = .init(domain: AVFoundationErrorDomain, code: -11819)
+      engine.send(.statusChanged)
+      for _ in 0..<2 {
+        NotificationCenter.default.post(
+          name: AVAudioSession.mediaServicesWereResetNotification, object: nil)
+      }
+    }
+
+    func testAMediaResetBringsWantedSoundBackOnce() async throws {
+      let player = try await playing()
+      defer { player.stop() }
+      let first = try XCTUnwrap(engines.last)
+      sound(player, first, seconds: 5)
+      resetMediaServices(first)
+      XCTAssertEqual(player.state, .loading)
+      for _ in 0..<PlaybackWatch.reloadLooks { player.look() }
+      XCTAssertEqual(engines.count, 2, "one reset must load the Set again once")
+      let second = try XCTUnwrap(engines.last)
+      second.ready(duration: 5400)
+      await player.sessionWork?.value
+      XCTAssertEqual(second.time, 5)
+      XCTAssertEqual(player.state, .playing)
+
+      // A reset straight after the reload must not start a loop.
+      resetMediaServices(second)
+      XCTAssertEqual(player.state, .failed("Audio was reset on this device. Press Play to resume."))
+      XCTAssertEqual(engines.count, 2)
+    }
+
+    func testEachResetOfALongDriveBringsTheSoundBack() async throws {
+      let player = try await playing()
+      defer { player.stop() }
+      for reset in 1...4 {
+        let engine = try XCTUnwrap(engines.last)
+        sound(player, engine, seconds: PlaybackWatch.steadyLooks + 2)
+        resetMediaServices(engine)
+        for _ in 0..<PlaybackWatch.reloadLooks { player.look() }
+        XCTAssertEqual(engines.count, reset + 1)
+        engines.last?.ready(duration: 5400)
+        await player.sessionWork?.value
+        XCTAssertEqual(player.state, .playing)
+      }
+    }
+
+    func testAMediaResetLeavesAPausedSetQuiet() async throws {
+      let player = try await playing()
+      defer { player.stop() }
+      let engine = try XCTUnwrap(engines.last)
+      player.pause()
+      resetMediaServices(engine)
+      for _ in 0..<30 { player.look() }
+      XCTAssertEqual(engines.count, 1)
+      XCTAssertFalse(player.state.wantsSound)
+    }
+  #endif
 
   func testPlayingOverAStillClockNeverLastsInAnyOrderOfEvents() async throws {
     var stops = 0

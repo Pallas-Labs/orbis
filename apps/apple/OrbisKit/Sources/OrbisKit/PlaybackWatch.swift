@@ -25,7 +25,7 @@ public struct PlaybackWatch: Equatable, Sendable {
   public static let offlineLooks = 300
   public static let steadyLooks = 30
   /// How many looks with a network a reload waits. A network that has just come back often refuses
-  /// the first request.
+  /// the first request, and the system can tell of one media reset twice.
   public static let reloadLooks = 2
 
   private var lastClock: Double?

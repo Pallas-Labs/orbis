@@ -202,7 +202,7 @@ final class PlaybackReliabilityTests: XCTestCase {
   }
 
   #if !os(macOS)
-    func testAMediaServicesResetWaitsForPlayBeforeReplacingThePlayer() async throws {
+    func testAMediaServicesResetBringsPlayingSoundBackOnItsOwn() async throws {
       try await assertMediaServicesResetRecovery(paused: false)
     }
 
@@ -226,17 +226,23 @@ final class PlaybackReliabilityTests: XCTestCase {
       let oldEngine = try XCTUnwrap(player.player)
       let position = oldEngine.currentTime().seconds
       await Self.postMediaServicesReset()
-      guard case .failed = player.state else {
-        XCTFail("A media-services reset must require an explicit Play to recover")
-        return
+      if paused {
+        guard case .failed = player.state else {
+          XCTFail("A media-services reset of a paused Set must wait for Play")
+          return
+        }
+      } else {
+        XCTAssertEqual(player.state, .loading)
       }
       XCTAssertEqual(oldEngine.rate, 0)
       XCTAssertEqual(player.currentSetId, fixture.set.id)
       XCTAssertEqual(player.elapsed, position, accuracy: 0.3)
       try await Task.sleep(for: .milliseconds(200))
       XCTAssertEqual(oldEngine.rate, 0, "Old callbacks must not resume the invalid player")
-      model.togglePlayback()
-      try await waitUntil("Play must replace the invalid player and resume") { player.state == .playing }
+      if paused { model.togglePlayback() }
+      try await waitUntil("The invalid player must be replaced and the Set resume") {
+        player.state == .playing
+      }
       let recovered = try XCTUnwrap(player.player)
       XCTAssertFalse(recovered === oldEngine)
       let resumed = recovered.currentTime().seconds
