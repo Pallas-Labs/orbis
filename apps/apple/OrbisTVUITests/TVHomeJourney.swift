@@ -51,7 +51,9 @@ final class TVHomeJourney: XCTestCase {
     XCTAssertTrue(waitUntilSettled(tagged.firstMatch))
     capture("home-tag-shelf")
     XCTAssertFalse(app.buttons["home-tag-rare-all"].exists, "One Set gives a Tag no shelf")
-    XCTAssertTrue(moveFocus(to: play, pressing: .up, limit: 5), "Up must return to Resume")
+    XCTAssertTrue(moveFocus(to: next, pressing: .up, limit: 4))
+    XCTAssertTrue(
+      moveFocus(to: play, pressing: .up, limit: 1), "Up must return to Resume\n\(app.debugDescription)")
     XCTAssertTrue(waitUntilSettled(title))
     XCTAssertEqual(title.frame.minY, top.minY, accuracy: 2, "The first screen must come back whole")
     capture("home-lead-again")

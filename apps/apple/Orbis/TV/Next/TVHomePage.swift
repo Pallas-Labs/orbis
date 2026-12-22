@@ -194,7 +194,8 @@ import OrbisKit
       .frame(maxWidth: .infinity, alignment: .leading)
       .containerRelativeFrame(.vertical, alignment: .bottomLeading) { height, _ in height * 0.77 }
       .focusSection()
-      .defaultFocus($focus, offersPlay ? .play : .open)
+      // Up from a shelf too, where Go to Set may be the nearer button.
+      .defaultFocus($focus, offersPlay ? .play : .open, priority: .userInitiated)
       .onAppear {
         // Orbis opens with Resume under the remote, not the tab bar. Only then: later the remote
         // stays where the person left it.
