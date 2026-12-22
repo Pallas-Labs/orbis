@@ -2,9 +2,6 @@ import XCTest
 
 /// The new People, behind `tv-redesign`: from the invite to a friend's Set playing on this TV and
 /// saved, and You, which holds Settings.
-///
-/// The lane's Persons keep Social on once a journey turns it on. `TVJourney` needs the host's off,
-/// and runs before this class.
 final class TVPeopleJourney: XCTestCase {
   private var app: XCUIApplication?
 
