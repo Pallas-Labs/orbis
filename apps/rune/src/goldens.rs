@@ -7,7 +7,7 @@
 //! The press tests, which drive the same view, are in `tests.rs`.
 
 // The goldens read and write goldens/.
-#![allow(clippy::disallowed_types, clippy::disallowed_methods)]
+#![allow(clippy::disallowed_types, clippy::disallowed_methods, reason = "the golden runner reads and writes goldens/")]
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -75,6 +75,8 @@ fn variants() -> Vec<(&'static Scene, bool)> {
 
 #[test]
 fn every_scene_draws_as_its_golden() {
+    // Only bundled fonts, so the trees match on hosts with different system fonts.
+    rune::text::set_system_fonts(false);
     crate::clock::freeze_here();
     let update = std::env::var_os("ORBIS_RUNE_UPDATE_GOLDENS").is_some();
     let (folder, actual) = (checkout().join("goldens"), checkout().join("target/goldens-actual"));

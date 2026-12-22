@@ -9,7 +9,7 @@
 //! live event stream is [`events`], one thread for a signed-in window.
 
 // The one door: clippy.toml keeps files, processes, sockets and the network to this module.
-#![allow(clippy::disallowed_types, clippy::disallowed_methods)]
+#![allow(clippy::disallowed_types, clippy::disallowed_methods, reason = "src/api/ is the one door to files, processes, sockets and the network")]
 
 use std::cell::RefCell;
 
@@ -29,6 +29,11 @@ pub mod fixture;
 mod host;
 #[cfg(not(test))]
 mod http;
+
+// Tests answer from `fixture` and never build `http`, so the linked test binary has no use for the
+// live client's crate; naming it here keeps `cargo::unused_dependencies` honest in test builds.
+#[cfg(test)]
+use ureq as _;
 
 pub use calls::*;
 pub use config::Keys;
