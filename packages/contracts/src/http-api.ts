@@ -18,6 +18,7 @@ import {
   FactCheckPayload,
   FactKnown,
   FactListSchema,
+  PlaylistSuggestionsSchema,
   RunAutoTagsPayload,
 } from "./auto-tags.js";
 import {
@@ -35,6 +36,7 @@ export {
   DescriptiveFacet,
   MAX_AUTO_TAG_LENGTH,
   NamedFacet,
+  PlaylistSuggestionsSchema,
   RunAutoTagsPayload,
   SET_KINDS,
 } from "./auto-tags.js";
@@ -984,6 +986,15 @@ const AutoTagsApi = PlaylistApi.add(
         },
         success: AutoTagListSchema,
       }),
+      HttpApiEndpoint.get(
+        "suggestPlaylists",
+        "/sets/:id/playlist-suggestions",
+        {
+          error: [NotFound, InternalError],
+          params: SetIdParams,
+          success: PlaylistSuggestionsSchema,
+        }
+      ),
       // Automatic Tags are shared by the Group, so the Host alone reads and changes a tag itself.
       HttpApiEndpoint.get("read", "/auto-tags/:id", {
         error: [Forbidden, NotFound, InternalError],

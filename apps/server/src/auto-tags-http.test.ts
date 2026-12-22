@@ -1556,3 +1556,89 @@ test("what a Person's Playlists teach stays that Person's, through friends, shar
     "
   `);
 });
+
+test("a Set is matched to the caller's own Playlists by its tags, and no Playlist changes", async () => {
+  const steps = transcript();
+
+  const tags = new Map<string | null, string>([
+    [VIDEOS.basement.title, "artist: Old Pier; sound: House, Lo-fi house"],
+    [VIDEOS.boiler.title, "artist: Nova Kay; sound: House, Hard house"],
+    [VIDEOS.jungle.title, "sound: Jungle"],
+    [VIDEOS.warehouse.title, "artist: Nova Kay; sound: House, Hard house"],
+  ]);
+
+  await withServer(
+    {
+      propose: ({ set }) =>
+        Effect.succeed(answer(set, tags.get(set.title) ?? "")),
+    },
+    async ({ call, save, settled }) => {
+      const ids = new Map<string, string>();
+
+      const saved = ["basement", "boiler", "jungle", "warehouse"] as const;
+
+      await runInOrder(saved, async (video) => {
+        const id = await save(video);
+        await settled(id);
+        await call("host", "PUT", `/sets/${id}/auto-tags`, {
+          decisions: tagsIn(tags.get(VIDEOS[video].title) ?? "").map((tag) => ({
+            ...tag,
+            state: "accepted",
+          })),
+        });
+        ids.set(video, id);
+      });
+
+      const lists = [
+        ["Hard", "boiler"],
+        ["Loft", "basement"],
+        ["Breaks", "jungle"],
+      ] as const;
+
+      await runInOrder(lists, async ([name, video]) => {
+        const list = await call("host", "POST", "/playlists", { name });
+        await call("host", "PUT", `/playlists/${idIn(list)}/sets`, {
+          setIds: [ids.get(video) ?? ""],
+        });
+      });
+
+      const before = await call("host", "GET", "/playlists");
+
+      const url = (video: string) =>
+        `/sets/${ids.get(video)}/playlist-suggestions`;
+
+      const names = async (video: string) => {
+        const response = await call("host", "GET", url(video));
+
+        const { suggestions }: { suggestions: { playlistName: string }[] } =
+          response.json();
+
+        return `[${suggestions.map(({ playlistName }) => playlistName).join(", ")}]`;
+      };
+
+      steps.step("a Set in no Playlist", await names("warehouse"));
+      steps.step("a Set already in Hard", await names("boiler"));
+      const other = await call("bob", "GET", url("warehouse"));
+      steps.step(
+        "a friend asks about it",
+        `${other.json().suggestions.length} of the host's Playlists`
+      );
+      const after = await call("host", "GET", "/playlists");
+      steps.step(
+        "the Playlists after",
+        JSON.stringify(after.json()) === JSON.stringify(before.json())
+          ? "unchanged"
+          : "CHANGED"
+      );
+    }
+  );
+
+  expect(steps.text()).toMatchInlineSnapshot(`
+    "
+    a Set in no Playlist  -> [Hard, Loft]
+    a Set already in Hard  -> [Loft]
+    a friend asks about it  -> 0 of the host's Playlists
+    the Playlists after  -> unchanged
+    "
+  `);
+});

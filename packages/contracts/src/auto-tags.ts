@@ -212,6 +212,21 @@ export const AutoTagRunSchema = Schema.Struct({
   title: JobOutcome,
 });
 
+/**
+ * One of the caller's own Playlists the Set would fit, the best first. A suggestion only: nothing
+ * is added. `score` runs from 0 to 1, and `similarSetIds` are the members that earned it.
+ */
+export const PlaylistSuggestionsSchema = Schema.Struct({
+  suggestions: Schema.Array(
+    Schema.Struct({
+      playlistId: Schema.String,
+      playlistName: Schema.String,
+      score: Schema.Number,
+      similarSetIds: Schema.Array(Schema.String),
+    })
+  ),
+});
+
 export type AutoTag = typeof AutoTagSchema.Type;
 
 export type AutoTagCount = typeof AutoTagCountSchema.Type;

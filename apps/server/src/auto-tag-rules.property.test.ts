@@ -25,6 +25,7 @@ import {
   nameId,
   nameKey,
 } from "./auto-tag-rules.js";
+import { rankGroups } from "./playlist-suggestions.js";
 
 const facet = constantFrom(
   "artist",
@@ -307,4 +308,37 @@ test("the quick scores apply what the rule read tag by tag applies", () => {
     }),
     { numRuns: 500 }
   );
+});
+
+const tagged = (id: string, ...tags: string[]) => ({
+  id,
+  tags: tags.map((name) => ({ id: name })),
+});
+
+test("a Playlist whose nearest members share a rare tag comes before one that shares a common tag", () => {
+  const library = [
+    tagged("a", "house", "wave"),
+    tagged("b", "house", "wave"),
+    tagged("c", "house", "loud"),
+    tagged("d", "house"),
+    tagged("e", "house", "quiet"),
+  ];
+
+  const [target, wave, loud, , quiet] = library;
+
+  if (!target || !wave || !loud || !quiet) {
+    throw new Error("The library has five Sets");
+  }
+
+  expect(
+    rankGroups(
+      target,
+      [
+        { id: "1", members: [loud], name: "Loud" },
+        { id: "2", members: [wave, quiet], name: "Wave" },
+        { id: "3", members: [], name: "Empty" },
+      ],
+      library
+    ).map(({ playlistName }) => playlistName)
+  ).toEqual(["Wave", "Loud"]);
 });

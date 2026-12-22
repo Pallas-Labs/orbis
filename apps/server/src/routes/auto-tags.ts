@@ -10,6 +10,7 @@ import { Database } from "../db/service.js";
 import { asLibraryError } from "../errors.js";
 import { HOST_PERSON_ID } from "../identity.js";
 import { Library } from "../library.js";
+import { suggestPlaylists } from "../playlist-suggestions.js";
 import type { RouteDeps } from "./deps.js";
 import { readSetFilters } from "./set-filters.js";
 import { requireHost, withFailureResponse } from "./support.js";
@@ -52,6 +53,15 @@ export const autoTagsGroup = ({
               librarySetCount: all.length,
             };
           }).pipe(Effect.provideService(Database, db))
+        )
+      )
+      .handle("suggestPlaylists", ({ params }) =>
+        withFailureResponse(
+          Effect.gen(function* suggestSetPlaylists() {
+            const caller = yield* SetCaller;
+
+            return yield* suggestPlaylists(caller.person.id, params.id);
+          }).pipe(Effect.provideService(Database, db), stored)
         )
       )
       .handle("read", ({ params }) =>
