@@ -131,7 +131,7 @@ final class AutoTagsUITests: LibraryJourney {
     try service.markAudioUnavailable(ids[1])
     let app = launchOrbis(
       address: try LaneService.proxyAddress(), token: service.token,
-      arguments: ["-flags", "all-on"])
+      arguments: ["-flags", "automatic-tags"])
     let play = app.buttons["detail-play-toggle"]
     let tag = app.buttons["detail-auto-tag-nightdrive"]
 
