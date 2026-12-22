@@ -10,11 +10,10 @@ struct SettingsScreen: View {
   var done: (() -> Void)?
   @State private var settings: SettingsModel
 
-  /// A sheet passes the `settings` it keeps, so it opens on what it showed last.
-  init(model: AppModel, settings: SettingsModel? = nil, done: (() -> Void)? = nil) {
+  init(model: AppModel, done: (() -> Void)? = nil) {
     self.model = model
     self.done = done
-    _settings = State(initialValue: settings ?? SettingsModel(app: model))
+    _settings = State(initialValue: model.keptSettings ?? SettingsModel(app: model))
   }
 
   var body: some View {
@@ -67,11 +66,12 @@ struct SettingsView: View {
       }
     }
     .navigationTitle("Settings")
+    .staleNotice(settings.notice)
   }
 
   private var form: some View {
     Form {
-      switch settings.me {
+      switch settings.isOpening ? .loading : settings.me {
       case .idle, .loading:
         Section { ProgressView() }
       case .failed(let failure):
@@ -88,8 +88,7 @@ struct SettingsView: View {
         }
         downloads(person)
       }
-      // Sign Out waits for the sections above it, which would push it down under a finger.
-      if settings.me.isSettled {
+      if !settings.isOpening {
         playbackSection
         Section {
           Button("Sign Out", role: .destructive) { isConfirmingSignOut = true }

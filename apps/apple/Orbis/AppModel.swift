@@ -51,6 +51,8 @@ final class AppModel {
   /// iOS presents Settings as a sheet from the gear on Home and Library. The Mac has a Settings
   /// scene instead.
   var isShowingSettings = false
+  /// What Settings showed last, so it opens on that. Gone at sign-out, with the Person it names.
+  @ObservationIgnored var keptSettings: SettingsModel?
 
   /// Another device this Person was asked to approve (ADR 0022), from a link or a typed code.
   var approval: Approval?
@@ -832,6 +834,7 @@ final class AppModel {
     signInFailure = nil
     refusedCode = nil
     isShowingSettings = false
+    keptSettings = nil
     approval = nil
     linkNotice = nil
     // The next sign-in starts on Home, so the first Set opened lands in the stack on screen.

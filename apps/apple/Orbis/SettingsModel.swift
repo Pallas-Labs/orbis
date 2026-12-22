@@ -32,40 +32,86 @@ final class SettingsModel {
   /// Where Allow Joining was switched to while the service has not answered yet.
   private var joiningRequested: Bool?
   private var loadedToken: String?
+  /// Whether the page still waits to bring its sections in together, so none pushes another down.
+  /// It waits for `longestOpening` at most, because Sign Out needs no service.
+  private(set) var isOpening = true
+  private static let longestOpening: Duration = .seconds(1)
+  /// What the last refresh of each part failed with, while the part shows what it had.
+  private var stale: [PartialKeyPath<SettingsModel>: String] = [:]
+
+  /// One line for a page on screen that the service has not confirmed, or nil.
+  var notice: String? { stale.values.min() }
 
   init(app: AppModel) {
     self.app = app
   }
 
   func load() async {
-    guard app.isConfigured else { return }
-    if loadedToken != app.client?.token {
-      loadedToken = app.client?.token
+    let token = app.client?.token
+    if loadedToken != token {
+      loadedToken = token
       forgetPerson()
     }
+    guard app.isConfigured else { return }
+    app.keptSettings = self
     code = nil
     forgetFailures()
-    // Opened again, the page draws what it showed last while it is read again.
-    let isShown = me.isLoaded
-    if !isShown { me = .loading }
-    guard
-      let person = await settingsRequest(
-        app, { if !isShown, let failure = $0 { self.me = .failed(failure) } }, { try await $0.me() })
-    else { return }
+    // Cancelled when this load ends.
+    async let _: Void = endOpeningAtLimit(for: token)
+    defer { endOpening(for: token) }
+    guard let person = await read(\.me, { try await $0.me() }) else { return }
     username = person.username
-    if isShown { me = .loaded(person) }
-    async let devicesLoad: Void = loadDevices()
-    if person.host {
-      async let passcodeLoad: Void = loadPasscode()
-      async let peopleLoad: Void = loadPeople()
-      _ = await (passcodeLoad, peopleLoad)
+    guard person.host else {
+      await loadDevices()
+      return
     }
-    await devicesLoad
-    // The first time, the sections come in together, so none pushes another down.
-    if !isShown, !Task.isCancelled { me = .loaded(person) }
+    async let devicesLoad: Void = loadDevices()
+    async let passcodeLoad: Void = loadPasscode()
+    async let peopleLoad: Void = loadPeople()
+    _ = await (devicesLoad, passcodeLoad, peopleLoad)
+  }
+
+  private func endOpeningAtLimit(for token: String?) async {
+    try? await Task.sleep(for: Self.longestOpening)
+    endOpening(for: token)
+  }
+
+  /// A load that was cancelled, or that began for another Person, ends nothing.
+  private func endOpening(for token: String?) {
+    if !Task.isCancelled, loadedToken == token { isOpening = false }
+  }
+
+  /// Reads one part of the page. A refresh that fails keeps what the part showed, and `notice` says
+  /// so. An answer that ends after another Person signed in is dropped.
+  @discardableResult
+  private func read<Value>(
+    _ part: ReferenceWritableKeyPath<SettingsModel, Loadable<Value>>,
+    _ work: (OrbisClient) async throws -> Value
+  ) async -> Value? {
+    guard let client = app.client else { return nil }
+    if !self[keyPath: part].isLoaded { self[keyPath: part] = .loading }
+    do {
+      let value = try await work(client)
+      guard app.client?.token == client.token else { return nil }
+      self[keyPath: part] = .loaded(value)
+      stale[part] = nil
+      return value
+    } catch OrbisError.cancelled {
+      return nil
+    } catch {
+      guard app.client?.token == client.token else { return nil }
+      if self[keyPath: part].isLoaded {
+        stale[part] = OrbisError.notice(for: error)
+      } else {
+        self[keyPath: part] = .failed(.explaining(error, at: client.address))
+      }
+      return nil
+    }
   }
 
   private func forgetPerson() {
+    isOpening = true
+    stale = [:]
     me = .idle
     passcode = nil
     username = ""
@@ -92,12 +138,7 @@ final class SettingsModel {
   }
 
   func loadPeople() async {
-    let isShown = people.isLoaded
-    if !isShown { people = .loading }
-    let list = await settingsRequest(
-      app, { if !isShown, let failure = $0 { self.people = .failed(failure) } },
-      { try await $0.people() })
-    if let list { people = .loaded(list) }
+    await read(\.people) { try await $0.people() }
   }
 
   /// Sends a change to `/me` and answers whether the service took it. The change shows at once,
@@ -122,12 +163,7 @@ final class SettingsModel {
   }
 
   func loadDevices() async {
-    let isShown = devices.isLoaded
-    if !isShown { devices = .loading }
-    let list = await settingsRequest(
-      app, { if !isShown, let failure = $0 { self.devices = .failed(failure) } },
-      { try await $0.devices() })
-    if let list { devices = .loaded(list.sorted { $0.addedAt > $1.addedAt }) }
+    await read(\.devices) { try await $0.devices().sorted { $0.addedAt > $1.addedAt } }
   }
 
   /// Signs another device out and takes it off the list.
