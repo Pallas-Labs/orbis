@@ -349,12 +349,18 @@ final class OpusContainerBenchTests: XCTestCase {
       return value
     }
 
-    let floorTokens = list(environment["ORBIS_FORMAT_FLOOR_VARIANTS"], fallback: variantTokens)
+    let work = list(environment["ORBIS_FORMAT_WORK"], fallback: ["stream", "floor"])
+    let floorTokens = list(
+      environment["ORBIS_FORMAT_FLOOR_VARIANTS"], fallback: variantTokens
+    ).filter { $0 != "-" }
     let floorVariants = try floorTokens.map { token in
       guard let variant = variantMap[token] else {
         throw BenchError.message("unknown floor variant \(token)")
       }
       return variant
+    }
+    if work.contains("floor"), floorVariants.isEmpty {
+      throw BenchError.message("floor work needs ORBIS_FORMAT_FLOOR_VARIANTS")
     }
 
     let runs = Int(environment["ORBIS_FORMAT_RUNS"] ?? "") ?? 20
@@ -369,7 +375,7 @@ final class OpusContainerBenchTests: XCTestCase {
       runs: max(1, runs),
       timeout: max(0.5, timeout),
       budget: max(0, budget),
-      work: list(environment["ORBIS_FORMAT_WORK"], fallback: ["stream", "floor"]),
+      work: work,
       sets: sets,
       variants: variants,
       profiles: profiles,

@@ -157,17 +157,33 @@ run_stage() {
 }
 
 echo "session: platform=$platform tag=$tag sets=$sets variants=$variants_list out=$out"
-if ! run_stage probe "${tag}-probe" 1 "$sets" "$variants_list" wifi,lte,poor 0,0.5,0.95 \
-  8 "$probe_budget" stream -; then
-  echo "probe xcodebuild failed"
-  exit 1
+overall=0
+if run_stage probe "${tag}-probe" 1 "$sets" "$variants_list" wifi,lte,poor 0,0.5,0.95 \
+  8 "$probe_budget" stream ""; then
+  :
+else
+  echo "probe xcodebuild failed; continuing to later stages"
+  overall=1
 fi
-if ! grep -q "\"tag\":\"${tag}-probe\"" "$out/results.jsonl" 2>/dev/null; then
-  echo "probe produced no result rows"
-  exit 2
+if grep -q "\"tag\":\"${tag}-probe\"" "$out/results.jsonl" 2>/dev/null; then
+  :
+else
+  echo "probe produced no result rows; continuing to later stages"
+  overall=1
 fi
 
-run_stage floor "$tag" 20 "$sets" "$variants_list" wifi 0,0.5,0.95 \
-  8 "$floor_budget" floor "$floor_order" || true
-run_stage full "$tag" 20 "$sets" "$variants_list" wifi,lte,poor 0,0.5,0.95 \
-  "$full_timeout" "$full_budget" stream -
+if run_stage floor "$tag" 20 "$sets" "$variants_list" wifi 0,0.5,0.95 \
+  8 "$floor_budget" floor "$floor_order"; then
+  :
+else
+  echo "floor stage failed; continuing to full matrix"
+  overall=1
+fi
+if run_stage full "$tag" 20 "$sets" "$variants_list" wifi,lte,poor 0,0.5,0.95 \
+  "$full_timeout" "$full_budget" stream ""; then
+  :
+else
+  echo "full matrix stage failed"
+  overall=1
+fi
+exit "$overall"
