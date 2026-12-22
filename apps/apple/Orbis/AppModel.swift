@@ -229,7 +229,9 @@ final class AppModel {
     var startAt: TimeInterval? = nil
     let requestedAt: TimeInterval
   }
-  private var pendingActivation: PendingActivation?
+  private var pendingActivation: PendingActivation? {
+    didSet { audioPlayer.waitingPlayWantsSound = pendingActivation?.wantsSound }
+  }
 
   /// What the person has pasted but not filed yet, and what the last filing said.
   var linkToFile = ""
@@ -1421,8 +1423,7 @@ final class AppModel {
         self.recordPendingActivation(.intentChanged)
         return false
       case .toggle:
-        self.pendingActivation?.wantsSound =
-          self.audioPlayer.state != .playing && self.audioPlayer.state != .loading
+        self.pendingActivation?.wantsSound.toggle()
         self.recordPendingActivation(.intentChanged)
         return true
       case .seek(let seconds):

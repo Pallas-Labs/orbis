@@ -37,11 +37,7 @@ struct Transport: View {
   @ScaledMetric(relativeTo: .largeTitle) private var plainPlaySize: CGFloat = 48
 
   private var isPlaying: Bool {
-    guard isCurrent else { return false }
-    switch player.state {
-    case .playing, .loading: return true
-    default: return false
-    }
+    isCurrent && player.shownState.wantsSound
   }
 
   var body: some View {
@@ -234,7 +230,7 @@ private struct PlaybackProgress: View {
       HStack {
         Text(SetPresentation.timestamp(shown))
         Spacer()
-        if isCurrent, case .loading = player.state {
+        if isCurrent, player.shownState == .loading {
           ProgressView()
             .controlSize(.mini)
             .accessibilityLabel("Loading audio")

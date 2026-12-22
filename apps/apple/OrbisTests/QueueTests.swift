@@ -190,7 +190,7 @@ final class QueueTests: XCTestCase {
     let engine = try XCTUnwrap(made().last)
     engine.ready(duration: 5400)
     XCTAssertEqual(engine.time, 600)
-    model.togglePlayback()
+    player.resume()
     XCTAssertFalse(engine.playing, "the Set sounded before the service accepted the play")
     XCTAssertEqual(player.state, .paused)
 
@@ -274,6 +274,28 @@ final class QueueTests: XCTestCase {
     engine.ready(duration: 5400)
     await whenObserved { model.audioPlayer.state == .playing }
     XCTAssertEqual(engine.time, 1200)
+  }
+
+  /// While the service is out the mini player shows a wait, and a press takes the sound back: the
+  /// Set comes in paused. A second press asks for it again.
+  func testThePlayControlShowsAndCancelsAPlayThatWaits() async throws {
+    let (model, made) = try preloadingModel { Self.answerAt900 }
+    defer { model.signOut() }
+    let player = model.audioPlayer
+    let play = try await startPlay(model)
+    try XCTUnwrap(made().last).ready(duration: 5400)
+    XCTAssertEqual(player.shownState, .loading)
+    model.togglePlayback()
+    XCTAssertEqual(player.shownState, .paused)
+    model.togglePlayback()
+    XCTAssertEqual(player.shownState, .loading)
+    model.togglePlayback()
+
+    await play.value
+    XCTAssertEqual(player.currentSetId, "a")
+    XCTAssertEqual(player.state, .paused)
+    XCTAssertEqual(player.shownState, .paused)
+    XCTAssertEqual(made().last?.playing, false, "the press did not cancel the play")
   }
 
   /// The card of a failed play offers the play again, and goes when a play starts.

@@ -64,6 +64,18 @@ final class AudioPlayer {
       }
     }
   }
+  /// Whether the play that waits for the service wants sound, or nil when none waits. The model
+  /// sets it.
+  var waitingPlayWantsSound: Bool?
+  /// What a play control shows. A play that waits for the service reads as loading, because the
+  /// person has asked for the sound and a press takes that back.
+  var shownState: PlaybackState {
+    switch waitingPlayWantsSound {
+    case true?: .loading
+    case false?: .paused
+    case nil: state
+    }
+  }
   private(set) var currentSetId: String?
   private(set) var currentTitle = ""
   /// Who made the Set, for the artist line the system draws under the title.
