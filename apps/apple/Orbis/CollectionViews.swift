@@ -147,7 +147,7 @@ enum HeavyRotationView {
       let stack = layout.stack(spacing: 14)
       return stack {
         SleeveStack(
-          artwork: sets.prefix(3).map { SetPresentation.row($0).artwork }, count: sets.count, peek: 10
+          covers: SetPresentation.covers(sets), count: sets.count, peek: 10
         )
         .frame(width: layout.isBeside ? 260 : 240)
         VStack(alignment: layout.alignment, spacing: 14) {
@@ -159,7 +159,7 @@ enum HeavyRotationView {
               .accessibilityIdentifier("collection-title")
             Text(sets.isEmpty ? summary : "\(count) · \(summary)")
               .font(.subheadline)
-              .foregroundStyle(.secondary)
+              .foregroundStyle(Color.orbis.muted)
               .multilineTextAlignment(layout.textAlignment)
           }
           .frame(
@@ -280,7 +280,7 @@ enum HeavyRotationView {
           )
           .zoomsSetPage(set.id, place: Self.place)
           .accessibilityIdentifier("rotation-member-\(set.id)")
-          .pageRow()
+          .pageSetRow()
         }
       }
     }
@@ -456,7 +456,7 @@ struct CollectionSleeve: View {
       PlaylistSleeve(
         name: title,
         count: model.heavyRotation.count,
-        artwork: model.heavyRotation.prefix(3).map { SetPresentation.row($0).artwork },
+        covers: SetPresentation.covers(model.heavyRotation),
         category: SetPresentation.category(for: title),
         fanWidth: fanWidth, height: height
       )
@@ -466,7 +466,7 @@ struct CollectionSleeve: View {
       PlaylistSleeve(
         name: title,
         count: sets.count,
-        artwork: sets.prefix(3).map { SetPresentation.row($0).artwork },
+        covers: SetPresentation.covers(sets),
         category: SetPresentation.category(for: title),
         fanWidth: fanWidth, height: height,
         detail: kind.summary(in: model)

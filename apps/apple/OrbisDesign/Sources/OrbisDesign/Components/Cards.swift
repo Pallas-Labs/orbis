@@ -202,24 +202,36 @@ public struct GlassTagChip: View {
   }
 }
 
+/// A Set's artwork in a stack of sleeves, or the tone its row shows when it has none.
+public struct Cover: Equatable, Sendable {
+  public let url: URL?
+  /// What the tone is drawn from: the title the Set's row shows.
+  public let seed: String
+
+  public init(url: URL?, seed: String) {
+    self.url = url
+    self.seed = seed
+  }
+}
+
 /// A Playlist's Sets as a stack of sleeves: the first Set's artwork in front, as wide as the stack,
 /// with the edges of up to two more above it. Its height is the same whatever it holds and however
 /// late the artwork arrives, so nothing under it moves.
 public struct SleeveStack: View {
-  let artwork: [URL?]
+  let covers: [Cover]
   let count: Int
   /// How far each sleeve behind stands above the one in front of it.
   let peek: CGFloat
   let radius: CGFloat
-  /// What the front sleeve shows when there is no artwork to draw.
+  /// What the front sleeve shows when there is no Set to draw.
   let symbol: String
   @Environment(\.artworkTransition) private var transition
 
   public init(
-    artwork: [URL?], count: Int = 0, peek: CGFloat = 7, radius: CGFloat = Radius.cover,
+    covers: [Cover], count: Int = 0, peek: CGFloat = 7, radius: CGFloat = Radius.cover,
     symbol: String = "music.note.list"
   ) {
-    self.artwork = Array(artwork.prefix(Self.most))
+    self.covers = Array(covers.prefix(Self.most))
     self.count = count
     self.peek = peek
     self.radius = radius
@@ -230,10 +242,8 @@ public struct SleeveStack: View {
   /// How much of the page's colour lies over each sleeve, front to back, so the front one leads.
   private static let veils: [Double] = [0, 0.25, 0.45]
 
-  /// The sleeves drawn, which the count gives before the artwork arrives.
-  static func sleeves(artwork: Int, count: Int) -> Int {
-    min(max(artwork, count, 1), most)
-  }
+  /// The sleeves drawn, which the count gives before the Sets arrive.
+  private var sleeves: Int { min(max(covers.count, count, 1), Self.most) }
 
   public var body: some View {
     sleeve(0)
@@ -242,7 +252,7 @@ public struct SleeveStack: View {
       .background(alignment: .top) {
         ZStack(alignment: .top) {
           ForEach((1..<Self.most).reversed(), id: \.self) { index in
-            if index < Self.sleeves(artwork: artwork.count, count: count) {
+            if index < sleeves {
               sleeve(index)
                 .scaleEffect(1 - 0.09 * Double(index), anchor: .top)
                 .offset(y: -peek * CGFloat(index))
@@ -255,17 +265,12 @@ public struct SleeveStack: View {
   }
 
   private func sleeve(_ index: Int) -> some View {
-    let url = artwork.indices.contains(index) ? artwork[index] : nil
-    return Artwork.box(size: .header, radius: radius) {
+    Artwork.box(size: .header, radius: radius) {
       Color.orbis.paperRaised
         .overlay {
-          if let url {
-            CachedImage(url: url) { image in
-              image.resizable().aspectRatio(contentMode: .fill)
-            } placeholder: {
-              Color.clear
-            }
-          } else if index == 0 {
+          if covers.indices.contains(index) {
+            Artwork.picture(url: covers[index].url, seed: covers[index].seed)
+          } else if count == 0 {
             Image(systemName: symbol)
               .font(.title2.weight(.semibold))
               .foregroundStyle(.secondary)
@@ -275,7 +280,8 @@ public struct SleeveStack: View {
     }
     .overlay {
       // The box's own edge is white, which light paper hides.
-      RoundedRectangle(cornerRadius: radius).strokeBorder(.quaternary, lineWidth: 0.5)
+      RoundedRectangle(cornerRadius: radius)
+        .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
     }
   }
 }
@@ -285,7 +291,7 @@ public struct SleeveStack: View {
 public struct PlaylistSleeve: View {
   let name: String
   let count: Int
-  let artwork: [URL?]
+  let covers: [Cover]
   /// The colour of the television folder's pocket. Elsewhere the artwork is the only colour.
   let category: OrbisColor.Category
   /// How wide each piece of artwork in the television's fan is drawn, and how tall its folder
@@ -297,17 +303,29 @@ public struct PlaylistSleeve: View {
   @Environment(\.dynamicTypeSize) private var typeSize
 
   public init(
-    name: String, count: Int, artwork: [URL?], category: OrbisColor.Category,
+    name: String, count: Int, covers: [Cover], category: OrbisColor.Category,
     fanWidth: CGFloat = 112, height: CGFloat = 150, detail: String? = nil
   ) {
     self.name = name
     self.count = count
     self.detail = detail
-    self.artwork = Array(artwork.prefix(3))
+    self.covers = Array(covers.prefix(3))
     self.category = category
     self.fanWidth = fanWidth
     self.height = height
   }
+
+  #if os(tvOS)
+    /// The television's fan colours a missing piece by the folder's name, so it needs no seeds.
+    public init(
+      name: String, count: Int, artwork: [URL?], category: OrbisColor.Category,
+      fanWidth: CGFloat = 112, height: CGFloat = 150
+    ) {
+      self.init(
+        name: name, count: count, covers: artwork.map { Cover(url: $0, seed: name) },
+        category: category, fanWidth: fanWidth, height: height)
+    }
+  #endif
 
   public var body: some View {
     #if os(tvOS)
@@ -324,9 +342,10 @@ public struct PlaylistSleeve: View {
 
     private var folder: some View {
       ZStack(alignment: .bottom) {
-        SleeveFan(seed: name, artwork: artwork, category: category, width: fanWidth).frame(
-          maxHeight: .infinity, alignment: .top
+        SleeveFan(
+          seed: name, artwork: covers.map(\.url), category: category, width: fanWidth
         )
+        .frame(maxHeight: .infinity, alignment: .top)
         .padding(.top, 4 * scale)
         VStack(alignment: .leading, spacing: 2) {
           Text(name)
@@ -351,7 +370,7 @@ public struct PlaylistSleeve: View {
   #else
     private var card: some View {
       VStack(alignment: .leading, spacing: 8) {
-        SleeveStack(artwork: artwork, count: count)
+        SleeveStack(covers: covers, count: count)
         VStack(alignment: .leading, spacing: 1) {
           Text(name)
             .fontWeight(.medium)
@@ -374,9 +393,13 @@ public struct PlaylistSleeve: View {
 #Preview("Playlist cards") {
   let columns = [GridItem(.adaptive(minimum: 160), spacing: 14, alignment: .top)]
   LazyVGrid(columns: columns, spacing: 22) {
-    PlaylistSleeve(name: "Morning Coffee", count: 8, artwork: [nil, nil, nil], category: .pink)
-    PlaylistSleeve(name: "One Set", count: 1, artwork: [nil], category: .green)
-    PlaylistSleeve(name: "To File", count: 0, artwork: [], category: .blue)
+    PlaylistSleeve(
+      name: "Morning Coffee", count: 8,
+      covers: ["Objekt", "Ben UFO", "DJ Stingray 313"].map { Cover(url: nil, seed: $0) },
+      category: .pink)
+    PlaylistSleeve(
+      name: "One Set", count: 1, covers: [Cover(url: nil, seed: "Objekt")], category: .green)
+    PlaylistSleeve(name: "To File", count: 0, covers: [], category: .blue)
   }
   .padding()
   .background(Color.orbis.paper)

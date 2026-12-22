@@ -157,19 +157,23 @@ public struct Artwork: View {
       }
   }
 
-  @ViewBuilder private var image: some View {
+  private var image: some View { Self.picture(url: url, standIn: standIn, seed: seed) }
+
+  /// The picture, or the seed's tone while it loads and when there is none. Internal, so a stack of
+  /// sleeves shows a Set as the Set's own row does.
+  @ViewBuilder static func picture(url: URL?, standIn: URL? = nil, seed: String) -> some View {
     if let url {
       CachedImage(url: url, standIn: standIn) { image in
         image.resizable().aspectRatio(contentMode: .fill)
       } placeholder: {
-        placeholder
+        placeholder(seed: seed)
       }
     } else {
-      placeholder
+      placeholder(seed: seed)
     }
   }
 
-  private var placeholder: some View {
+  private static func placeholder(seed: String) -> some View {
     // The tone comes from the same hash Tags use, so it is stable across launches.
     let tone = OrbisColor.Category.forTag(seed).dot
     return LinearGradient(

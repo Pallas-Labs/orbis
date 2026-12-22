@@ -8,14 +8,15 @@ import SwiftUI
 private struct StateMessage: View {
   let title: String
   let message: String
-  let symbol: String
+  /// Nil on a page that shows a picture of its own over the message.
+  let symbol: String?
   let recoveryLabel: String
   let prominent: Bool
   let recover: () -> Void
 
   var body: some View {
     ContentUnavailableView {
-      Label(title, systemImage: symbol)
+      if let symbol { Label(title, systemImage: symbol) } else { Text(title) }
     } description: {
       Text(message)
     } actions: {
@@ -83,7 +84,6 @@ public struct NoPlaylistsState: View {
 public struct EmptyPlaylistState: View {
   public static let title = "This Playlist is empty"
   public static let message = "Add Sets from your Library to fill it."
-  public static let symbol = "rectangle.stack.badge.plus"
   public static let recoveryLabel = "Add Sets"
 
   private let recover: () -> Void
@@ -94,7 +94,7 @@ public struct EmptyPlaylistState: View {
 
   public var body: some View {
     StateMessage(
-      title: Self.title, message: Self.message, symbol: Self.symbol,
+      title: Self.title, message: Self.message, symbol: nil,
       recoveryLabel: Self.recoveryLabel, prominent: true, recover: recover
     )
   }

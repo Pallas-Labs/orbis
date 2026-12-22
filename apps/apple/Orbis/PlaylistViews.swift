@@ -11,7 +11,6 @@ struct PlaylistsDestination: View {
   @State private var isImporting = false
   @State private var isCreatingCollection = false
   @State private var draftName = ""
-  @FocusState private var isNaming: Bool
   @State private var renamingPlaylist: Playlist?
   @State private var renameDraft = ""
   @State private var deletingPlaylist: Playlist?
@@ -137,7 +136,7 @@ struct PlaylistsDestination: View {
         MacPageTitle.slot("Playlists")
         CardGrid(spacing: 22) {
           ForEach(0..<6, id: \.self) { _ in
-            PlaylistSleeve(name: "A Playlist", count: 10, artwork: [], category: .indigo)
+            PlaylistSleeve(name: "A Playlist", count: 10, covers: [], category: .indigo)
           }
         }
         .redacted(reason: .placeholder)
@@ -184,7 +183,7 @@ struct PlaylistsDestination: View {
               PlaylistSleeve(
                 name: playlist.name,
                 count: playlist.setCount,
-                artwork: model.artwork(ofPlaylist: playlist.id),
+                covers: model.covers(ofPlaylist: playlist.id),
                 category: SetPresentation.category(for: playlist.name),
                 detail: progress
               )
@@ -205,8 +204,8 @@ struct PlaylistsDestination: View {
           }
           Button(action: beginCreate) {
             VStack(alignment: .leading, spacing: 8) {
-              SleeveStack(artwork: [], symbol: "plus")
-                .foregroundStyle(Color.orbis.tint)
+              SleeveStack(covers: [], symbol: "plus")
+                .foregroundStyle(Color.orbis.tint, Color.orbis.tint)
               Text("New playlist")
                 .font(.subheadline.weight(.medium))
                 .multilineTextAlignment(.leading)
@@ -240,9 +239,7 @@ struct PlaylistsDestination: View {
   private var createSheet: some View {
     NavigationStack {
       Form {
-        TextField("Name", text: $draftName)
-          .focused($isNaming)
-          .accessibilityIdentifier("playlist-name")
+        PlaylistNameField(name: $draftName)
         // The sheet covers the screen's own status, so a refused Create is said here.
         if model.playlistFailure != nil {
           Section {
@@ -254,7 +251,6 @@ struct PlaylistsDestination: View {
       }
       .formStyle(.grouped)
       .paperSheet()
-      .task { isNaming = true }
       .navigationTitle("New playlist")
       .toolbarTitleDisplayMode(.inline)
       .toolbar {
@@ -315,15 +311,18 @@ extension View {
   }
 
   /// A row of a List drawn on the page itself, as the Library draws its rows: the page's margin,
-  /// no card, and no line. Its second line takes `muted`, because on a page lit by artwork the
-  /// system's secondary grey falls under 4.5:1.
+  /// no card, and no line.
   func pageRow() -> some View {
     listRowBackground(Color.clear)
       .listRowSeparator(.hidden)
       #if os(iOS)
         .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
       #endif
-      .foregroundStyle(Color.primary, Color.orbis.muted)
+  }
+
+  /// A Set's row on a page lit by artwork, where the system's secondary grey falls under 4.5:1.
+  func pageSetRow() -> some View {
+    pageRow().foregroundStyle(Color.primary, Color.orbis.muted)
   }
 
   /// A List whose rows are `pageRow`s, over the page's own background.
@@ -416,7 +415,7 @@ struct PlaylistDetailView: View {
       .staleNotice(isTitleInBar ? model.playlistNotice : nil)
       .toolbarTitleDisplayMode(.inline)
       .background {
-        ArtworkGlow(url: artwork.first ?? nil, reach: 0.55)
+        ArtworkGlow(url: covers.first?.url, reach: 0.55)
       }
       .confirmationDialog(
         "Play this playlist?", isPresented: isConfirmingPlayBinding, titleVisibility: .visible
@@ -505,12 +504,12 @@ struct PlaylistDetailView: View {
     if case .loaded(let sets) = model.playlistMembers { sets.count } else { playlist.setCount }
   }
 
-  /// The first Sets' artwork. Its folder's, until they arrive.
-  private var artwork: [URL?] {
+  /// The first Sets' covers. Its folder's, until they arrive.
+  private var covers: [Cover] {
     if case .loaded(let sets) = model.playlistMembers {
-      sets.prefix(3).map { SetPresentation.row($0).artwork }
+      SetPresentation.covers(sets)
     } else {
-      model.artwork(ofPlaylist: playlist.id)
+      model.covers(ofPlaylist: playlist.id)
     }
   }
 
@@ -569,7 +568,7 @@ struct PlaylistDetailView: View {
     let detail = model.playlistNotice ?? length
     let stack = layout.stack(spacing: 14)
     return stack {
-      SleeveStack(artwork: artwork, count: count, peek: 10)
+      SleeveStack(covers: covers, count: count, peek: 10)
         .frame(width: layout.isBeside ? Self.besideArtwork : Self.stackedArtwork)
       VStack(alignment: layout.alignment, spacing: 14) {
         VStack(alignment: layout.alignment, spacing: 4) {
@@ -580,7 +579,7 @@ struct PlaylistDetailView: View {
             .accessibilityAddTraits(.isHeader)
           Text(detail.map { "\(sets) · \($0)" } ?? sets)
             .font(.subheadline)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.orbis.muted)
         }
         .frame(
           minWidth: 0, idealWidth: 0, maxWidth: .infinity,
@@ -661,6 +660,7 @@ struct PlaylistDetailView: View {
         .accessibilityIdentifier("playlist-members-error")
       case .loaded(let sets) where sets.isEmpty:
         EmptyPlaylistState { isAddingSets = true }
+          .controlSize(.large)
           .pageRow()
           .accessibilityIdentifier("playlist-empty")
       case .loaded(let sets):
@@ -700,16 +700,23 @@ struct PlaylistDetailView: View {
       // Named apart from the page under it, which can show the same Set on Home.
       .zoomsSetPage(set.id, place: PlaylistZoom.place)
       .accessibilityIdentifier("playlist-member-\(set.id)")
-      .pageRow()
+      .pageSetRow()
       .swipeActions(edge: .trailing, allowsFullSwipe: true) {
         Button("Remove", role: .destructive) {
-          Task { await model.removeSetFromPlaylist(playlist.id, setId: set.id) }
+          remove([set])
         }
         .accessibilityIdentifier("playlist-remove-\(set.id)")
       }
     }
     .onMove { source, destination in
       Task { await model.movePlaylistMembers(playlist.id, from: source, to: destination) }
+    }
+    .onDelete { offsets in remove(offsets.map { sets[$0] }) }
+  }
+
+  private func remove(_ sets: [SavedSet]) {
+    Task {
+      for set in sets { await model.removeSetFromPlaylist(playlist.id, setId: set.id) }
     }
   }
 }
@@ -779,7 +786,7 @@ struct AddSetsToPlaylistSheet: View {
               AddableRow(set: set)
             }
             .buttonStyle(.orbisPressable)
-            .pageRow()
+            .pageSetRow()
             .accessibilityIdentifier("playlist-add-\(set.id)")
           }
           .pageList()
@@ -792,7 +799,7 @@ struct AddSetsToPlaylistSheet: View {
       .toolbarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
-          Button("Done", role: .close) { dismiss() }
+          Button("Close", systemImage: "xmark", role: .close) { dismiss() }
         }
       }
     }
@@ -820,6 +827,20 @@ private struct AddableRow: View {
         .accessibilityHidden(true)
     }
     .contentShape(.rect)
+  }
+}
+
+/// The new Playlist's name, ready to type. Focus is held here because the page under a sheet
+/// cannot move it into the sheet.
+private struct PlaylistNameField: View {
+  @Binding var name: String
+  @FocusState private var isFocused: Bool
+
+  var body: some View {
+    TextField("Name", text: $name)
+      .focused($isFocused)
+      .accessibilityIdentifier("playlist-name")
+      .task { isFocused = true }
   }
 }
 

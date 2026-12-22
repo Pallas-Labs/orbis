@@ -1050,7 +1050,7 @@ struct HomeRails: View {
             PlaylistSleeve(
               name: playlist.name,
               count: playlist.setCount,
-              artwork: model.artwork(ofPlaylist: playlist.id),
+              covers: model.covers(ofPlaylist: playlist.id),
               category: SetPresentation.category(for: playlist.name)
             )
             .playlistZoomSource(playlist.id, in: zoom)

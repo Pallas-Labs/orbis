@@ -109,7 +109,7 @@ struct AddToPlaylistSheet: View {
     } label: {
       HStack(spacing: 14) {
         SleeveStack(
-          artwork: model.artwork(ofPlaylist: playlist.id), count: playlist.setCount, peek: 4,
+          covers: model.covers(ofPlaylist: playlist.id), count: playlist.setCount, peek: 4,
           radius: Radius.artwork
         )
         .frame(width: 80)

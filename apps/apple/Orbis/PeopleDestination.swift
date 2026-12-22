@@ -574,7 +574,7 @@ struct PersonScreen: View {
               } label: {
                 PlaylistSleeve(
                   name: playlist.name, count: playlist.setCount,
-                  artwork: playlist.sets.prefix(3).map { SetPresentation.row($0).artwork },
+                  covers: SetPresentation.covers(playlist.sets),
                   category: SetPresentation.category(for: playlist.name)
                 )
                 .environment(

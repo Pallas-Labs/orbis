@@ -59,7 +59,7 @@ final class AppModel {
   var library: Loadable<[SavedSet]> = .idle {
     didSet {
       refreshDerivedState()
-      refreshPlaylistArtwork()
+      refreshPlaylistCovers()
       refreshCueMatches()
       // Whatever brought a running download into the list, a read, a download asked for here, or
       // an import, the Library watch follows it from here.
@@ -229,23 +229,23 @@ final class AppModel {
     libraryView = libraryFilter.derive(from: library)
   }
 
-  /// The artwork of the first three Sets in each Playlist, keyed by Playlist: in the Playlist's own
+  /// The covers of the first three Sets in each Playlist, keyed by Playlist: in the Playlist's own
   /// order once its members are known, as its page shows them, and in Library order until then.
   /// Built once per change, because every Playlist folder on screen reads it.
-  private(set) var playlistArtwork: [String: [URL?]] = [:]
+  private(set) var playlistCovers: [String: [Cover]] = [:]
 
-  private func refreshPlaylistArtwork() {
+  private func refreshPlaylistCovers() {
     guard case .loaded(let sets) = library else {
-      playlistArtwork = [:]
+      playlistCovers = [:]
       return
     }
     let order = (kept.playlistMembers ?? [:])
       .merging(lastPlaylistMembers.mapValues { $0.map(\.id) }) { $1 }
-    let artwork = Self.folderArtwork(sets, order: order)
-    if artwork != playlistArtwork { playlistArtwork = artwork }
+    let covers = Self.folderCovers(sets, order: order)
+    if covers != playlistCovers { playlistCovers = covers }
   }
 
-  static func folderArtwork(_ sets: [SavedSet], order: [String: [String]]) -> [String: [URL?]] {
+  static func folderCovers(_ sets: [SavedSet], order: [String: [String]]) -> [String: [Cover]] {
     let byId = Dictionary(sets.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
     var leads = order.reduce(into: [String: [SavedSet]]()) { leads, playlist in
       // The Library is read more often than each Playlist, so it says which Sets are still in one.
@@ -260,11 +260,16 @@ final class AppModel {
         leads[id, default: []].append(set)
       }
     }
-    return leads.mapValues { $0.map { $0.artworkUrl.flatMap(URL.init(string:)) } }
+    return leads.mapValues { SetPresentation.covers($0) }
   }
 
+  func covers(ofPlaylist id: String) -> [Cover] {
+    playlistCovers[id] ?? []
+  }
+
+  /// The covers as the Apple TV's pages draw them, without their tones.
   func artwork(ofPlaylist id: String) -> [URL?] {
-    playlistArtwork[id] ?? []
+    covers(ofPlaylist: id).map(\.url)
   }
 
   /// How many times a cancelled load has been restarted without a success in between.
@@ -2903,7 +2908,7 @@ final class AppModel {
     didSet {
       let ids = lastPlaylistMembers.mapValues { $0.map(\.id) }
       keep { $0.playlistMembers = ($0.playlistMembers ?? [:]).merging(ids) { $1 } }
-      refreshPlaylistArtwork()
+      refreshPlaylistCovers()
     }
   }
   /// Whether the service has answered with the opened Playlist's members since it was opened.

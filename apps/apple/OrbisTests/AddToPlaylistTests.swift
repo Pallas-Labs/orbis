@@ -1,3 +1,4 @@
+import OrbisDesign
 import OrbisKitTesting
 import XCTest
 
@@ -36,11 +37,21 @@ final class AddToPlaylistTests: XCTestCase {
       return try JSONDecoder().decode(SavedSet.self, from: Data(json.utf8))
     }
     let shown = { (order: [String: [String]]) in
-      AppModel.folderArtwork(sets, order: order)["p"]?.map { $0?.lastPathComponent }
+      AppModel.folderCovers(sets, order: order)["p"]?.map { $0.url?.lastPathComponent }
     }
     XCTAssertEqual(shown([:]), ["1", "2", "3"], "Library order until the members are known")
     XCTAssertEqual(shown(["p": ["4", "2", "1", "3"]]), ["4", "2", "1"])
     XCTAssertEqual(
       shown(["p": ["5", "4"]]), ["4", "1", "2"], "a Set taken out goes, and one put in elsewhere shows")
+  }
+
+  /// Without it, a Playlist whose Sets have no artwork looks like an empty one.
+  func testASetWithNoArtworkGivesItsFolderTheToneOfItsRow() throws {
+    let json = Fixtures.savedSet(title: "No picture", tags: [])
+      .replacingOccurrences(of: "\"playlistIds\":[]", with: "\"playlistIds\":[\"p\"]")
+    let set = try JSONDecoder().decode(SavedSet.self, from: Data(json.utf8))
+    XCTAssertEqual(
+      AppModel.folderCovers([set], order: [:])["p"],
+      [Cover(url: nil, seed: SetPresentation.row(set).title)])
   }
 }
