@@ -9,6 +9,9 @@
   /// The recognizers sit on the window: presses and swipes go to the focused view and up from there,
   /// and SwiftUI does not say which view that is.
   struct TVTapeRemote: UIViewRepresentable {
+    /// False leaves every swipe to the system, for moving focus.
+    private static let hearsSwipes = true
+
     let isEnabled: Bool
     /// The edge that went down, or nil when it came up.
     let onPress: (TapeCursor.Direction?) -> Void
@@ -42,7 +45,7 @@
         return swipe
       }()
       private lazy var recognizers: [UIGestureRecognizer] = {
-        let all = [left, right, swipe]
+        let all = TVTapeRemote.hearsSwipes ? [left, right, swipe] : [left, right]
         for recognizer in all {
           recognizer.cancelsTouchesInView = false
           recognizer.delegate = self

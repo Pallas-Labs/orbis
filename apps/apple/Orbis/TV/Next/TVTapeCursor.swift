@@ -59,7 +59,8 @@ struct TapeCursor {
   static let holdDelay: TimeInterval = 0.4
 
   /// How far an edge held this long has moved. It starts slow enough to stop on a minute, and
-  /// crosses half the Set in 4 seconds however long the Set is.
+  /// crosses half the Set in 4 seconds however long the Set is. That is past the system player's top
+  /// rate of 96, which takes 37 seconds to cross an hour: too slow for Sets of 2 to 3 hours.
   static func distance(heldFor seconds: TimeInterval, length: TimeInterval) -> TimeInterval {
     length / 2 * pow(max(seconds, 0) / 4, 2)
   }
