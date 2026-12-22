@@ -274,9 +274,8 @@ final class PlaybackReliabilityTests: XCTestCase {
           responder: { request in
             requests.record(request)
             guard request.url?.path() == "/queue/active" else { return (200, "{}") }
-            let fields = try? JSONDecoder().decode(
-              [String: String].self, from: request.httpBody ?? Data())
-            guard let id = fields?["setId"] else { return (400, "{}") }
+            let fields = try? JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: Any]
+            guard let id = fields?["setId"] as? String else { return (400, "{}") }
             activations.record(id)
             return (200, "{\"queue\":{\"activeSetId\":\"\(id)\",\"entries\":[\(a),\(b)]}}")
           },
