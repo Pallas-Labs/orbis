@@ -119,18 +119,17 @@ final class TVFrameJourney: XCTestCase {
     XCTAssertTrue(waitUntil { bar["Home"].hasFocus }, "Menu must return to the bar")
     XCTAssertTrue(pressUntil(.right, limit: 5) { bar["Now Playing"].hasFocus })
     XCTAssertTrue(screen["now-playing"].waitForExistence(timeout: 15))
-    let toggle = app.buttons["now-playing-play-toggle"]
-    // Down lands on the transport button nearest the tab, to the right of Play.
-    remote.press(.down)
-    XCTAssertTrue(moveFocus(to: toggle, pressing: .left, limit: 4))
+    let tape = screen["now-playing-tape"]
+    let paused = screen["now-playing-paused"]
+    XCTAssertTrue(moveFocus(to: tape, pressing: .down, limit: 3))
     capture("frame-now-playing")
 
     // Paused, so the Set does not end during the next steps.
     remote.press(.playPause)
-    XCTAssertTrue(waitUntil { toggle.label == "Play" })
+    XCTAssertTrue(waitUntil { paused.exists })
 
     // Up Next covers the tabs and is as dark as they are.
-    XCTAssertTrue(moveFocus(to: app.buttons["now-playing-queue"], pressing: .right, limit: 8))
+    XCTAssertTrue(moveFocus(to: app.buttons["now-playing-queue"], pressing: .up, limit: 2))
     remote.press(.select)
     let queue = screen["queue-screen"]
     XCTAssertTrue(app.buttons["queue-entry-\(ending.id)"].waitForExistence(timeout: 15))
@@ -148,11 +147,10 @@ final class TVFrameJourney: XCTestCase {
     XCTAssertTrue(
       pressUntil(.menu, limit: 3) { bar["Home"].hasFocus }, "The link opens on Home\n\(app.debugDescription)")
     XCTAssertTrue(pressUntil(.right, limit: 5) { bar["Now Playing"].hasFocus })
-    remote.press(.down)
     XCTAssertTrue(
-      moveFocus(to: toggle, pressing: .left, limit: 4), "The Set is still in the player\n\(app.debugDescription)")
+      moveFocus(to: tape, pressing: .down, limit: 3), "The Set is still in the player\n\(app.debugDescription)")
     remote.press(.playPause)
-    XCTAssertTrue(waitUntil { toggle.label == "Pause" })
+    XCTAssertTrue(waitUntil { !paused.exists })
     XCTAssertTrue(
       waitUntil(timeout: 90) { screen["now-playing-rest"].exists }, "The Set must end and Now Playing rest")
     XCTAssertTrue(waitUntilSettled(screen["now-playing-rest"]))
