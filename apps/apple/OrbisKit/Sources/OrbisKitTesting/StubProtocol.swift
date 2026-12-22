@@ -43,6 +43,8 @@ public final class StubProtocol: URLProtocol {
     var status = 200
     var body = ""
     var failure: URLError?
+    /// How many more requests fail with `failure` before the stub answers, or nil for all of them.
+    var failuresLeft: Int?
     /// Answers each request from its own path, so one model run can walk health, library, and
     /// playlists in a single test. Sendable so it always runs on the loading system's thread;
     /// a blocked responder here must never hold the main actor.
@@ -95,6 +97,14 @@ public final class StubProtocol: URLProtocol {
     return makeSession()
   }
 
+  /// Fails the first `times` requests, then answers 200 with `body`.
+  public static func session(failure: URLError, times: Int, then body: String) -> URLSession {
+    observationLock.withLock { stub = Stub(body: body, failure: failure, failuresLeft: times) }
+    Self.lastRequest = nil
+    Self.lastBody = nil
+    return makeSession()
+  }
+
   private static func makeSession() -> URLSession {
     let configuration = URLSessionConfiguration.ephemeral
     configuration.protocolClasses = [StubProtocol.self]
@@ -107,8 +117,12 @@ public final class StubProtocol: URLProtocol {
 
   public override func startLoading() {
     let buffered = StubProtocol.observe(request)
-    let stub = StubProtocol.observationLock.withLock { StubProtocol.stub }
-    if let failure = stub.failure {
+    let stub = StubProtocol.observationLock.withLock {
+      let current = StubProtocol.stub
+      if let left = current.failuresLeft { StubProtocol.stub.failuresLeft = max(left - 1, 0) }
+      return current
+    }
+    if let failure = stub.failure, stub.failuresLeft != 0 {
       client?.urlProtocol(self, didFailWithError: failure)
       return
     }

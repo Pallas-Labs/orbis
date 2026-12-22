@@ -8,7 +8,7 @@ extension OrbisError {
   func failure(at address: URL? = nil) -> OrbisFailure {
     var failure: OrbisFailure
     switch self {
-    case .unreachable:
+    case .unreachable, .offline:
       failure = OrbisFailure(
         title: "Cannot reach your library",
         message: message,
