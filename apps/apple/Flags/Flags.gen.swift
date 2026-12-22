@@ -47,7 +47,7 @@ public enum Flag: CaseIterable, Sendable {
         case .webPasteTracklist: .off
         case .audioCache: .off
         case .tvRedesign: .off
-        case .automaticTags: .off
+        case .automaticTags: .on
         }
     }
 }

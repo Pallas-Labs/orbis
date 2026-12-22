@@ -16,7 +16,7 @@ export const declared: Readonly<Record<FlagKey, FlagState>> = {
   "web-paste-tracklist": "off",
   "audio-cache": "off",
   "tv-redesign": "off",
-  "automatic-tags": "off",
+  "automatic-tags": "on",
 };
 
 export const evaluate = (state: FlagState, viewer: FlagViewer): boolean =>
