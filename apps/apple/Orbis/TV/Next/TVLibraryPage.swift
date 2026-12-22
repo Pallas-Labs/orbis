@@ -29,7 +29,7 @@ import OrbisKit
         .tvNotice(model.libraryNotice)
       }
       .scrollClipDisabled()
-      .background { TintGlow() }
+      .tvPage(nil)
       .accessibilityElement(children: .contain)
       .accessibilityIdentifier(place == .playlists ? "tv-playlists" : "tv-library")
     }

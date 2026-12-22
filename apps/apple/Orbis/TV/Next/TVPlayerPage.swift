@@ -51,7 +51,7 @@ import OrbisKit
       .focusSection()
       // The tape, not Up Next, which is nearer to the tab bar.
       .defaultFocus($focus, .tape, priority: .userInitiated)
-      .background { TVArtworkBackdrop(set: set) }
+      .tvPage(set, leads: true)
       .task(id: model.tracklistRead(set.id)) {
         if model.followsTracklist(set) { await model.loadTracklist(set.id) }
       }
@@ -80,7 +80,6 @@ import OrbisKit
           .frame(maxWidth: 1200, alignment: .leading)
           .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
           .focusSection()
-          .background { TVArtworkBackdrop(set: lead) }
         } else {
           ContentUnavailableView {
             Label("Nothing playing", systemImage: "play.slash")
@@ -88,9 +87,9 @@ import OrbisKit
             Text("Play a Set from your Library.")
           }
           .frame(maxWidth: .infinity, maxHeight: .infinity)
-          .background { TintGlow() }
         }
       }
+      .tvPage(home.lead, leads: true)
       .accessibilityElement(children: .contain)
       .accessibilityIdentifier("now-playing-rest")
     }

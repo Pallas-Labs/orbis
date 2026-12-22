@@ -47,6 +47,7 @@ import OrbisKit
       .task(id: person?.see) {
         if person?.see == true { await friend.load() }
       }
+      .tvPage(presence?.set)
       .tvSetDetail(model, in: .people)
       .saveAlert(friend.saveFailure) { friend.saveFailure = nil }
       .accessibilityElement(children: .contain)
@@ -71,13 +72,6 @@ import OrbisKit
         .tvNotice(friend.notice)
       }
       .scrollClipDisabled()
-      .background {
-        if let presence {
-          TVSetBackdrop(url: SetPresentation.pageArtwork(presence.set))
-        } else {
-          TintGlow()
-        }
-      }
       .defaultFocus($focus, presence.map { $0.set.downloadState == "ready" ? .play : .save } ?? .waiting)
       .onChange(of: focus) { old, new in
         if new == .waiting {

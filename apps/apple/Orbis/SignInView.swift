@@ -374,7 +374,11 @@ struct WelcomeView: View {
     SignInMark(title: title)
       .padding(.horizontal, 24)
       .frame(maxWidth: .infinity, maxHeight: .infinity)
-      .background { SignInField(moves: true) }
+      #if os(tvOS)
+        .background { ArtworkLightField(url: nil) }
+      #else
+        .background { SignInField(moves: true) }
+      #endif
       .environment(\.colorScheme, .dark)
       .allowsHitTesting(false)
       // The window is back in its own scheme by now, so a light one would draw dark status-bar
@@ -416,10 +420,11 @@ extension View {
     self
       .formStyle(.grouped)
       .font(.orbis.body)
+      // The TV has one light behind the whole stack.
       #if !os(tvOS)
         .scrollContentBackground(.hidden)
+        .background { SignInField() }
       #endif
-      .background { SignInField() }
       .navigationTitle(title)
       .onAppear {
         model.signInFailure = nil

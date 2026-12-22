@@ -33,6 +33,7 @@ import OrbisKit
         }
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
+      .tvPage(model.savedSet(setId))
       // A page with nothing to press keeps the bar, or the remote would have nowhere to be.
       .toolbar(model.savedSet(setId) == nil ? .automatic : .hidden, for: .tabBar)
       .onChange(of: model.setFailure) { _, failure in
@@ -64,7 +65,6 @@ import OrbisKit
           .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
           .focusSection()
       }
-      .background { TVSetBackdrop(url: SetPresentation.pageArtwork(set)) }
       .task(id: setId) {
         if set.source == .appleMusic { await model.checkAppleMusicAccess() }
       }
@@ -96,31 +96,6 @@ import OrbisKit
         .font(.body)
         .lineLimit(1)
       }
-    }
-  }
-
-  /// The artwork as light only, behind a page's words.
-  struct TVSetBackdrop: View {
-    let url: URL?
-
-    var body: some View {
-      Color.black
-        .overlay {
-          if let url {
-            CachedImage(url: url) { image in
-              image.resizable().aspectRatio(contentMode: .fill)
-                .blur(radius: 80, opaque: true)
-            } placeholder: {
-              Color.orbis.paper
-            }
-            .overlay(.black.opacity(0.6))
-          } else {
-            TintGlow()
-          }
-        }
-        .clipped()
-        .ignoresSafeArea()
-        .accessibilityHidden(true)
     }
   }
 
