@@ -29,6 +29,8 @@ import OrbisKit
       return VStack(alignment: .leading, spacing: 20) {
         HStack(alignment: .bottom, spacing: 80) {
           TVTrackWords(player: player, set: set)
+            // Clear of square artwork, which stands at the right.
+            .frame(maxWidth: 1200, alignment: .leading)
           Spacer(minLength: 0)
           Button("Up Next", systemImage: "text.line.first.and.arrowtriangle.forward") {
             isShowingQueue = true

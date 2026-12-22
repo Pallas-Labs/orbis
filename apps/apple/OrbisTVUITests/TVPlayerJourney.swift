@@ -15,7 +15,7 @@ final class TVPlayerJourney: XCTestCase {
     let service = try LaneService.settingsPerson()
     let set = try service.saveReadySet(
       title: "All Night at the Harbour", url: "https://www.youtube.com/watch?v=laneSetPg01")
-    let next = try service.saveReadySet(title: "The one after", url: "https://www.youtube.com/watch?v=tvplayer01")
+    let next = try service.saveReadySet(title: "The one after", url: "https://www.youtube.com/watch?v=tvplayer001")
     addTeardownBlock { for set in [set, next] { _ = try? service.removeSet(set.id) } }
     try service.seedTracklist(set.id)
     let app = launch(service)
