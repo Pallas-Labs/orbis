@@ -12,6 +12,8 @@ public struct LibraryCopy: Codable, Equatable, Sendable {
   /// The ids of each Playlist's Sets, in Playlist order, for the Playlists whose members the
   /// service has sent. The Sets themselves are in `sets`.
   public var playlistMembers: [String: [String]]?
+  /// By Set id, the newest places on this device that the service has not confirmed.
+  public var unsentPlaces: [String: UnsentPlace]?
 
   public init() {}
 
@@ -23,6 +25,19 @@ public struct LibraryCopy: Codable, Equatable, Sendable {
     let byId = Dictionary(
       sets.lazy.filter { wanted.contains($0.id) }.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
     return ids.compactMap { byId[$0] }
+  }
+}
+
+/// A Playback Position from this device, until the service confirms it.
+public struct UnsentPlace: Codable, Equatable, Sendable {
+  public var seconds: Int
+  /// The places the service may hold from this device: the last one it confirmed, and each one
+  /// sent since that got no answer. Any other place there is another device's, and newer.
+  public var fromHere: Set<Int>
+
+  public init(seconds: Int, fromHere: Set<Int>) {
+    self.seconds = seconds
+    self.fromHere = fromHere
   }
 }
 

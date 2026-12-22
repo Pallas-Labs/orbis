@@ -340,10 +340,27 @@ final class AppModel {
   /// Follows the player and reports where playback has reached. One of these exists at a time,
   /// because one Set plays at a time.
   private var positionReporter: Task<Void, Never>?
-  /// The Playback Position this device last knew the service held for the Set in the player: the
-  /// one it loaded, or the last one it saved. A resume that finds another value on the service
-  /// knows another device saved it later.
-  @ObservationIgnored private var savedPosition: (setId: String, seconds: Int)?
+  /// What `positionReporter` and a pause have already sent.
+  @ObservationIgnored private var positionReports = PositionReporting()
+  /// The Playback Positions the service may hold from this device for the Set in the player: the
+  /// one it loaded or last confirmed, and each one sent since that got no answer. A resume that
+  /// finds another value on the service knows another device saved it later.
+  @ObservationIgnored private var savedPosition: (setId: String, fromHere: Set<Int>)?
+  /// By Set id, the newest place of a Set here that the service has not confirmed. Kept on the
+  /// device, so one that a suspension or a restart cut off is not lost.
+  @ObservationIgnored private var unsentPlaces: [String: UnsentPlace] = [:] {
+    didSet { if unsentPlaces != oldValue { keep { $0.unsentPlaces = unsentPlaces } } }
+  }
+  /// Position reports not yet answered. The app stays awake for them.
+  @ObservationIgnored private var positionWritesLeft = 0 {
+    didSet { stayAwake(positionWritesLeft > 0) }
+  }
+  /// Holds off the suspension of the app while true. A test gives its own.
+  @ObservationIgnored var stayAwake: @MainActor (Bool) -> Void = { isWanted in
+    #if canImport(UIKit)
+      BackgroundTime.place.set(isWanted)
+    #endif
+  }
   private var diagnosticsSender: PlaybackDiagnosticsSender?
 
   /// Every client this model makes uses this session, so a test injects one session and it
@@ -424,10 +441,13 @@ final class AppModel {
 
   /// A model already signed in to a service. The launch screen and the settings file are the real
   /// path; this one exists so tests and previews can drive a change without either.
-  init(client: OrbisClient, settings: any ClientSettingsStore, player: AudioPlayer? = nil) {
+  init(
+    client: OrbisClient, settings: any ClientSettingsStore, player: AudioPlayer? = nil,
+    copies: LibraryCopyStore? = nil
+  ) {
     self.settings = settings
     recentStore = nil
-    copies = nil
+    self.copies = copies
     if let player { audioPlayer = player }
     self.client = client
     session = client.session
@@ -435,6 +455,7 @@ final class AppModel {
     refreshDerivedState()
     wirePlayerToQueue()
     startDiagnosticsSender()
+    showKeptCopy()
   }
 
   /// Clears the store the model was given when the launch arguments ask for a fresh install.
@@ -624,6 +645,7 @@ final class AppModel {
   private func showKeptCopy() {
     guard let client, let copy = copies?.read(owner: Self.owner(of: client)) else { return }
     kept = copy
+    unsentPlaces = copy.unsentPlaces ?? [:]
     if let sets = copy.heavyRotation {
       heavyRotation = sets
       rotationSets[.month] = .loaded(sets)
@@ -640,6 +662,7 @@ final class AppModel {
   /// Erases what this device kept of the last Person's library, in the copy and in `URLCache`.
   /// Call it while `client` still holds the key being let go, so that key's reads are cancelled.
   private func forgetKeptCopy() {
+    unsentPlaces = [:]
     kept = LibraryCopy()
     hasReadLibrary = false
     libraryRefreshError = nil
@@ -665,7 +688,8 @@ final class AppModel {
       async let playlists: Void = loadPlaylists()
       async let queue: Void = loadQueue()
       async let collections: Void = loadCollections()
-      _ = await (library, playlists, queue, collections)
+      async let places: Void = sendUnsentPlaces()
+      _ = await (library, playlists, queue, collections, places)
     } while isAskedAgain && (hasLibraryFailed || hasRotationFailed) && !Task.isCancelled
       && self.client?.token == client.token
     await readOpenedLink()
@@ -1427,6 +1451,7 @@ final class AppModel {
       self.reportPositionNow(id, at: position)
       if self.retryFailedPlay != nil { self.setFailure = nil }
     }
+    audioPlayer.onSettled = { [weak self] id, position in self?.saveSettledPlace(id, at: position) }
     audioPlayer.onSeeking = { [weak self] id, from, to in
       self?.reportPositionNow(id, at: from)
       self?.reportPositionNow(id, at: to)
@@ -1627,11 +1652,8 @@ final class AppModel {
     let wantsSound = pendingActivation?.wantsSound ?? false
     let requestedAt = pendingActivation?.requestedAt
     pendingActivation = nil
-    savedPosition = (playing.id, playing.playbackPositionSeconds)
-    let start =
-      chosenStart
-      ?? AudioPlayer.startPosition(
-        playing.resumePosition, duration: playing.durationSeconds.map(TimeInterval.init))
+    let start = chosenStart ?? startPosition(of: playing)
+    savedPosition = (playing.id, [playing.playbackPositionSeconds])
     let adopted = prepared.map {
       audioPlayer.adoptPrepared(
         $0, set: playing, startAt: start, autoplay: wantsSound, requestedAt: requestedAt)
@@ -1660,9 +1682,7 @@ final class AppModel {
     }
     return audioPlayer.prepare(
       set: set, baseURL: client.address, token: client.token,
-      startAt: startAt
-        ?? AudioPlayer.startPosition(
-          set.resumePosition, duration: set.durationSeconds.map(TimeInterval.init)))
+      startAt: startAt ?? startPosition(of: set))
   }
 
   /// Whether a Set has a place to start over from: a saved position, or a place in the player.
@@ -2011,11 +2031,10 @@ final class AppModel {
       stopReportingPosition()
       return
     }
-    savedPosition = (active.id, active.playbackPositionSeconds)
+    savedPosition = (active.id, [active.playbackPositionSeconds])
     audioPlayer.play(
       set: active, baseURL: client.address, token: client.token,
-      startAt: AudioPlayer.startPosition(
-        active.resumePosition, duration: active.durationSeconds.map(TimeInterval.init)),
+      startAt: startPosition(of: active),
       autoplay: autoplay, requestedAt: requestedAt)
     attachTracklist(to: active)
     startReportingPosition(active.id)
@@ -2046,6 +2065,8 @@ final class AppModel {
       after: { lastPlace.map { reportPositionNow(id, at: $0) } })
     guard generation == playGeneration else { return }
     guard let loaded = acceptedQueue(outcome, at: client.address) else { return }
+    // The completion sent the Set back to its start, so a place left unsent before it is old.
+    unsentPlaces[id] = nil
     let wantsSound = pendingActivation?.wantsSound ?? false
     pendingActivation = nil
     playActiveEntry(of: loaded, from: client, autoplay: wantsSound)
@@ -2068,7 +2089,7 @@ final class AppModel {
   /// place. When a position is news belongs to `PositionReporting`, which holds the bound.
   private func startReportingPosition(_ id: String) {
     stopReportingPosition()
-    var reports = PositionReporting()
+    positionReports = PositionReporting()
     positionReporter = Task { [weak self] in
       while !Task.isCancelled {
         do {
@@ -2080,16 +2101,20 @@ final class AppModel {
         guard let self, self.audioPlayer.currentSetId == id else { return }
         guard let elapsed = self.audioPlayer.settledPosition else { continue }
         let state = self.audioPlayer.state
-        guard
-          let seconds = reports.position(
-            elapsed: elapsed, state: state)
-        else { continue }
+        let seconds = self.positionReports.position(elapsed: elapsed, state: state)
+        guard state.wantsSound else {
+          // The app may have been suspended since the Set went quiet, so this place may be old.
+          if let seconds { self.holdUnsentPlace(id, seconds: seconds) }
+          await self.sendUnsentPlace(of: id)
+          continue
+        }
+        guard let seconds else { continue }
         let answered = await self.reportPositionInOrder(
           id, seconds: seconds, settled: PositionReporting.settles(state)
         ).value
         // The next tick sends the place the player holds then, so a retry is never older than
         // what this loop already sent.
-        if !answered { reports.forget() }
+        if !answered { self.positionReports.forget() }
       }
     }
   }
@@ -2102,9 +2127,21 @@ final class AppModel {
   @discardableResult
   private func reportPositionInOrder(_ id: String, seconds: Int, settled: Bool) -> Task<Bool, Never> {
     let previous = positionWrites
+    let unsent = unsentPlaces[id]?.seconds
+    positionWritesLeft += 1
     let write = Task { [weak self] in
       _ = await previous?.value
-      return await self?.reportPosition(id, seconds: seconds, settled: settled) ?? true
+      guard let self else { return true }
+      defer { self.positionWritesLeft -= 1 }
+      let answered = await self.reportPosition(id, seconds: seconds, settled: settled)
+      // A place held since this report was made is newer, and still has to go out.
+      guard self.unsentPlaces[id]?.seconds == unsent else { return answered }
+      if answered {
+        self.unsentPlaces[id] = nil
+      } else if unsent != seconds {
+        self.holdUnsentPlace(id, seconds: seconds)
+      }
+      return answered
     }
     positionWrites = write
     return write
@@ -2115,6 +2152,56 @@ final class AppModel {
   @discardableResult
   private func reportPositionNow(_ id: String, at elapsed: TimeInterval) -> Task<Bool, Never> {
     reportPositionInOrder(id, seconds: max(Int(elapsed.rounded(.down)), 0), settled: false)
+  }
+
+  /// Sends the place a Set was left at, at once: iOS suspends a quiet app within seconds. It is held
+  /// as unsent until the service confirms it.
+  private func saveSettledPlace(_ id: String, at elapsed: TimeInterval) {
+    guard let seconds = positionReports.position(elapsed: elapsed, state: audioPlayer.state) else { return }
+    holdUnsentPlace(id, seconds: seconds)
+    reportPositionInOrder(id, seconds: seconds, settled: true)
+  }
+
+  private func holdUnsentPlace(_ id: String, seconds: Int) {
+    let fromHere = savedPosition?.setId == id ? savedPosition?.fromHere : unsentPlaces[id]?.fromHere
+    unsentPlaces[id] = UnsentPlace(seconds: seconds, fromHere: fromHere ?? [])
+  }
+
+  private func sendUnsentPlaces() async {
+    for id in unsentPlaces.keys { await sendUnsentPlace(of: id) }
+  }
+
+  /// Sends again a place that got no answer. The service takes any place, however old, so it is read
+  /// first: one that did not come from this device was saved later, and wins. A Set that plays here
+  /// again sends newer places of its own.
+  private func sendUnsentPlace(of id: String) async {
+    guard let client, let place = unsentPlaces[id], !playbackWantsSound(for: id) else { return }
+    let held: Int
+    do {
+      held = try await client.withoutNetworkWait.setPage(id).set.playbackPositionSeconds
+    } catch {
+      let isRefused = (error as? OrbisError).map(ListeningQueueStore.isRefusal) ?? false
+      if isRefused, unsentPlaces[id] == place { unsentPlaces[id] = nil }
+      return
+    }
+    guard self.client?.token == client.token, unsentPlaces[id] == place, !playbackWantsSound(for: id)
+    else { return }
+    if held != place.seconds, place.fromHere.contains(held) {
+      _ = await reportPositionInOrder(id, seconds: place.seconds, settled: true).value
+      return
+    }
+    unsentPlaces[id] = nil
+    if held == place.seconds, savedPosition?.setId == id { savedPosition = (id, [held]) }
+  }
+
+  /// Where a play of `set`, as the service answered it, starts: at its place there, or at a later
+  /// one this device has not got through yet.
+  private func startPosition(of set: SavedSet) -> TimeInterval {
+    let unsent = unsentPlaces[set.id].flatMap {
+      $0.fromHere.contains(set.playbackPositionSeconds) ? TimeInterval($0.seconds) : nil
+    }
+    return AudioPlayer.startPosition(
+      unsent ?? set.resumePosition, duration: set.durationSeconds.map(TimeInterval.init))
   }
 
   private func stopReportingPosition() {
@@ -2135,12 +2222,18 @@ final class AppModel {
     do {
       updated = try await client.withoutNetworkWait.reportPosition(id, seconds: seconds)
     } catch let error as OrbisError {
-      return !ListeningQueueStore.mayOutlast(error)
+      guard !ListeningQueueStore.isRefusal(error) else { return true }
+      // The service may hold it: only its answer may be lost.
+      if error != .offline {
+        if savedPosition?.setId == id { savedPosition?.fromHere.insert(seconds) }
+        unsentPlaces[id]?.fromHere.insert(seconds)
+      }
+      return false
     } catch {
       return true
     }
     guard self.client?.token == client.token, !Task.isCancelled else { return true }
-    if savedPosition?.setId == id { savedPosition = (id, updated.playbackPositionSeconds) }
+    if savedPosition?.setId == id { savedPosition = (id, [updated.playbackPositionSeconds]) }
     if settled {
       await publish(updated)
     }
@@ -2161,9 +2254,10 @@ final class AppModel {
       self.client?.token == client.token, audioPlayer.currentSetId == id,
       let known = savedPosition, known.setId == id,
       let set = loaded.entries.first(where: { $0.id == id }),
-      set.playbackPositionSeconds != known.seconds
+      !known.fromHere.contains(set.playbackPositionSeconds)
     else { return nil }
-    savedPosition = (id, set.playbackPositionSeconds)
+    savedPosition = (id, [set.playbackPositionSeconds])
+    unsentPlaces[id] = nil
     return AudioPlayer.startPosition(
       set.resumePosition, duration: set.durationSeconds.map(TimeInterval.init))
   }
