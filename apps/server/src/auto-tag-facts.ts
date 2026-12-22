@@ -19,13 +19,24 @@ export const decodeSources = Schema.decodeUnknownSync(
 const refused = (message: string) =>
   new LibraryError({ message, statusCode: 400 });
 
+/** Where a `host` fact says it was learned, by the Sets it reaches. */
+const LEARNED_FROM = { all: "host", heard: "host-heard" } as const;
+
 /** A fact that an artist or a series is known for a tag. */
 interface GivenTag {
   readonly known: Fact["known"];
-  /** The Set a run read it from, `seed`, or `host`. */
+  /** The Set a run read it from, `seed`, or one of `LEARNED_FROM`. */
   readonly learnedFrom: string;
+  /** `all` when the Host put the tag on every Set of the subject's. */
+  readonly reach: keyof typeof LEARNED_FROM;
   readonly tag: Tag;
 }
+
+const reachOf = ({
+  known,
+  learnedFrom,
+}: Pick<GivenTag, "known" | "learnedFrom">): GivenTag["reach"] =>
+  known === "host" && learnedFrom === LEARNED_FROM.all ? "all" : "heard";
 
 const byAuthority = Order.mapInput(
   Order.Boolean,
@@ -71,7 +82,16 @@ export const loadFacts = Effect.fn("AutoTags.loadFacts")(function* loadFacts(
         // Two spellings of one fact can both be kept; the Host's is read first and settles it.
         seen.add(tag.id);
 
-        return isWrong === wrong ? [{ known, learnedFrom, tag }] : [];
+        return isWrong === wrong
+          ? [
+              {
+                known,
+                learnedFrom,
+                reach: reachOf({ known, learnedFrom }),
+                tag,
+              },
+            ]
+          : [];
       }
     );
   };
@@ -198,6 +218,8 @@ const valueOf = Effect.fn("AutoTags.factValue")(function* valueOf(
 /**
  * Records the Host's word on one fact, which no run or research changes. `right` confirms or adds
  * it, `wrong` keeps it as wrong so nothing brings it back, and `instead` also adds the right one.
+ * A fact Orbis had keeps to the Sets where it is heard. One nobody had reaches them all, since the
+ * model may know only a namesake.
  */
 export const checkFact = Effect.fn("AutoTags.checkFact")(function* checkFact(
   subjectId: string,
@@ -222,7 +244,8 @@ export const checkFact = Effect.fn("AutoTags.checkFact")(function* checkFact(
 
       const settle = Effect.fn("AutoTags.settleFact")(function* settleFact(
         name: string,
-        wrong: boolean
+        wrong: boolean,
+        reach?: GivenTag["reach"]
       ) {
         const { relation } = check;
         const value = yield* valueOf(tx, names, subject, { ...check, name });
@@ -252,23 +275,25 @@ export const checkFact = Effect.fn("AutoTags.checkFact")(function* checkFact(
             )
           );
 
+        const [had] = same;
+
         yield* tx.insert(autoTagFacts).values({
           checkedAt,
           known: "host",
-          learnedFrom: "host",
-          rank: same[0]?.rank ?? 0,
+          learnedFrom: LEARNED_FROM[reach ?? (had ? reachOf(had) : "all")],
+          rank: had?.rank ?? 0,
           relation,
-          sources: same[0]?.sources ?? "[]",
+          sources: had?.sources ?? "[]",
           subjectId: subject.id,
           value,
           wrong,
         });
       });
 
-      yield* settle(check.name, check.verdict === "wrong");
+      yield* settle(check.name, check.verdict === "wrong", check.reach);
 
       if (check.verdict === "wrong" && check.instead !== undefined) {
-        yield* settle(check.instead, false);
+        yield* settle(check.instead, false, check.reach ?? "all");
       }
 
       const checkedNames = yield* loadNames(tx);

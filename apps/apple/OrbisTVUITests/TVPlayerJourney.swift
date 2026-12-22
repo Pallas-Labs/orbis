@@ -134,7 +134,10 @@ final class TVPlayerJourney: XCTestCase {
   private func launch(_ service: LaneService) -> XCUIApplication {
     let app = launchOrbis(address: service.address, token: service.token, arguments: ["-flags", "all-on"])
     self.app = app
-    XCTAssertTrue(app.descendants(matching: .any)["tv-home"].waitForExistence(timeout: 30))
+    // Orbis opens on Home's Resume once the Library is read; the journeys start from the bar.
+    let lead = app.buttons["home-lead-play"]
+    XCTAssertTrue(waitUntil(timeout: 30) { lead.exists && lead.hasFocus }, app.debugDescription)
+    XCTAssertTrue(moveFocus(to: app.tabBars.buttons["Home"], pressing: .menu, limit: 1))
     return app
   }
 

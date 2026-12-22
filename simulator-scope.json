@@ -41,6 +41,7 @@
       "paths": [
         "apps/apple/OrbisTVUITests/TVPlayerJourney.swift",
         "apps/apple/Orbis/TV/Next/TVPlayerPage.swift",
+        "apps/apple/Orbis/TV/Next/TVArtworkBackdrop.swift",
         "apps/apple/Orbis/TV/Next/TVTape.swift",
         "apps/apple/Orbis/TV/Next/TVTapeCursor.swift",
         "apps/apple/Orbis/TV/Next/TVTapeRemote.swift",
@@ -48,6 +49,34 @@
       ],
       "platform": "tvos",
       "tests": ["OrbisTVUITests/TVPlayerJourney"]
+    },
+    {
+      "paths": [
+        "apps/apple/OrbisTVUITests/TVHomeJourney.swift",
+        "apps/apple/Orbis/TV/Next/TVHomePage.swift"
+      ],
+      "platform": "tvos",
+      "tests": ["OrbisTVUITests/TVHomeJourney"]
+    },
+    {
+      "paths": [
+        "apps/apple/OrbisTVUITests/TVLibraryJourney.swift",
+        "apps/apple/Orbis/TV/Next/TVLibraryPage.swift",
+        "apps/apple/Orbis/TV/Next/TVFilterMenus.swift",
+        "apps/apple/Orbis/TV/Next/TVSetsPage.swift",
+        "apps/apple/Orbis/TV/Next/TVPlaylistDetail.swift",
+        "apps/apple/Orbis/TV/Next/TVCollectionDetail.swift"
+      ],
+      "platform": "tvos",
+      "tests": ["OrbisTVUITests/TVLibraryJourney"]
+    },
+    {
+      "paths": [
+        "apps/apple/OrbisTVUITests/TVSetDetailJourney.swift",
+        "apps/apple/Orbis/TV/Next/TVSetDetail.swift"
+      ],
+      "platform": "tvos",
+      "tests": ["OrbisTVUITests/TVSetDetailJourney"]
     },
     {
       "paths": [
@@ -60,7 +89,9 @@
     },
     {
       "paths": [
+        "apps/apple/Orbis/AudioCache.swift",
         "apps/apple/Orbis/AudioPlayer.swift",
+        "apps/apple/Orbis/AudioResourceLoader.swift",
         "apps/apple/Orbis/AVPlayerEngine.swift",
         "apps/apple/Orbis/MusicKitEngine.swift",
         "apps/apple/Orbis/PlaybackEngine.swift",
@@ -310,7 +341,11 @@
       ]
     },
     {
-      "paths": ["apps/apple/Orbis/AVPlayerEngine.swift"],
+      "paths": [
+        "apps/apple/Orbis/AudioCache.swift",
+        "apps/apple/Orbis/AudioResourceLoader.swift",
+        "apps/apple/Orbis/AVPlayerEngine.swift"
+      ],
       "platform": "ios",
       "tests": [
         "OrbisUITests/PlaybackReportUITests",
@@ -354,7 +389,9 @@
         "apps/apple/Orbis/AppModel.swift",
         "apps/apple/Orbis/AppleMusicAccess.swift",
         "apps/apple/Orbis/Approval.swift",
+        "apps/apple/Orbis/AudioCache.swift",
         "apps/apple/Orbis/AudioPlayer.swift",
+        "apps/apple/Orbis/AudioResourceLoader.swift",
         "apps/apple/Orbis/ClientSettings.swift",
         "apps/apple/Orbis/CollectionViews.swift",
         "apps/apple/Orbis/Flags.swift",

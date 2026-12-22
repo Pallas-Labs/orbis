@@ -17,6 +17,7 @@ import {
   PERSONAL_PREFIX,
 } from "./auto-tag-rules.js";
 import { weighTags } from "./auto-tag-weigh.js";
+import { readOwnPlaylists } from "./auto-tags.js";
 import {
   autoTagNames,
   personAutoTags,
@@ -35,7 +36,10 @@ const refused = (message: string) =>
 
 type Decision = (typeof DecideAutoTagsPayload.Type)["decisions"][number];
 
-/** Decides on a tag the Person's own Playlists gave. False when the tag is not theirs to decide. */
+/**
+ * Decides on a tag the Person's own Playlists gave, by a run or by a Playlist's name. False when the
+ * tag is not theirs to decide.
+ */
 const decidePersonal = Effect.fn("AutoTags.decidePersonal")(
   function* decidePersonal(
     tx: typeof Database.Service,
@@ -63,14 +67,35 @@ const decidePersonal = Effect.fn("AutoTags.decidePersonal")(
         (names.tag(key)?.id ?? `${PERSONAL_PREFIX}${key}`) === input.id
     );
 
-    if (row) {
+    const playlistTag = (yield* readOwnPlaylists(input.personId, [
+      input.setId,
+    ]).pipe(Effect.provideService(Database, tx))).find(
+      ({ tag }) => tag?.id === input.id
+    )?.tag;
+
+    if (row && playlistTag && input.state === "undecided") {
+      // The Playlist speaks again, and a row left here would outlast it.
+      yield* tx
+        .delete(personAutoTags)
+        .where(and(own, eq(personAutoTags.key, row.key)));
+    } else if (row) {
       yield* tx
         .update(personAutoTags)
         .set({ state: input.state === "undecided" ? "applied" : input.state })
         .where(and(own, eq(personAutoTags.key, row.key)));
+    } else if (playlistTag && input.state !== "undecided") {
+      yield* tx.insert(personAutoTags).values({
+        facet: playlistTag.facet,
+        key: playlistTag.id,
+        name: playlistTag.name,
+        personId: input.personId,
+        rank: 0,
+        setId: input.setId,
+        state: input.state,
+      });
     }
 
-    return row !== undefined;
+    return row !== undefined || playlistTag !== undefined;
   }
 );
 
