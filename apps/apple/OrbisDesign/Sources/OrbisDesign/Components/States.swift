@@ -18,11 +18,14 @@ private struct StateMessage: View {
     ContentUnavailableView {
       if let symbol { Label(title, systemImage: symbol) } else { Text(title) }
     } description: {
-      Text(message)
+      // The prominent states are the Playlists', whose pages are lit by artwork.
+      Text(message).foregroundStyle(prominent ? Color.orbis.muted : Color.secondary)
     } actions: {
       if prominent {
+        // Set here, because `actions` sets a small size of its own.
         Button(recoveryLabel, action: recover)
           .buttonStyle(OrbisPrimaryButtonStyle())
+          .controlSize(.large)
       } else {
         // Neutral, because the screen this state sits on already carries the one tinted
         // action: the paste field above it.

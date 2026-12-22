@@ -662,7 +662,6 @@ struct PlaylistDetailView: View {
         .accessibilityIdentifier("playlist-members-error")
       case .loaded(let sets) where sets.isEmpty:
         EmptyPlaylistState { isAddingSets = true }
-          .controlSize(.large)
           .pageRow()
           .accessibilityIdentifier("playlist-empty")
       case .loaded(let sets):
