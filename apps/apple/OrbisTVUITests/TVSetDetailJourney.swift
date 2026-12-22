@@ -1,0 +1,91 @@
+import XCTest
+
+/// The new Set page, behind `tv-redesign`: Resume and Start Over, the More menu, the tag line, and a
+/// Tracklist that opens where the person stopped.
+final class TVSetDetailJourney: XCTestCase {
+  private var app: XCUIApplication?
+
+  override func tearDown() {
+    app?.terminate()
+    app = nil
+    super.tearDown()
+  }
+
+  func testASetResumesQueuesAndPlaysFromATrack() throws {
+    let service = try LaneService.settingsPerson()
+    let set = try service.saveReadySet(
+      title: "Night boat to the islands", url: "https://www.youtube.com/watch?v=tvsetpage01",
+      tags: ["house", "uk garage"])
+    addTeardownBlock { _ = try? service.removeSet(set.id) }
+    try service.seedTracklist(set.id)
+    try service.setPosition(of: set.id, to: 14)
+    let app = open(set, on: service)
+    let remote = XCUIRemote.shared
+    let play = app.buttons["detail-play-toggle"]
+    let stopped = app.buttons["cue-1"]
+
+    XCTAssertTrue(waitUntil { play.hasFocus }, "The page must open on Play\n\(app.debugDescription)")
+    XCTAssertEqual(play.label, "Resume from 0:14")
+    XCTAssertEqual(app.staticTexts["detail-tags"].label, "Tags: house and uk garage")
+    XCTAssertTrue(stopped.waitForExistence(timeout: 15), app.debugDescription)
+    XCTAssertTrue(stopped.label.hasSuffix("You stopped here"), stopped.label)
+    XCTAssertTrue(waitUntilSettled(play))
+    capture("set-page-resume")
+
+    // More holds the queue actions.
+    XCTAssertTrue(moveFocus(to: app.buttons["detail-more"], pressing: .right, limit: 3), app.debugDescription)
+    remote.press(.select)
+    let queue = app.buttons["Add to Queue"]
+    XCTAssertTrue(queue.waitForExistence(timeout: 10), app.debugDescription)
+    capture("set-page-more")
+    XCTAssertTrue(moveFocus(to: queue, pressing: .down, limit: 3))
+    remote.press(.select)
+    XCTAssertTrue(app.staticTexts["detail-queue-notice"].waitForExistence(timeout: 10), app.debugDescription)
+    XCTAssertEqual(try service.queue().ids, [set.id])
+
+    // The remote lands on the track the person stopped in, and can pass one that has no time.
+    XCTAssertTrue(moveFocus(to: stopped, pressing: .right, limit: 3), app.debugDescription)
+    XCTAssertTrue(waitUntilSettled(stopped))
+    capture("set-page-tracklist")
+    remote.press(.down)
+    XCTAssertTrue(
+      waitUntil { app.descendants(matching: .any)["cue-2"].hasFocus }, "An untimed track must take focus")
+    let first = app.buttons["cue-0"]
+    XCTAssertTrue(moveFocus(to: first, pressing: .up, limit: 3))
+    remote.press(.select)
+    XCTAssertTrue(waitUntil(timeout: 20) { play.label == "Pause" }, "A press on a track must play it")
+    XCTAssertTrue(waitUntil { first.label.hasSuffix("Playing") }, first.label)
+    capture("set-page-playing")
+
+    remote.press(.menu)
+    XCTAssertTrue(waitUntil { app.buttons["home-recent-\(set.id)"].hasFocus }, "Menu must return to the tile")
+  }
+
+  func testASetWithNoTracklistOffersOnlyPlay() throws {
+    let service = try LaneService.settingsPerson()
+    let set = try service.saveReadySet(
+      title: "One take at the kitchen table", url: "https://www.youtube.com/watch?v=tvsetpage02")
+    addTeardownBlock { _ = try? service.removeSet(set.id) }
+    try service.seedNoTracklist(set.id)
+    let app = open(set, on: service)
+    let play = app.buttons["detail-play-toggle"]
+
+    XCTAssertTrue(waitUntil { play.hasFocus }, app.debugDescription)
+    XCTAssertEqual(play.label, "Play")
+    XCTAssertTrue(app.staticTexts["tracklist-none"].waitForExistence(timeout: 15), app.debugDescription)
+    XCTAssertFalse(app.buttons["detail-play-from-beginning"].exists, "There is no place to start over from")
+    XCTAssertFalse(app.staticTexts["detail-tags"].exists)
+    capture("set-page-no-tracklist")
+  }
+
+  private func open(_ set: LaneService.Set, on service: LaneService) -> XCUIApplication {
+    let app = launchOrbis(address: service.address, token: service.token, arguments: ["-flags", "all-on"])
+    self.app = app
+    let tile = app.buttons["home-recent-\(set.id)"]
+    XCTAssertTrue(tile.waitForExistence(timeout: 30), app.debugDescription)
+    XCTAssertTrue(moveFocus(to: tile, pressing: .down, limit: 4))
+    XCUIRemote.shared.press(.select)
+    XCTAssertTrue(app.buttons["detail-play-toggle"].waitForExistence(timeout: 15), app.debugDescription)
+    return app
+  }
+}
