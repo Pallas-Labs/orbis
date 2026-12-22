@@ -133,25 +133,18 @@ extension TagFilter.Option {
 }
 
 extension TagFilter.Options {
-  /// How many tags of each facet the first view shows. The others wait in their own lists.
-  static let starterShares: [AutoTagFacet: Int] = [.vibe: 5, .sound: 5]
+  /// The few tags to start a filter with.
+  public var starters: [TagFilter.Option] { leading(each: 5) }
 
-  /// The few tags to start with: the most used vibes and sounds, never a common one. A facet with
-  /// too few leaves its places to the next tags in order.
-  public var starters: [TagFilter.Option] {
-    let useful = offered.filter { !$0.isCommon }
-    var left = Self.starterShares
-    var spare = Self.starterShares.values.reduce(0, +)
-    var picked: Set<String> = []
-    for option in useful where left[option.choice.facet, default: 0] > 0 {
-      left[option.choice.facet, default: 0] -= 1
-      spare -= 1
-      picked.insert(option.id)
-    }
-    for option in useful where spare > 0 && !picked.contains(option.id) {
-      spare -= 1
-      picked.insert(option.id)
-    }
-    return useful.filter { picked.contains($0.id) }
+  /// The `each` most used vibes, then as many sounds: how a Set feels comes before what it is. A
+  /// common tag is never one of them, nor one on fewer Sets than `atLeast`. When there are too few
+  /// vibes, or too few sounds, the other fills the places.
+  public func leading(each: Int, atLeast: Int = 2) -> [TagFilter.Option] {
+    let useful = offered.filter { !$0.isCommon && $0.setCount >= atLeast }
+    let vibes = useful.filter { $0.choice.facet == .vibe }
+    let sounds = useful.filter { $0.choice.facet == .sound }
+    let vibeShare = max(each, 2 * each - sounds.count)
+    let soundShare = max(each, 2 * each - vibes.count)
+    return Array(vibes.prefix(vibeShare)) + Array(sounds.prefix(soundShare))
   }
 }

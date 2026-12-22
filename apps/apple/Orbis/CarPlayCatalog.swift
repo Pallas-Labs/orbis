@@ -24,6 +24,8 @@ struct CarPlayCatalog: Equatable {
   let playlists: [Playlist]
   /// The Person's saved Collections, listed after Heavy Rotation.
   let collections: [ListeningCollection]
+  /// The ready-made lists, vibes before sounds. Empty while `automatic-tags` is off.
+  let tagLists: [TagList]
   /// Every playable Set, in the Library's order.
   let sets: [SavedSet]
   /// The Set in the player, which its rows mark.
@@ -40,6 +42,7 @@ struct CarPlayCatalog: Equatable {
       playlists = []
       collections = []
       sets = []
+      tagLists = []
       playingSetId = nil
       cues = []
       return
@@ -49,6 +52,7 @@ struct CarPlayCatalog: Equatable {
     library = Self.status(of: model.library)
     playlistsStatus = Self.status(of: model.playlists)
     sets = all.filter(Self.isPlayable)
+    tagLists = Flags.client.getBooleanValue(.automaticTags) ? Self.tagLists(of: sets) : []
     home = HomeSelection(
       library: sets, visible: visible.filter(Self.isPlayable),
       heavyRotation: model.heavyRotation.filter(Self.isPlayable))
@@ -56,6 +60,29 @@ struct CarPlayCatalog: Equatable {
     collections = model.collectionItems
     playingSetId = model.audioPlayer.currentSetId
     cues = playingSetId.flatMap { model.tracklists[$0]?.cues } ?? []
+  }
+
+  /// One vibe or sound, and the playable Sets that carry it, in the Library's order.
+  struct TagList: Equatable {
+    let id: String
+    let name: String
+    let sets: [SavedSet]
+    /// A Set's artwork that no list above it wears, so two lists do not look alike.
+    let artwork: URL?
+  }
+
+  /// The most used vibes, then sounds, of these Sets. A list has three Sets or more, and the two
+  /// kinds together fit one screen of a car that shows only 12 rows.
+  static func tagLists(of sets: [SavedSet]) -> [TagList] {
+    var worn: Set<String> = []
+    return TagFilter().options(in: sets).leading(each: 6, atLeast: 3).map { option in
+      let members = sets.filter { TagFilter(choices: [option.choice]).admits($0) }
+      let artwork = members.lazy.compactMap(\.artworkUrl).first { !worn.contains($0) }
+      if let artwork { worn.insert(artwork) }
+      return TagList(
+        id: option.id, name: option.choice.name, sets: members,
+        artwork: artwork.flatMap(URL.init(string:)))
+    }
   }
 
   static func isPlayable(_ set: SavedSet) -> Bool { set.downloadState == "ready" }

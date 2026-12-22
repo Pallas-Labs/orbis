@@ -144,6 +144,9 @@ struct TagFilterTests {
       Self.set(Int(set.id)!, autoTags: set.autoTags.filter { $0.facet == .sound })
     }
     #expect(TagFilter().options(in: soundsOnly).starters.count == 10)
+    // The least used tags are on two and three Sets.
+    let lists = TagFilter().options(in: library).leading(each: 10, atLeast: 4)
+    #expect(lists.map(\.setCount).min() == 4)
   }
 
   @Test func aSecondToggleTakesAChoiceOut() {

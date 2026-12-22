@@ -85,6 +85,17 @@ final class AutoTagModelTests: XCTestCase {
       ["name": "Ada (rapper)", "relation": "is-not", "verdict": "wrong"] as NSDictionary)
   }
 
+  func testAListPlaysInItsOrderAndNeverAsksForMoreThanTheServiceTakes() async throws {
+    let queue = #"{"queue":{"activeSetId":null,"entries":[]}}"#
+    _ = try await client(answering: queue).playSets(["b", "a"], shuffled: true)
+    XCTAssertEqual(StubProtocol.lastRequest?.url?.path(), "/api/queue/sets")
+    XCTAssertEqual(try sent(), ["setIds": ["b", "a"], "order": "shuffled"] as NSDictionary)
+
+    let ids = (0..<501).map(String.init)
+    _ = try await client(answering: queue).playSets(ids)
+    XCTAssertEqual(try sent(), ["setIds": Array(ids.prefix(500))] as NSDictionary)
+  }
+
   private func client(answering body: String) throws -> OrbisClient {
     OrbisClient(
       address: try XCTUnwrap(URL(string: "https://orbis.example/api")), token: "token",

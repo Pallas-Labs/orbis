@@ -64,6 +64,26 @@ struct LibraryFilterRulesTests {
     #expect(SetTagLine.firstAsked(Array(suggested.prefix(1))).map(\.name) == ["House"])
   }
 
+  @Test func theCarListsVibesThenSoundsThatThreeSetsShare() {
+    let dark = tag(.vibe, "Dark")
+    let house = tag(.sound, "House")
+    let rare = tag(.sound, "Donk")
+    let sets = (0..<10).map { id in
+      set(
+        id: "\(id)", autoTags: (id < 3 ? [house, dark] : []) + (id < 2 ? [rare] : []),
+        artwork: "https://example.com/\(id).jpg")
+    }
+    let lists = CarPlayCatalog.tagLists(of: sets)
+    #expect(lists.map(\.name) == ["Dark", "House"])
+    #expect(lists.first?.sets.map(\.id) == ["0", "1", "2"])
+    #expect(lists.map { $0.artwork?.lastPathComponent } == ["0.jpg", "1.jpg"])
+  }
+
+  private func visibleIds(_ derived: LibraryFilter.Derived) -> [String]? {
+    guard case .loaded(let sets) = derived.visibleSets else { return nil }
+    return sets.map(\.id)
+  }
+
   @Test func aLibraryNotLoadedDerivesNothing() {
     var filter = LibraryFilter(recentTags: ["techno"])
     filter.toggle("techno")

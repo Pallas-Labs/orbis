@@ -623,6 +623,12 @@ public struct CollectionRequest: Encodable, Sendable {
   }
 }
 
+/// `order` left out keeps the order of `setIds`.
+struct SetsQueueRequest: Encodable {
+  let setIds: [String]
+  let order: String?
+}
+
 public struct CollectionQueueRequest: Encodable, Sendable {
   public let collectionId: String
   public let order: String?

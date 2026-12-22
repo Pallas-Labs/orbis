@@ -1913,6 +1913,17 @@ final class AppModel {
     }
   }
 
+  /// Replaces the queue with the playable Sets a list shows, in its order or shuffled. A list with
+  /// none leaves the queue alone.
+  func playSets(_ sets: [SavedSet], shuffled: Bool = false) async {
+    let ids = sets.filter(\.isPlayable).map(\.id)
+    guard !ids.isEmpty else { return }
+    await replaceQueue { store, client, token, isCurrent in
+      await store.playSets(
+        ids, shuffled: shuffled, client: client, currentToken: token, isCurrent: isCurrent)
+    }
+  }
+
   /// Replaces the queue with what `action` answers and starts its active entry.
   private func replaceQueue(
     _ action: (

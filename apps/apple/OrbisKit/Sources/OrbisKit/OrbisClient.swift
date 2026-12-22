@@ -741,6 +741,18 @@ public struct OrbisClient: Sendable {
     return try decodedQueue(response)
   }
 
+  /// The most Sets one `playSets` may name, as the service caps it.
+  static let playSetsLimit = 500
+
+  /// Replaces the whole queue with the playable Sets among these, in their order or shuffled.
+  public func playSets(_ ids: [String], shuffled: Bool = false) async throws -> ListeningQueue {
+    let body = try Self.encoder.encode(
+      SetsQueueRequest(
+        setIds: Array(ids.prefix(Self.playSetsLimit)), order: shuffled ? "shuffled" : nil))
+    let response = try await send(path: "queue/sets", method: "PUT", body: body)
+    return try decodedQueue(response)
+  }
+
   /// This Person's Collections, by name.
   public func collections() async throws -> [ListeningCollection] {
     let response = try await send(path: "collections", method: "GET", body: nil)
