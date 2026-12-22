@@ -11,6 +11,8 @@ struct CarPlayCatalog: Equatable {
   enum Status: Equatable {
     case loading
     case signedOut
+    /// The iPhone holds a key it cannot read until it is unlocked once.
+    case keyNotReadable
     case failed(OrbisFailure)
     case ready
   }
@@ -32,8 +34,8 @@ struct CarPlayCatalog: Equatable {
   @MainActor
   init(model: AppModel) {
     guard model.isConfigured else {
-      library = .signedOut
-      playlistsStatus = .signedOut
+      library = model.isKeyUnreadable ? .keyNotReadable : .signedOut
+      playlistsStatus = library
       home = HomeSelection(library: [], visible: [])
       playlists = []
       collections = []

@@ -254,6 +254,7 @@ test("adds the membership index to a version-1 database without touching its dat
           {
             artworkLargeUrl: null,
             artworkUrl: null,
+            autoTags: [],
             createdAt: "2026-02-02T00:00:00.000Z",
             creator: null,
             creatorId: null,
@@ -279,6 +280,7 @@ test("adds the membership index to a version-1 database without touching its dat
           {
             artworkLargeUrl: null,
             artworkUrl: null,
+            autoTags: [],
             createdAt: "2026-02-01T00:00:00.000Z",
             creator: "Kept Channel",
             creatorId: null,

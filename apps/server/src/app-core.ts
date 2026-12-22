@@ -9,6 +9,7 @@ import { makeAttemptLimiter } from "./attempt-limiter.js";
 import { buildInfo } from "./build-info.js";
 import { readCapped } from "./capped-read.js";
 import { ClientAddress } from "./client-address.js";
+import { routePath, withConditionalLibraryRead } from "./conditional-read.js";
 import { Database } from "./db/service.js";
 import { DownloadMoveObserver } from "./download-state.js";
 import type { AccessDecision, AccessMode, TrustStore } from "./identity.js";
@@ -34,6 +35,7 @@ import { QueueSignals } from "./queue-signals.js";
 import { Queue } from "./queue.js";
 import { adminGroup } from "./routes/admin.js";
 import { appleMusicGroup } from "./routes/apple-music.js";
+import { autoTagsGroup } from "./routes/auto-tags.js";
 import { makeRouteDeps } from "./routes/deps.js";
 import type { PortableAppOptions } from "./routes/deps.js";
 import { devicesGroup } from "./routes/devices.js";
@@ -52,6 +54,7 @@ import { systemGroup } from "./routes/system.js";
 import type { SetAnalysisOutcome } from "./set-analysis.js";
 import { checkStreamGrant } from "./stream-grant-core.js";
 import type { StreamGrantVerdict } from "./stream-grant-core.js";
+import { TagProposer } from "./tag-proposer.js";
 import { TitleReviser } from "./title-reviser.js";
 import { trustOperation } from "./trust-storage.js";
 import { Versos } from "./versos.js";
@@ -195,28 +198,6 @@ const APPROVER_ROUTES: ReadonlySet<string> = new Set([
   "/me/sign-in-requests/find",
 ]);
 
-/**
- * The router also matches a path with repeated or trailing slashes, other
- * casing, or percent-encoding, so the route lookups see the same
- * spelling the router does. Otherwise a guess on `/sign-in/code/` would run
- * without being counted.
- */
-const routePath = (url: string): string => {
-  const raw = new URL(url).pathname;
-  let decoded: string;
-
-  try {
-    decoded = decodeURIComponent(raw);
-  } catch {
-    decoded = raw;
-  }
-
-  return decoded
-    .toLowerCase()
-    .replaceAll(/\/+/gu, "/")
-    .replace(/(?<=.)\/$/u, "");
-};
-
 /** A signed-out approver gets 401, so the app knows to sign in first. */
 const refusalFor = (
   request: Request,
@@ -327,6 +308,7 @@ export const createPortableApp = (options: PortableAppOptions) => {
           Layer.provide(setGroup(deps)),
           Layer.provide(appleMusicGroup(deps)),
           Layer.provide(playlistGroup(deps)),
+          Layer.provide(autoTagsGroup(deps)),
           Layer.provide(queueGroup(deps)),
           Layer.provide(libraryGroup(deps)),
           Layer.provide(systemGroup(deps)),
@@ -351,7 +333,7 @@ export const createPortableApp = (options: PortableAppOptions) => {
                       Effect.gen(function* provideCallerServices() {
                         const personalLibrary = yield* libraryOf(
                           access.person.id,
-                          libraryOptions
+                          { ...libraryOptions, viewerId: access.person.id }
                         );
 
                         const personalQueue = yield* Queue.forPerson(
@@ -410,6 +392,7 @@ export const createPortableApp = (options: PortableAppOptions) => {
       Layer.provide(presenceLayer),
       Layer.provide(queueSignalsLayer),
       Layer.provide(options.metadata ?? Metadata.unconfigured()),
+      Layer.provide(options.tagProposer ?? TagProposer.unconfigured()),
       Layer.provide(options.titleReviser ?? TitleReviser.unconfigured()),
       Layer.provide(options.versos ?? Versos.unconfigured()),
       Layer.provide(database),
@@ -589,14 +572,17 @@ export const createPortableApp = (options: PortableAppOptions) => {
         );
       }
 
-      const response = await app.handler(
+      const response = await withConditionalLibraryRead(
         request,
-        // SAFETY: SetAccess provides the caller-bound Library and Queue before handlers read them.
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see the SAFETY comment above.
-        Context.make(SetCaller, decision).pipe(
-          Context.add(AcceptedAccess, decision),
-          Context.add(ClientAddress, clientAddress)
-        ) as Context.Context<Library | Queue | SetCaller | ClientAddress>
+        await app.handler(
+          request,
+          // SAFETY: SetAccess provides the caller-bound Library and Queue before handlers read them.
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see the SAFETY comment above.
+          Context.make(SetCaller, decision).pipe(
+            Context.add(AcceptedAccess, decision),
+            Context.add(ClientAddress, clientAddress)
+          ) as Context.Context<Library | Queue | SetCaller | ClientAddress>
+        )
       );
 
       return withOrigin(

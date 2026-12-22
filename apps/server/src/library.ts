@@ -13,6 +13,9 @@ import { Clock, Context, DateTime, Effect, Layer, Schema } from "effect";
 
 import { albumCues, appleMusicDownloadRefused } from "./apple-music.js";
 import { releaseAudio } from "./audio-release.js";
+import { filterByAutoTags } from "./auto-tag-rules.js";
+import { currentTags, readSetTags } from "./auto-tags.js";
+import type { SetTags } from "./auto-tags.js";
 import { boundBatches, insertBatches } from "./db/batches.js";
 import {
   downloadJobs,
@@ -25,6 +28,7 @@ import {
   playlistSets,
   playlists,
   setCues,
+  setJobs,
   sets,
 } from "./db/schema.js";
 import { Database } from "./db/service.js";
@@ -56,6 +60,11 @@ interface LibraryOptions {
     id: string
   ) => Effect.Effect<void, LibraryError, Database>;
   readonly people?: () => readonly PersonRecord[];
+  /**
+   * The Person who reads this Library, whose own Automatic Tags join the shared ones. A friend reads
+   * through the owner's Library, so it is set apart from the owner, and unset shows no one's.
+   */
+  readonly viewerId?: string;
 }
 
 const LibrarySettings = Context.Reference<LibraryOptions>(
@@ -356,7 +365,8 @@ export class Library extends Context.Service<
 
     const buildSavedSet = Effect.fn("Library.buildSavedSet")(function* build(
       row: SetRow,
-      built: BuiltSet
+      built: BuiltSet,
+      setTags: SetTags | undefined
     ) {
       const tags = yield* decodeJsonArray(
         built.entryTags ?? (personId === "host" ? row.tags : "[]")
@@ -364,6 +374,8 @@ export class Library extends Context.Service<
 
       // The source details stay on the server; the client contract does not carry them.
       const {
+        artistLine,
+        cleanTitle,
         creatorUrl: _creatorUrl,
         description: _description,
         detailsState: _detailsState,
@@ -377,8 +389,18 @@ export class Library extends Context.Service<
         ...visible
       } = row;
 
+      const titleEditedByUser =
+        built.entrySavedAt === null
+          ? personId === "host" && row.titleEditedByUser
+          : built.entryTitleOverride !== null;
+
       return {
         ...visible,
+        // The Person's own title always wins, so the clean one is not offered beside it.
+        ...(cleanTitle !== null &&
+          !titleEditedByUser && { artistLine, cleanTitle }),
+        autoTags: setTags?.autoTags ?? [],
+        ...(setTags && setTags.bpm !== null && { bpm: setTags.bpm }),
         createdAt: built.entrySavedAt ?? row.createdAt,
         finishCount: built.finishCount ?? 0,
         id: SetIdSchema.make(row.id),
@@ -388,17 +410,26 @@ export class Library extends Context.Service<
         playlistIds: yield* decodeJsonArray(built.playlistIds),
         tags,
         title: built.entryTitleOverride ?? row.title,
-        titleEditedByUser:
-          built.entrySavedAt === null
-            ? personId === "host" && row.titleEditedByUser
-            : built.entryTitleOverride !== null,
+        titleEditedByUser,
       };
     });
 
-    const buildAll = (rows: readonly (BuiltSet & { set: SetRow })[]) =>
-      Effect.forEach(rows, (built) => buildSavedSet(built.set, built), {
-        concurrency: 1,
-      });
+    const tagsOf = (ids: readonly string[]) =>
+      readSetTags(ids, options.viewerId).pipe(
+        Effect.provideService(Database, db)
+      );
+
+    const buildAll = Effect.fn("Library.buildAll")(function* buildAll(
+      rows: readonly (BuiltSet & { set: SetRow })[]
+    ) {
+      const setTags = yield* tagsOf(rows.map(({ set }) => set.id));
+
+      return yield* Effect.forEach(
+        rows,
+        (built) => buildSavedSet(built.set, built, setTags.get(built.set.id)),
+        { concurrency: 1 }
+      );
+    });
 
     const hydrateSet = Effect.fn("Library.hydrateSet")(function* hydrate(
       row: SetRow
@@ -409,7 +440,11 @@ export class Library extends Context.Service<
         return yield* setNotFound();
       }
 
-      return yield* buildSavedSet(row, built);
+      return yield* buildSavedSet(
+        row,
+        built,
+        (yield* tagsOf([row.id])).get(row.id)
+      );
     });
 
     const findRow = (id: string) =>
@@ -562,6 +597,15 @@ export class Library extends Context.Service<
         Effect.gen(function* listSetsEffect() {
           const { playlistId } = filters;
 
+          const selection = {
+            maxBpm: filters.maxBpm,
+            minBpm: filters.minBpm,
+            tags: yield* currentTags(
+              filters.autoTags ?? [],
+              options.viewerId
+            ).pipe(Effect.provideService(Database, db)),
+          };
+
           const conditions =
             playlistId !== undefined && playlistId !== ""
               ? []
@@ -619,20 +663,26 @@ export class Library extends Context.Service<
               return yield* Effect.fail(playlistNotFound());
             }
 
-            return yield* buildAll(
-              yield* builtSets()
-                .innerJoin(playlistSets, eq(playlistSets.setId, sets.id))
-                .where(
-                  and(...conditions, eq(playlistSets.playlistId, playlistId))
-                )
-                .orderBy(asc(playlistSets.position))
+            return filterByAutoTags(
+              yield* buildAll(
+                yield* builtSets()
+                  .innerJoin(playlistSets, eq(playlistSets.setId, sets.id))
+                  .where(
+                    and(...conditions, eq(playlistSets.playlistId, playlistId))
+                  )
+                  .orderBy(asc(playlistSets.position))
+              ),
+              selection
             );
           }
 
-          return yield* buildAll(
-            yield* builtSets()
-              .where(and(...conditions))
-              .orderBy(desc(sets.createdAt), desc(sql`${sets}.rowid`))
+          return filterByAutoTags(
+            yield* buildAll(
+              yield* builtSets()
+                .where(and(...conditions))
+                .orderBy(desc(sets.createdAt), desc(sql`${sets}.rowid`))
+            ),
+            selection
           );
         })
       )
@@ -778,6 +828,8 @@ export class Library extends Context.Service<
               .map((row) => [row.set.id, row])
           );
 
+          const setTags = yield* tagsOf([...found.keys()]);
+
           return yield* Effect.forEach(
             ids,
             (id: string) =>
@@ -788,7 +840,7 @@ export class Library extends Context.Service<
                   return yield* setNotFound();
                 }
 
-                return yield* buildSavedSet(built.set, built);
+                return yield* buildSavedSet(built.set, built, setTags.get(id));
               }),
             { concurrency: 1 }
           );
@@ -909,6 +961,25 @@ export class Library extends Context.Service<
 
             const row = yield* db.transaction((tx) =>
               Effect.gen(function* recordEnrichmentRows() {
+                const [before] = yield* tx
+                  .select({ creator: sets.creator, title: sets.title })
+                  .from(sets)
+                  .where(eq(sets.id, id))
+                  .limit(1);
+
+                // The clean title was read from the old words, so new words need a new one.
+                const renamed =
+                  before?.title !== metadata.title ||
+                  before.creator !== metadata.creator;
+
+                if (renamed) {
+                  yield* tx
+                    .delete(setJobs)
+                    .where(
+                      and(eq(setJobs.setId, id), eq(setJobs.job, "title"))
+                    );
+                }
+
                 const [updated] = yield* tx
                   .update(sets)
                   .set({
@@ -926,6 +997,11 @@ export class Library extends Context.Service<
                     metadataState: "enriched",
                     releasedAt: metadata.releasedAt,
                     title: metadata.title,
+                    ...(renamed && {
+                      artistLine: null,
+                      cleanTitle: null,
+                      titleFacts: null,
+                    }),
                   })
                   .where(eq(sets.id, id))
                   .returning();

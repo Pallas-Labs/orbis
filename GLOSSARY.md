@@ -80,8 +80,12 @@ One Person's temporary ordered sequence of Sets scheduled for playback, shared b
 _Avoid_: Playlist, play queue
 
 **Tag**:
-A short label used to classify and filter Sets across the Library.
+A short label that one Person puts on a Set in their own Library, to classify and filter it. Orbis never adds, changes or removes one.
 _Avoid_: Category
+
+**Automatic Tag**:
+A label Orbis gives a Set by itself, so nobody has to organize the Library by hand. It has one facet (artist, series, sound, vibe, scene, kind or tempo) and one name, whatever other spellings lead to it. It belongs to the Set and the Group shares it, except one learned from a Person's own Playlists, which only that Person sees. It is applied, or only suggested when the evidence is thin, and the Host can accept or reject it for good.
+_Avoid_: Tag (that is the Person's own), genre, category
 
 **Collaborative**:
 A Playlist flag, set by its creator, that lets named editors add, remove, and reorder its Sets.

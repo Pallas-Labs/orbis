@@ -816,6 +816,655 @@ test("the new entries keep the fixed shape: an unknown field, value or mixed pha
   }
 });
 
+const facets = {
+  artist: 1,
+  kind: 7,
+  scene: 5,
+  series: 2,
+  sound: 3,
+  tempo: 6,
+  vibe: 4,
+};
+
+const batchBody = (
+  entries: readonly {
+    readonly event: object;
+    readonly snapshot?: object;
+  }[]
+) => {
+  const [first] = fixture.entries;
+
+  if (!first) {
+    throw new Error("fixture is empty");
+  }
+
+  return {
+    ...batch(),
+    afterSequence: 0,
+    entries: entries.map(({ event, snapshot }, index) => ({
+      ...first,
+      event,
+      sequence: index + 1,
+      snapshot:
+        snapshot === undefined
+          ? first.snapshot
+          : { ...first.snapshot, ...snapshot },
+    })),
+    throughSequence: entries.length,
+  };
+};
+
+const batchOf = (events: readonly object[]) =>
+  JSON.stringify(batchBody(events.map((event) => ({ event }))));
+
+test("network, surface, app-open, audio-cache, API, set-left, opened and filter entries are written with their attributes", async () => {
+  const s = setup();
+
+  try {
+    const response = await s.send(
+      batchOf([
+        {
+          network: {
+            _0: { constrained: false, expensive: false, path: "wifi" },
+          },
+        },
+        { surface: { _0: { phase: "connected", surface: "carPlay" } } },
+        {
+          appOpened: {
+            _0: {
+              key: "none",
+              librarySource: "network",
+              msToLibrary: 245.5,
+              start: "cold",
+            },
+          },
+        },
+        {
+          audioCache: {
+            _0: { bytes: 4_194_304, result: "partial", secondsAhead: 30.5 },
+          },
+        },
+        {
+          api: {
+            _0: {
+              bytes: 2048,
+              ms: 120.5,
+              notModified: false,
+              outcome: "ok",
+              route: "GET /sets",
+              status: 200,
+            },
+          },
+        },
+        {
+          api: {
+            _0: {
+              ms: 80,
+              notModified: true,
+              outcome: "ok",
+              route: "GET /playlists",
+              status: 200,
+            },
+          },
+        },
+        {
+          api: {
+            _0: {
+              ms: 60,
+              outcome: "ok",
+              route: "GET /collections",
+              status: 200,
+            },
+          },
+        },
+        {
+          api: {
+            _0: {
+              bytes: 4096,
+              ms: 90,
+              outcome: "ok",
+              route: "GET /heavy-rotation",
+              status: 200,
+            },
+          },
+        },
+        {
+          setLeft: {
+            _0: { reason: "skipped", secondsHeard: 1830.5 },
+          },
+        },
+        { opened: { _0: { from: "carPlay" } } },
+        { filter: { _0: { results: 42, tags: facets } } },
+      ])
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ accepted: 11, rejected: 0 });
+    expect(s.requests).toHaveLength(1);
+    const sent = s.requests[0]?.body;
+
+    if (!isOtlpBody(sent)) {
+      throw new Error("the relay did not post an OTLP body");
+    }
+
+    const records = recordsOf(sent);
+    expect(records.map((record) => record["event.name"]?.stringValue)).toEqual([
+      "playback.network",
+      "playback.surface",
+      "playback.app_opened",
+      "playback.audio_cache",
+      "playback.api",
+      "playback.api",
+      "playback.api",
+      "playback.api",
+      "playback.set_left",
+      "playback.opened",
+      "playback.filter",
+    ]);
+
+    for (const [index, record] of records.entries()) {
+      expect(record).toMatchObject({
+        "orbis.sequence": { intValue: String(index + 1) },
+        "session.id": { stringValue: fixture.runId },
+      });
+      expect(record).not.toHaveProperty("playback.carplay");
+    }
+
+    const [
+      network,
+      surface,
+      appOpened,
+      audioCache,
+      setsApi,
+      playlistsApi,
+      collectionsApi,
+      heavyRotationApi,
+      setLeft,
+      opened,
+      filter,
+    ] = records;
+
+    expect(network).toMatchObject({
+      "event.name": { stringValue: "playback.network" },
+      "playback.network.constrained": { boolValue: false },
+      "playback.network.expensive": { boolValue: false },
+      "playback.network.path": { stringValue: "wifi" },
+    });
+    expect(surface).toMatchObject({
+      "event.name": { stringValue: "playback.surface" },
+      "playback.phase": { stringValue: "connected" },
+      "playback.surface": { stringValue: "carPlay" },
+    });
+    expect(appOpened).toMatchObject({
+      "event.name": { stringValue: "playback.app_opened" },
+      "playback.app_opened.key": { stringValue: "none" },
+      "playback.app_opened.library_source": { stringValue: "network" },
+      "playback.app_opened.ms_to_library": { doubleValue: 245.5 },
+      "playback.app_opened.start": { stringValue: "cold" },
+    });
+    expect(audioCache).toMatchObject({
+      "event.name": { stringValue: "playback.audio_cache" },
+      "playback.audio_cache.bytes": { intValue: "4194304" },
+      "playback.audio_cache.result": { stringValue: "partial" },
+      "playback.audio_cache.seconds_ahead": { doubleValue: 30.5 },
+    });
+    expect(setsApi).toMatchObject({
+      "playback.api.bytes": { intValue: "2048" },
+      "playback.api.ms": { doubleValue: 120.5 },
+      "playback.api.not_modified": { boolValue: false },
+      "playback.api.outcome": { stringValue: "ok" },
+      "playback.api.route": { stringValue: "GET /sets" },
+      "playback.api.status": { intValue: "200" },
+    });
+    expect(playlistsApi).toMatchObject({
+      "playback.api.ms": { doubleValue: 80 },
+      "playback.api.not_modified": { boolValue: true },
+      "playback.api.route": { stringValue: "GET /playlists" },
+    });
+    expect(playlistsApi).not.toHaveProperty("playback.api.bytes");
+    expect(collectionsApi).toMatchObject({
+      "playback.api.ms": { doubleValue: 60 },
+      "playback.api.route": { stringValue: "GET /collections" },
+    });
+    expect(collectionsApi).not.toHaveProperty("playback.api.not_modified");
+    expect(heavyRotationApi).toMatchObject({
+      "playback.api.bytes": { intValue: "4096" },
+      "playback.api.route": { stringValue: "GET /heavy-rotation" },
+    });
+    expect(heavyRotationApi).not.toHaveProperty("playback.api.not_modified");
+    expect(setLeft).toMatchObject({
+      "event.name": { stringValue: "playback.set_left" },
+      "playback.set_left.reason": { stringValue: "skipped" },
+      "playback.set_left.seconds_heard": { doubleValue: 1830.5 },
+    });
+    expect(opened).toMatchObject({
+      "event.name": { stringValue: "playback.opened" },
+      "playback.opened.from": { stringValue: "carPlay" },
+    });
+    expect(filter).toMatchObject({
+      "event.name": { stringValue: "playback.filter" },
+      "playback.filter.results": { intValue: "42" },
+      "playback.filter.tags.artist": { intValue: "1" },
+      "playback.filter.tags.kind": { intValue: "7" },
+      "playback.filter.tags.scene": { intValue: "5" },
+      "playback.filter.tags.series": { intValue: "2" },
+      "playback.filter.tags.sound": { intValue: "3" },
+      "playback.filter.tags.tempo": { intValue: "6" },
+      "playback.filter.tags.vibe": { intValue: "4" },
+    });
+    expect(
+      sent.resourceLogs[0]?.scopeLogs[0]?.logRecords.map(
+        (record) => record.severityText
+      )
+    ).toEqual(records.map(() => "INFO"));
+  } finally {
+    await s.close();
+  }
+});
+
+test("each record's snapshot labels its own network and CarPlay state, and playback.loss gets none", async () => {
+  const s = setup();
+  const wifi = { constrained: false, expensive: false, path: "wifi" };
+  const cellular = { constrained: true, expensive: true, path: "cellular" };
+
+  try {
+    const response = await s.send(
+      JSON.stringify({
+        ...batchBody([
+          {
+            event: { network: { _0: wifi } },
+            snapshot: { carPlay: false, network: wifi },
+          },
+          {
+            event: { sample: {} },
+            snapshot: { carPlay: false, network: wifi },
+          },
+          {
+            event: { network: { _0: cellular } },
+            snapshot: { carPlay: false, network: cellular },
+          },
+          {
+            event: { sample: {} },
+            snapshot: { carPlay: false, network: cellular },
+          },
+          {
+            event: {
+              surface: { _0: { phase: "connected", surface: "carPlay" } },
+            },
+            snapshot: { carPlay: true, network: cellular },
+          },
+          {
+            event: { sample: {} },
+            snapshot: { carPlay: true, network: cellular },
+          },
+          {
+            event: {
+              surface: { _0: { phase: "disconnected", surface: "carPlay" } },
+            },
+            snapshot: { carPlay: false, network: cellular },
+          },
+          {
+            event: { sample: {} },
+            snapshot: { carPlay: false, network: cellular },
+          },
+          { event: { sample: {} }, snapshot: {} },
+        ]),
+        lost: [{ afterSequence: 9, throughSequence: 10 }],
+        throughSequence: 10,
+      })
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ accepted: 10, rejected: 0 });
+    const sent = s.requests[0]?.body;
+
+    if (!isOtlpBody(sent)) {
+      throw new Error("the relay did not post an OTLP body");
+    }
+
+    const records = recordsOf(sent);
+
+    const [
+      wifiNetwork,
+      wifiSample,
+      cellularNetwork,
+      cellularSample,
+      carPlayOn,
+      carPlayOnSample,
+      carPlayOff,
+      carPlayOffSample,
+      unlabeled,
+      loss,
+    ] = records;
+
+    const state = (
+      record: (typeof records)[number],
+      network: typeof wifi | typeof cellular,
+      carPlay: boolean
+    ) => {
+      expect(record).toMatchObject({
+        "playback.carplay": { boolValue: carPlay },
+        "playback.network.constrained": {
+          boolValue: network.constrained,
+        },
+        "playback.network.expensive": { boolValue: network.expensive },
+        "playback.network.path": { stringValue: network.path },
+      });
+    };
+
+    if (!wifiNetwork || !wifiSample || !cellularNetwork || !cellularSample) {
+      throw new Error("missing network records");
+    }
+
+    if (!carPlayOn || !carPlayOnSample || !carPlayOff) {
+      throw new Error("missing CarPlay records");
+    }
+
+    if (!carPlayOffSample || !unlabeled || !loss) {
+      throw new Error("missing trailing records");
+    }
+
+    expect(wifiNetwork).toMatchObject({
+      "event.name": { stringValue: "playback.network" },
+    });
+    state(wifiNetwork, wifi, false);
+    state(wifiSample, wifi, false);
+    state(cellularNetwork, cellular, false);
+    state(cellularSample, cellular, false);
+    expect(carPlayOn).toMatchObject({
+      "event.name": { stringValue: "playback.surface" },
+      "playback.phase": { stringValue: "connected" },
+      "playback.surface": { stringValue: "carPlay" },
+    });
+    state(carPlayOn, cellular, true);
+    state(carPlayOnSample, cellular, true);
+    expect(carPlayOff).toMatchObject({
+      "event.name": { stringValue: "playback.surface" },
+      "playback.phase": { stringValue: "disconnected" },
+      "playback.surface": { stringValue: "carPlay" },
+    });
+    state(carPlayOff, cellular, false);
+    state(carPlayOffSample, cellular, false);
+
+    for (const key of [
+      "playback.carplay",
+      "playback.network.path",
+      "playback.network.expensive",
+      "playback.network.constrained",
+    ]) {
+      expect(unlabeled).not.toHaveProperty(key);
+      expect(loss).not.toHaveProperty(key);
+    }
+
+    expect(loss).toMatchObject({
+      "event.name": { stringValue: "playback.loss" },
+    });
+  } finally {
+    await s.close();
+  }
+});
+
+test("the new entries refuse unknown fields, wrong enums, nonfinite numbers and oversized batches", async () => {
+  const s = setup();
+
+  try {
+    const invalid = [
+      {
+        network: {
+          _0: { constrained: false, expensive: false, path: "lte" },
+        },
+      },
+      {
+        network: {
+          _0: {
+            constrained: false,
+            expensive: false,
+            path: "wifi",
+            ssid: "private",
+          },
+        },
+      },
+      { surface: { _0: { phase: "connected", surface: "watch" } } },
+      {
+        surface: {
+          _0: { name: "private", phase: "connected", surface: "phone" },
+        },
+      },
+      {
+        appOpened: {
+          _0: {
+            key: "found",
+            librarySource: "disk",
+            start: "cold",
+            token: "private",
+          },
+        },
+      },
+      {
+        appOpened: {
+          _0: { key: "maybe", librarySource: "disk", start: "cold" },
+        },
+      },
+      {
+        appOpened: {
+          _0: { key: "found", librarySource: "cache", start: "cold" },
+        },
+      },
+      {
+        appOpened: {
+          _0: { key: "found", librarySource: "disk", start: "hot" },
+        },
+      },
+      { audioCache: { _0: { bytes: 1, result: "stale" } } },
+      { audioCache: { _0: { bytes: -1, result: "hit" } } },
+      {
+        audioCache: {
+          _0: { bytes: 1, result: "hit", url: "https://private" },
+        },
+      },
+      {
+        api: {
+          _0: { ms: 1, outcome: "ok", route: "GET /sets/set-42" },
+        },
+      },
+      {
+        api: {
+          _0: {
+            ms: 1,
+            outcome: "ok",
+            route: "GET /queue",
+            token: "private",
+          },
+        },
+      },
+      {
+        api: {
+          _0: { bytes: -1, ms: 1, outcome: "ok", route: "GET /queue" },
+        },
+      },
+      {
+        api: {
+          _0: {
+            ms: 1,
+            notModified: "yes",
+            outcome: "ok",
+            route: "GET /heavy-rotation",
+          },
+        },
+      },
+      {
+        setLeft: {
+          _0: { reason: "skipped", secondsHeard: 1, title: "private" },
+        },
+      },
+      { setLeft: { _0: { reason: "paused", secondsHeard: 1 } } },
+      { opened: { _0: { from: "settings" } } },
+      { opened: { _0: { from: "home", tag: "private" } } },
+      {
+        filter: {
+          _0: {
+            results: 1,
+            tags: { ...facets, mood: 1 },
+          },
+        },
+      },
+      {
+        filter: {
+          _0: {
+            results: -1,
+            tags: facets,
+          },
+        },
+      },
+      {
+        appOpened: {
+          _0: {
+            key: "found",
+            librarySource: "disk",
+            msToLibrary: "fast",
+            start: "cold",
+          },
+        },
+      },
+    ];
+
+    const statuses = await Promise.all(
+      invalid.map(async (event) => {
+        const response = await s.send(batchOf([event]));
+
+        return response.status;
+      })
+    );
+
+    expect(statuses).toEqual(invalid.map(() => 400));
+    expect(s.requests).toHaveLength(0);
+
+    const valid = batchOf([
+      {
+        setLeft: {
+          _0: { reason: "finished", secondsHeard: 12.5 },
+        },
+      },
+    ]);
+
+    const nonfinite = valid.replace(
+      '"secondsHeard":12.5',
+      '"secondsHeard":1e999'
+    );
+
+    expect(nonfinite).not.toBe(valid);
+    const nonfiniteResponse = await s.send(nonfinite);
+
+    expect(nonfiniteResponse.status).toBe(400);
+    const [first] = fixture.entries;
+
+    expect(first).toBeDefined();
+
+    if (!first) {
+      throw new Error("fixture is empty");
+    }
+
+    expect(() =>
+      decodePlaybackDiagnosticsBatch({
+        ...fixture,
+        afterSequence: 0,
+        entries: [
+          {
+            ...first,
+            // SAFETY: the decoder refuses the NaN; the assertion only builds invalid input.
+            event: {
+              setLeft: {
+                _0: { reason: "finished", secondsHeard: Number.NaN },
+              },
+            } as Entry["event"],
+            sequence: 1,
+          },
+        ],
+        throughSequence: 1,
+      })
+    ).toThrow();
+
+    const oversized = await s.send(
+      batchOf(
+        Array.from({ length: 33 }, () => ({ opened: { _0: { from: "home" } } }))
+      )
+    );
+
+    expect(oversized.status).toBe(400);
+    expect(s.requests).toHaveLength(0);
+
+    const invalidSnapshots: readonly object[] = [
+      {
+        network: { constrained: false, expensive: false, path: "lte" },
+      },
+      {
+        network: {
+          constrained: false,
+          expensive: false,
+          path: "wifi",
+          ssid: "private",
+        },
+      },
+      { carPlay: "yes" },
+      { carPlay: true, private: "x" },
+    ];
+
+    const snapshotStatuses = await Promise.all(
+      invalidSnapshots.map(async (snapshot) => {
+        const response = await s.send(
+          JSON.stringify(batchBody([{ event: { sample: {} }, snapshot }]))
+        );
+
+        return response.status;
+      })
+    );
+
+    expect(snapshotStatuses).toEqual(invalidSnapshots.map(() => 400));
+    expect(s.requests).toHaveLength(0);
+  } finally {
+    await s.close();
+  }
+});
+
+test("an old app's batch without snapshot fields still passes unchanged and gains no labels", async () => {
+  const s = setup();
+
+  try {
+    const response = await s.send();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      accepted: fixture.entries.length,
+      rejected: 0,
+    });
+    const sent = s.requests[0]?.body;
+
+    if (!isOtlpBody(sent)) {
+      throw new Error("the relay did not post an OTLP body");
+    }
+
+    const records = recordsOf(sent);
+
+    expect(records).toHaveLength(fixture.entries.length);
+
+    for (const record of records) {
+      expect(record).not.toHaveProperty("playback.network.path");
+      expect(record).not.toHaveProperty("playback.network.expensive");
+      expect(record).not.toHaveProperty("playback.network.constrained");
+      expect(record).not.toHaveProperty("playback.carplay");
+      expect(record).not.toHaveProperty("playback.surface");
+    }
+
+    expect(records[0]).toMatchObject({
+      "event.name": { stringValue: "playback.command" },
+      "playback.command.kind": { stringValue: "seek" },
+      "playback.command.origin": { stringValue: "systemRemote" },
+      "session.id": { stringValue: fixture.runId },
+    });
+  } finally {
+    await s.close();
+  }
+});
+
 test.each([
   { collectorStatus: 429, relayStatus: 503 },
   { collectorStatus: 502, relayStatus: 503 },

@@ -13,6 +13,8 @@ Source ownership, local setup, and verification.
 | Vanta audio-node startup and protocol | [`apps/server/src/node.ts`](../apps/server/src/node.ts), [`audio-node.ts`](../apps/server/src/audio-node.ts), the `node:http` listener in [`node-listener.ts`](../apps/server/src/node-listener.ts), and [operation guide](../deploy/orbis-server/README.md) |
 | Audio HTTP listener and API forwarding | [`node-http.ts`](../apps/server/src/node-http.ts) |
 | Set tempo and loudness (`orbis-analyze`, `set_analysis`) | [`apps/server/analysis`](../apps/server/analysis), [`audio-analysis.ts`](../apps/server/src/audio-analysis.ts), [`set-analysis.ts`](../apps/server/src/set-analysis.ts), and [operation guide](../deploy/orbis-server/README.md#analyse-each-sets-tempo-and-loudness) |
+| Automatic Tags ([ADR 0025](adr/0025-automatic-tags.md)) | [`set-runs.ts`](../apps/server/src/set-runs.ts) starts and stores a run, [`tag-proposer.ts`](../apps/server/src/tag-proposer.ts) is the service that answers it, [`tag-proposer-model.ts`](../apps/server/src/tag-proposer-model.ts) is the model proposer, [`auto-tag-evidence.ts`](../apps/server/src/auto-tag-evidence.ts) decides what applies. `bun run backfill:auto-tags` in `apps/server` tags the Sets already saved, and `bun run eval:auto-tags` scores the tags against Playlists kept outside the repository. `ORBIS_TAG_MODEL` names the proposing model; unset leaves it off |
+| Clean titles ([ADR 0026](adr/0026-clean-titles.md)) | [`title-reviser.ts`](../apps/server/src/title-reviser.ts) finds the facts, [`title-lines.ts`](../apps/server/src/title-lines.ts) writes the title from them. `ORBIS_TITLE_MODEL` names the model; unset leaves it off |
 | Download selection and retained files | [`download-backends.ts`](../apps/server/src/download-backends.ts) and [`media-store.ts`](../apps/server/src/media-store.ts) |
 | Identity, trust storage, and administration | [`identity.ts`](../apps/server/src/identity.ts), [`trust-storage.ts`](../apps/server/src/trust-storage.ts), and [`admin.ts`](../apps/server/src/admin.ts) |
 | Web routes and player | [`apps/web/src/routes`](../apps/web/src/routes) and [`player.tsx`](../apps/web/src/components/player/player.tsx) |
@@ -253,7 +255,7 @@ Commands record `app`, `systemRemote`, `internalOperation`, or `automatic` only 
 
 The existing half-second media-time observer adds a periodic snapshot at most once every five seconds. AVPlayer may stop that observer while media time is paused or waiting, so these samples are best effort rather than a wall-clock heartbeat. Waiting and stall transitions are recorded when their callbacks arrive, and Copy always adds the current snapshot without a second timer.
 
-The schema accepts fixed enums, booleans, counts, and finite numbers. Unknown numbers encode as `null`. The snapshot carries the playing Set id and nothing else that names content. It excludes titles, service addresses, tokens, device or account names, SDK error descriptions, error comments, and failure messages. Errors use a fixed domain category and numeric code. App version, build, OS name, and OS version are the only report metadata.
+The schema accepts fixed enums, booleans, counts, and finite numbers. Unknown numbers encode as `null`. The optional snapshot fields `network` (`{path, expensive, constrained}`) and `carPlay` record the current network path and whether CarPlay is connected; batches from older apps omit them. The snapshot carries the playing Set id and nothing else that names content. It excludes titles, service addresses, tokens, device or account names, SDK error descriptions, error comments, and failure messages. Errors use a fixed domain category and numeric code. App version, build, OS name, and OS version are the only report metadata.
 
 While signed in, Orbis also sends playback diagnostics automatically through the authenticated `/api/diagnostics/playback` relay to SigNoz. Delivery keeps its own queue of unsent entries, separate from the report's ring, so a sample the ring evicts on arrival is still sent. Every five seconds it sends the oldest unsent entries, at most 32 entries or 64 KiB, and holds one request at a time. Each session uses a new run UUID. Signing out cancels delivery before clearing the report. Delivery failure does not change playback or add a playback error.
 
@@ -265,11 +267,112 @@ The relay validates the full fixed Codable shape, rejects unknown fields, and bo
 - `soundStarted` `{"_0":{"msSinceCommand"}}`: `playback.sound_started` with `playback.sound_started.ms`.
 - `download` `{"_0":{"phase":"tapped"}}`, `{"_0":{"phase":"answered","ms","status"?}}` or `{"_0":{"phase":"shown","capsule"}}`, with `capsule` one of `queued`, `downloading` or `failed`: `playback.download` with `playback.phase`, `playback.download.ms`, `playback.download.status` and `playback.download.capsule`. An `answered` entry without a 2xx `status`, and a `shown` `failed` entry, are WARN.
 - `scrub` `{"_0":{"phase":"began"}}` or `{"_0":{"phase":"ended","dragMs","valueChanges"}}`: `playback.scrub` with `playback.phase`, `playback.scrub.drag_ms` and `playback.scrub.value_changes`.
-- `api` `{"_0":{"route","ms","outcome","status"?}}`, with `route` one of the templates `PUT /queue/active`, `GET /queue` or `POST /sets/:id/audio/download` and `outcome` one of `ok`, `httpError`, `transport`, `timeout` or `cancelled`: `playback.api` with `playback.api.route`, `playback.api.ms`, `playback.api.outcome` and `playback.api.status`. An outcome other than `ok` is WARN.
+- `api` `{"_0":{"route","ms","outcome","status"?,"bytes"?,"notModified"?}}`, with `route` one of the templates `PUT /queue/active`, `GET /queue`, `POST /sets/:id/audio/download`, `GET /sets`, `GET /playlists`, `GET /collections` or `GET /heavy-rotation`, and `outcome` one of `ok`, `httpError`, `transport`, `timeout` or `cancelled`: `playback.api` with `playback.api.route`, `playback.api.ms`, `playback.api.outcome`, `playback.api.status`, `playback.api.bytes` and `playback.api.not_modified`. An outcome other than `ok` is WARN.
 
-Times in these entries are milliseconds, unlike the seconds in `seekResult` and `activation`. `status` is an HTTP status from 100 to 599, absent when no response arrived. Each phase accepts only its own fields. Deploy a Group that accepts these entries before an app build that sends them: an older Group refuses the whole batch. Collector credentials stay on the server; [Worker configuration](../apps/api/README.md#worker-configuration) names its bindings.
+Times in the five timing entries are milliseconds, unlike the seconds in `seekResult`, `activation`, `setLeft` and `audioCache.secondsAhead`. `status` is an HTTP status from 100 to 599, absent when no response arrived. `bytes` is a non-negative count and `notModified` is a boolean, both absent when the client has no value. Each phase accepts only its own fields. Deploy a Group that accepts these entries before an app build that sends them: an older Group refuses the whole batch. Collector credentials stay on the server; [Worker configuration](../apps/api/README.md#worker-configuration) names its bindings.
 
-The Apple app records them as follows. `playHeld` names the first guard in `AudioPlayer.playIfReady` that refuses while sound is wanted, in the order listed above; `activationPending` comes from `AppModel` while a play waits for `PUT /queue/active`. Each change of reason is recorded once, and a pause, a stop or the start of the sound clears it. `soundStarted` counts from the tap for a play that waits for its queue request, and from the command for a resume. The player reads the media clock at its ticks, twice a second, so the start is recorded up to one tick late. `download` `tapped` is recorded in the tap's turn and `shown` when the Download control's phase first changes past Download after it, from the control's `onChange`; both carry the player's snapshot, not the downloaded Set's. `scrub` `began` comes from the first value change or the start of editing, whichever is first, and `ended` from the end of editing, before the seek. `api` timings come from `OrbisClient` and cover the request only, from the moment it is handed to `URLSession` to the answer or failure. Only the resume check's `GET /queue` is timed. `apps/server/src/fixtures/playback-timing-native-upload.json` is the `playback-timing-native-upload.json` attachment that `AudioPlayerTests` keeps; replace it from the lane's output when these entries change.
+The relay also accepts the diagnostics entries below, each a fixed JSON shape under `event` with the same strict decoding:
+
+- `network` `{"_0":{"path","expensive","constrained"}}`, with `path` one of `wifi`, `cellular`, `wired`, `other` or `none`, and both booleans: `playback.network` with `playback.network.path`, `playback.network.expensive` and `playback.network.constrained`. Sent at start and on each change.
+- `surface` `{"_0":{"surface","phase"}}`, with `surface` one of `carPlay`, `phone`, `tv`, `mac` or `desktop`, and `phase` one of `connected` or `disconnected`: `playback.surface` with `playback.surface` and `playback.phase`.
+- `appOpened` `{"_0":{"start","key","librarySource","msToLibrary"?}}`, with `start` one of `cold` or `warm`, `key` the sign-in key read result `found`, `none` or `unavailable`, `librarySource` one of `disk`, `network` or `none`, and optional `msToLibrary`: `playback.app_opened` with `playback.app_opened.start`, `playback.app_opened.key`, `playback.app_opened.library_source` and `playback.app_opened.ms_to_library`.
+- `audioCache` `{"_0":{"result","bytes","secondsAhead"?}}`, with `result` one of `hit`, `partial`, `miss`, `prefetched` or `evicted`, `bytes` a non-negative count, and optional `secondsAhead`: `playback.audio_cache` with `playback.audio_cache.result`, `playback.audio_cache.bytes` and `playback.audio_cache.seconds_ahead`.
+- `setLeft` `{"_0":{"secondsHeard","reason"}}`, with `reason` one of `finished`, `skipped`, `replaced` or `stopped`: `playback.set_left` with `playback.set_left.seconds_heard` and `playback.set_left.reason`.
+- `opened` `{"_0":{"from"}}`, with `from` one of `home`, `library`, `playlist`, `collection`, `search`, `queue`, `tag`, `creator` or `carPlay`: `playback.opened` with `playback.opened.from`.
+- `filter` `{"_0":{"tags":{"artist","series","sound","vibe","scene","tempo","kind"},"results"}}`, with every field a non-negative count: `playback.filter` with `playback.filter.results` and `playback.filter.tags.artist` through `playback.filter.tags.kind`.
+
+The schema takes fixed enums, booleans, non-negative counts and finite numbers only; numbers that the app cannot read encode as `null`. The new entries never carry titles, tag names, search text, service addresses, tokens or network names.
+
+Each record exports its snapshot's optional `network` as `playback.network.path`, `playback.network.expensive` and `playback.network.constrained`, and its optional `carPlay` as `playback.carplay`; a record without them gets no such attribute, and `playback.loss` gets none. The `network` and `surface` entries still mark the moment of a change. Labels therefore stay correct when the network or CarPlay changes inside a batch. Queries run against SigNoz's ClickHouse `signoz_logs.distributed_logs_v2`: `timestamp` is Unix nanoseconds as an integer, so the time filter bounds both `ts_bucket_start` (second buckets, with a 30-minute margin) and `timestamp`, and every query selects `resources_string['service.name'] = 'orbis-apple'`.
+
+Tap to sound by network path and CarPlay (`playback.sound_started.ms`: p50, p90, max, count):
+
+```sql
+SELECT
+  attributes_string['playback.network.path'] AS network_path,
+  attributes_bool['playback.carplay'] AS carplay,
+  count() AS taps,
+  quantile(0.5)(attributes_number['playback.sound_started.ms']) AS p50_ms,
+  quantile(0.9)(attributes_number['playback.sound_started.ms']) AS p90_ms,
+  max(attributes_number['playback.sound_started.ms']) AS max_ms
+FROM signoz_logs.distributed_logs_v2
+WHERE ts_bucket_start >= toUnixTimestamp(now() - INTERVAL 14 DAY) - 1800
+  AND timestamp >= toUnixTimestamp(now() - INTERVAL 14 DAY) * 1000000000
+  AND resources_string['service.name'] = 'orbis-apple'
+  AND attributes_string['event.name'] = 'playback.sound_started'
+  AND attributes_string['playback.network.path'] != ''
+  AND mapContains(attributes_bool, 'playback.carplay')
+  AND mapContains(attributes_number, 'playback.sound_started.ms')
+GROUP BY network_path, carplay
+ORDER BY network_path, carplay
+```
+
+CarPlay sessions with no readable key:
+
+```sql
+SELECT
+  attributes_string['session.id'] AS session_id,
+  fromUnixTimestamp64Nano(min(timestamp)) AS started_at,
+  argMaxIf(
+    attributes_string['playback.app_opened.key'],
+    timestamp,
+    attributes_string['event.name'] = 'playback.app_opened'
+      AND attributes_string['playback.app_opened.key'] IN ('none', 'unavailable')
+  ) AS key_result
+FROM signoz_logs.distributed_logs_v2
+WHERE ts_bucket_start >= toUnixTimestamp(now() - INTERVAL 14 DAY) - 1800
+  AND timestamp >= toUnixTimestamp(now() - INTERVAL 14 DAY) * 1000000000
+  AND resources_string['service.name'] = 'orbis-apple'
+  AND attributes_string['session.id'] != ''
+  AND (
+    attributes_bool['playback.carplay'] = true
+    OR attributes_string['event.name'] = 'playback.app_opened'
+  )
+GROUP BY session_id
+HAVING countIf(attributes_bool['playback.carplay'] = true) > 0
+  AND countIf(
+    attributes_string['event.name'] = 'playback.app_opened'
+      AND attributes_string['playback.app_opened.key'] IN ('none', 'unavailable')
+  ) > 0
+ORDER BY started_at DESC
+LIMIT 100
+```
+
+Stalls per hour of play by network path (played time is `setLeft.secondsHeard`):
+
+```sql
+SELECT
+  attributes_string['playback.network.path'] AS network_path,
+  countIf(attributes_string['event.name'] = 'playback.stalled') AS stalls,
+  round(
+    sumIf(
+      attributes_number['playback.set_left.seconds_heard'],
+      attributes_string['event.name'] = 'playback.set_left'
+    ) / 3600,
+    2
+  ) AS hours_played,
+  round(
+    toFloat64(countIf(attributes_string['event.name'] = 'playback.stalled'))
+      / nullIf(
+        sumIf(
+          attributes_number['playback.set_left.seconds_heard'],
+          attributes_string['event.name'] = 'playback.set_left'
+        ) / 3600,
+        0
+      ),
+    2
+  ) AS stalls_per_hour
+FROM signoz_logs.distributed_logs_v2
+WHERE ts_bucket_start >= toUnixTimestamp(now() - INTERVAL 14 DAY) - 1800
+  AND timestamp >= toUnixTimestamp(now() - INTERVAL 14 DAY) * 1000000000
+  AND resources_string['service.name'] = 'orbis-apple'
+  AND attributes_string['playback.network.path'] != ''
+  AND attributes_string['event.name'] IN ('playback.stalled', 'playback.set_left')
+GROUP BY network_path
+ORDER BY stalls_per_hour DESC
+```
+
+The Apple app records the five timing entries as follows. `playHeld` names the first guard in `AudioPlayer.playIfReady` that refuses while sound is wanted, in the order listed above; `activationPending` comes from `AppModel` while a play waits for `PUT /queue/active`. Each change of reason is recorded once, and a pause, a stop or the start of the sound clears it. `soundStarted` counts from the tap for a play that waits for its queue request, and from the command for a resume. The player reads the media clock at its ticks, twice a second, so the start is recorded up to one tick late. `download` `tapped` is recorded in the tap's turn and `shown` when the Download control's phase first changes past Download after it, from the control's `onChange`; both carry the player's snapshot, not the downloaded Set's. `scrub` `began` comes from the first value change or the start of editing, whichever is first, and `ended` from the end of editing, before the seek. `api` timings come from `OrbisClient` and cover the request only, from the moment it is handed to `URLSession` to the answer or failure. Only the resume check's `GET /queue` is timed. `apps/server/src/fixtures/playback-timing-native-upload.json` is the `playback-timing-native-upload.json` attachment that `AudioPlayerTests` keeps; replace it from the lane's output when these entries change.
 
 Each snapshot's `bufferRanges` copies AVPlayer's [`loadedTimeRanges`](https://developer.apple.com/documentation/avfoundation/avplayeritem/loadedtimeranges) as AVPlayer reports them, finite ranges only, up to eight. For Ogg Opus, which Retained Audio uses, these ranges are not a buffer measure. On the lanes' 600-second Ogg fixture, while the file was still downloading, AVPlayer reported one zero-length range that starts near the play position, such as `[4.17, 0]`, in all 207 samples of ordinary streaming. After a seek it reported a range with a fixed duration of 611.98 seconds whatever its start, so the range runs past the item's end (`[479.94, 611.98]`), or no range at all. No lane downloads the whole file. In production, samples cover the whole file only after the download completes: 39 of 8,293 samples from 2026-10-19 to 2026-10-28. Use `access.bytesTransferred` for how much of the file has arrived.
 

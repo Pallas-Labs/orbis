@@ -3,10 +3,9 @@ import {
   SaveSetPayload,
   OrbisApi,
   SetCaller,
-  TagsPayload,
   UpdateTitlePayload,
 } from "@orbis/contracts/http-api";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Option } from "effect";
 import { Headers, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 
@@ -17,12 +16,12 @@ import { Library } from "../library.js";
 import type { LoggedRecord } from "../logging.js";
 import { annotateWideEvent } from "../logging.js";
 import { Queue } from "../queue.js";
-import { readSetAnalysis } from "../set-analysis.js";
 import { expandShortLink } from "../short-link.js";
 import { issueStreamGrant } from "../stream-grant-core.js";
 import { parsePastedTracklist } from "../tracklist-paste.js";
 import { readTracklist, savePastedTracklist } from "../tracklists.js";
 import type { RouteDeps } from "./deps.js";
+import { readSetFilters } from "./set-filters.js";
 import {
   ownDevices,
   logLibraryFailure,
@@ -30,14 +29,6 @@ import {
   requireHost,
   withFailureResponse,
 } from "./support.js";
-
-interface RawFilters {
-  creatorId?: string | null;
-  playlistId: string;
-  q: string;
-  tags: string[];
-  source?: string | null;
-}
 
 const annotateAudio = (fields: LoggedRecord) =>
   annotateWideEvent({ audio: fields });
@@ -53,20 +44,6 @@ const audioDelivery = (response: HttpServerResponse.HttpServerResponse) => {
   // The origin alone: the redirect's query string carries the grant.
   return { node: URL.parse(location)?.origin ?? null, result: "redirected" };
 };
-
-const Tags = TagsPayload.fields.tags;
-
-const Filters = Schema.Struct({
-  creatorId: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(100))),
-  playlistId: Schema.String.check(Schema.isMaxLength(100)),
-  q: Schema.String.check(Schema.isMaxLength(200)),
-  source: Schema.optionalKey(
-    Schema.Literals(["youtube", "soundcloud", "apple-music"])
-  ),
-  tags: Tags,
-});
-
-const decodeFiltersEffect = Schema.decodeUnknownEffect(Filters);
 
 /**
  * The Cues of a Tracklist the Host pasted for a visible Set. Only the Host pastes (ADR 0017), so
@@ -103,6 +80,8 @@ export const setGroup = ({
   readAlbumBeforeSave,
   readsSet,
   resumeTracklist,
+  setPage,
+  startRuns,
   startTracklist,
   streamSecret,
 }: RouteDeps) =>
@@ -285,13 +264,9 @@ export const setGroup = ({
       .handle("read", ({ params }) =>
         withFailureResponse(
           Effect.gen(function* readSetPage() {
-            const set = yield* (yield* Library).find(params.id);
+            yield* startRuns(params.id);
 
-            const analysis = yield* readSetAnalysis(params.id).pipe(
-              Effect.provideService(Database, db)
-            );
-
-            return { ...set, analysis };
+            return yield* setPage(params.id);
           })
         )
       )
@@ -310,6 +285,7 @@ export const setGroup = ({
           Effect.gen(function* getSetTracklist() {
             const personal = yield* Library;
             yield* resumeTracklist(yield* personal.find(params.id));
+            yield* startRuns(params.id);
 
             return yield* readTracklist(params.id).pipe(
               Effect.provideService(Database, db)
@@ -395,33 +371,11 @@ export const setGroup = ({
           }).pipe(Effect.tap(() => announceForCaller("library", ownDevices)))
         )
       )
-      .handleRaw("list", ({ request }) =>
+      .handleRaw("list", ({ query, request }) =>
         withFailureResponse(
           Effect.gen(function* listSets() {
-            const params = new URL(request.url, "http://localhost")
-              .searchParams;
-
-            const rawFilters: RawFilters = {
-              playlistId: params.get("playlistId") ?? "",
-              q: params.get("q") ?? "",
-              tags: params.getAll("tag"),
-            };
-
-            if (params.has("creatorId")) {
-              rawFilters.creatorId = params.get("creatorId");
-            }
-
-            if (params.has("source")) {
-              rawFilters.source = params.get("source");
-            }
-
-            const filters = yield* decodeFiltersEffect(rawFilters);
-            const personal = yield* Library;
-
-            const sets = yield* personal.list({
-              ...filters,
-              tags: [...filters.tags],
-            });
+            const filters = yield* readSetFilters(request, query);
+            const sets = yield* (yield* Library).list(filters);
 
             return { sets };
           })

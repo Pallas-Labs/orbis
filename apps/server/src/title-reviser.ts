@@ -2,6 +2,7 @@ import type { SetSource } from "@orbis/contracts";
 import { Config, Context, Effect, Layer, Option, Redacted } from "effect";
 import type { LanguageModel } from "effect/ai";
 
+import type { TitleFacts } from "./title-lines.js";
 import { TitleReviserError } from "./title-reviser-error.js";
 import type * as TitleReviserModel from "./title-reviser-model.js";
 
@@ -12,9 +13,12 @@ export interface ReviseTitleInput {
 }
 
 export interface TitleReviserService {
-  readonly revise: (
+  /** False when no title model is set up, so no run starts. */
+  readonly configured: boolean;
+  /** One Set in each request, so an answer cannot belong to another Set. */
+  readonly readTitle: (
     input: ReviseTitleInput
-  ) => Effect.Effect<string, TitleReviserError>;
+  ) => Effect.Effect<TitleFacts, TitleReviserError>;
 }
 
 export interface TitleReviserOptions {
@@ -37,7 +41,7 @@ export class TitleReviser extends Context.Service<
   TitleReviserService
 >()("@orbis/TitleReviser") {
   /**
-   * Revision backed by any `LanguageModel`. `layer` uses this with OpenRouter;
+   * Revision backed by any `LanguageModel`. `layer` uses this with Anthropic;
    * tests supply a stub instead of reaching the network.
    */
   static layerWithModel<R>(
@@ -88,7 +92,7 @@ export class TitleReviser extends Context.Service<
     }
 
     return TitleReviser.withModel((loaded) =>
-      loaded.openRouterLayer(Redacted.make(apiKey), model)
+      loaded.anthropicLayer(Redacted.make(apiKey), model)
     );
   }
 
@@ -108,7 +112,7 @@ export class TitleReviser extends Context.Service<
         const settings = yield* Effect.gen(function* readSettings() {
           return {
             apiKey: yield* Config.option(
-              Config.Redacted("ORBIS_OPENROUTER_API_KEY")
+              Config.Redacted("ORBIS_ANTHROPIC_API_KEY")
             ),
             model: yield* Config.option(Config.String("ORBIS_TITLE_MODEL")),
           };
@@ -127,7 +131,7 @@ export class TitleReviser extends Context.Service<
         );
 
         if (Option.isNone(settings.apiKey)) {
-          return yield* missingVariable("ORBIS_OPENROUTER_API_KEY");
+          return yield* missingVariable("ORBIS_ANTHROPIC_API_KEY");
         }
 
         if (Option.isNone(settings.model)) {
@@ -138,22 +142,23 @@ export class TitleReviser extends Context.Service<
         const model = settings.model.value.trim();
 
         return TitleReviser.withModel((loaded) =>
-          loaded.openRouterLayer(apiKey, model)
+          loaded.anthropicLayer(apiKey, model)
         );
       })
     );
   }
 
   /**
-   * No title model is configured. This is the default so that enrichment never
-   * waits on the network unless a caller asks for the provider, which keeps
-   * tests offline by construction.
+   * No title model is configured. This is the default, so no run reaches the
+   * network unless a caller asks for the provider, which keeps tests offline
+   * by construction.
    */
   static unconfigured(): Layer.Layer<TitleReviser> {
     return Layer.succeed(
       TitleReviser,
       TitleReviser.of({
-        revise: (input) =>
+        configured: false,
+        readTitle: (input) =>
           Effect.fail(
             notConfigured(
               `${input.source} title revision is not configured on this server.`
@@ -163,7 +168,9 @@ export class TitleReviser extends Context.Service<
     );
   }
 
-  static layerOf(reviser: TitleReviserService): Layer.Layer<TitleReviser> {
-    return Layer.succeed(TitleReviser, reviser);
+  static layerOf(
+    reviser: Pick<TitleReviserService, "readTitle">
+  ): Layer.Layer<TitleReviser> {
+    return Layer.succeed(TitleReviser, { ...reviser, configured: true });
   }
 }

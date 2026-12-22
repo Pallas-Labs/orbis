@@ -162,7 +162,12 @@ export const playlistGroup = ({
               return yield* ownerLibrary.list({
                 playlistId: params.id,
               });
-            }).pipe(withLibraryOf(ownerId, libraryOptions));
+            }).pipe(
+              withLibraryOf(ownerId, {
+                ...libraryOptions,
+                viewerId: caller.person.id,
+              })
+            );
 
             const role: "creator" | "editor" =
               ownerId === caller.person.id ? "creator" : "editor";
@@ -288,7 +293,12 @@ export const playlistGroup = ({
                   params.id,
                   input.setIds
                 );
-              }).pipe(withLibraryOf(ownerId, libraryOptions));
+              }).pipe(
+                withLibraryOf(ownerId, {
+                  ...libraryOptions,
+                  viewerId: caller.person.id,
+                })
+              );
 
               yield* announce("playlist", seesPerson(ownerId));
 
