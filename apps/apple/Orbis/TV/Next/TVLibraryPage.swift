@@ -34,6 +34,22 @@ import OrbisKit
       .background { TintGlow() }
       .accessibilityElement(children: .contain)
       .accessibilityIdentifier(place == .playlists ? "tv-playlists" : "tv-library")
+      // Here and not on the grid: a tag pressed above a Playlist closes it and shows the Sets at once,
+      // and a page whose rule goes away with the grid would stay up.
+      .navigationDestination(item: openedPlaylist) { id in
+        TVPlaylistDetail(model: model, playlistId: id).id(id)
+      }
+      .tvCollectionDetail(model, in: .playlists)
+    }
+
+    /// Popping the page with Menu closes the Playlist, so its members and any failure do not wait
+    /// for the next one.
+    private var openedPlaylist: Binding<String?> {
+      Binding(
+        get: { model.openedPlaylistId },
+        set: { id in
+          if id == nil { model.closePlaylist() } else { model.openedPlaylistId = id }
+        })
     }
 
     private var controls: some View {
@@ -160,16 +176,6 @@ import OrbisKit
   private struct TVPlaylistGrid: View {
     let model: AppModel
 
-    /// Popping the page with Menu closes the Playlist, so its members and any failure do not wait
-    /// for the next one.
-    private var openedPlaylist: Binding<String?> {
-      Binding(
-        get: { model.openedPlaylistId },
-        set: { id in
-          if id == nil { model.closePlaylist() } else { model.openedPlaylistId = id }
-        })
-    }
-
     /// Each Playlist's newest Set, in one pass over the Library.
     private var covers: [String: SavedSet] {
       guard case .loaded(let sets) = model.library else { return [:] }
@@ -179,14 +185,6 @@ import OrbisKit
     }
 
     var body: some View {
-      content
-        .navigationDestination(item: openedPlaylist) { id in
-          TVPlaylistDetail(model: model, playlistId: id).id(id)
-        }
-        .tvCollectionDetail(model, in: .playlists)
-    }
-
-    @ViewBuilder private var content: some View {
       switch model.playlists {
       case .idle, .loading:
         TVPageState { TVLoading() }

@@ -89,7 +89,7 @@ import OrbisKit
           Tab(value: tab) {
             NavigationStack {
               page(tab)
-                .tint(Color.orbis.tint)
+                .tint(nil as Color?)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 // Behind whatever a page leaves bare, where the system shows its own grey.
                 .background { Color.orbis.paper.ignoresSafeArea() }
@@ -99,7 +99,8 @@ import OrbisKit
           }
         }
       }
-      // The bar draws its chosen tab in the accent at times, such as after signing in.
+      // The bar draws its chosen tab in the accent at times, such as after signing in. For the bar only:
+      // each page takes it off again, or its buttons would take the colour too.
       .tint(.white)
       .preferredColorScheme(.dark)
       .onChange(of: model.destination) { _, destination in follow(destination) }

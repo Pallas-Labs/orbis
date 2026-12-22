@@ -62,18 +62,24 @@ final class TVLibraryJourney: XCTestCase {
     remote.press(.select)
     XCTAssertTrue(waitUntil { count.label == "5 Sets" })
 
-    // Clear left the remote on the menu. Two Tags no Set has both of say so, and offer the way back.
+    // Clear left the remote on the menu. The menu offers nothing that would leave no Set, but the last
+    // one can go elsewhere: the Library says so, and offers the way back.
     remote.press(.select)
-    choose(["rooftop", "harbour"], in: app)
-    XCTAssertTrue(screen["library-no-matches"].waitForExistence(timeout: 10), app.debugDescription)
-    XCTAssertTrue(app.staticTexts["No Set has all the tags you chose."].exists, app.debugDescription)
+    choose(["rooftop"], in: app)
+    XCTAssertTrue(waitUntil { count.exists && count.label == "1 Set" }, app.debugDescription)
     remote.press(.menu)
     XCTAssertTrue(waitUntil { !screen["library-filter-rooftop"].exists })
+    _ = try service.removeSet(sets[4].id)
+    remote.press(.home)
+    XCTAssertTrue(waitUntil { app.state != .runningForeground })
+    app.activate()
+    XCTAssertTrue(screen["library-no-matches"].waitForExistence(timeout: 20), app.debugDescription)
+    XCTAssertTrue(app.staticTexts["No Set has all the tags you chose."].exists, app.debugDescription)
     // The remote does nothing for a moment while a menu closes.
     XCTAssertTrue(moveFocus(to: app.buttons["Clear filters"], pressing: .down, limit: 5))
     capture("library-no-matches")
     remote.press(.select)
-    XCTAssertTrue(waitUntil { count.exists && count.label == "5 Sets" })
+    XCTAssertTrue(waitUntil { count.exists && count.label == "4 Sets" })
 
     // Sort is at the end of the row.
     remote.press(.right)
@@ -91,7 +97,7 @@ final class TVLibraryJourney: XCTestCase {
     let order = tiles.allElementsBoundByIndex
       .sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
       .map { String($0.identifier.dropFirst("library-set-".count)) }
-    XCTAssertEqual(order, [2, 4, 0, 3, 1].map { sets[$0].id })
+    XCTAssertEqual(order, [2, 0, 3, 1].map { sets[$0].id })
     capture("library-by-title")
   }
 
@@ -138,32 +144,45 @@ final class TVLibraryJourney: XCTestCase {
     XCTAssertTrue(waitUntilSettled(screen["library-menu-Artist"].firstMatch))
     capture("library-more-menu")
     remote.press(.select)
-    choose(["miravale"], in: app)
+    // The system gives the rows of a menu in a menu no identifier, so these go by what they say.
+    let artist = screen["Mira Vale (2)"].firstMatch
+    XCTAssertTrue(artist.waitForExistence(timeout: 10), app.debugDescription)
+    XCTAssertTrue(waitUntilSettled(artist))
+    remote.press(.select)
     capture("library-artist-menu")
-    XCTAssertTrue(pressUntil(.menu, limit: 3) { !screen["library-menu-Artist"].exists }, app.debugDescription)
+    closeMenus(holding: artist, under: screen["library-menu-Artist"].firstMatch)
+    XCTAssertEqual(screen["library-menu-More"].label, "More: Mira Vale")
     XCTAssertTrue(waitUntilSettled(count))
     capture("library-tags-chosen")
 
-    // A tag that would leave no Set stays in its place and cannot be chosen. Yours is the last row.
+    // A tag that would leave no Set stays in its place, and the remote cannot go to it. Yours is the
+    // last row.
     remote.press(.select)
     XCTAssertTrue(waitUntilSettled(screen["library-menu-Yours"].firstMatch), app.debugDescription)
     for _ in 0..<5 { remote.press(.down) }
     remote.press(.select)
-    let empty = screen["library-filter-pier"].firstMatch
-    XCTAssertTrue(empty.waitForExistence(timeout: 10), app.debugDescription)
-    XCTAssertFalse(empty.isEnabled, "No Set shown has this tag")
-    XCTAssertTrue(screen["library-filter-harbour"].firstMatch.isEnabled)
+    let harbour = screen["harbour (1)"].firstMatch
+    XCTAssertTrue(harbour.waitForExistence(timeout: 10), app.debugDescription)
+    XCTAssertTrue(waitUntilSettled(harbour))
+    XCTAssertTrue(screen["pier (0)"].firstMatch.exists, app.debugDescription)
     capture("library-empty-tag")
-    XCTAssertTrue(pressUntil(.menu, limit: 3) { !screen["library-menu-Yours"].exists }, app.debugDescription)
+    remote.press(.up)
+    remote.press(.select)
+    XCTAssertTrue(waitUntil { count.label == "1 Set" }, "Up must pass over pier: \(count.label)")
+    remote.press(.select)
+    XCTAssertTrue(waitUntil { count.label == "2 Sets" }, app.debugDescription)
+    closeMenus(holding: harbour, under: screen["library-menu-Yours"].firstMatch)
     XCTAssertTrue(waitUntilSettled(count))
 
     // Play takes exactly these, the newest first, and Shuffle asks before it takes their place.
     let play = app.buttons["library-play-shown"]
-    XCTAssertTrue(moveFocus(to: play, pressing: .down, limit: 2), app.debugDescription)
+    let shuffle = app.buttons["library-shuffle-shown"]
+    XCTAssertTrue(pressUntil(.down, limit: 1) { play.hasFocus || shuffle.hasFocus }, app.debugDescription)
+    XCTAssertTrue(moveFocus(to: play, pressing: .left, limit: 1), app.debugDescription)
     remote.press(.select)
     XCTAssertTrue(
       waitUntil(timeout: 20) { (try? service.queue().ids) == [sets[1].id, sets[0].id] }, "The queue is the list")
-    XCTAssertTrue(moveFocus(to: app.buttons["library-shuffle-shown"], pressing: .right, limit: 1))
+    XCTAssertTrue(moveFocus(to: shuffle, pressing: .right, limit: 1))
     capture("library-shuffle-shown")
     remote.press(.select)
     let replace = app.buttons["Replace the queue"]
@@ -233,10 +252,8 @@ final class TVLibraryJourney: XCTestCase {
     XCTAssertTrue(waitUntilSettled(count))
     capture("library-by-artist")
 
-    // The Playlists are back at their first page.
-    XCTAssertTrue(
-      moveFocus(to: place, pressing: .down, limit: 1) || moveFocus(to: place, pressing: .left, limit: 6)
-        || moveFocus(to: place, pressing: .right, limit: 1), app.debugDescription)
+    // The remote is on Sets, and the Playlists beside it are back at their first page.
+    XCTAssertTrue(moveFocus(to: place, pressing: .right, limit: 1), app.debugDescription)
     remote.press(.select)
     XCTAssertTrue(folder.waitForExistence(timeout: 15), app.debugDescription)
     XCTAssertFalse(screen["tv-playlist-page"].exists)
@@ -473,6 +490,15 @@ final class TVLibraryJourney: XCTestCase {
       XCUIRemote.shared.press(.select)
       current = next
     }
+  }
+
+  /// Closes a menu and the one it opened from. Menu closes both, or first the inner one.
+  private func closeMenus(holding row: XCUIElement, under opener: XCUIElement) {
+    XCUIRemote.shared.press(.menu)
+    XCTAssertTrue(waitUntil { !row.exists })
+    // One press too many would leave the page, so the outer menu has time to go by itself first.
+    if !waitUntil(timeout: 2, { !opener.exists }) { XCUIRemote.shared.press(.menu) }
+    XCTAssertTrue(waitUntil { !opener.exists })
   }
 
   private func openLibrary(on service: LaneService) -> XCUIApplication {
