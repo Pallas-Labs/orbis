@@ -302,6 +302,27 @@ final class QueueTests: XCTestCase {
     XCTAssertEqual(made().last?.playing, false, "the press did not cancel the play")
   }
 
+  /// An iPhone's Set page has no seek bar, so the mini player stays on it (PAL-4387). The Mac's page
+  /// has one, so there the mini player stands aside.
+  func testTheMiniPlayerOnThePageOfTheSetInThePlayer() async throws {
+    let model = try model { _ in
+      (200, Self.queueBody(active: "a", entries: [Self.set(id: "a")]))
+    }
+    XCTAssertFalse(model.showsMiniPlayer, "nothing is in the player")
+
+    await model.playSet("a")
+    XCTAssertTrue(model.showsMiniPlayer)
+    model.openedSetId = "b"
+    XCTAssertTrue(model.showsMiniPlayer)
+
+    model.openedSetId = "a"
+    #if os(macOS)
+      XCTAssertFalse(model.showsMiniPlayer)
+    #else
+      XCTAssertTrue(model.showsMiniPlayer)
+    #endif
+  }
+
   /// The card of a failed play offers the play again, and goes when a play starts.
   func testAFailedPlayOffersTheRetryAndTheNextPlayClearsTheCard() async throws {
     let log = RequestLog()

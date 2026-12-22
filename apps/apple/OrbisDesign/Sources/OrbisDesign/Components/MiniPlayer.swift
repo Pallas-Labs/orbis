@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Now playing, docked above the tab bar on every screen but the Set's own page.
+/// Now playing, docked above the tab bar on every page.
 ///
 /// Glass, because it floats over content the way the tab bar does. Tapping it opens Now Playing.
 ///

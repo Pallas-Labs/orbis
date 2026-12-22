@@ -40,18 +40,12 @@ import SwiftUI
           }
         })
     }
-    /// The mini player, following `showsMiniPlayer` once a page has finished zooming in or out:
-    /// the bar leaving or arriving mid-zoom moves the tab bar under the page as it lands.
-    @State private var showsAccessory = false
-    @State private var pageMoved: ContinuousClock.Instant?
     /// True when the window is wide and lies on its side, where a grid of cards takes an even
     /// count of columns so the middle gap, not a card, meets the fold.
     @State private var prefersEvenColumns = false
     /// The shell's size, which Now Playing's sheet asks for where the window is wide.
     @State private var windowSize = CGSize.zero
     @Environment(\.horizontalSizeClass) private var sizeClass
-    /// About as long as the zoom into a Set's page.
-    private static let pageZoom: Duration = .milliseconds(450)
 
     var body: some View {
       TabView(selection: tabSelection) {
@@ -89,7 +83,7 @@ import SwiftUI
       .tabBarMinimizeBehavior(.onScrollDown)
       // `isEnabled` is why the target is iOS 26.1: 26.0 reserves an empty pill for an empty
       // accessory, and the only way round it there is to rebuild the tab view.
-      .tabViewBottomAccessory(isEnabled: showsAccessory) {
+      .tabViewBottomAccessory(isEnabled: model.showsMiniPlayer) {
         NowPlayingBar(model: model) { model.isNowPlayingOpen = true }
       }
       // The system's sheet, so a drag down follows the finger, can be caught, and closes at the
@@ -116,16 +110,6 @@ import SwiftUI
         if sizeClass != .regular { prefersEvenColumns = false }
       }
       .environment(\.prefersEvenColumns, prefersEvenColumns)
-      .onChange(of: model.openedSetId) { pageMoved = .now }
-      .task(id: model.showsMiniPlayer) {
-        // Only a page in motion is worth waiting for; a Set starting or ending changes the bar
-        // at once.
-        if let pageMoved {
-          try? await Task.sleep(until: pageMoved + Self.pageZoom)
-          guard !Task.isCancelled else { return }
-        }
-        showsAccessory = model.showsMiniPlayer
-      }
       // The player goes with the last Set, so the next one played starts closed. The panel stays
       // until then, so the page does not change while its sheet leaves.
       .onChange(of: model.audioPlayer.currentSetId == nil) { _, isEmpty in

@@ -409,6 +409,52 @@ final class PlaybackUITests: LibraryJourney {
     [snapshot.identifier] + snapshot.children.flatMap { identifiers(in: $0) }
   }
 
+  /// The page of the Set that plays has no seek bar, so its mini player is the way to the player
+  /// (PAL-4387). The bar arrives under the open page, and the page's last line clears it.
+  func testThePlayingSetsPageLeadsToThePlayer() throws {
+    let service = try LaneService()
+    let seeded = try service.saveReadySet(
+      title: "Own page journey", url: "https://www.youtube.com/watch?v=ownpagemini")
+    try service.seedTracklist(seeded.id)
+    let app = try launch()
+    openLibrary(in: app)
+    let row = app.descendants(matching: .any)["set-row-\(seeded.id)"]
+    XCTAssertTrue(row.waitForExistence(timeout: 60))
+    tapAtCentre(of: row, in: app)
+    let play = app.buttons["detail-play-toggle"]
+    XCTAssertTrue(play.waitForExistence(timeout: 30))
+    play.tap()
+
+    let pause = app.buttons.matching(
+      NSPredicate(format: "identifier == %@ AND label == %@", "mini-player", "Pause")
+    ).firstMatch
+    XCTAssertTrue(
+      pause.waitForExistence(timeout: 10), "the page of the Set that plays must show the mini player")
+    // The lane's Set lasts 30 seconds, and the bar goes when it ends.
+    pause.tap()
+    capture("mini-player-on-set-page")
+
+    let miniPlayer = app.buttons.matching(
+      NSPredicate(
+        format: "identifier == %@ AND label == %@", "mini-player", "Now playing, \(seeded.title)")
+    ).firstMatch
+    let facts = app.descendants(matching: .any)["detail-facts"]
+    for _ in 0..<6 { app.swipeUp() }
+    XCTAssertTrue(
+      waitUntil(
+        facts, NSPredicate { _, _ in facts.exists && facts.frame.maxY <= miniPlayer.frame.minY },
+        timeout: 5), "the page's last line must clear the bar\n\(app.debugDescription)")
+    capture("mini-player-set-page-end")
+
+    app.navigationBars.buttons.firstMatch.tap()
+    XCTAssertTrue(row.waitForExistence(timeout: 10))
+    tapAtCentre(of: row, in: app)
+    XCTAssertTrue(app.staticTexts["detail-title"].waitForExistence(timeout: 10))
+    XCTAssertTrue(miniPlayer.isHittable, "the bar must stay when the page opens")
+    miniPlayer.tap()
+    XCTAssertTrue(app.sliders["now-playing-seek"].waitForExistence(timeout: 10))
+  }
+
   func testMiniPlayerNowPlayingAndStoredPosition() throws {
     let service = try LaneService()
     let seeded = try service.saveReadySet(
@@ -422,7 +468,6 @@ final class PlaybackUITests: LibraryJourney {
     let play = app.buttons["detail-play-toggle"]
     XCTAssertTrue(play.waitForExistence(timeout: 30))
     play.tap()
-    XCTAssertFalse(app.buttons.matching(identifier: "mini-player").firstMatch.exists)
     capture("17-playing-on-set-page")
 
     app.navigationBars.buttons.firstMatch.tap()

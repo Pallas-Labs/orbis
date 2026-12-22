@@ -2446,10 +2446,15 @@ final class AppModel {
 
   var openedSets: [Destination: String] = [:]
 
-  /// The mini player stands aside while the page on screen is the Set it would show.
+  /// The mini player shows on every page while a Set is in the player. On the Mac it stands aside
+  /// on that Set's own page, which has the seek bar.
   var showsMiniPlayer: Bool {
     guard let current = audioPlayer.currentSetId else { return false }
-    return openedSetId != current
+    #if os(macOS)
+      return openedSetId != current
+    #else
+      return true
+    #endif
   }
 
   var openedSetId: String? {
