@@ -157,7 +157,7 @@ final class TVPlayerJourney: XCTestCase {
     XCTAssertTrue(waitUntil(timeout: 20) { play.label == "Pause" }, "The Set must play")
     XCUIRemote.shared.press(.playPause)
     XCTAssertTrue(waitUntil { play.label != "Pause" }, "The remote's button must pause")
-    XCTAssertTrue(pressUntil(.menu, limit: 3) { app.tabBars.buttons["Home"].hasFocus })
+    XCTAssertTrue(moveFocus(to: app.tabBars.buttons["Home"], pressing: .menu, limit: 3))
   }
 
   private func openNowPlaying(in app: XCUIApplication) {

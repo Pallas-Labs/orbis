@@ -53,16 +53,6 @@ import OrbisKit
           // The system may move focus up by itself. This makes sure of it.
           if direction == .up { focus.wrappedValue = .upNext }
         }
-        .background {
-          TVTapeRemote(isEnabled: isFocused) { direction in
-            held = direction
-            if let direction { cursor.move(direction, tracks: tracks, elapsed: player.elapsed) }
-          } onSwipe: { points, speed in
-            move(
-              by: TapeCursor.distance(swiped: points / width, speed: speed, length: length),
-              from: cursor.pick?.seconds ?? player.elapsed)
-          }
-        }
         .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = max($0, 1) }
         .task(id: held) { await moveWhileHeld() }
         // With nothing picked there is no action, so Menu goes to the tab bar as on any page.
@@ -78,6 +68,17 @@ import OrbisKit
           }
         }
         .accessibilityIdentifier("now-playing-tape")
+        // Outside the names above, which a view behind the button would share.
+        .background {
+          TVTapeRemote(isEnabled: isFocused) { direction in
+            held = direction
+            if let direction { cursor.move(direction, tracks: tracks, elapsed: player.elapsed) }
+          } onSwipe: { points, speed in
+            move(
+              by: TapeCursor.distance(swiped: points / width, speed: speed, length: length),
+              from: cursor.pick?.seconds ?? player.elapsed)
+          }
+        }
         clock
       }
       .orbisAnimation(.pressed, value: isFocused)
