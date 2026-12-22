@@ -455,6 +455,46 @@ final class PlaybackUITests: LibraryJourney {
     XCTAssertTrue(app.sliders["now-playing-seek"].waitForExistence(timeout: 10))
   }
 
+  /// The last Set ends while its page is near its end, with the mini player at full size: the bar
+  /// goes and the page stays where it is (PAL-4387).
+  func testAPageNearItsEndStaysPutWhenTheLastSetEnds() throws {
+    let service = try LaneService()
+    let seeded = try service.saveReadySet(
+      title: "Page end journey", url: "https://www.youtube.com/watch?v=pageendmini")
+    try service.seedTracklist(seeded.id)
+    try service.setPosition(of: seeded.id, to: 12)
+    // Large text makes the short lane page longer than the screen.
+    let app = launchOrbis(
+      address: service.address, token: service.token,
+      arguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"])
+    openLibrary(in: app)
+    let row = app.descendants(matching: .any)["set-row-\(seeded.id)"]
+    XCTAssertTrue(row.waitForExistence(timeout: 60))
+    tapAtCentre(of: row, in: app)
+    let play = app.buttons["detail-play-toggle"]
+    XCTAssertTrue(play.waitForExistence(timeout: 30))
+    play.tap()
+    let miniPlayer = app.buttons.matching(identifier: "mini-player").firstMatch
+    XCTAssertTrue(miniPlayer.waitForExistence(timeout: 10))
+
+    for _ in 0..<2 { app.swipeUp(velocity: .fast) }
+    // Back up a little, so the bar opens out again.
+    let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    middle.press(
+      forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: 34)),
+      withVelocity: .slow, thenHoldForDuration: 0.3)
+    let tabs = app.tabBars.firstMatch
+    XCTAssertTrue(
+      waitUntil(
+        miniPlayer, NSPredicate { _, _ in miniPlayer.frame.maxY <= tabs.frame.minY }, timeout: 5),
+      "the mini player must be at full size\n\(app.debugDescription)")
+    let facts = app.descendants(matching: .any)["detail-facts"]
+    let resting = facts.frame.minY
+    XCTAssertTrue(miniPlayer.waitForNonExistence(timeout: 25), "the bar goes with the last Set")
+    XCTAssertEqual(facts.frame.minY, resting, accuracy: 1, "the page must stay where it is")
+    capture("set-page-end-after-last-set")
+  }
+
   func testMiniPlayerNowPlayingAndStoredPosition() throws {
     let service = try LaneService()
     let seeded = try service.saveReadySet(
