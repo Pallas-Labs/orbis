@@ -105,7 +105,7 @@ final class PeopleUITests: PlaylistJourney {
 
     app.navigationBars.buttons.firstMatch.tap()
     XCTAssertTrue(card.waitForExistence(timeout: 15), app.debugDescription)
-    // The app waits about a minute for an answer.
+    // The app waits 15 s for an answer.
     XCTAssertTrue(app.staticTexts["Offline"].waitForExistence(timeout: 120), app.debugDescription)
     XCTAssertTrue(person.exists)
     XCTAssertTrue(card.exists, "The Group Library must stay too")
@@ -134,7 +134,7 @@ final class PeopleUITests: PlaylistJourney {
     save.tap()
   }
 
-  /// The app waits about a minute for an answer.
+  /// The app waits 15 s for an answer.
   private func readFailure(in app: XCUIApplication, as name: String) {
     let alert = app.alerts["Orbis could not save this Set"]
     XCTAssertTrue(alert.waitForExistence(timeout: 120), app.debugDescription)
