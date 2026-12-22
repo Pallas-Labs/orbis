@@ -107,6 +107,53 @@ final class AutoTagsUITests: LibraryJourney {
     capture("auto-tags-05-library")
   }
 
+  /// The tags sit under whatever the controls say: that the audio is loading, or why it failed.
+  func testTheTagsStayUnderTheLoadingSignAndTheFailure() throws {
+    guard UIDevice.current.userInterfaceIdiom == .phone else {
+      throw XCTSkip("the Set page with tags is an iPhone page")
+    }
+    let service = try LaneService()
+    let ids = try ["Held", "Gone"].map { name in
+      let set = try saveOwnSet(name).set
+      addTeardownBlock { _ = try? service.removeSet(set.id) }
+      try service.restoreReadyAudio(set.id)
+      let episode = episode()
+      try service.seedAutoTags(
+        set.id,
+        .init(
+          accepted: ["nightdrive", "ukgarage", "breakbeat"], suggested: ["bassline", "warehouse"],
+          episode: episode, title: "Harbour Sessions #\(episode)"))
+      try service.seedTracklist(set.id)
+      try service.seedAnalysis(set.id)
+      return set.id
+    }
+    try service.fault(ids[0], with: .heldBody)
+    try service.markAudioUnavailable(ids[1])
+    let app = launchOrbis(
+      address: try LaneService.proxyAddress(), token: service.token,
+      arguments: ["-flags", "all-on"])
+    let play = app.buttons["detail-play-toggle"]
+    let tag = app.buttons["detail-auto-tag-nightdrive"]
+
+    openSet(ids[0], in: app)
+    XCTAssertTrue(tag.waitForExistence(timeout: 15), "\(app.debugDescription)")
+    play.tap()
+    XCTAssertTrue(waitUntil(play, NSPredicate(format: "value == 'Loading audio'"), timeout: 5))
+    XCTAssertEqual(play.label, "Pause")
+    capture("auto-tags-12-loading")
+    XCTAssertGreaterThanOrEqual(tag.frame.minY, play.frame.maxY)
+    app.navigationBars.buttons.firstMatch.tap()
+
+    openSet(ids[1], in: app)
+    XCTAssertTrue(tag.waitForExistence(timeout: 15), "\(app.debugDescription)")
+    play.tap()
+    let failure = app.staticTexts["detail-playback-failure"]
+    XCTAssertTrue(failure.waitForExistence(timeout: 30), "\(app.debugDescription)")
+    capture("auto-tags-13-failure")
+    XCTAssertGreaterThanOrEqual(failure.frame.minY, play.frame.maxY)
+    XCTAssertGreaterThanOrEqual(tag.frame.minY, failure.frame.maxY)
+  }
+
   /// Ten playable Sets: Night drive on three, Dark on two of those, UK garage on three with one
   /// Night drive among them, Breakbeat on two more. No tag is on enough of them to count as common.
   private func seedLibrary(_ service: LaneService) throws -> [String] {

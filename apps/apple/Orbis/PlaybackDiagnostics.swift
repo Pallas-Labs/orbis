@@ -84,6 +84,9 @@ final class PlaybackDiagnostics {
       self.code = code
     }
 
+    /// The system reset its media services under the item: `AVErrorMediaServicesWereReset`.
+    var isMediaServicesReset: Bool { domain == .avFoundation && code == -11819 }
+
     private nonisolated static func domain(for value: String) -> ErrorDomain {
       switch value {
       case NSURLErrorDomain: .url

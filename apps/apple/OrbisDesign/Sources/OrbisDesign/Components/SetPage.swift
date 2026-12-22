@@ -152,7 +152,7 @@ public struct SetPage: View {
         .frame(height: max(heroHeight - Self.overlap, 0))
       header
       controls
-        .padding(.top, 20)
+        .padding(.top, Self.underLine)
       underControls
     }
     .padding(.horizontal)
@@ -210,6 +210,9 @@ public struct SetPage: View {
     .frame(maxWidth: .infinity)
   }
 
+  /// The space between the source line and the controls.
+  private static let underLine: CGFloat = 26
+
   /// The source, length and date. A measured Set adds its tempo and a chevron, and the line
   /// opens About This Set.
   @ViewBuilder private var sourceLine: some View {
@@ -225,7 +228,10 @@ public struct SetPage: View {
             .font(.caption2.weight(.bold))
             .foregroundStyle(.secondary)
         }
+        // The small line takes touches down to the controls, so it is as easy to hit as they are.
+        .padding(.bottom, Self.underLine)
         .contentShape(.rect)
+        .padding(.bottom, -Self.underLine)
       }
       .buttonStyle(.plain)
       .accessibilityHint("Shows the Set's tempo and energy")

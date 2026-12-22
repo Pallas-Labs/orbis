@@ -69,7 +69,7 @@ struct QueueList: View {
 
   private func listing(_ queue: ListeningQueue) -> some View {
     ScrollView {
-      VStack(alignment: .leading, spacing: 0) {
+      LazyVStack(alignment: .leading, spacing: 0) {
         ListingLabel(countLabel(queue))
           .padding(.bottom, 8)
         ListingRule()

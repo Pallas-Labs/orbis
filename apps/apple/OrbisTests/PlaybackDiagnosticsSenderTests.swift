@@ -282,6 +282,39 @@ final class PlaybackDiagnosticsSenderTests: XCTestCase {
     XCTAssertEqual(Set(state.delivered.map(\.sequence)), Set(kept))
   }
 
+  func testCellularHoldsEntriesForAMinuteOrUntilAFault() async throws {
+    let client = try await configure()
+    let player = AudioPlayer(session: .init(start: { false }, end: {}))
+    let sender = PlaybackDiagnosticsSender(
+      player: player, client: client, pollInterval: .milliseconds(50), isCellular: { true })
+    defer { sender.cancel() }
+    player.skipToNextCue()
+    _ = try await waitForRequests(1)
+    player.skipToNextCue()
+    let tenPolls = expectation(description: "ten polls pass")
+    tenPolls.isInverted = true
+    await fulfillment(of: [tenPolls], timeout: 0.5)
+    let held = try await state()
+    XCTAssertEqual(held.requests, 1, "an entry that can wait does not wake the radio")
+    player.recordError(URLError(.timedOut))
+    let sent = try await waitForHistory(of: player, retaining: "cellular-fault.json")
+    XCTAssertEqual(sent.requests, 2, "a fault goes at once and takes the held entries along")
+    assertEveryRecordArrived(sent, through: player.diagnosticsTail())
+  }
+
+  func testCellularSendsWhenItsWaitIsOver() async throws {
+    let client = try await configure()
+    let player = AudioPlayer(session: .init(start: { false }, end: {}))
+    let sender = PlaybackDiagnosticsSender(
+      player: player, client: client, pollInterval: .milliseconds(50),
+      cellularInterval: .milliseconds(300), isCellular: { true })
+    defer { sender.cancel() }
+    player.skipToNextCue()
+    _ = try await waitForRequests(1)
+    player.skipToNextCue()
+    _ = try await waitForRequests(2)
+  }
+
   func testResetEndsSender() async throws {
     let client = try await configure()
     let player = AudioPlayer(session: .init(start: { false }, end: {}))

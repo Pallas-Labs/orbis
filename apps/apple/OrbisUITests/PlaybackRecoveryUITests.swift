@@ -19,7 +19,12 @@ final class PlaybackRecoveryUITests: LibraryJourney {
     let app = launchOrbis(address: try LaneService.proxyAddress(), token: service.token)
     var findings: [String: Any] = ["setId": seeded.id]
     defer { keep("held-body-retry", findings, service: service, setId: seeded.id) }
-    let (play, seek) = startPlaying(seeded, in: app)
+    let (play, seek) = startPlaying(seeded, in: app) { play in
+      XCTAssertTrue(
+        waitUntil(play, NSPredicate(format: "value == %@", "Loading audio"), timeout: 5),
+        "The Set page must say that the audio is loading")
+      capture("held-body-detail-loading")
+    }
     let failure = app.staticTexts["This audio would not play."]
     let played = waitForSound(on: seek, beyond: 2, seconds: 150) {
       if failure.exists { findings["failureShown"] = true }
@@ -76,35 +81,34 @@ final class PlaybackRecoveryUITests: LibraryJourney {
     XCTAssertTrue((0...30).contains(window), "The stall must be acted on within 30 s: \(window)")
   }
 
-  /// A pause that outlasts the stall window and the reload's window ends in the failure the
-  /// listener can act on, rather than loading for good.
-  func testStallThatOutlastsItsReloadFails() throws {
+  /// A pause that outlasts the reload too: a Set that has sounded loads again after a longer gap
+  /// and still shows that sound is wanted. `PlaybackRecoveryTests` covers how it ends, five minutes
+  /// on.
+  func testStallThatOutlastsItsReloadKeepsTrying() throws {
     let service = try LaneService()
     let seeded = try service.saveReadySet(
       title: "Stopped audio", url: "https://www.youtube.com/watch?v=pausedbody2")
     try service.fault(seeded.id, with: .pausedBody, everySession: true)
     let app = launchOrbis(address: try LaneService.proxyAddress(), token: service.token)
     var findings: [String: Any] = ["setId": seeded.id]
-    defer { keep("stall-failed", findings, service: service, setId: seeded.id) }
+    defer { keep("stall-keeps-trying", findings, service: service, setId: seeded.id) }
     _ = startPlaying(seeded, in: app)
-    let stopped = app.staticTexts["The audio stopped loading."]
-    XCTAssertTrue(
-      stopped.waitForExistence(timeout: 150), "A stall the reload cannot cure must fail")
-    capture("stall-failed")
-    XCTAssertEqual(app.buttons["now-playing-play-toggle"].label, "Play")
-    let events = try diagnostics(of: seeded.id, service: service) {
-      $0.contains("state.failed")
+    let steps = ["stallUnrecovered", "command.reload.automatic"]
+    let events = try diagnostics(of: seeded.id, service: service, seconds: 150) { labels in
+      labels.filter { $0 == "command.reload.automatic" }.count >= 2
     }
     findings["events"] = events
-    XCTAssertEqual(events.filter { $0 == "stallUnrecovered" }.count, 1, "\(events)")
-    XCTAssertEqual(events.filter { $0 == "command.reload.automatic" }.count, 1, "\(events)")
+    XCTAssertEqual(events.filter(steps.contains), steps + steps, "\(events)")
+    XCTAssertFalse(app.staticTexts["The audio stopped loading."].exists)
+    XCTAssertEqual(app.buttons["now-playing-play-toggle"].label, "Pause")
+    capture("stall-keeps-trying")
   }
 
   /// Opens the Set's detail and presses Play once, then opens Now Playing, whose seek bar shows
-  /// the position; the journey taps nothing else.
-  private func startPlaying(_ set: LaneService.Set, in app: XCUIApplication)
-    -> (play: XCUIElement, seek: XCUIElement)
-  {
+  /// the position; the journey taps nothing else. `onPage` looks at the detail between the two.
+  private func startPlaying(
+    _ set: LaneService.Set, in app: XCUIApplication, onPage: (XCUIElement) -> Void = { _ in }
+  ) -> (play: XCUIElement, seek: XCUIElement) {
     openLibrary(in: app)
     let row = app.descendants(matching: .any)["set-row-\(set.id)"]
     XCTAssertTrue(row.waitForExistence(timeout: 30))
@@ -112,6 +116,7 @@ final class PlaybackRecoveryUITests: LibraryJourney {
     let play = app.buttons["detail-play-toggle"]
     XCTAssertTrue(play.waitForExistence(timeout: 30))
     play.tap()
+    onPage(play)
     let seek = openNowPlaying(set.title, in: app)
     return (app.buttons["now-playing-play-toggle"], seek)
   }
@@ -215,6 +220,8 @@ final class PlaybackRecoveryUITests: LibraryJourney {
     detailPlay.tap()
     let failure = app.staticTexts["This audio would not play."]
     XCTAssertTrue(failure.waitForExistence(timeout: 30), "The unavailable file must fail playback")
+    // The page itself says why, not only the player folded behind it.
+    XCTAssertTrue(app.staticTexts["detail-playback-failure"].waitForExistence(timeout: 5))
     capture("\(surface.rawValue)-retry-failed-item")
 
     if surface == .nowPlaying {
