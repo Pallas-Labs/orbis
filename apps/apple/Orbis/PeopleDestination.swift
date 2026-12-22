@@ -191,9 +191,7 @@ private struct ListeningCard: View {
 
   private var set: SavedSet { presence.set }
   private var artwork: URL? { SetPresentation.pageArtwork(set) }
-  private var isPlaying: Bool {
-    model.audioPlayer.currentSetId == set.id && model.audioPlayer.state == .playing
-  }
+  private var isPlaying: Bool { model.playbackWantsSound(for: self.set.id) }
 
   var body: some View {
     HStack(spacing: 12) {
@@ -466,7 +464,7 @@ struct PersonScreen: View {
   private func nowPlaying(_ presence: Presence) -> some View {
     let set = presence.set
     let artwork = SetPresentation.pageArtwork(set)
-    let isPlaying = model.audioPlayer.currentSetId == set.id && model.audioPlayer.state == .playing
+    let isPlaying = model.playbackWantsSound(for: set.id)
     return VStack(alignment: .leading, spacing: 14) {
       HStack(alignment: .firstTextBaseline, spacing: 7) {
         LiveBars()

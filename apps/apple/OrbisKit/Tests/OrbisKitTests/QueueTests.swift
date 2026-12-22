@@ -54,15 +54,17 @@ final class QueueTests: XCTestCase {
 
   private func client(
     log: RequestLog? = nil,
+    holding: @Sendable @escaping (URLRequest) -> TimeInterval = { _ in 0 },
     responder: @Sendable @escaping (URLRequest) -> (Int, String)
   ) throws -> OrbisClient {
     OrbisClient(
       address: try XCTUnwrap(URL(string: "https://orbis.example.test")),
       token: "token",
-      session: StubProtocol.session(responder: { request in
-        log?.record(request)
-        return responder(request)
-      }))
+      session: StubProtocol.session(
+        responder: { request in
+          log?.record(request)
+          return responder(request)
+        }, holding: holding))
   }
 
   private let signedIn: @MainActor () -> String? = { "token" }
@@ -422,6 +424,76 @@ final class QueueTests: XCTestCase {
     XCTAssertEqual(log.all, [])
     XCTAssertEqual([played, replaced, finished], [.superseded, .superseded, .superseded])
     XCTAssertNil(loaded(store))
+  }
+
+  /// A play whose answer is slow is cancelled by the next one, which goes out at once and wins.
+  func testAPlayDoesNotWaitForTheOneItReplaces() async throws {
+    let log = RequestLog()
+    let client = try client(
+      log: log, holding: { $0.url?.path == "/queue/playlist" ? 5 : 0 },
+      responder: { request in
+        let id = request.url?.path == "/queue/playlist" ? "slow" : "b"
+        return (200, Self.queueBody(active: id, entries: [Self.set(id: id)]))
+      })
+    let store = ListeningQueueStore()
+    let slow = Task {
+      await store.playPlaylist("closing", client: client, currentToken: signedIn)
+    }
+    while log.all.isEmpty { await Task.yield() }
+
+    let tapped = ContinuousClock.now
+    let outcome = await store.play("b", client: client, currentToken: signedIn)
+    let wait = ContinuousClock.now - tapped
+    let replaced = await slow.value
+
+    XCTAssertLessThan(wait, .seconds(2), "the second play waited for the first")
+    XCTAssertEqual(log.all, ["PUT /queue/playlist", "PUT /queue/active"])
+    guard case .applied = outcome else { return XCTFail("\(outcome)") }
+    XCTAssertEqual(replaced, .superseded)
+    XCTAssertEqual(loaded(store)?.activeSetId, "b")
+  }
+
+  /// The Sets a filtered list plays are a play like any other: the next filter's cancels them.
+  func testAFilteredListsPlayDoesNotWaitForTheOneItReplaces() async throws {
+    let log = RequestLog()
+    let isSlow = { @Sendable (request: URLRequest) in
+      request.httpBody.map { String(decoding: $0, as: UTF8.self).contains("slow") } ?? false
+    }
+    let client = try client(
+      log: log, holding: { isSlow($0) ? 5 : 0 },
+      responder: { request in
+        let id = isSlow(request) ? "slow" : "b"
+        return (200, Self.queueBody(active: id, entries: [Self.set(id: id)]))
+      })
+    let store = ListeningQueueStore()
+    let slow = Task { await store.playSets(["slow"], client: client, currentToken: signedIn) }
+    while log.all.isEmpty { await Task.yield() }
+
+    let tapped = ContinuousClock.now
+    let outcome = await store.playSets(["b"], client: client, currentToken: signedIn)
+    let wait = ContinuousClock.now - tapped
+
+    XCTAssertLessThan(wait, .seconds(2), "the second play waited for the first")
+    guard case .applied = outcome else { return XCTFail("\(outcome)") }
+    let replaced = await slow.value
+    XCTAssertEqual(replaced, .superseded)
+    XCTAssertEqual(loaded(store)?.activeSetId, "b")
+  }
+
+  /// A finished Set's Listen counts, so a play waits for its completion instead of cancelling it.
+  func testAPlayLetsACompletionFinishFirst() async throws {
+    let log = RequestLog()
+    let client = try client(
+      log: log, holding: { $0.url?.path == "/queue/completion" ? 0.3 : 0 },
+      responder: { _ in (200, Self.queueBody(active: "b", entries: [Self.set(id: "b")])) })
+    let store = ListeningQueueStore()
+    let finished = Task { await store.finished("a", client: client, currentToken: signedIn) }
+    while log.all.isEmpty { await Task.yield() }
+
+    _ = await store.play("b", client: client, currentToken: signedIn)
+
+    guard case .applied = await finished.value else { return XCTFail("the completion was cut") }
+    XCTAssertEqual(log.all, ["POST /queue/completion", "PUT /queue/active"])
   }
 
   func testTheQueueIsReadWithAGet() async throws {

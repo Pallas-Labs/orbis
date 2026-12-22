@@ -394,7 +394,7 @@ import OrbisKit
 
     private func nowPlaying(_ presence: Presence) -> some View {
       let set = presence.set
-      let isPlaying = model.audioPlayer.currentSetId == set.id && model.audioPlayer.state == .playing
+      let isPlaying = model.playbackWantsSound(for: set.id)
       return HStack(alignment: .bottom, spacing: 80) {
         VStack(alignment: .leading, spacing: 16) {
           HStack(alignment: .firstTextBaseline, spacing: 12) {

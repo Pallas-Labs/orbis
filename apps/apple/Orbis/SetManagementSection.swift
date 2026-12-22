@@ -356,12 +356,34 @@ struct SetChangeStatus: ViewModifier {
     content.overlay(alignment: .bottom) {
       if let failure = model.setFailure {
         VStack(alignment: .leading, spacing: 6) {
-          Text(failure.message)
-            .font(.orbis.detail)
-            .foregroundStyle(.secondary)
-            .accessibilityIdentifier("detail-error")
-          CopyFailureButton(
-            report: FailureReport(failure: failure, context: "changing a set"))
+          HStack(alignment: .top) {
+            Text(failure.message)
+              .font(.orbis.detail)
+              .foregroundStyle(.secondary)
+              .accessibilityIdentifier("detail-error")
+            Spacer(minLength: 0)
+            Button("Close", systemImage: "xmark") { model.setFailure = nil }
+              .labelStyle(.iconOnly)
+              .buttonStyle(.orbisIcon)
+              .foregroundStyle(.secondary)
+              .accessibilityIdentifier("detail-error-close")
+          }
+          HStack(spacing: 12) {
+            if let retry = model.retryFailedPlay {
+              Button("Try Again") { Task { await retry() } }
+                .buttonStyle(.plain)
+                .font(.orbis.caption)
+                .foregroundStyle(Color.orbis.tint)
+                .padding(.horizontal, 4)
+                .contentShape(.rect)
+                .orbisRowHeight()
+                .accessibilityIdentifier("detail-error-retry")
+            }
+            CopyFailureButton(
+              report: FailureReport(
+                failure: failure,
+                context: model.retryFailedPlay == nil ? "changing a set" : "playing a set"))
+          }
         }
         .padding()
         .orbisRaised(radius: Radius.row)
