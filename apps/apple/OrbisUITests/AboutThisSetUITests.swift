@@ -61,7 +61,9 @@ final class AboutThisSetUITests: LibraryJourney {
       line.waitForExistence(timeout: 20),
       "a measured Set's source line must be a button\n\(app.debugDescription)")
     XCTAssertTrue(line.label.contains("140 BPM"), "the line read \(line.label)")
-    line.tap()
+    // The words are 14 points high; a tap 20 points under them still counts.
+    line.coordinate(withNormalizedOffset: .zero)
+      .withOffset(CGVector(dx: line.frame.width / 2, dy: 34)).tap()
 
     // Short: the title, the tempo circle at the first section's tempo, and the energy card.
     let tempo = app.descendants(matching: .any)["about-this-set-tempo"]

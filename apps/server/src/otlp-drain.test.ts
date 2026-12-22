@@ -120,7 +120,10 @@ test("drains events, request events, and plain Effect logs to the OTLP collector
         Effect.provide(loggingLayer)
       )
     );
-    await request(app, { method: "GET", url: "/sets?token=hidden" });
+    await request(app, {
+      method: "GET",
+      url: "/sets?token=hidden-query-token",
+    });
     await flushTelemetry();
   } finally {
     await app.dispose();
@@ -163,7 +166,7 @@ test("drains events, request events, and plain Effect logs to the OTLP collector
   expect(sets?.severityText).toBe("INFO");
   const serialized = JSON.stringify(received.map((entry) => entry.body));
   expect(serialized).not.toContain("do-not-send");
-  expect(serialized).not.toContain("hidden");
+  expect(serialized).not.toContain("hidden-query-token");
 });
 
 const collectorOptions = (port: number | undefined) =>

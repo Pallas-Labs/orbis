@@ -15,8 +15,7 @@ import { withWideEvent } from "../logging.js";
 import type { MetadataError } from "../metadata-error.js";
 import { Metadata } from "../metadata.js";
 import type { EnrichedMetadata } from "../metadata.js";
-import type { TitleReviserError } from "../title-reviser-error.js";
-import { TitleReviser } from "../title-reviser.js";
+import type { SetRuns } from "../set-runs.js";
 import { claimTracklist, runClaimedTracklist } from "../tracklists.js";
 import type { TracklistClaim } from "../tracklists.js";
 import { Versos } from "../versos.js";
@@ -30,12 +29,13 @@ const logDetailsFailure = (set: SavedSet, reason: string) =>
 export const makeSaveSet = Effect.fn("App.saveSet")(
   function* buildSaveSet(options: {
     readonly logging?: LoggingOptions | undefined;
+    /** Starts the runs that read a Set's facts, once its Tracklist is found or cannot be. */
+    readonly startRuns: SetRuns["startRuns"];
   }) {
     const library = yield* Library;
     const db = yield* Database;
     const audio = yield* Audio;
     const metadata = yield* Metadata;
-    const titleReviser = yield* TitleReviser;
     const versos = yield* Versos;
     const scope = yield* Scope.Scope;
 
@@ -86,6 +86,7 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
               Effect.provideService(Database, db),
               Effect.provideService(Versos, versos),
               withWideEvent({ job: "tracklist", set: id }, options.logging),
+              Effect.andThen(options.startRuns(id, "facts-read")),
               Effect.ensuring(
                 Effect.sync(() => {
                   runningTracklists.delete(id);
@@ -120,38 +121,15 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
       }
     );
 
-    const reviseTitle = Effect.fn("SaveSet.reviseTitle")((
-      set: SavedSet,
-      enriched: EnrichedMetadata
-    ) => {
-      const keepProviderTitle = (error: TitleReviserError) =>
-        Effect.logWarning("set title revision failed").pipe(
-          Effect.annotateLogs({ reason: error.reason, set: set.id }),
-          Effect.as(enriched)
-        );
-
-      return titleReviser
-        .revise({
-          creator: enriched.creator,
-          source: set.source,
-          title: enriched.title,
-        })
-        .pipe(
-          Effect.map((title) => ({ ...enriched, title })),
-          // A revision failure keeps the provider title: a bad rename must
-          // never fail enrichment, which already has a retry path.
-          Effect.catchTag("TitleReviserError", keepProviderTitle)
-        );
-    });
-
     const readDetails = (set: SavedSet) =>
       metadata.details({ source: set.source, url: set.url }).pipe(
         Effect.flatMap((details) => library.recordDetails(set.id, details)),
-        Effect.tap(() => startTracklist(set.id)),
+        Effect.andThen(startTracklist(set.id)),
+        Effect.as(undefined),
         Effect.catchTags({
           LibraryError: (error) => logDetailsFailure(set, error.message),
           MetadataError: (error) =>
-            error.reason === "not-configured"
+            (error.reason === "not-configured"
               ? Effect.void
               : logDetailsFailure(set, error.reason).pipe(
                   Effect.andThen(
@@ -162,9 +140,11 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
                       })
                     )
                   )
-                ),
+                )
+            ).pipe(Effect.as("facts-read" as const)),
         }),
-        withWideEvent({ job: "set-details", set: set.id }, options.logging)
+        withWideEvent({ job: "set-details", set: set.id }, options.logging),
+        Effect.flatMap((facts) => options.startRuns(set.id, facts ?? undefined))
       );
 
     const runningDetails = new Set<string>();
@@ -230,7 +210,7 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
       library.recordEnrichment(set.id, enriched).pipe(
         Effect.tap(() => {
           if (enriched.songs) {
-            return Effect.void;
+            return options.startRuns(set.id, "facts-read");
           }
 
           return enriched.extras ? startTracklist(set.id) : fillDetails(set);
@@ -260,12 +240,6 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
         );
 
       return read.pipe(
-        // Apple names its albums cleanly; there is no upload title to tidy.
-        Effect.flatMap((enriched) =>
-          set.source === "apple-music"
-            ? Effect.succeed(enriched)
-            : reviseTitle(set, enriched)
-        ),
         Effect.flatMap((enriched) => recordMetadata(set, personal, enriched)),
         Effect.catchTag("MetadataError", onMetadataFailure)
       );

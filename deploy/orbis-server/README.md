@@ -16,7 +16,7 @@ Keep the installed service, its drop-ins, and the backup and canary timers. Cadd
 
 ## Secrets
 
-`apps/server/.env.schema` names every provider setting and key. The keys live in the 1Password vault `Vanta Services` (`orbis-youtube`, `orbis-cobalt`, `orbis-openrouter`, `orbis-node`, field `credential`), read by the Vanta read-only service account. `orbis-server`, `orbis-canary`, and `orbis-backup` start through `~/.local/share/mise/shims/varlock run`, which resolves the schema, caches values for an hour, and refuses to start when a value is missing. Every value is required, so each `varlock run` in `apps/server` needs `ORBIS_NODE_KEY` too. After a key changes in 1Password, restart the unit once with `varlock run --clear-cache`, or wait out the cache. No file on Vanta holds these values.
+`apps/server/.env.schema` names every provider setting and key. The keys live in the 1Password vault `Vanta Services` (`orbis-youtube`, `orbis-cobalt`, `anthropic-api-key-100`, `orbis-node`, field `credential`), read by the Vanta read-only service account. `orbis-server`, `orbis-canary`, and `orbis-backup` start through `~/.local/share/mise/shims/varlock run`, which resolves the schema, caches values for an hour, and refuses to start when a value is missing. Every required value is loaded, so each `varlock run` in `apps/server` needs `ORBIS_NODE_KEY` too; `ORBIS_TITLE_MODEL` and `ORBIS_TAG_MODEL` are optional and leave their features off when unset. After a key changes in 1Password, restart the unit once with `varlock run --clear-cache`, or wait out the cache. No file on Vanta holds these values.
 
 The Cloudflare deploy reads the same keys: run `~/vanta-stack/deploy/orbis-deploy.ts` under `varlock run --path <checkout>/apps/server/`, as its header shows.
 

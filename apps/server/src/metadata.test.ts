@@ -81,6 +81,7 @@ test("fills title, creator, artwork, and duration from the provider when the sav
       artworkLargeUrl: "https://example.test/artwork.jpg",
       artworkUrl: "https://example.test/artwork.jpg",
       autoDownloadResult: "unavailable",
+      autoTags: [],
       createdAt: expect.any(String),
       creator: "Ada Lovelace",
       creatorId: null,

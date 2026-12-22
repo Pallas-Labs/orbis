@@ -8,6 +8,8 @@ export { execute } from "./engine.js";
 
 export type { CodemodeResult } from "./engine.js";
 
-export { registrations } from "./mcp.js";
+export { protocols, registrations } from "./mcp.js";
 
-export { search } from "./search.js";
+export { declarations, search } from "./search.js";
+
+export { skillFiles, skillUri } from "./skills.js";

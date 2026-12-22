@@ -13,6 +13,9 @@ import { Clock, Context, DateTime, Effect, Layer, Schema } from "effect";
 
 import { albumCues, appleMusicDownloadRefused } from "./apple-music.js";
 import { releaseAudio } from "./audio-release.js";
+import { answersSearch, filterByAutoTags } from "./auto-tag-rules.js";
+import { currentTags, readSetTags } from "./auto-tags.js";
+import type { SetTags } from "./auto-tags.js";
 import { boundBatches, insertBatches } from "./db/batches.js";
 import {
   downloadJobs,
@@ -25,6 +28,7 @@ import {
   playlistSets,
   playlists,
   setCues,
+  setJobs,
   sets,
 } from "./db/schema.js";
 import { Database } from "./db/service.js";
@@ -56,6 +60,11 @@ interface LibraryOptions {
     id: string
   ) => Effect.Effect<void, LibraryError, Database>;
   readonly people?: () => readonly PersonRecord[];
+  /**
+   * The Person who reads this Library, whose own Automatic Tags join the shared ones. A friend reads
+   * through the owner's Library, so it is set apart from the owner, and unset shows no one's.
+   */
+  readonly viewerId?: string;
 }
 
 const LibrarySettings = Context.Reference<LibraryOptions>(
@@ -92,6 +101,34 @@ const setNotFound = () =>
     message: "Set not found.",
     statusCode: 404,
   });
+
+/**
+ * The Sets that answer the words searched for: those named so first, then those that only a tag
+ * finds, each in the order given. It is asked of the Sets as their reader gets them, so a Person's
+ * own title hides the clean one, and a tag from one Person's Playlists finds a Set for them alone.
+ */
+const searchSets = (found: readonly SavedSet[], search: string): SavedSet[] => {
+  const wanted = search.trim().toLowerCase();
+
+  const isNamed = ({
+    artistLine,
+    cleanTitle,
+    creator,
+    title,
+    url,
+  }: SavedSet): boolean =>
+    [title, cleanTitle, artistLine, creator, url].some(
+      (text) => text?.toLowerCase().includes(wanted) ?? false
+    );
+
+  const isTagged = ({ autoTags = [] }: SavedSet): boolean =>
+    autoTags.some(({ name }) => answersSearch(name, search));
+
+  return [
+    ...found.filter(isNamed),
+    ...found.filter((set) => !isNamed(set) && isTagged(set)),
+  ];
+};
 
 const playlistNotFound = () =>
   new LibraryError({
@@ -152,7 +189,10 @@ export class Library extends Context.Service<
     readonly savedUrls: (
       urls: readonly string[]
     ) => Effect.Effect<ReadonlySet<string>, LibraryError>;
-    /** The Sets with these identifiers, in the order asked for. Missing ones are left out. */
+    /**
+     * The Sets with these identifiers, in the order asked for. One that is gone, or that this
+     * Person cannot see, is left out: a caller that needs it checks for it.
+     */
     readonly byIds: (
       ids: readonly string[]
     ) => Effect.Effect<SavedSet[], LibraryError>;
@@ -356,7 +396,8 @@ export class Library extends Context.Service<
 
     const buildSavedSet = Effect.fn("Library.buildSavedSet")(function* build(
       row: SetRow,
-      built: BuiltSet
+      built: BuiltSet,
+      setTags: SetTags | undefined
     ) {
       const tags = yield* decodeJsonArray(
         built.entryTags ?? (personId === "host" ? row.tags : "[]")
@@ -364,6 +405,8 @@ export class Library extends Context.Service<
 
       // The source details stay on the server; the client contract does not carry them.
       const {
+        artistLine,
+        cleanTitle,
         creatorUrl: _creatorUrl,
         description: _description,
         detailsState: _detailsState,
@@ -377,8 +420,18 @@ export class Library extends Context.Service<
         ...visible
       } = row;
 
+      const titleEditedByUser =
+        built.entrySavedAt === null
+          ? personId === "host" && row.titleEditedByUser
+          : built.entryTitleOverride !== null;
+
       return {
         ...visible,
+        // The Person's own title always wins, so the clean one is not offered beside it.
+        ...(cleanTitle !== null &&
+          !titleEditedByUser && { artistLine, cleanTitle }),
+        autoTags: setTags?.autoTags ?? [],
+        ...(setTags && setTags.bpm !== null && { bpm: setTags.bpm }),
         createdAt: built.entrySavedAt ?? row.createdAt,
         finishCount: built.finishCount ?? 0,
         id: SetIdSchema.make(row.id),
@@ -388,17 +441,26 @@ export class Library extends Context.Service<
         playlistIds: yield* decodeJsonArray(built.playlistIds),
         tags,
         title: built.entryTitleOverride ?? row.title,
-        titleEditedByUser:
-          built.entrySavedAt === null
-            ? personId === "host" && row.titleEditedByUser
-            : built.entryTitleOverride !== null,
+        titleEditedByUser,
       };
     });
 
-    const buildAll = (rows: readonly (BuiltSet & { set: SetRow })[]) =>
-      Effect.forEach(rows, (built) => buildSavedSet(built.set, built), {
-        concurrency: 1,
-      });
+    const tagsOf = (ids: readonly string[]) =>
+      readSetTags(ids, options.viewerId).pipe(
+        Effect.provideService(Database, db)
+      );
+
+    const buildAll = Effect.fn("Library.buildAll")(function* buildAll(
+      rows: readonly (BuiltSet & { set: SetRow })[]
+    ) {
+      const setTags = yield* tagsOf(rows.map(({ set }) => set.id));
+
+      return yield* Effect.forEach(
+        rows,
+        (built) => buildSavedSet(built.set, built, setTags.get(built.set.id)),
+        { concurrency: 1 }
+      );
+    });
 
     const hydrateSet = Effect.fn("Library.hydrateSet")(function* hydrate(
       row: SetRow
@@ -409,7 +471,11 @@ export class Library extends Context.Service<
         return yield* setNotFound();
       }
 
-      return yield* buildSavedSet(row, built);
+      return yield* buildSavedSet(
+        row,
+        built,
+        (yield* tagsOf([row.id])).get(row.id)
+      );
     });
 
     const findRow = (id: string) =>
@@ -562,6 +628,18 @@ export class Library extends Context.Service<
         Effect.gen(function* listSetsEffect() {
           const { playlistId } = filters;
 
+          const selection = {
+            maxBpm: filters.maxBpm,
+            minBpm: filters.minBpm,
+            tags: yield* currentTags(
+              filters.autoTags ?? [],
+              options.viewerId
+            ).pipe(Effect.provideService(Database, db)),
+          };
+
+          const narrowed = (found: readonly SavedSet[]) =>
+            filterByAutoTags(searchSets(found, filters.q ?? ""), selection);
+
           const conditions =
             playlistId !== undefined && playlistId !== ""
               ? []
@@ -572,19 +650,7 @@ export class Library extends Context.Service<
               )))`,
                 ];
 
-          const entryTitle = sql`coalesce(${libraryEntries.titleOverride}, ${sets.title})`;
           const entryTags = sql`coalesce(${libraryEntries.tags}, ${sets.tags})`;
-
-          if (filters.q !== undefined && filters.q.trim() !== "") {
-            const query = filters.q.trim();
-            conditions.push(
-              sql`(
-                  instr(lower(${entryTitle}), lower(${query})) > 0
-                  OR instr(lower(${sets.url}), lower(${query})) > 0
-                  OR instr(lower(coalesce(${sets.creator}, '')), lower(${query})) > 0
-                )`
-            );
-          }
 
           if (filters.creatorId !== undefined && filters.creatorId !== "") {
             conditions.push(eq(sets.creatorId, filters.creatorId));
@@ -619,20 +685,24 @@ export class Library extends Context.Service<
               return yield* Effect.fail(playlistNotFound());
             }
 
-            return yield* buildAll(
-              yield* builtSets()
-                .innerJoin(playlistSets, eq(playlistSets.setId, sets.id))
-                .where(
-                  and(...conditions, eq(playlistSets.playlistId, playlistId))
-                )
-                .orderBy(asc(playlistSets.position))
+            return narrowed(
+              yield* buildAll(
+                yield* builtSets()
+                  .innerJoin(playlistSets, eq(playlistSets.setId, sets.id))
+                  .where(
+                    and(...conditions, eq(playlistSets.playlistId, playlistId))
+                  )
+                  .orderBy(asc(playlistSets.position))
+              )
             );
           }
 
-          return yield* buildAll(
-            yield* builtSets()
-              .where(and(...conditions))
-              .orderBy(desc(sets.createdAt), desc(sql`${sets}.rowid`))
+          return narrowed(
+            yield* buildAll(
+              yield* builtSets()
+                .where(and(...conditions))
+                .orderBy(desc(sets.createdAt), desc(sql`${sets}.rowid`))
+            )
           );
         })
       )
@@ -749,7 +819,6 @@ export class Library extends Context.Service<
         )
     );
 
-    // Queue order comes from the caller; each Set must resolve for this Person.
     const byIds = Effect.fn("Library.byIds")((ids: readonly string[]) =>
       execute(
         Effect.gen(function* byIdsEffect() {
@@ -778,18 +847,12 @@ export class Library extends Context.Service<
               .map((row) => [row.set.id, row])
           );
 
+          const setTags = yield* tagsOf([...found.keys()]);
+
           return yield* Effect.forEach(
-            ids,
-            (id: string) =>
-              Effect.gen(function* byIdEffect() {
-                const built = found.get(id);
-
-                if (!built) {
-                  return yield* setNotFound();
-                }
-
-                return yield* buildSavedSet(built.set, built);
-              }),
+            ids.flatMap((id) => found.get(id) ?? []),
+            (built) =>
+              buildSavedSet(built.set, built, setTags.get(built.set.id)),
             { concurrency: 1 }
           );
         })
@@ -909,6 +972,25 @@ export class Library extends Context.Service<
 
             const row = yield* db.transaction((tx) =>
               Effect.gen(function* recordEnrichmentRows() {
+                const [before] = yield* tx
+                  .select({ creator: sets.creator, title: sets.title })
+                  .from(sets)
+                  .where(eq(sets.id, id))
+                  .limit(1);
+
+                // The clean title was read from the old words, so new words need a new one.
+                const renamed =
+                  before?.title !== metadata.title ||
+                  before.creator !== metadata.creator;
+
+                if (renamed) {
+                  yield* tx
+                    .delete(setJobs)
+                    .where(
+                      and(eq(setJobs.setId, id), eq(setJobs.job, "title"))
+                    );
+                }
+
                 const [updated] = yield* tx
                   .update(sets)
                   .set({
@@ -926,6 +1008,11 @@ export class Library extends Context.Service<
                     metadataState: "enriched",
                     releasedAt: metadata.releasedAt,
                     title: metadata.title,
+                    ...(renamed && {
+                      artistLine: null,
+                      cleanTitle: null,
+                      titleFacts: null,
+                    }),
                   })
                   .where(eq(sets.id, id))
                   .returning();

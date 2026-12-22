@@ -293,7 +293,7 @@ enum HeavyRotationView {
             progress: presentation.progress,
             playback: SetPresentation.playback(
               of: set, currentSetId: model.audioPlayer.currentSetId,
-              isPlaying: model.audioPlayer.state == .playing),
+              isPlaying: model.currentSetWantsSound),
             togglePlayback: { model.togglePlayback(set.id) },
             select: {
               zoom?.open(from: Self.place)

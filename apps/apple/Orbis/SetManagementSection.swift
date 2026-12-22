@@ -68,7 +68,8 @@ struct SetManagementSection: View {
       // A stack, not a bare `if`, so the toolbar and the sheets stay on the page when the
       // Set has no Tags to show.
       VStack(spacing: 0) {
-        if !set.tags.isEmpty {
+        // The tags under the controls hold these too, once Orbis has tagged the Set.
+        if !set.tags.isEmpty, !SetTagLine.isShown(for: set) {
           SetPageTags(
             SetManagement(
               tags: set.tags,
@@ -79,9 +80,11 @@ struct SetManagementSection: View {
         }
       }
       .toolbar {
-        ToolbarItem(placement: .primaryAction) {
-          Button("Tags", systemImage: "tag") { isEditingTags = true }
-            .accessibilityIdentifier("detail-tags-button")
+        if !SetTagLine.isShown(for: set) {
+          ToolbarItem(placement: .primaryAction) {
+            Button("Tags", systemImage: "tag") { isEditingTags = true }
+              .accessibilityIdentifier("detail-tags-button")
+          }
         }
         ToolbarItem(placement: .primaryAction) { actions }
       }
@@ -353,12 +356,34 @@ struct SetChangeStatus: ViewModifier {
     content.overlay(alignment: .bottom) {
       if let failure = model.setFailure {
         VStack(alignment: .leading, spacing: 6) {
-          Text(failure.message)
-            .font(.orbis.detail)
-            .foregroundStyle(.secondary)
-            .accessibilityIdentifier("detail-error")
-          CopyFailureButton(
-            report: FailureReport(failure: failure, context: "changing a set"))
+          HStack(alignment: .top) {
+            Text(failure.message)
+              .font(.orbis.detail)
+              .foregroundStyle(.secondary)
+              .accessibilityIdentifier("detail-error")
+            Spacer(minLength: 0)
+            Button("Close", systemImage: "xmark") { model.setFailure = nil }
+              .labelStyle(.iconOnly)
+              .buttonStyle(.orbisIcon)
+              .foregroundStyle(.secondary)
+              .accessibilityIdentifier("detail-error-close")
+          }
+          HStack(spacing: 12) {
+            if let retry = model.retryFailedPlay {
+              Button("Try Again") { Task { await retry() } }
+                .buttonStyle(.plain)
+                .font(.orbis.caption)
+                .foregroundStyle(Color.orbis.tint)
+                .padding(.horizontal, 4)
+                .contentShape(.rect)
+                .orbisRowHeight()
+                .accessibilityIdentifier("detail-error-retry")
+            }
+            CopyFailureButton(
+              report: FailureReport(
+                failure: failure,
+                context: model.retryFailedPlay == nil ? "changing a set" : "playing a set"))
+          }
         }
         .padding()
         .orbisRaised(radius: Radius.row)

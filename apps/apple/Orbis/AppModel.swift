@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Observation
 import OrbisDesign
@@ -63,9 +64,22 @@ final class AppModel {
       // Whatever brought a running download into the list, a read, a download asked for here, or
       // an import, the Library watch follows it from here.
       watchDownloads()
+      // One Playlist's Sets are not the Library, so a filtered list is never kept.
+      if case .loaded(let sets) = library, selectedPlaylistId == nil { keep { $0.sets = sets } }
     }
   }
-  var playlists: Loadable<[Playlist]> = .idle
+  var playlists: Loadable<[Playlist]> = .idle {
+    didSet {
+      guard case .loaded(let items) = playlists else { return }
+      keep { copy in
+        copy.playlists = items
+        // A deleted Playlist's members go with it.
+        copy.playlistMembers = copy.playlistMembers?.filter { id, _ in
+          items.contains { $0.id == id }
+        }
+      }
+    }
+  }
   /// The one Listening Queue's state and the rules that keep it true. It lives in OrbisKit, where
   /// `swift test` covers it with no simulator.
   @ObservationIgnored let queueStore = ListeningQueueStore()
@@ -89,6 +103,15 @@ final class AppModel {
   /// Each Set's tempo and loudness, by Set, once the audio node has measured it. A Set the node
   /// has not measured has no entry.
   private(set) var analyses: [String: SetAnalysis] = [:]
+  /// Each Set's suggested Automatic Tags that this Person may decide on, once its page was read.
+  private(set) var suggestedTags: [String: [AutoTag]] = [:]
+  /// Whether the Host is signed in here, who decides on the Group's Automatic Tags. Nil until the
+  /// service says.
+  private(set) var isHost: Bool?
+  /// Decisions on tags go out one at a time, so the last answer holds them all. These wait their
+  /// turn.
+  private var isDecidingTags = false
+  @ObservationIgnored private var waitingDecisions: [CheckedContinuation<Void, Never>] = []
   /// The playlist the Library is showing. Nil is everything the library holds.
   var selectedPlaylistId: String?
   var searchQuery = ""
@@ -131,9 +154,12 @@ final class AppModel {
   var availableTags: [String] { libraryView.availableTags }
   var tagCounts: [String: Int] { libraryView.tagCounts }
   var visibleSets: Loadable<[SavedSet]> { libraryView.visibleSets }
+  var tagOptions: TagFilter.Options { libraryView.options }
 
   /// The Sets on Home's Heavy Rotation shelf, ranked by the service. Empty hides the shelf.
-  private(set) var heavyRotation: [SavedSet] = []
+  private(set) var heavyRotation: [SavedSet] = [] {
+    didSet { keep { $0.heavyRotation = heavyRotation } }
+  }
 
   /// The Heavy Rotation collection's Sets for each range it has shown.
   private(set) var rotationSets: [ListeningRange: Loadable<[SavedSet]>] = [:]
@@ -144,7 +170,9 @@ final class AppModel {
   var openedCollection: OpenedCollection?
 
   /// The Collections this Person saved, by name.
-  var collections: Loadable<[ListeningCollection]> = .idle
+  var collections: Loadable<[ListeningCollection]> = .idle {
+    didSet { if case .loaded(let items) = collections { keep { $0.collections = items } } }
+  }
   var collectionItems: [ListeningCollection] {
     if case .loaded(let items) = collections { items } else { [] }
   }
@@ -211,7 +239,9 @@ final class AppModel {
     var startAt: TimeInterval? = nil
     let requestedAt: TimeInterval
   }
-  private var pendingActivation: PendingActivation?
+  private var pendingActivation: PendingActivation? {
+    didSet { audioPlayer.waitingPlayWantsSound = pendingActivation?.wantsSound }
+  }
 
   /// What the person has pasted but not filed yet, and what the last filing said.
   var linkToFile = ""
@@ -320,14 +350,44 @@ final class AppModel {
   /// covers signing in too.
   private let session: URLSession
 
+  /// Keeps what the service last answered for the next launch. Nil keeps nothing, as in a test or
+  /// a journey whose settings live in memory.
+  private let copies: LibraryCopyStore?
+  /// What `copies` holds, or is about to.
+  @ObservationIgnored private var kept = LibraryCopy()
+
+  /// Whether the service has answered with this Person's library since the app opened or signed in.
+  /// Until then the library on screen, if any, is the copy this device kept.
+  private(set) var hasReadLibrary = false
+  /// Why the last read of the library failed while an older one stayed on screen.
+  private var libraryRefreshError: OrbisError?
+  /// The network this device last had, or nil before the system has said.
+  private var network: PlaybackDiagnostics.NetworkState?
+  /// The key whose first screens are being read, so the window and the car share one read.
+  @ObservationIgnored private var readingFor: String?
+  /// Whether the first screens were asked for again while they were being read.
+  @ObservationIgnored private var isAskedAgain = false
+  /// Whether the last read of the Heavy Rotation shelf failed, which no screen says.
+  @ObservationIgnored private var hasRotationFailed = false
+
+  /// When this launch reached the model, which is the first of the app's own code to run.
+  @ObservationIgnored private let launchedAt = ContinuousClock.now
+  /// What the first look for a key found.
+  @ObservationIgnored private var launchKey = PlaybackDiagnostics.AppOpenedEvent.Key.found
+  @ObservationIgnored private var hasOpened = false
+  /// Openings to record once the system has named the network, which their snapshots carry.
+  @ObservationIgnored private var unrecordedOpenings: [PlaybackDiagnostics.AppOpenedEvent] = []
+
   init(
     settings: any ClientSettingsStore = ClientSettings.forCurrentProcess(),
     session: URLSession = .orbisAPI,
-    recentStore: UserDefaults? = nil
+    recentStore: UserDefaults? = nil,
+    copies: LibraryCopyStore? = nil
   ) {
     self.settings = settings
     self.session = session
     self.recentStore = recentStore
+    self.copies = copies
     var filter = LibraryFilter(
       recentTags: recentStore?.stringArray(forKey: Self.recentTagsKey) ?? [],
       recentTagFilters: recentStore?.array(forKey: Self.recentTagFiltersKey) as? [[String]] ?? [])
@@ -345,10 +405,21 @@ final class AppModel {
     }
     libraryFilter = filter
     serviceAddress = OrbisService.address(for: arguments)
-    client = settings.configuredClient(address: serviceAddress, session: session)
+    let stored = settings.storedKey
+    isKeyUnreadable = stored == .notReadable
+    client = stored.client(address: serviceAddress, session: session)
+    launchKey =
+      switch stored {
+      case .key: .found
+      case .absent: .absent
+      case .notReadable: .unavailable
+      }
     refreshDerivedState()
     wirePlayerToQueue()
     startDiagnosticsSender()
+    // A device with no key keeps no library, whatever removed the key.
+    if stored == .absent { copies?.erase() }
+    showKeptCopy()
   }
 
   /// A model already signed in to a service. The launch screen and the settings file are the real
@@ -356,6 +427,7 @@ final class AppModel {
   init(client: OrbisClient, settings: any ClientSettingsStore, player: AudioPlayer? = nil) {
     self.settings = settings
     recentStore = nil
+    copies = nil
     if let player { audioPlayer = player }
     self.client = client
     session = client.session
@@ -386,6 +458,18 @@ final class AppModel {
 
   var isConfigured: Bool { client != nil }
 
+  /// This device holds a key it cannot read yet, so it is neither signed in nor signed out.
+  private(set) var isKeyUnreadable = false
+
+  /// Reads a key that was not readable before, and loads the library once it is.
+  func readKeyAgain() async {
+    guard isKeyUnreadable else { return }
+    let stored = settings.storedKey
+    isKeyUnreadable = stored == .notReadable
+    guard let client = stored.client(address: serviceAddress, session: session) else { return }
+    await start(with: client)
+  }
+
   var visibleCount: Int {
     guard case .loaded(let sets) = visibleSets else { return 0 }
     return sets.count
@@ -408,6 +492,9 @@ final class AppModel {
   /// Adds a Tag to the filter, or takes it out when the filter already holds it.
   func toggleTagFilter(_ tag: String) { libraryFilter.toggle(tag) }
 
+  /// Adds an Automatic Tag to the filter, or takes it out when it is chosen already.
+  func toggleAutoTag(_ choice: TagFilter.Choice) { libraryFilter.toggle(choice) }
+
   /// Puts Tags just added to a Set at the front of the recent ones.
   private func rememberTags(_ tags: [String]) { libraryFilter.rememberTags(tags) }
 
@@ -419,6 +506,14 @@ final class AppModel {
     destination = .library
   }
 
+  /// Opens the Library on whoever the line under a Set's title names: the creator, or the artists
+  /// of an artist line. Nil when Orbis knows none of those artists by a tag.
+  func showByline(of set: SavedSet) -> (() -> Void)? {
+    if set.shownName.byline == set.creator { return { self.showCreator(of: set) } }
+    let artists = set.autoTags.filter { $0.facet == .artist }
+    return artists.isEmpty ? nil : { self.showAutoTags(artists) }
+  }
+
   /// Goes to the Library filtered by one Tag, from Home, Search, or a Set's page.
   func showTag(_ tag: String) {
     showTags([tag])
@@ -427,6 +522,13 @@ final class AppModel {
   /// Goes to the Library filtered by every one of these Tags, as a recent filter asks.
   func showTags(_ tags: [String]) {
     libraryFilter.show(tags: tags)
+    openedSets[.library] = nil
+    destination = .library
+  }
+
+  /// Goes to the Library filtered by these Automatic Tags, from a Set's page.
+  func showAutoTags(_ tags: [AutoTag]) {
+    libraryFilter.show(tags.map(TagFilter.Choice.init))
     openedSets[.library] = nil
     destination = .library
   }
@@ -484,18 +586,175 @@ final class AppModel {
       return
     }
     welcome = greeting
+    isKeyUnreadable = false
+    // A key that was never readable may belong to someone else, whose library this is not.
+    forgetKeptCopy()
+    await start(with: OrbisClient(address: serviceAddress, token: key, session: session))
+  }
+
+  /// Signs the model in with a client whose key this device holds, and loads the shell.
+  private func start(with client: OrbisClient) async {
     joinPasscode = nil
-    client = OrbisClient(address: serviceAddress, token: key, session: session)
+    self.client = client
     startDiagnosticsSender()
+    showKeptCopy()
     // A link that arrived while signed out is shown now, if its request is still live.
     if approval?.step == .awaitingSignIn {
       await findApproval()
     }
     if let link = openedLink, link.state == .awaitingSignIn { showLinkedSet(link.setId) }
-    await loadLibrary()
-    await loadPlaylists()
-    await loadCollections()
-    await loadQueue()
+    await readFirstScreens()
+  }
+
+  // MARK: - The library this device keeps
+
+  /// Whose copy it is: a digest of the service and the key, so the file never holds the key.
+  private static func owner(of client: OrbisClient) -> String {
+    let identity = Data("\(client.address.absoluteString)\n\(client.token)".utf8)
+    return SHA256.hash(data: identity).map { String(format: "%02x", $0) }.joined()
+  }
+
+  private func keep(_ change: (inout LibraryCopy) -> Void) {
+    guard let copies, let client else { return }
+    change(&kept)
+    copies.write(kept, owner: Self.owner(of: client))
+  }
+
+  /// Puts the kept copy on screen, before the first frame when a launch finds a key.
+  private func showKeptCopy() {
+    guard let client, let copy = copies?.read(owner: Self.owner(of: client)) else { return }
+    kept = copy
+    if let sets = copy.heavyRotation {
+      heavyRotation = sets
+      rotationSets[.month] = .loaded(sets)
+    }
+    if let items = copy.playlists { playlists = .loaded(items) }
+    if let items = copy.collections { collections = .loaded(items) }
+    if let queue = copy.queue { queueStore.showSaved(queue) }
+    if let sets = copy.sets {
+      library = .loaded(sets)
+      libraryOpened(from: .disk)
+    }
+  }
+
+  /// Erases what this device kept of the last Person's library, in the copy and in `URLCache`.
+  /// Call it while `client` still holds the key being let go, so that key's reads are cancelled.
+  private func forgetKeptCopy() {
+    kept = LibraryCopy()
+    hasReadLibrary = false
+    libraryRefreshError = nil
+    copies?.erase()
+    (client ?? signedOutClient).forgetAnswers()
+  }
+
+  /// Reads the library, Heavy Rotation, the Playlists, the queue and the Collections, all at once.
+  /// What is on screen stays there until its own answer arrives. The window and the car both ask as
+  /// they open, and share the reads. If the library or the shelf then fails, whoever asked second
+  /// gets a read of their own.
+  func readFirstScreens() async {
+    guard let client else { return }
+    guard readingFor != client.token else {
+      isAskedAgain = true
+      return
+    }
+    readingFor = client.token
+    defer { if readingFor == client.token { readingFor = nil } }
+    repeat {
+      isAskedAgain = false
+      async let library: Void = readLibraryForScreens()
+      async let playlists: Void = loadPlaylists()
+      async let queue: Void = loadQueue()
+      async let collections: Void = loadCollections()
+      _ = await (library, playlists, queue, collections)
+    } while isAskedAgain && (hasLibraryFailed || hasRotationFailed) && !Task.isCancelled
+      && self.client?.token == client.token
+    await readOpenedLink()
+  }
+
+  private var hasLibraryFailed: Bool {
+    if case .failed = library { true } else { libraryRefreshError != nil }
+  }
+
+  private func readLibraryForScreens() async {
+    if library == .idle { await loadLibrary() } else { await refreshLibraryQuietly() }
+  }
+
+  /// One line for a library on screen that the service has not confirmed, or nil.
+  var libraryNotice: String? {
+    guard case .loaded = library else { return nil }
+    if let libraryRefreshError { return Self.notice(for: libraryRefreshError) }
+    return !hasReadLibrary && network?.path == .offline ? "Offline" : nil
+  }
+
+  /// The same line for the opened Playlist, whose own read can fail while the library's works.
+  var playlistNotice: String? {
+    guard case .loaded = playlistMembers else { return nil }
+    return playlistRefreshError.map(Self.notice) ?? libraryNotice
+  }
+
+  private static func notice(for error: OrbisError) -> String {
+    error == .unreachable ? "Offline" : error.failure().title
+  }
+
+  /// What a read with nothing to show yet puts on screen while it waits. A request made with no
+  /// network waits for one, up to a minute, so the screen says why at once.
+  private func waiting<Value>(for client: OrbisClient) -> Loadable<Value> {
+    network?.path == .offline
+      ? .failed(OrbisError.unreachable.failure(at: client.address)) : .loading
+  }
+
+  /// The network went away, or was never there, with first reads out. They stay out, and an answer
+  /// that still comes replaces the failure.
+  private func showOfflineWhileWaiting() {
+    guard let client else { return }
+    if case .loading = playlists { playlists = waiting(for: client) }
+    if case .loading = collections { collections = waiting(for: client) }
+    if case .loading = playlistMembers { playlistMembers = waiting(for: client) }
+    if case .loading = library {
+      library = waiting(for: client)
+      libraryOpened(from: .absent)
+    }
+  }
+
+  /// The system named the network, or it changed. With none, a screen still waiting for its first
+  /// answer says so. A library whose read failed is read again once there is a network to read it
+  /// over.
+  func networkChanged(to network: PlaybackDiagnostics.NetworkState) async {
+    self.network = network
+    PlaybackDiagnostics.network = network
+    recordOpenings()
+    if network.path == .offline { return showOfflineWhileWaiting() }
+    if hasLibraryFailed { await readFirstScreens() }
+  }
+
+  /// The app came back from the background, to whatever library it still holds.
+  func returnedToApp() {
+    let isShowing = if case .loaded = library { true } else { false }
+    unrecordedOpenings.append(
+      .init(
+        start: .warm, key: isKeyUnreadable ? .unavailable : isConfigured ? .found : .absent,
+        librarySource: !isShowing ? .absent : hasReadLibrary ? .network : .disk,
+        msToLibrary: isShowing ? .init(0) : nil))
+    recordOpenings()
+  }
+
+  /// Records this launch once, when its library first has an answer. The time counts from the
+  /// model's own start, and is left out when a person had to sign in first.
+  private func libraryOpened(from source: PlaybackDiagnostics.AppOpenedEvent.LibrarySource) {
+    guard !hasOpened else { return }
+    hasOpened = true
+    let isTimed = source != .absent && launchKey != .absent
+    unrecordedOpenings.append(
+      .init(
+        start: .cold, key: launchKey, librarySource: source,
+        msToLibrary: isTimed ? .init((ContinuousClock.now - launchedAt) / .milliseconds(1)) : nil))
+    recordOpenings()
+  }
+
+  private func recordOpenings() {
+    guard network != nil else { return }
+    for opening in unrecordedOpenings { audioPlayer.recordAppOpened(opening) }
+    unrecordedOpenings.removeAll()
   }
 
   /// The line to show when the service refused the code itself: 404 for a Sign-in Code it does
@@ -560,7 +819,11 @@ final class AppModel {
     tracklistReaders.removeAll()
     tracklists.removeAll()
     analyses.removeAll()
+    suggestedTags.removeAll()
+    isHost = nil
     settings.store(deviceToken: nil)
+    forgetKeptCopy()
+    AudioCache.clear()
     client = nil
     signInFailure = nil
     refusedCode = nil
@@ -603,19 +866,25 @@ final class AppModel {
     recentStore?.removeObject(forKey: Self.recentPlaylistIdsKey)
   }
 
+  /// Reads the library behind a loading state, for a screen with nothing to show, and Heavy
+  /// Rotation beside it.
   func loadLibrary() async {
+    async let rotation: Void = loadHeavyRotation()
+    await readLibrary()
+    await rotation
+  }
+
+  private func readLibrary() async {
     guard let client else { return }
     libraryGeneration += 1
     let generation = libraryGeneration
-    library = .loading
+    library = waiting(for: client)
     do {
       let sets = try await client.library(playlistId: selectedPlaylistId)
       guard generation == libraryGeneration, !Task.isCancelled else { return }
-      forgetNoneTheLibraryContradicts(sets)
-      library = .loaded(sets)
+      publishRead(sets)
       reloadsAfterCancellation = 0
-      if openedLink?.state == .opening { await readOpenedLink() }
-      await loadHeavyRotation()
+      await readOpenedLink()
     } catch OrbisError.cancelled {
       guard generation == libraryGeneration, !Task.isCancelled else { return }
       // The screen that asked for this went away, which is not a failure. The retry runs
@@ -630,10 +899,22 @@ final class AppModel {
     } catch let error as OrbisError {
       guard generation == libraryGeneration else { return }
       library = .failed(error.failure(at: client.address))
+      libraryOpened(from: .absent)
     } catch {
       guard generation == libraryGeneration else { return }
       library = .failed(OrbisError.unreachable.failure(at: client.address))
+      libraryOpened(from: .absent)
     }
+  }
+
+  /// Shows the library the service just answered with.
+  private func publishRead(_ sets: [SavedSet]) {
+    forgetNoneTheLibraryContradicts(sets)
+    hasReadLibrary = true
+    libraryRefreshError = nil
+    // The same list again wakes every screen that shows the library for nothing.
+    if library != .loaded(sets) { library = .loaded(sets) }
+    libraryOpened(from: .network)
   }
 
   /// Files the pasted link and puts the saved Set at the top of the list it belongs in.
@@ -684,9 +965,9 @@ final class AppModel {
   /// Puts a Set just saved at the top of the list it belongs in.
   private func insert(_ saved: SavedSet) async {
     if case .loaded(let sets) = library {
-      // Filing moves the stream on, so a load that was already out cannot arrive later
-      // and erase the Set that was just filed.
-      libraryGeneration += 1
+      // A read that was already out may not hold the Set, so it is read again rather than
+      // erasing what was just filed.
+      libraryEdits += 1
       // While the Library is showing one playlist, a filed Set joins the list only when
       // it belongs there; anything else would say the view holds what it does not.
       let belongs = selectedPlaylistId.map(saved.playlistIds.contains) ?? true
@@ -1137,11 +1418,14 @@ final class AppModel {
   /// The player reports the end of a Set here, because finishing its Listen and starting what the
   /// queue holds next are the model's work.
   private func wirePlayerToQueue() {
+    queueStore.onLoaded = { [weak self] queue in self?.keep { $0.queue = queue } }
     audioPlayer.onFinished = { [weak self] setId in
       Task { await self?.finishedPlaying(setId) }
     }
     audioPlayer.onStartedPlaying = { [weak self] id, position in
-      self?.reportPositionNow(id, at: position)
+      guard let self else { return }
+      self.reportPositionNow(id, at: position)
+      if self.retryFailedPlay != nil { self.setFailure = nil }
     }
     audioPlayer.onSeeking = { [weak self] id, from, to in
       self?.reportPositionNow(id, at: from)
@@ -1170,8 +1454,7 @@ final class AppModel {
         self.recordPendingActivation(.intentChanged)
         return false
       case .toggle:
-        self.pendingActivation?.wantsSound =
-          self.audioPlayer.state != .playing && self.audioPlayer.state != .loading
+        self.pendingActivation?.wantsSound.toggle()
         self.recordPendingActivation(.intentChanged)
         return true
       case .seek(let seconds):
@@ -1244,7 +1527,10 @@ final class AppModel {
   }
 
   /// Records how a play's queue action ended, and answers the queue to play from when it applied.
-  private func acceptedQueue(_ outcome: QueueOutcome, at address: URL) -> ListeningQueue? {
+  /// `retry` is offered beside the failure when asking again may help.
+  private func acceptedQueue(
+    _ outcome: QueueOutcome, at address: URL, retry: (@MainActor () async -> Void)? = nil
+  ) -> ListeningQueue? {
     switch outcome {
     case .applied(let queue):
       recordPendingActivation(.accepted)
@@ -1255,6 +1541,7 @@ final class AppModel {
     case .failed(let error):
       recordPendingActivation(.failed)
       setFailure = error.failure(at: address)
+      if !ListeningQueueStore.isRefusal(error) { retryFailedPlay = retry }
       return nil
     }
   }
@@ -1267,10 +1554,20 @@ final class AppModel {
     return audioPlayer.state == .playing || audioPlayer.state == .loading
   }
 
+  /// `playbackWantsSound(for:)` for the Set in the player.
+  var currentSetWantsSound: Bool { audioPlayer.currentSetId.map(playbackWantsSound) ?? false }
+
+  /// Whether a Set's sound is wanted and has not started. True from the tap: the Set may not be in
+  /// the player until the service has answered.
+  func isPlaybackLoading(for id: String) -> Bool {
+    playbackWantsSound(for: id) && !(audioPlayer.currentSetId == id && audioPlayer.state == .playing)
+  }
+
   /// Plays a Set from where it left off, and makes it the active entry so both devices agree on
   /// what is playing.
   func playSet(_ id: String, startAt: TimeInterval? = nil) async {
     guard let client else { return }
+    setFailure = nil
     if pendingActivation?.setId == id {
       pendingActivation?.wantsSound = true
       if let startAt { pendingActivation?.startAt = startAt }
@@ -1307,7 +1604,7 @@ final class AppModel {
     defer {
       if generation == playGeneration {
         pendingActivation = nil
-        // A Set the service did not accept leaves the player, so nothing can resume it.
+        // A Set the service refused leaves the player, so nothing can resume it.
         audioPlayer.discardPrepared()
         if positionReporter == nil, let id = audioPlayer.currentSetId { startReportingPosition(id) }
       }
@@ -1317,15 +1614,22 @@ final class AppModel {
     // A newer play, or signing out, owns the player now. Playing this answer would start audio
     // with a key the device may no longer hold.
     guard generation == playGeneration else { return }
-    guard let loaded = acceptedQueue(outcome, at: client.address) else { return }
+    let chosenStart = pendingActivation?.startAt
+    if case .failed(let error) = outcome, !ListeningQueueStore.isRefusal(error), let prepared {
+      audioPlayer.failPrepared(prepared, startAt: chosenStart)
+    }
+    guard
+      let loaded = acceptedQueue(
+        outcome, at: client.address,
+        retry: { [weak self] in await self?.playSet(id, startAt: chosenStart) })
+    else { return }
     guard let playing = loaded.entries.first(where: { $0.id == id }) else { return }
     let wantsSound = pendingActivation?.wantsSound ?? false
-    let requestedStart = pendingActivation?.startAt
     let requestedAt = pendingActivation?.requestedAt
     pendingActivation = nil
     savedPosition = (playing.id, playing.playbackPositionSeconds)
     let start =
-      requestedStart
+      chosenStart
       ?? AudioPlayer.startPosition(
         playing.resumePosition, duration: playing.durationSeconds.map(TimeInterval.init))
     let adopted = prepared.map {
@@ -1342,11 +1646,11 @@ final class AppModel {
   }
 
   /// Installs the Set's item from the copy this device holds, quiet, so its audio loads while
-  /// `PUT /queue/active` is out; the answer then names the place and allows the sound. Only a Set
-  /// with Retained Audio: loading an Apple Music Set replaces the system player's queue. Any
-  /// other play empties the player of an item no play took, so the one quiet item in the player
-  /// is always the pending play's. Answers the item's generation, or nil when nothing was
-  /// installed.
+  /// `PUT /queue/active` is out; the answer then names the place and allows the sound. With no
+  /// answer the item stays as a failed Set, and Play asks again. Only a Set with Retained Audio:
+  /// loading an Apple Music Set replaces the system player's queue. Any other play empties the
+  /// player of an item no play took, so the one quiet item in the player is always the pending
+  /// play's. Answers the item's generation, or nil when nothing was installed.
   private func prepare(_ id: String, startAt: TimeInterval?, from client: OrbisClient) -> Int? {
     guard let set = savedSet(id) ?? visitedSets[id], set.source != .appleMusic,
       set.downloadState == "ready"
@@ -1396,6 +1700,7 @@ final class AppModel {
       await playSet(id, startAt: seconds)
       return
     }
+    setFailure = nil
     supersedePendingActivation()
     audioPlayer.resume(at: seconds)
   }
@@ -1474,13 +1779,50 @@ final class AppModel {
 
   /// Reads a Set's tempo and loudness for its page. A measured Set does not change, so it is read
   /// once; a Set the node has not measured is read again each time its page opens.
-  func loadAnalysis(_ id: String) async {
-    guard let client, analyses[id] == nil else { return }
+  func loadSetPage(_ id: String) async {
+    let readsTags = Flags.client.getBooleanValue(.automaticTags)
+    guard let client, readsTags || analyses[id] == nil else { return }
     // A sign-out moves the generation on, so it drops an answer that arrives after it.
     let generation = tracklistGeneration
     guard let page = try? await client.setPage(id) else { return }
-    guard generation == tracklistGeneration, let analysis = page.analysis else { return }
-    analyses[id] = analysis
+    let host = readsTags && isHost == nil ? try? await client.me().host : isHost
+    guard generation == tracklistGeneration else { return }
+    if let analysis = page.analysis { analyses[id] = analysis }
+    isHost = host
+    if readsTags { suggestedTags[id] = page.suggestedAutoTags.filter(mayDecide) }
+  }
+
+  /// The Host decides on every Automatic Tag, and each Person on those their own Playlists gave.
+  func mayDecide(on tag: AutoTag) -> Bool { isHost == true || tag.origin == .playlists }
+
+  /// Decides on Automatic Tags of one Set and answers whether the service took it. With no network
+  /// it says so and changes nothing, as every change to a Set does.
+  func decideTags(_ id: String, _ decisions: [String: AutoTagDecision]) async -> Bool {
+    guard let client else { return false }
+    setFailure = nil
+    if isDecidingTags {
+      await withCheckedContinuation { waitingDecisions.append($0) }
+    }
+    isDecidingTags = true
+    defer {
+      if waitingDecisions.isEmpty {
+        isDecidingTags = false
+      } else {
+        waitingDecisions.removeFirst().resume()
+      }
+    }
+    guard self.client?.token == client.token else { return false }
+    do {
+      let page = try await client.decideAutoTags(id, decisions)
+      guard self.client?.token == client.token else { return false }
+      suggestedTags[id] = page.suggestedAutoTags.filter(mayDecide)
+      await publish(page.set)
+      return true
+    } catch {
+      let error = error as? OrbisError ?? .unreachable
+      if error != .cancelled { setFailure = error.failure(at: client.address) }
+      return false
+    }
   }
 
   /// What a screen keys its Tracklist read on. A retry makes a failed Tracklist pending again, and
@@ -1601,14 +1943,26 @@ final class AppModel {
     }
   }
 
+  /// Replaces the queue with the playable Sets a list shows, in its order or shuffled. A list with
+  /// none leaves the queue alone.
+  func playSets(_ sets: [SavedSet], shuffled: Bool = false) async {
+    let ids = sets.filter(\.isPlayable).map(\.id)
+    guard !ids.isEmpty else { return }
+    await replaceQueue { store, client, token, isCurrent in
+      await store.playSets(
+        ids, shuffled: shuffled, client: client, currentToken: token, isCurrent: isCurrent)
+    }
+  }
+
+  private typealias QueueReplacement = (
+    ListeningQueueStore, OrbisClient, @escaping @MainActor () -> String?,
+    @escaping @MainActor () -> Bool
+  ) async -> QueueOutcome
+
   /// Replaces the queue with what `action` answers and starts its active entry.
-  private func replaceQueue(
-    _ action: (
-      ListeningQueueStore, OrbisClient, @escaping @MainActor () -> String?,
-      @escaping @MainActor () -> Bool
-    ) async -> QueueOutcome
-  ) async {
+  private func replaceQueue(_ action: @escaping QueueReplacement) async {
     guard let client else { return }
+    setFailure = nil
     queueNotice = nil
     recordPendingActivation(.superseded)
     playGeneration += 1
@@ -1628,7 +1982,10 @@ final class AppModel {
     }
     let outcome = await action(queueStore, client, currentToken, isCurrent(generation))
     guard generation == playGeneration else { return }
-    guard let loaded = acceptedQueue(outcome, at: client.address) else { return }
+    guard
+      let loaded = acceptedQueue(
+        outcome, at: client.address, retry: { [weak self] in await self?.replaceQueue(action) })
+    else { return }
     let wantsSound = pendingActivation?.wantsSound ?? false
     let requestedAt = pendingActivation?.requestedAt
     pendingActivation = nil
@@ -1675,8 +2032,7 @@ final class AppModel {
     // The Set's end is its last place. It goes out before the completion, so the seconds since
     // the last tick count and the completion's reset to the start lands after it.
     let lastPlace =
-      audioPlayer.currentSetId == id
-      ? reportPositionNow(id, at: audioPlayer.settledPosition ?? audioPlayer.elapsed) : nil
+      audioPlayer.currentSetId == id ? audioPlayer.settledPosition ?? audioPlayer.elapsed : nil
     playGeneration += 1
     let generation = playGeneration
     pendingActivation = PendingActivation(
@@ -1687,7 +2043,7 @@ final class AppModel {
     }
     let outcome = await queueStore.finished(
       id, client: client, currentToken: currentToken, isCurrent: isCurrent(generation),
-      after: lastPlace)
+      after: { lastPlace.map { reportPositionNow(id, at: $0) } })
     guard generation == playGeneration else { return }
     guard let loaded = acceptedQueue(outcome, at: client.address) else { return }
     let wantsSound = pendingActivation?.wantsSound ?? false
@@ -1771,12 +2127,13 @@ final class AppModel {
   /// seconds would redraw the screen for a bar nobody is watching. A report that settles — a pause
   /// or a stop — is published, because that is the value the row and the other device should show.
   /// Answers false when the report got no answer and may get one if sent again: the request failed,
-  /// or it landed and its answer was lost, which this device cannot tell apart.
+  /// or it landed and its answer was lost, which this device cannot tell apart. With no network it
+  /// fails at once: the next report carries a newer place, and a Set's end waits for this one.
   private func reportPosition(_ id: String, seconds: Int, settled: Bool) async -> Bool {
     guard let client else { return true }
     let updated: SavedSet
     do {
-      updated = try await client.reportPosition(id, seconds: seconds)
+      updated = try await client.withoutNetworkWait.reportPosition(id, seconds: seconds)
     } catch let error as OrbisError {
       return !ListeningQueueStore.mayOutlast(error)
     } catch {
@@ -1814,23 +2171,32 @@ final class AppModel {
   /// Reads the library again without blanking it. A change the person did not make on this screen —
   /// a completion, a settled position — must not put a spinner where the list was.
   func refreshLibraryQuietly() async {
+    async let rotation: Void = loadHeavyRotation()
+    await readLibraryQuietly()
+    await rotation
+  }
+
+  private func readLibraryQuietly() async {
     guard let client else { return }
-    await loadHeavyRotation()
     // A load already in flight will answer; taking its generation would leave its spinner up if
     // this refresh then failed or was cancelled.
     if case .loading = library { return }
     libraryGeneration += 1
     let generation = libraryGeneration
     let edits = libraryEdits
-    guard let sets = try? await client.library(playlistId: selectedPlaylistId) else { return }
+    let sets: [SavedSet]
+    do {
+      sets = try await client.library(playlistId: selectedPlaylistId)
+    } catch {
+      let error = error as? OrbisError ?? .unreachable
+      if generation == libraryGeneration, error != .cancelled { libraryRefreshError = error }
+      return
+    }
     guard generation == libraryGeneration, !Task.isCancelled else { return }
     // A Set changed here while the read was out, and the read may be older than the change:
     // read again rather than put the old title or Tags back on screen.
-    guard edits == libraryEdits else { return await refreshLibraryQuietly() }
-    forgetNoneTheLibraryContradicts(sets)
-    // The same list again wakes every screen that shows the library for nothing.
-    if case .loaded(let current) = library, current == sets { return }
-    library = .loaded(sets)
+    guard edits == libraryEdits else { return await readLibraryQuietly() }
+    publishRead(sets)
   }
 
   /// Opens a collection on `place`'s stack, over whatever that stack showed.
@@ -1877,10 +2243,13 @@ final class AppModel {
 
   func loadCollections() async {
     guard let client else { return }
-    if case .loaded = collections {} else { collections = .loading }
+    if case .loaded = collections {} else { collections = waiting(for: client) }
+    let edits = collectionEdits
     do {
       let items = try await client.collections()
       guard self.client?.token == client.token, !Task.isCancelled else { return }
+      // Older than a Collection saved or deleted here meanwhile, so it is read again.
+      guard edits == collectionEdits else { return await loadCollections() }
       if collections != .loaded(items) { collections = .loaded(items) }
     } catch {
       guard self.client?.token == client.token else { return }
@@ -1927,6 +2296,7 @@ final class AppModel {
           try await client.createCollection(filter)
         }
       guard self.client?.token == client.token else { return nil }
+      collectionEdits += 1
       var items = collectionItems.filter { $0.id != saved.id }
       items.append(saved)
       items.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
@@ -1949,6 +2319,7 @@ final class AppModel {
     do {
       try await client.removeCollection(id)
       guard self.client?.token == client.token else { return }
+      collectionEdits += 1
       collections = .loaded(collectionItems.filter { $0.id != id })
       collectionMembers[id] = nil
       if openedCollection?.kind == .saved(id) { closeCollection() }
@@ -1996,7 +2367,10 @@ final class AppModel {
   /// place to show an error for one shelf, and the next refresh tries again. An answer from a
   /// session that has since signed out is dropped, so it cannot fill another Person's Home.
   func loadHeavyRotation() async {
-    guard let client, let sets = try? await client.heavyRotation() else { return }
+    guard let client else { return }
+    let read = try? await client.heavyRotation()
+    hasRotationFailed = read == nil
+    guard let sets = read else { return }
     guard self.client?.token == client.token, !Task.isCancelled, sets != heavyRotation else {
       return
     }
@@ -2006,6 +2380,8 @@ final class AppModel {
   /// Counts the changes made to the loaded library here, for a quiet refresh to tell whether its
   /// answer is older than one of them.
   @ObservationIgnored private var libraryEdits = 0
+  /// The same count for the Collections.
+  @ObservationIgnored private var collectionEdits = 0
 
   /// What the mini player's button does. Pausing and resuming stay inside the player, because the
   /// Set is already the active one and pausing is part of the same Listen.
@@ -2083,7 +2459,12 @@ final class AppModel {
 
   /// What the last change from the page said. The Set stays where it is and the message stays
   /// in front of the person, who can try the same action again.
-  var setFailure: OrbisFailure?
+  var setFailure: OrbisFailure? {
+    didSet { retryFailedPlay = nil }
+  }
+  /// Asks again for the play `setFailure` tells of, or nil when it tells of something else or the
+  /// service refused.
+  private(set) var retryFailedPlay: (@MainActor () async -> Void)?
   var isWorkingOnSet = false
 
   func savedSet(_ id: String) -> SavedSet? {
@@ -2177,7 +2558,10 @@ final class AppModel {
     showLinkedSet(id)
     switch library {
     case .idle: await loadLibrary()
-    case .loaded: await readOpenedLink()
+    case .loaded:
+      // The copy this device kept cannot say that a Set is outside the Library.
+      if !hasReadLibrary, savedSet(id) == nil { await readLibraryQuietly() }
+      await readOpenedLink()
     // The load in flight, or the page's own retry, reads the link when the Library arrives.
     case .loading, .failed: break
     }
@@ -2238,7 +2622,8 @@ final class AppModel {
       // Saved from another device since the page opened, so the Library is read again.
       guard openedLink == link else { return }
       openedLink?.state = .opening
-      await loadLibrary()
+      await readLibraryQuietly()
+      await readOpenedLink()
     } catch {
       setFailure = (error as? OrbisError ?? .unreachable).failure(at: client.address)
     }
@@ -2283,9 +2668,31 @@ final class AppModel {
     await change(id) { try await $0.updateTitle(id, title: trimmed) }
   }
 
-  func replaceTags(_ id: String, with tags: [String]) async {
+  /// The Set a whole-list change starts from. A Tags or Playlists change sends the full list, so
+  /// one built on the copy this device kept would take back what another device changed since: the
+  /// library is read first, and a failed read refuses the change.
+  private func setToChange(_ id: String) async -> SavedSet? {
+    if copies != nil, !hasReadLibrary {
+      setFailure = nil
+      await readLibraryQuietly()
+      guard hasReadLibrary else {
+        setFailure = (libraryRefreshError ?? .unreachable).failure(at: serviceAddress)
+        return nil
+      }
+    }
+    return savedSet(id)
+  }
+
+  func replaceTags(_ id: String, with chosen: [String]) async {
     let before = savedSet(id)?.tags ?? []
-    guard tags != before else { return }
+    guard chosen != before, let current = await setToChange(id)?.tags else { return }
+    // The person chose from the Tags on screen, so what they added and removed goes onto the
+    // service's Tags when those differ.
+    let tags =
+      current == before
+      ? chosen
+      : current.filter { chosen.contains($0) || !before.contains($0) }
+        + chosen.filter { !before.contains($0) && !current.contains($0) }
     await change(id) { try await $0.updateTags(id, tags: tags) }
     guard setFailure == nil, !Task.isCancelled else { return }
     rememberTags(tags.filter { !before.contains($0) })
@@ -2297,7 +2704,10 @@ final class AppModel {
   func setTag(_ tag: String, on ids: [String], to included: Bool) async {
     guard let tag = TagInput.normalize(tag) else { return }
     for id in ids {
-      guard let current = savedSet(id)?.tags else { continue }
+      guard let current = await setToChange(id)?.tags else {
+        guard setFailure == nil else { return }
+        continue
+      }
       let wanted = included ? TagInput.adding(tag, to: current) : current.filter { $0 != tag }
       guard wanted != current else { continue }
       await change(id) { try await $0.updateTags(id, tags: wanted) }
@@ -2315,7 +2725,7 @@ final class AppModel {
   }
 
   func setMembership(_ id: String, in playlistId: String, _ included: Bool) async {
-    guard let current = savedSet(id)?.playlistIds else { return }
+    guard let current = await setToChange(id)?.playlistIds else { return }
     var wanted = current.filter { $0 != playlistId }
     if included { wanted.append(playlistId) }
     guard wanted != current else { return }
@@ -2360,8 +2770,10 @@ final class AppModel {
     let request = enqueueQueueMutation { try await client.deleteSet(id) }
     do {
       let removed = try await request.value
+      AudioCache.remove(setId: removed.id)
       guard self.client?.token == client.token, !Task.isCancelled else { return }
       if case .loaded(let sets) = library {
+        libraryEdits += 1
         library = .loaded(sets.filter { $0.id != removed.id })
       }
       // Nor may a Playlist opened next show it from what it held last time.
@@ -2398,13 +2810,13 @@ final class AppModel {
     // Playlists already on screen stay while they reload after an edit, so an open Playlist's
     // page is not torn down and rebuilt, and a failed reload leaves them as they were.
     let isShowing = if case .loaded = playlists { true } else { false }
-    if !isShowing { playlists = .loading }
+    if !isShowing { playlists = waiting(for: client) }
     do {
       let items = try await client.playlists()
       // Forget clears the sidebar too, so an answer already out cannot put the old service's
       // Playlists back into a device that no longer holds it.
       guard generation == playlistGeneration, !Task.isCancelled else { return }
-      playlists = .loaded(items)
+      if playlists != .loaded(items) { playlists = .loaded(items) }
     } catch OrbisError.cancelled {
       guard generation == playlistGeneration, !isShowing else { return }
       playlists = .idle
@@ -2437,7 +2849,24 @@ final class AppModel {
   }
   /// The members each Playlist had when last loaded, so a page opens on them while it refreshes
   /// rather than zooming open on a placeholder.
-  @ObservationIgnored private var lastPlaylistMembers: [String: [SavedSet]] = [:]
+  @ObservationIgnored private var lastPlaylistMembers: [String: [SavedSet]] = [:] {
+    didSet {
+      let ids = lastPlaylistMembers.mapValues { $0.map(\.id) }
+      keep { $0.playlistMembers = ($0.playlistMembers ?? [:]).merging(ids) { $1 } }
+    }
+  }
+  /// Whether the service has answered with the opened Playlist's members since it was opened.
+  /// Until then the members on screen, if any, are the last ones known.
+  @ObservationIgnored private var hasReadPlaylistMembers = false
+  /// Why the last read of the opened Playlist failed while older members stayed on screen.
+  private var playlistRefreshError: OrbisError?
+  /// Counts the member changes the service took, so a read that left before one never undoes it.
+  @ObservationIgnored private var playlistMemberEdits = 0
+
+  /// The members a Playlist last had, in this run or in the copy this device kept.
+  func lastMembers(_ id: String) -> [SavedSet]? {
+    lastPlaylistMembers[id] ?? kept.members(ofPlaylist: id)
+  }
 
   /// What the last Playlist change refused, kept where the action was taken.
   var playlistFailure: OrbisFailure?
@@ -2460,7 +2889,9 @@ final class AppModel {
     if playlistPlace != place, openedPlaylistId != nil { openedSets[playlistPlace] = nil }
     playlistPlace = place
     openedPlaylistId = id
-    playlistMembers = lastPlaylistMembers[id].map(Loadable.loaded) ?? .idle
+    hasReadPlaylistMembers = false
+    playlistRefreshError = nil
+    playlistMembers = lastMembers(id).map(Loadable.loaded) ?? .idle
   }
 
   /// Goes to a Playlist's own page from anywhere: Home's folders, the sidebar, or Search.
@@ -2487,37 +2918,49 @@ final class AppModel {
   func closePlaylist() {
     playlistFailure = nil
     openedPlaylistId = nil
+    playlistRefreshError = nil
     playlistMembers = .idle
   }
 
+  /// Reads the opened Playlist's members. Those already on screen stay until the answer arrives,
+  /// and stay when the read fails.
   func loadPlaylistMembers(_ id: String) async {
     guard let client else { return }
-    if case .loaded = playlistMembers {} else { playlistMembers = .loading }
+    if case .loaded = playlistMembers {} else { playlistMembers = waiting(for: client) }
+    let edits = playlistMemberEdits
     do {
       let sets = try await client.library(playlistId: id)
-      guard openedPlaylistId == id, !Task.isCancelled else { return }
+      guard openedPlaylistId == id, !Task.isCancelled, edits == playlistMemberEdits else { return }
+      hasReadPlaylistMembers = true
+      playlistRefreshError = nil
       playlistMembers = .loaded(sets)
     } catch OrbisError.cancelled {
       return
-    } catch let error as OrbisError {
-      guard openedPlaylistId == id else { return }
-      playlistMembers = .failed(error.failure(at: client.address))
     } catch {
       guard openedPlaylistId == id else { return }
-      playlistMembers = .failed(OrbisError.unreachable.failure(at: client.address))
+      let error = error as? OrbisError ?? .unreachable
+      if case .loaded = playlistMembers {
+        playlistRefreshError = error
+      } else {
+        playlistMembers = .failed(error.failure(at: client.address))
+      }
     }
   }
 
   /// A Playlist's members, in Playlist order, read without touching `playlistMembers`, so the car
-  /// can open a Playlist while the phone shows another.
+  /// can open a Playlist while the phone shows another. When the read fails, it is the members last
+  /// known.
   func playlistSets(_ id: String) async -> Loadable<[SavedSet]> {
     guard let client else { return .idle }
     do {
-      return .loaded(try await client.library(playlistId: id))
-    } catch let error as OrbisError {
-      return .failed(error.failure(at: client.address))
+      let sets = try await client.library(playlistId: id)
+      guard self.client?.token == client.token else { return .idle }
+      lastPlaylistMembers[id] = sets
+      return .loaded(sets)
     } catch {
-      return .failed(OrbisError.unreachable.failure(at: client.address))
+      guard self.client?.token == client.token else { return .idle }
+      if let sets = lastMembers(id) { return .loaded(sets) }
+      return .failed((error as? OrbisError ?? .unreachable).failure(at: client.address))
     }
   }
 
@@ -2594,14 +3037,37 @@ final class AppModel {
     }
   }
 
-  func replacePlaylistMembers(_ playlistId: String, with setIds: [String]) async {
-    guard case .loaded(let current) = playlistMembers, openedPlaylistId == playlistId else {
+  /// Sends a Playlist's whole member list. One built on members the service has not confirmed
+  /// would take back what another device changed since, so they are read first, and a failed read
+  /// refuses the change.
+  func replacePlaylistMembers(_ playlistId: String, with chosen: [String]) async {
+    guard case .loaded(let shown) = playlistMembers, openedPlaylistId == playlistId else {
       return
     }
-    guard setIds != current.map(\.id) else { return }
+    let before = shown.map(\.id)
+    guard chosen != before else { return }
+    var setIds = chosen
+    if copies != nil, !hasReadPlaylistMembers {
+      playlistFailure = nil
+      await loadPlaylistMembers(playlistId)
+      guard openedPlaylistId == playlistId else { return }
+      guard hasReadPlaylistMembers, case .loaded(let read) = playlistMembers else {
+        playlistFailure = playlistRefreshError?.failure(at: serviceAddress)
+        return
+      }
+      let current = read.map(\.id)
+      // The person's order, without what another device removed and with what it added.
+      setIds =
+        chosen.filter { current.contains($0) || !before.contains($0) }
+        + current.filter { !before.contains($0) && !chosen.contains($0) }
+      guard setIds != current else { return }
+    }
     await playlistChange { client in
       let sets = try await client.setPlaylistMembers(playlistId, setIds: setIds)
+      playlistMemberEdits += 1
       guard openedPlaylistId == playlistId else { return }
+      hasReadPlaylistMembers = true
+      playlistRefreshError = nil
       playlistMembers = .loaded(sets)
       await loadPlaylists()
       await refreshLibraryAfterPlaylistChange(playlistId: playlistId, sets: sets)
@@ -2638,6 +3104,7 @@ final class AppModel {
   private func refreshLibraryAfterPlaylistChange(
     playlistId: String, sets: [SavedSet]
   ) async {
+    libraryEdits += 1
     if selectedPlaylistId == playlistId {
       library = .loaded(sets)
       return

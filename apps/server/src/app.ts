@@ -24,6 +24,7 @@ import type { PlaylistImporterOptions } from "./playlist-importer.js";
 import type { PresenceJournal } from "./presence-journal.js";
 import type { PresenceOptions } from "./presence.js";
 import { grantSecret } from "./stream-grant.js";
+import type { TagProposer } from "./tag-proposer.js";
 import type { TitleReviser } from "./title-reviser.js";
 import { useNonblockingTrustStorage } from "./trust-storage-bun.js";
 import type { Versos } from "./versos.js";
@@ -158,6 +159,7 @@ export const createApp = (
     approvalLifetimeMs?: number | undefined;
     /** Follows short links such as `on.soundcloud.com`. Tests pass a stub to stay offline. */
     shortLinkFetch?: (url: string, signal: AbortSignal) => Promise<Response>;
+    tagProposer?: Layer.Layer<TagProposer>;
     titleReviser?: Layer.Layer<TitleReviser>;
     versos?: Layer.Layer<Versos>;
     /** Hears each Download move; a test records them as a trace of `SetDownload.tla`. */

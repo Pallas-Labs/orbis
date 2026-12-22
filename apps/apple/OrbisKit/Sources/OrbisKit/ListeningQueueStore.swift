@@ -26,14 +26,19 @@ public enum QueueOutcome: Equatable, Sendable {
 /// queue, so each answer replaces the one on show, and an answer that arrives after a newer
 /// request began is dropped instead of published over it.
 ///
-/// Mutations run one at a time, in the order they were asked. A refresh may overlap them, because
-/// it only reads, but a refresh begun before a mutation never publishes after it. Signing out
+/// Mutations run one at a time, in the order they were asked. A play cancels the request of the
+/// play it replaces, so a slow one never holds up the next. A refresh may overlap them, because it
+/// only reads, but a refresh begun before a mutation never publishes after it. Signing out
 /// ends every request still in flight. Nothing here knows about audio: the app starts and stops
 /// playback from what a call answers.
 @MainActor
 @Observable
 public final class ListeningQueueStore {
-  public private(set) var state: QueueLoad = .idle
+  public private(set) var state: QueueLoad = .idle {
+    didSet { if case .loaded(let queue) = state { onLoaded?(queue) } }
+  }
+  /// Hears each queue the store shows, for the copy the app keeps on the device.
+  @ObservationIgnored public var onLoaded: (@MainActor (ListeningQueue) -> Void)?
   /// What the last queue action did, said where the action was taken.
   public var notice: String?
 
@@ -42,6 +47,8 @@ public final class ListeningQueueStore {
   /// Moves on at every mutation and at sign-out, so only the newest mutation's answer is published.
   @ObservationIgnored private var mutationRevision = 0
   @ObservationIgnored private var mutationChain: Task<Void, Never>?
+  /// The newest play's request. Only the newest play counts, so the next one cancels it.
+  @ObservationIgnored private var playRequest: Task<ListeningQueue, Error>?
 
   public init() {}
 
@@ -98,8 +105,14 @@ public final class ListeningQueueStore {
     notice = nil
   }
 
+  /// Shows the queue this device kept until the service answers. It only fills an empty store, and
+  /// is never sent anywhere.
+  public func showSaved(_ queue: ListeningQueue) {
+    if state == .idle { state = .loaded(queue) }
+  }
+
   /// Reads the one Listening Queue. A refresh that a newer request overtook publishes nothing,
-  /// and one cancelled by leaving the app keeps the queue already on show.
+  /// and one that fails, or is cancelled by leaving the app, keeps the queue already on show.
   public func load(from client: OrbisClient) async {
     readGeneration += 1
     let generation = readGeneration
@@ -107,16 +120,11 @@ public final class ListeningQueueStore {
       let loaded = try await client.listeningQueue()
       guard generation == readGeneration, !Task.isCancelled else { return }
       state = .loaded(loaded)
-    } catch OrbisError.cancelled {
-      guard generation == readGeneration else { return }
-      if case .loaded = state { return }
-      state = .idle
-    } catch let error as OrbisError {
-      guard generation == readGeneration else { return }
-      state = .failed(error, address: client.address)
     } catch {
       guard generation == readGeneration else { return }
-      state = .failed(.unreachable, address: client.address)
+      if case .loaded = state { return }
+      let error = error as? OrbisError ?? .unreachable
+      state = error == .cancelled ? .idle : .failed(error, address: client.address)
     }
   }
 
@@ -131,7 +139,9 @@ public final class ListeningQueueStore {
     _ id: String, client: OrbisClient, currentToken: @escaping @MainActor () -> String?,
     isCurrent: @escaping @MainActor () -> Bool = { true }
   ) async -> QueueOutcome {
-    await run(client: client, currentToken: currentToken, isCurrent: isCurrent, notice: nil) {
+    await run(
+      client: client, currentToken: currentToken, isCurrent: isCurrent, notice: nil, isPlay: true
+    ) {
       try await $0.playSet(id)
     }
   }
@@ -167,7 +177,9 @@ public final class ListeningQueueStore {
     currentToken: @escaping @MainActor () -> String?,
     isCurrent: @escaping @MainActor () -> Bool = { true }
   ) async -> QueueOutcome {
-    await run(client: client, currentToken: currentToken, isCurrent: isCurrent, notice: nil) {
+    await run(
+      client: client, currentToken: currentToken, isCurrent: isCurrent, notice: nil, isPlay: true
+    ) {
       try await $0.playPlaylist(id, shuffled: shuffled)
     }
   }
@@ -178,8 +190,23 @@ public final class ListeningQueueStore {
     currentToken: @escaping @MainActor () -> String?,
     isCurrent: @escaping @MainActor () -> Bool = { true }
   ) async -> QueueOutcome {
-    await run(client: client, currentToken: currentToken, isCurrent: isCurrent, notice: nil) {
+    await run(
+      client: client, currentToken: currentToken, isCurrent: isCurrent, notice: nil, isPlay: true
+    ) {
       try await $0.playCollection(id, shuffled: shuffled)
+    }
+  }
+
+  /// Replaces the queue with the playable Sets among these, in their order or shuffled.
+  public func playSets(
+    _ ids: [String], shuffled: Bool = false, client: OrbisClient,
+    currentToken: @escaping @MainActor () -> String?,
+    isCurrent: @escaping @MainActor () -> Bool = { true }
+  ) async -> QueueOutcome {
+    await run(
+      client: client, currentToken: currentToken, isCurrent: isCurrent, notice: nil, isPlay: true
+    ) {
+      try await $0.playSets(ids, shuffled: shuffled)
     }
   }
 
@@ -189,50 +216,76 @@ public final class ListeningQueueStore {
     currentToken: @escaping @MainActor () -> String?,
     isCurrent: @escaping @MainActor () -> Bool = { true }
   ) async -> QueueOutcome {
-    await run(client: client, currentToken: currentToken, isCurrent: isCurrent, notice: nil) {
+    await run(
+      client: client, currentToken: currentToken, isCurrent: isCurrent, notice: nil, isPlay: true
+    ) {
       try await $0.playHeavyRotation(range, shuffled: shuffled)
     }
   }
 
-  /// How long `finished` waits before each further try of a completion that got no answer, a 429
-  /// or a 5xx, as the web player does. The service counts a completion once, by whether the Set
-  /// is still the active one, so a repeat is safe. A test shortens the waits.
+  /// How long `finished` waits before each further try of a completion the service answered with
+  /// a 429 or a 5xx, as the web player does. The service counts a completion once, by whether the
+  /// Set is still the active one, so a repeat is safe. A test shortens the waits.
   @ObservationIgnored public var completionWaits: [Duration] = [
     .seconds(1), .seconds(2), .seconds(4),
   ]
 
+  /// The same for a completion that got no answer. A weak signal can last minutes, and the
+  /// completion is lost once the tries end, so there are more of them.
+  @ObservationIgnored public var unansweredCompletionWaits: [Duration] = [
+    .seconds(1), .seconds(2), .seconds(4), .seconds(8), .seconds(16), .seconds(30), .seconds(60),
+  ]
+
+  /// How long the tries of one completion may go on, whatever they meet. The last wait is cut to
+  /// it, so one more try goes out as it ends.
+  @ObservationIgnored public var completionLimit = Duration.seconds(240)
+
   /// The active Set reached its natural end: the Listen finishes on the service, and the queue
   /// that comes back holds what plays next.
   ///
-  /// A completion that got no answer, a 429 or a 5xx is sent again after each of
-  /// `completionWaits`. Each try queues behind the mutations asked for since, so a Set the person
-  /// plays meanwhile is not held up by the waits, and the tries stop once `isCurrent` says the
-  /// person played something else. The first try waits in the queue for `lastPlace`, the Set's
-  /// last saved place, so the completion's reset to the start lands after it.
+  /// A completion that got no answer is sent again after each of `unansweredCompletionWaits`, and
+  /// one that got a 429 or a 5xx after each of `completionWaits`. With no network a try never
+  /// leaves the device, so it counts as none of these and is made again each second. All of it
+  /// ends at `completionLimit`. Each try queues behind the mutations asked for since and never
+  /// waits for a network in the queue, so nothing the person does meanwhile is held up by the
+  /// waits, and the tries stop once `isCurrent` says the person played something else.
+  ///
+  /// `reportLastPlace` sends the Set's last place. The try waits for it in the queue, so the
+  /// completion's reset to the start lands after it. It is sent again with a try that follows one
+  /// made with no network, and must not wait for a network itself.
   public func finished(
     _ id: String, client: OrbisClient, currentToken: @escaping @MainActor () -> String?,
     isCurrent: @escaping @MainActor () -> Bool = { true },
-    after lastPlace: Task<Bool, Never>? = nil
+    after reportLastPlace: @MainActor () -> Task<Bool, Never>? = { nil }
   ) async -> QueueOutcome {
-    var waits = completionWaits[...]
-    var before = lastPlace
+    let deadline = ContinuousClock.now + completionLimit
+    var answered = completionWaits[...]
+    var unanswered = unansweredCompletionWaits[...]
+    var lastPlace = reportLastPlace()
     while true {
       let outcome = await run(
-        client: client, currentToken: currentToken, isCurrent: isCurrent, notice: nil
-      ) { [before] in
-        _ = await before?.value
+        client: client.withoutNetworkWait, currentToken: currentToken, isCurrent: isCurrent,
+        notice: nil
+      ) { [lastPlace] in
+        _ = await lastPlace?.value
         return try await $0.reportCompletion(id)
       }
-      before = nil
-      guard case .failed(let error) = outcome, Self.mayOutlast(error),
-        let wait = waits.popFirst()
-      else { return outcome }
+      guard case .failed(let error) = outcome, Self.mayOutlast(error) else { return outcome }
+      let wait: Duration? =
+        switch error {
+        case .offline: client.networkWait.interval
+        case .unreachable: unanswered.popFirst()
+        default: answered.popFirst()
+        }
+      let now = ContinuousClock.now
+      guard let wait, now < deadline else { return outcome }
       do {
-        try await Task.sleep(for: wait)
+        try await Task.sleep(for: min(wait, deadline - now))
       } catch {
         return .superseded
       }
       guard isCurrent(), currentToken() == client.token else { return .superseded }
+      lastPlace = error == .offline ? reportLastPlace() : nil
     }
   }
 
@@ -240,27 +293,40 @@ public final class ListeningQueueStore {
   /// service was busy or broken rather than refusing the request.
   public static func mayOutlast(_ error: OrbisError) -> Bool {
     switch error {
-    case .unreachable: true
+    case .unreachable, .offline: true
     case .server(let status, _): status == 429 || status >= 500
+    default: false
+    }
+  }
+
+  /// Whether the service itself said no, so the same request would get the same answer.
+  public static func isRefusal(_ error: OrbisError) -> Bool {
+    switch error {
+    case .notSignedIn: true
+    case .server: !mayOutlast(error)
     default: false
     }
   }
 
   /// Sends `call` behind the mutations already asked for, while the key and `isCurrent` still
   /// hold. An answer the caller still wants is `.applied`, and is shown when no newer mutation
-  /// was asked since; a newer one answers after it and shows its own.
+  /// was asked since; a newer one answers after it and shows its own. A play first cancels the
+  /// play before it.
   private func run(
     client: OrbisClient,
     currentToken: @escaping @MainActor () -> String?,
     isCurrent: @escaping @MainActor () -> Bool = { true },
     notice message: String?,
+    isPlay: Bool = false,
     _ call: @escaping @Sendable (OrbisClient) async throws -> ListeningQueue
   ) async -> QueueOutcome {
     notice = nil
+    if isPlay { playRequest?.cancel() }
     let submission = submit(currentToken: currentToken) {
       guard isCurrent() else { throw CancellationError() }
       return try await call(client)
     }
+    if isPlay { playRequest = submission.request }
     do {
       let loaded = try await withTaskCancellationHandler {
         try await submission.request.value

@@ -90,7 +90,7 @@ const service = spawn("bun", ["scripts/fixture.ts"], {
     ORBIS_FIXTURE_PORT: String(port),
     ORBIS_FIXTURE_SETTINGS_TOKEN: randomBytes(32).toString("base64url"),
     ORBIS_FIXTURE_TOKEN: token,
-    ORBIS_OPENROUTER_API_KEY: "",
+    ORBIS_ANTHROPIC_API_KEY: "",
     ORBIS_YOUTUBE_API_KEY: "",
     ORBIS_YTDLP_BIN: "",
   },

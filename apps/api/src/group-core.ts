@@ -18,6 +18,7 @@ import {
 import type { LoggingOptions } from "../../server/src/logging.js";
 import { Metadata } from "../../server/src/metadata.js";
 import { issueStreamGrant } from "../../server/src/stream-grant-core.js";
+import { TagProposer } from "../../server/src/tag-proposer.js";
 import { TitleReviser } from "../../server/src/title-reviser.js";
 import { Versos } from "../../server/src/versos.js";
 import { wallClockMillis } from "../../server/src/wall-clock.js";
@@ -168,7 +169,14 @@ export class GroupCore {
       publicApiPath: "/api",
       releaseAudio: release,
       streamSecret,
-      titleReviser: TitleReviser.layer({ apiKey: env.OPENROUTER_API_KEY }),
+      tagProposer: TagProposer.layer({
+        apiKey: env.ANTHROPIC_API_KEY,
+        model: env.ORBIS_TAG_MODEL,
+      }),
+      titleReviser: TitleReviser.layer({
+        apiKey: env.ANTHROPIC_API_KEY,
+        model: env.ORBIS_TITLE_MODEL,
+      }),
       trustPath,
       versos:
         present(env.VERSOS_URL) && present(env.VERSOS_API_KEY)

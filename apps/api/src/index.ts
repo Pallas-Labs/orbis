@@ -10,7 +10,11 @@ export interface Environment {
   readonly APPLE_MUSIC_TEAM_ID?: string;
   readonly APPLE_MUSIC_KEY_ID?: string;
   readonly APPLE_MUSIC_PRIVATE_KEY?: string;
-  readonly OPENROUTER_API_KEY?: string;
+  readonly ANTHROPIC_API_KEY?: string;
+  /** The model that proposes Automatic Tags; unset leaves them off. */
+  readonly ORBIS_TAG_MODEL?: string;
+  /** The model that finds title facts; unset leaves title revision off. */
+  readonly ORBIS_TITLE_MODEL?: string;
   readonly VERSOS_URL?: string;
   readonly VERSOS_API_KEY?: string;
   readonly IMPORT_NODE_KEY_DIGEST?: string;

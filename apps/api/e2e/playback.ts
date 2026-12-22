@@ -75,7 +75,11 @@ const runtime = new Miniflare({
 });
 
 try {
-  const seeded = await runtime.dispatchFetch("http://orbis/api/__seed");
+  // On a busy host, workerd can close a kept connection as the next request reuses it.
+  const seeded = await runtime.dispatchFetch("http://orbis/api/__seed", {
+    headers: { connection: "close" },
+  });
+
   assert.equal(seeded.status, 200);
 
   const send = (body: BodyInit) =>
@@ -83,6 +87,7 @@ try {
       body,
       headers: {
         authorization: "Bearer smoke-token",
+        connection: "close",
         "content-type": "application/json",
       },
       method: "POST",

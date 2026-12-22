@@ -42,6 +42,7 @@ class PlaylistJourney: XCTestCase {
   }
 
   func tapAtCentre(of element: XCUIElement, in app: XCUIApplication) {
+    uncover(element, in: app)
     let frame = element.frame
     app.coordinate(withNormalizedOffset: .zero)
       .withOffset(CGVector(dx: frame.midX, dy: frame.midY))

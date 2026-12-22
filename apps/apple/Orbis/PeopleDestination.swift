@@ -22,6 +22,7 @@ struct PeopleDestination: View {
   var body: some View {
     content
       .sidebarPageTitle("People")
+      .staleNotice(people.notice)
       .largeTitleOnIOS()
       // Runs on every appearance, so Social turned on in Settings shows when People opens again.
       .task(id: model.client?.token) { await people.load() }
@@ -190,9 +191,7 @@ private struct ListeningCard: View {
 
   private var set: SavedSet { presence.set }
   private var artwork: URL? { SetPresentation.pageArtwork(set) }
-  private var isPlaying: Bool {
-    model.audioPlayer.currentSetId == set.id && model.audioPlayer.state == .playing
-  }
+  private var isPlaying: Bool { model.playbackWantsSound(for: self.set.id) }
 
   var body: some View {
     HStack(spacing: 12) {
@@ -211,11 +210,11 @@ private struct ListeningCard: View {
             .padding(.trailing, 4)
           VStack(alignment: .leading, spacing: 4) {
             listener
-            Text(set.title)
+            Text(set.shownName.title)
               .font(.orbis.body.weight(.semibold))
               .lineLimit(2)
-            if let creator = set.creator, !creator.isEmpty {
-              Text(creator)
+            if let byline = set.shownName.byline, !byline.isEmpty {
+              Text(byline)
                 .font(.footnote)
                 .foregroundStyle(.white.opacity(0.7))
                 .lineLimit(1)
@@ -226,7 +225,7 @@ private struct ListeningCard: View {
         .contentShape(.rect)
       }
       .buttonStyle(.orbisPressable)
-      .accessibilityLabel("\(presence.username) is listening to \(set.title)")
+      .accessibilityLabel("\(presence.username) is listening to \(set.shownName.title)")
       .accessibilityHint("Opens \(presence.username)")
       if set.downloadState == "ready" {
         playButton
@@ -261,7 +260,7 @@ private struct ListeningCard: View {
     .buttonStyle(.glassProminent)
     .buttonBorderShape(.circle)
     .tint(Color.orbis.tint)
-    .accessibilityLabel(isPlaying ? "Pause" : "Play \(set.title)")
+    .accessibilityLabel(isPlaying ? "Pause" : "Play \(set.shownName.title)")
   }
 }
 
@@ -374,6 +373,7 @@ struct PersonScreen: View {
     }
     // The name sits in the bar only once the header's name has scrolled away.
     .navigationTitle(showsTitle ? person?.username ?? "" : "")
+    .staleNotice(friend.notice)
     .toolbarTitleDisplayMode(.inline)
     .task(id: person?.see) {
       guard person?.see == true else { return }
@@ -383,6 +383,7 @@ struct PersonScreen: View {
       FriendPlaylistSheet(model: model, playlist: playlist)
         .zoomTransition(from: playlist.id, in: playlistZoom)
     }
+    .saveAlert(friend.saveFailure) { friend.saveFailure = nil }
     .accessibilityIdentifier("person-page")
   }
 
@@ -463,7 +464,7 @@ struct PersonScreen: View {
   private func nowPlaying(_ presence: Presence) -> some View {
     let set = presence.set
     let artwork = SetPresentation.pageArtwork(set)
-    let isPlaying = model.audioPlayer.currentSetId == set.id && model.audioPlayer.state == .playing
+    let isPlaying = model.playbackWantsSound(for: set.id)
     return VStack(alignment: .leading, spacing: 14) {
       HStack(alignment: .firstTextBaseline, spacing: 7) {
         LiveBars()
@@ -475,11 +476,11 @@ struct PersonScreen: View {
       Artwork(url: artwork, seed: set.title, size: .header)
         .shadow(color: .black.opacity(0.35), radius: 16, y: 10)
       VStack(alignment: .leading, spacing: 2) {
-        Text(set.title)
+        Text(set.shownName.title)
           .font(.orbis.title)
           .lineLimit(2)
-        if let creator = set.creator, !creator.isEmpty {
-          Text(creator)
+        if let byline = set.shownName.byline, !byline.isEmpty {
+          Text(byline)
             .font(.subheadline)
             .foregroundStyle(.white.opacity(0.7))
         }
@@ -552,7 +553,7 @@ struct PersonScreen: View {
               play(listen.set)
             } label: {
               SetCard(
-                title: listen.set.title,
+                title: listen.set.shownName.title,
                 detail: SetPresentation.date(from: listen.startedAt).formatted(.relative(presentation: .named)),
                 artwork: SetPresentation.row(listen.set).artwork)
             }
@@ -704,7 +705,7 @@ private struct FriendSetRow: View {
       HStack(spacing: 12) {
         Artwork(url: SetPresentation.row(set).artwork, seed: set.title, size: .row)
         VStack(alignment: .leading, spacing: 2) {
-          Text(set.title)
+          Text(set.shownName.title)
             .font(.orbis.body.weight(.medium))
             .foregroundStyle(isCurrent ? Color.orbis.tint : Color.primary)
             .lineLimit(1)
@@ -723,8 +724,9 @@ private struct FriendSetRow: View {
   }
 
   private var detail: String {
-    let parts = [set.creator, set.durationSeconds.flatMap { $0 > 0 ? SetPresentation.length($0) : nil }]
-      .compactMap { $0 }.filter { !$0.isEmpty }
+    let parts = [
+      set.shownName.byline, set.durationSeconds.flatMap { $0 > 0 ? SetPresentation.length($0) : nil },
+    ].compactMap { $0 }.filter { !$0.isEmpty }
     let line = parts.joined(separator: " · ")
     if set.downloadState != "ready" { return line.isEmpty ? "Not downloaded" : "\(line) · Not downloaded" }
     return line

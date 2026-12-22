@@ -12,6 +12,7 @@ import {
 } from "./db/schema.js";
 import { Database } from "./db/service.js";
 import { LibraryError } from "./errors.js";
+import { hasReference } from "./set-jobs.js";
 import { Versos } from "./versos.js";
 import { isoOf } from "./wall-clock.js";
 
@@ -44,14 +45,6 @@ export interface TracklistClaim {
   readonly token: string;
   readonly url: string;
 }
-
-const hasReference = (db: typeof Database.Service, id: string) =>
-  db.get<{ readonly present: number }>(sql`
-    SELECT 1 AS present FROM ${libraryEntries} WHERE ${libraryEntries.setId} = ${id}
-    UNION ALL SELECT 1 AS present FROM ${playlistSets} WHERE ${playlistSets.setId} = ${id}
-    UNION ALL SELECT 1 AS present FROM ${queueEntries} WHERE ${queueEntries.setId} = ${id}
-    LIMIT 1
-  `);
 
 const hasCues = (db: typeof Database.Service, id: string) =>
   db.get<{ readonly present: number }>(sql`

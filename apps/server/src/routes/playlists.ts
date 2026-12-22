@@ -17,6 +17,7 @@ import { HttpApiBuilder } from "effect/http-api";
 import { insertBatches } from "../db/batches.js";
 import { playlistEditors, playlistSets, playlists } from "../db/schema.js";
 import { LibraryError } from "../errors.js";
+import { MAX_SETS_PER_PLAYLIST } from "../library-limits.js";
 import { Library } from "../library.js";
 import { playlistImportRefusal } from "../playlist-importer.js";
 import type { RouteDeps } from "./deps.js";
@@ -162,7 +163,12 @@ export const playlistGroup = ({
               return yield* ownerLibrary.list({
                 playlistId: params.id,
               });
-            }).pipe(withLibraryOf(ownerId, libraryOptions));
+            }).pipe(
+              withLibraryOf(ownerId, {
+                ...libraryOptions,
+                viewerId: caller.person.id,
+              })
+            );
 
             const role: "creator" | "editor" =
               ownerId === caller.person.id ? "creator" : "editor";
@@ -270,9 +276,19 @@ export const playlistGroup = ({
             const personal = yield* Library;
 
             if (ownerId !== caller.person.id) {
-              const visible = yield* personal.byIds(input.setIds);
+              // A Set already in the Playlist may stay, even one its owner has since removed from
+              // their Library. An editor adds only what they can see.
+              const members = yield* db
+                .select({ setId: playlistSets.setId })
+                .from(playlistSets)
+                .where(eq(playlistSets.playlistId, params.id))
+                .limit(MAX_SETS_PER_PLAYLIST);
 
-              if (visible.length !== input.setIds.length) {
+              const current = new Set(members.map(({ setId }) => setId));
+              const added = input.setIds.filter((id) => !current.has(id));
+              const visible = yield* personal.byIds(added);
+
+              if (visible.length !== added.length) {
                 return yield* Effect.fail(
                   new LibraryError({
                     message: "Set not found.",
@@ -288,7 +304,12 @@ export const playlistGroup = ({
                   params.id,
                   input.setIds
                 );
-              }).pipe(withLibraryOf(ownerId, libraryOptions));
+              }).pipe(
+                withLibraryOf(ownerId, {
+                  ...libraryOptions,
+                  viewerId: caller.person.id,
+                })
+              );
 
               yield* announce("playlist", seesPerson(ownerId));
 

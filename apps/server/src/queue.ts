@@ -194,6 +194,11 @@ export class Queue extends Context.Service<
       collectionId: string,
       order?: "ranked" | "shuffled"
     ) => Effect.Effect<ListeningQueue, LibraryError>;
+    /** Replaces the queue with the playable Sets among these, in the order given or shuffled. */
+    readonly replaceWithSets: (
+      ids: readonly string[],
+      order?: "listed" | "shuffled"
+    ) => Effect.Effect<ListeningQueue, LibraryError>;
     /** Removes the finished Set, resets its position, and starts what followed it. */
     readonly complete: (
       id: string
@@ -356,9 +361,9 @@ export class Queue extends Context.Service<
     );
 
     /** Replaces the queue with the playable Sets among `members`, in their order or shuffled. */
-    const replaceWithSets = Effect.fn("Queue.replaceWithSets")(
+    const replaceWithMembers = Effect.fn("Queue.replaceWithMembers")(
       (members: readonly SavedSet[], shuffled: boolean) =>
-        Effect.gen(function* replaceQueueWithSets() {
+        Effect.gen(function* replaceQueueWithMembers() {
           const playableIds = members.flatMap((set) =>
             isPlayableSet(set) ? [set.id] : []
           );
@@ -415,7 +420,10 @@ export class Queue extends Context.Service<
             memberIds.map((member) => member.setId)
           );
 
-          return yield* replaceWithSets(members, playlistOrder === "shuffled");
+          return yield* replaceWithMembers(
+            members,
+            playlistOrder === "shuffled"
+          );
         })
     );
 
@@ -427,7 +435,7 @@ export class Queue extends Context.Service<
         Effect.gen(function* replaceQueueFromCollection() {
           const members = yield* library.collectionSets(collectionId);
 
-          return yield* replaceWithSets(
+          return yield* replaceWithMembers(
             members,
             collectionOrder === "shuffled"
           );
@@ -444,7 +452,26 @@ export class Queue extends Context.Service<
         Effect.gen(function* replaceQueueFromHeavyRotation() {
           const members = yield* library.heavyRotation(range);
 
-          return yield* replaceWithSets(members, rotationOrder === "shuffled");
+          return yield* replaceWithMembers(
+            members,
+            rotationOrder === "shuffled"
+          );
+        })
+    );
+
+    const replaceWithSets = Effect.fn("Queue.replaceWithSets")(
+      (ids: readonly string[], listOrder: "listed" | "shuffled" = "listed") =>
+        Effect.gen(function* replaceQueueFromList() {
+          const saved = new Map<string, SavedSet>(
+            (yield* library.list({})).map((set) => [set.id, set])
+          );
+
+          // A Set another device removed since the list was read is left out.
+          const members = [...new Set(ids)].flatMap(
+            (id) => saved.get(id) ?? []
+          );
+
+          return yield* replaceWithMembers(members, listOrder === "shuffled");
         })
     );
 
@@ -471,6 +498,7 @@ export class Queue extends Context.Service<
       replaceWithCollection,
       replaceWithHeavyRotation,
       replaceWithPlaylist,
+      replaceWithSets,
     });
   });
 

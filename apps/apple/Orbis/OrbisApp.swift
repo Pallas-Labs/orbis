@@ -5,6 +5,10 @@ import SwiftUI
 struct OrbisApp: App {
   @State private var model = OrbisSession.model
 
+  init() {
+    AudioCache.prepare()
+  }
+
   var body: some Scene {
     #if os(macOS)
       WindowGroup {
@@ -29,6 +33,7 @@ struct OrbisApp: App {
         RootView(model: model)
           .frame(minWidth: 320, minHeight: 320)
           .orbisReduceMotion(Self.forcedReduceMotion)
+          .modifier(JourneyAppearance())
       }
       .windowResizability(.contentMinSize)
     #else
@@ -51,6 +56,24 @@ struct OrbisApp: App {
   }()
 }
 
+/// A Debug journey launched with `-orbisAppearance dark` sees the app in the dark: a leased
+/// simulator ignores a test that turns its appearance. Otherwise it adds nothing, because even an
+/// empty preference here would replace the one a screen such as sign-in states for itself.
+private struct JourneyAppearance: ViewModifier {
+  private static let isDark: Bool = {
+    #if DEBUG
+      let arguments = ProcessInfo.processInfo.arguments
+      return zip(arguments, arguments.dropFirst()).contains { $0 == ("-orbisAppearance", "dark") }
+    #else
+      return false
+    #endif
+  }()
+
+  @ViewBuilder func body(content: Content) -> some View {
+    if Self.isDark { content.preferredColorScheme(.dark) } else { content }
+  }
+}
+
 struct RootView: View {
   @Bindable var model: AppModel
 
@@ -63,14 +86,27 @@ struct RootView: View {
   /// The phase the last refresh task saw, so the one that runs as the window opens is told apart
   /// from a return to the app.
   @State private var observedPhase: ScenePhase?
+  /// Set when the app leaves the screen, so a return is told apart from a passing interruption.
+  @State private var wasInBackground = false
   /// Set while the greeting after a join fades, so the fade has a value to watch.
   @State private var isWelcomeLeaving = false
+  /// The person chose to sign in rather than wait for a key this device cannot read, which is the
+  /// way out when it never becomes readable. The stored key stays until a sign-in replaces it.
+  @State private var isSigningInAgain = false
 
   #if os(iOS)
     /// The splash covers one launch and one load: a refresh, a Playlist, or a screen change is
-    /// not an opening, so nothing puts it back.
-    @State private var splash: SplashPhase = .up
+    /// not an opening, so nothing puts it back. A launch that opens on the library this device
+    /// kept has nothing to cover, so it draws none.
+    @State private var splash: SplashPhase
   #endif
+
+  init(model: AppModel) {
+    self.model = model
+    #if os(iOS)
+      _splash = State(initialValue: model.library.isSettled ? .gone : .up)
+    #endif
+  }
 
   var body: some View {
     ZStack {
@@ -96,14 +132,7 @@ struct RootView: View {
     // The first load starts here rather than on the Library screen, because a screen the
     // window builds and discards while laying itself out takes its task down with it, and a
     // cancelled task cancels the request it is waiting on.
-    .task {
-      if model.isConfigured, model.library == .idle {
-        await model.loadLibrary()
-        await model.loadPlaylists()
-        await model.loadQueue()
-        await model.loadCollections()
-      }
-    }
+    .task { await model.readFirstScreens() }
     // Keyed to the phase, so leaving the app cancels a refresh still in flight instead of letting
     // it pile up under the next one.
     .task(id: scenePhase) {
@@ -114,8 +143,16 @@ struct RootView: View {
       guard previous != nil, scenePhase == .active, model.isConfigured else { return }
       // Read quietly: a spinner over a list the person was already reading would be a flicker for
       // a refresh they did not ask for.
-      await model.loadQueue()
-      await model.refreshLibraryQuietly()
+      await model.readFirstScreens()
+    }
+    // Not part of the task above, which leaving the app cancels: a load that starts here finishes.
+    .onChange(of: scenePhase, initial: true) { previous, phase in
+      if phase == .background, previous != phase { wasInBackground = true }
+      if phase == .active, wasInBackground {
+        wasInBackground = false
+        model.returnedToApp()
+      }
+      if phase == .active { Task { await model.readKeyAgain() } }
     }
     // A TV's QR code opens `/pair#<code>` here (ADR 0022), an Orbis Link opens `/s/<id>`
     // (ADR 0023), and a Join Link opens `/join#<passcode>`, each as a universal link or as
@@ -159,10 +196,31 @@ struct RootView: View {
       #if os(macOS)
         SidebarShell(model: model)
       #elseif os(tvOS)
-        TVShell(model: model)
+        if Flags.client.getBooleanValue(.tvRedesign) { TVRoot(model: model) } else { TVShell(model: model) }
       #else
         TabShell(model: model)
       #endif
+    } else if model.isKeyUnreadable, !isSigningInAgain {
+      ContentUnavailableView {
+        // Named here and not on the whole view, whose identifier would replace the buttons' own.
+        Label("Orbis Can't Open Your Library Yet", systemImage: "lock")
+          .accessibilityIdentifier("key-not-readable")
+      } description: {
+        #if os(tvOS)
+          Text("You are still signed in. Try again, or restart your Apple TV.")
+        #else
+          Text("You are still signed in. Unlock this device, then try again.")
+        #endif
+      } actions: {
+        Button("Try Again") { Task { await model.readKeyAgain() } }
+          .buttonStyle(.orbisPrimary)
+          .controlSize(.large)
+          .accessibilityIdentifier("key-not-readable-try-again")
+        Button("Sign In Again") { isSigningInAgain = true }
+          .buttonStyle(.orbisSecondary)
+          .controlSize(.large)
+          .accessibilityIdentifier("key-not-readable-sign-in")
+      }
     } else {
       #if os(tvOS)
         TVSignIn(model: model)
@@ -187,6 +245,7 @@ struct RootView: View {
     /// a change to `library`, and the ceiling has to interrupt that watch anyway, so one loop
     /// keeps both exits in one place and leaves `AppModel` with nothing to know about a splash.
     private func uncoverWhenFirstLoadSettles() async {
+      guard splash == .up else { return }
       let start = ContinuousClock.now
       while true {
         // With no service paired there is no first load to wait for: the floor alone decides,
@@ -222,6 +281,11 @@ struct NowPlayingBar: View {
   var transition: Namespace.ID?
   let open: () -> Void
 
+  private var failure: String? {
+    guard case .failed(let message) = model.audioPlayer.shownState else { return nil }
+    return message
+  }
+
   var body: some View {
     let player = model.audioPlayer
     MiniPlayer(
@@ -229,7 +293,9 @@ struct NowPlayingBar: View {
       subtitle: player.currentCue.map { "\($0.title) · \($0.artist)" },
       artwork: model.playingSet?.artworkUrl
         .flatMap(URL.init(string:)),
-      isPlaying: player.state == .playing || player.state == .loading,
+      isPlaying: player.shownState.wantsSound,
+      isLoading: player.shownState == .loading,
+      failure: failure,
       progress: player.duration.map { $0 > 0 ? player.elapsed / $0 : 0 },
       surface: surface,
       transition: transition,
@@ -313,6 +379,16 @@ extension View {
       navigationTitle("")
     #else
       navigationTitle(title)
+    #endif
+  }
+
+  /// Says under the page's title, in a word or two, that what is on screen may be old. A TV has no
+  /// subtitle.
+  func staleNotice(_ notice: String?) -> some View {
+    #if os(tvOS)
+      self
+    #else
+      navigationSubtitle(notice ?? "")
     #endif
   }
 

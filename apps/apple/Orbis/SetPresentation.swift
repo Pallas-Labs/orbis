@@ -46,16 +46,23 @@ struct HomeSelection: Equatable {
   var continueRail: [SavedSet] { Array(continueListening.dropFirst()) }
 }
 
+extension SavedSet {
+  /// The two lines that name this Set on screen. Read these, never `title` and `creator`, wherever
+  /// a Set is named; those two stay for the source's own words and for who uploaded it.
+  var shownName: SetName { name(clean: Flags.client.getBooleanValue(.automaticTags)) }
+}
+
 enum SetPresentation {
   /// The design package defaults its types to the main actor, so the mapper that builds them
   /// is main actor too.
   @MainActor
   static func row(_ set: SavedSet) -> SetRowModel {
-    SetRowModel(
-      title: set.title,
+    let name = set.shownName
+    return SetRowModel(
+      title: name.title,
       source: set.source.label,
       artwork: set.artworkUrl.flatMap(URL.init(string:)),
-      creator: set.creator,
+      creator: name.byline,
       length: set.durationSeconds.map(length),
       tags: set.tags.map { SetRow.Tag($0, category(for: $0)) },
       added: date(from: set.createdAt),
@@ -156,6 +163,14 @@ enum SetPresentation {
       .trimmingCharacters(in: .whitespacesAndNewlines)
     guard !needle.isEmpty else { return isTagQuery(query) ? tags : [] }
     return tags.filter { $0.localizedCaseInsensitiveContains(needle) }
+  }
+
+  /// Whether a Set answers the words typed over a list: either of its names, whoever made it, or a
+  /// Tag.
+  static func matches(_ words: String, _ set: SavedSet) -> Bool {
+    let name = set.shownName
+    return ([name.title, set.title] + [name.byline, set.creator].compactMap(\.self) + set.tags)
+      .contains { $0.localizedStandardContains(words) }
   }
 
   static func continueListening(_ sets: [SavedSet], limit: Int = 6) -> [SavedSet] {
@@ -291,13 +306,24 @@ enum SetPresentation {
     return min(max(Double(set.playbackPositionSeconds) / Double(duration), 0), 1)
   }
 
+  /// The source's own title, for the foot of a Set's page, or nil when the page is headed by it.
+  static func sourceTitle(of set: SavedSet) -> String? {
+    set.shownName.title == set.title ? nil : set.title
+  }
+
+  /// An Automatic Tag as one Set's page says it: a tempo by its own number, not its band.
+  static func tagLabel(_ tag: AutoTag, on set: SavedSet) -> String {
+    guard tag.facet == .tempo, let bpm = set.bpm else { return tag.name }
+    return "\(Int(bpm.rounded())) BPM"
+  }
+
   /// The line under a Set's title: who made it and how long it runs. Only the parts the
   /// service filled in, so a Set no provider could name shows nothing here.
   @MainActor
   static func subtitle(_ set: SavedSet) -> String? {
     var parts: [String] = []
-    if let creator = set.creator, !creator.isEmpty {
-      parts.append(creator)
+    if let byline = set.shownName.byline, !byline.isEmpty {
+      parts.append(byline)
     }
     if let seconds = set.durationSeconds, seconds > 0 {
       parts.append(length(seconds))

@@ -4,10 +4,11 @@ import path from "node:path";
 import { Effect } from "effect";
 import { evalite } from "evalite";
 
+import { acceptTitleFacts, composeTitles } from "../src/title-lines";
 import { TitleReviser } from "../src/title-reviser";
 
-// The eval runs the production reviser against the server's credential file, so
-// what the UI shows is what the live save request gets.
+// The eval runs the production reviser against the server's credential file, and
+// holds its answer to the same word check as a Set's own run.
 const envPath = path.join(import.meta.dirname, "../.env.local");
 
 try {
@@ -40,27 +41,73 @@ interface RevisionCase {
 const CASES: readonly RevisionCase[] = [
   {
     creator: "KETTAMA",
-    expected: "KETTAMA - Creamfields 2026",
+    expected: "KETTAMA / Creamfields 2026",
     source: "youtube",
     title: "KETTAMA @ Creamfields 2026 | Full Set 4K",
   },
   {
     creator: "Fred again..",
-    expected: "Fred again.. - Place (Boiler Room London)",
+    expected: "Fred again.. / Boiler Room: London, Place",
     source: "soundcloud",
     title: "Fred again.. | Place (Boiler Room London)",
   },
   {
-    creator: null,
-    expected: "Groove Armada - Superstylin'",
-    source: "soundcloud",
-    title: "groove armada - superstylin' [FREE DOWNLOAD] OUT NOW",
+    creator: "Boiler Room",
+    expected: "Skin On Skin / Boiler Room: Sydney",
+    source: "youtube",
+    title: "Skin On Skin - Boiler Room: Sydney",
   },
   {
-    creator: "Honey Dijon",
-    expected: "Honey Dijon - Boiler Room Brooklyn",
+    creator: "Boiler Room",
+    expected: "DJ Heartstring / Boiler Room: AVA Festival 2023",
     source: "youtube",
-    title: "Honey Dijon Boiler Room Xxsound Systemx Brooklyn DJ Set",
+    title: "DJ Heartstring | Boiler Room x AVA Festival 2023",
+  },
+  {
+    creator: "Boiler Room",
+    expected: "Chris Stussy / Boiler Room: Edinburgh",
+    source: "youtube",
+    title: "Chris Stussy | Boiler Room: Edinburgh",
+  },
+  {
+    creator: "skeler.",
+    expected: "SKELER x YTHO / ARCADIA ONLINE 2",
+    source: "youtube",
+    title: "SKELER X YTHO - ARCADIA ONLINE 2 (Wave/Phonk/DnB ID Live Mix)",
+  },
+  {
+    creator: "Boiler Room",
+    expected:
+      "Interplanetary Criminal b2b Main Phase / Boiler Room: Festival Berlin, SYSTEM",
+    source: "youtube",
+    title:
+      "Interplanetary Criminal b2b Main Phase | Boiler Room Festival Berlin: SYSTEM",
+  },
+  {
+    creator: "Pizza Hotline",
+    expected: "Pizza Hotline / Low Poly Breaks Disc 1",
+    source: "youtube",
+    title:
+      "VIDEO GAME DNB & JUNGLE MIX 🕹️ Low Poly Breaks [DISC. 1] // PS1/PS2 Nostalgia, 90s Drum & Bass",
+  },
+  {
+    creator: "Pizza Hotline",
+    expected: "Pizza Hotline / Low Poly Breaks Disc 2",
+    source: "youtube",
+    title:
+      "Intelligent Video Game D&B 💾 Low Poly Breaks [DISC. 2] – Dreamy Jungle Mix from the 90s/Y2K Era",
+  },
+  {
+    creator: "skeler.",
+    expected: "skeler / NightDrive Part II",
+    source: "youtube",
+    title: "skeler - NightDrive PART II",
+  },
+  {
+    creator: null,
+    expected: "keeps its title",
+    source: "youtube",
+    title: "Apple Music mix",
   },
 ];
 
@@ -73,7 +120,19 @@ const runRevision = (input: {
     Effect.gen(function* revise() {
       const reviser = yield* TitleReviser;
 
-      return yield* reviser.revise(input);
+      const facts = acceptTitleFacts(yield* reviser.readTitle(input), input);
+
+      if (!facts) {
+        return "refused: a word its source lacks";
+      }
+
+      const vocabulary = new Map<string, { facet: string; name: string }>();
+
+      const line = composeTitles([{ facts, id: "" }], {
+        tag: (id) => vocabulary.get(id),
+      }).get("");
+
+      return line ? `${line.artist} / ${line.title}` : "keeps its title";
     }).pipe(Effect.provide(TitleReviser.layerConfig()))
   );
 

@@ -61,6 +61,118 @@ public struct TagPill: View {
   }
 }
 
+/// An Automatic Tag as a control, drawn in one neutral tone: how a Set feels is not a colour. Its
+/// weight and width are the same in every look, so a tap never moves the tags beside it. Drawn 40
+/// points tall inside a target of 44.
+public struct TagCapsule: View {
+  public enum Look: Equatable, Sendable {
+    case plain
+    /// Chosen in a filter: the page's ink, with the page's paper for the words.
+    case chosen
+    /// Not on the Set yet; a tap adds it.
+    case suggested
+    /// A suggestion that was just added.
+    case added
+    /// Said to be wrong.
+    case refused
+    /// Leads to more tags.
+    case outlined
+  }
+
+  let name: String
+  let count: Int?
+  let look: Look
+  @ScaledMetric(relativeTo: .subheadline) private var iconWidth = 14.0
+
+  public init(_ name: String, count: Int? = nil, look: Look = .plain) {
+    self.name = name
+    self.count = count
+    self.look = look
+  }
+
+  public var body: some View {
+    HStack(spacing: 6) {
+      if look == .suggested || look == .added {
+        Image(systemName: look == .added ? "checkmark" : "plus")
+          .font(.caption.weight(.semibold))
+          .frame(width: iconWidth)
+      }
+      Text(name)
+        .strikethrough(look == .refused)
+        .lineLimit(1)
+      if let count {
+        Text(count, format: .number)
+          .monospacedDigit()
+          .contentTransition(.numericText())
+          .opacity(0.65)
+      }
+    }
+    .font(.subheadline.weight(.medium))
+    // The page's own colours, not `.primary`: a sheet's glass washes that one out.
+    .foregroundStyle(look == .chosen ? Color.orbis.paper : Color.orbis.ink)
+    .padding(.horizontal, 14)
+    .padding(.vertical, 8)
+    .frame(minHeight: 40)
+    .background {
+      switch look {
+      case .chosen: Capsule().fill(Color.orbis.ink)
+      case .plain, .added: Capsule().fill(Color.orbis.ink.opacity(0.1))
+      case .suggested:
+        Capsule().strokeBorder(Color.orbis.muted, style: StrokeStyle(lineWidth: 1.2, dash: [4, 3]))
+      case .refused: Capsule().fill(Color.orbis.ink.opacity(0.04))
+      case .outlined: Capsule().strokeBorder(Color.orbis.ink.opacity(0.25))
+      }
+    }
+    .opacity(look == .refused ? 0.55 : 1)
+    .frame(minHeight: 44)
+    .contentShape(.rect)
+  }
+}
+
+/// Offers its content the height of `lines` rows of capsules and takes only what the content then
+/// uses, so a `ViewThatFits` inside picks the most tags that fit and leaves no empty row.
+public struct TagLines: Layout {
+  let lines: Int
+  let spacing: CGFloat
+
+  public init(_ lines: Int, spacing: CGFloat) {
+    self.lines = lines
+    self.spacing = spacing
+  }
+
+  /// The first subview is a capsule to measure, which is not shown; the second is the content.
+  private func offered(_ proposal: ProposedViewSize, _ subviews: Subviews) -> ProposedViewSize {
+    let row = subviews[0].sizeThatFits(.unspecified).height
+    return ProposedViewSize(
+      width: proposal.width, height: row * CGFloat(lines) + spacing * CGFloat(lines - 1))
+  }
+
+  public func sizeThatFits(
+    proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+  ) -> CGSize {
+    subviews[1].sizeThatFits(offered(proposal, subviews))
+  }
+
+  public func placeSubviews(
+    in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+  ) {
+    subviews[0].place(at: bounds.origin, proposal: .unspecified)
+    subviews[1].place(at: bounds.origin, proposal: offered(proposal, subviews))
+  }
+}
+
+#Preview("Tag capsules") {
+  ChipFlow(spacing: 8) {
+    TagCapsule("Night drive", count: 14, look: .chosen)
+    TagCapsule("Euphoric", count: 12)
+    TagCapsule("Bassline", look: .suggested)
+    TagCapsule("Warehouse", look: .added)
+    TagCapsule("Electronica", look: .refused)
+  }
+  .padding()
+  .background(Color.orbis.paper)
+}
+
 #Preview("Chips and pills") {
   @Previewable @State var techno = true
   @Previewable @State var house = false
