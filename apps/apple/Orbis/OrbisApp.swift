@@ -166,7 +166,7 @@ struct RootView: View {
       #if os(macOS)
         SidebarShell(model: model)
       #elseif os(tvOS)
-        TVShell(model: model)
+        if Flags.client.getBooleanValue(.tvRedesign) { TVRoot(model: model) } else { TVShell(model: model) }
       #else
         TabShell(model: model)
       #endif
