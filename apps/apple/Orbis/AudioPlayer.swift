@@ -158,8 +158,8 @@ final class AudioPlayer {
   @ObservationIgnored private var diagnosticsEpoch = 0
   /// The guard last recorded as holding wanted sound, so each change of reason is recorded once.
   @ObservationIgnored private var heldReason: PlaybackDiagnostics.PlayHeldEvent.Reason?
-  /// When the latest play command was made, and the media time a tick first saw playing after it.
-  /// The next tick that sees the media time past that records the sound as started.
+  /// When the latest play command was made, and the media time the engine was told to play from.
+  /// The first tick that sees the media time past that records the sound as started.
   @ObservationIgnored private var awaitingSound: (since: TimeInterval, baseline: TimeInterval?)?
   /// The drag on the seek bar in progress, if any.
   @ObservationIgnored private var scrub: Scrub?
@@ -754,6 +754,9 @@ final class AudioPlayer {
       return
     }
     heldReason = nil
+    if awaitingSound?.baseline == nil, engine.currentTime.isFinite {
+      awaitingSound?.baseline = engine.currentTime
+    }
     if engine.rate == 0 { engine.play() }
     stallChanged(status: engine.timeControl)
   }
@@ -769,24 +772,20 @@ final class AudioPlayer {
     return nil
   }
 
-  /// Records the sound as started at the first tick whose media time is past the one a tick saw
-  /// playing before it. Ticks come twice a second, so the time may be late by up to a tick.
+  /// Records the sound as started at the first tick whose media time is past the place it plays
+  /// from. That tick can come half a second after the sound, so the seconds already played are
+  /// taken off the time it is seen.
   private func recordSoundIfStarted(_ engine: any PlaybackEngine) {
-    guard let awaiting = awaitingSound else { return }
+    guard let awaiting = awaitingSound, let baseline = awaiting.baseline else { return }
     let now = engine.currentTime
-    guard engine.rate > 0, !isSeeking, pendingSeek == nil, now.isFinite else {
-      awaitingSound?.baseline = nil
+    guard engine.rate > 0, !isSeeking, pendingSeek == nil, now.isFinite, now > baseline else {
       return
     }
-    guard let baseline = awaiting.baseline else {
-      awaitingSound?.baseline = now
-      return
-    }
-    guard now > baseline else { return }
     awaitingSound = nil
     heldReason = nil
-    let ms = (ProcessInfo.processInfo.systemUptime - awaiting.since) * 1_000
-    record(.soundStarted(.init(msSinceCommand: .init(ms))))
+    let seen = ProcessInfo.processInfo.systemUptime - awaiting.since
+    let played = (now - baseline) / Double(engine.rate)
+    record(.soundStarted(.init(msSinceCommand: .init(max(seen - played, 0) * 1_000))))
   }
 
   /// Moves `state` by `PlaybackStateMachine`'s rule for `event`, the one place it changes, and
