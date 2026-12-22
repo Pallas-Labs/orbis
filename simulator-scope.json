@@ -409,10 +409,13 @@
       "paths": ["apps/apple/Orbis/ZoomTransition.swift"],
       "platform": "ios",
       "tests": [
+        "OrbisUITests/AutoTagsUITests",
         "OrbisUITests/CollectionsUITests",
         "OrbisUITests/HeavyRotationUITests",
         "OrbisUITests/PlaylistEditingUITests",
-        "OrbisUITests/PlaylistMembershipUITests"
+        "OrbisUITests/PlaylistMembershipUITests",
+        "OrbisUITests/SetPageUITests",
+        "OrbisUITests/SetPageV2UITests"
       ]
     },
     {
