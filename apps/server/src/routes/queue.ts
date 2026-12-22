@@ -107,6 +107,22 @@ export const queueGroup = ({
           )
         )
       )
+      .handle("replaceWithSets", ({ payload }) =>
+        withFailureResponse(
+          Effect.gen(function* replaceQueueFromSets() {
+            const queue = yield* Queue;
+
+            return {
+              queue: yield* queue.replaceWithSets(
+                payload.setIds,
+                payload.order
+              ),
+            };
+          }).pipe(
+            Effect.tap(() => announceForCaller("listen-history", seesPerson))
+          )
+        )
+      )
       .handleRaw("replaceWithHeavyRotation", () =>
         withFailureResponse(
           Effect.gen(function* replaceQueueFromHeavyRotation() {

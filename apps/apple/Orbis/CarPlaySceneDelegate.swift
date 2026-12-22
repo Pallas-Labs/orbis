@@ -1,10 +1,11 @@
 import OrbisKit
+
 #if os(iOS)
   import CarPlay
   import OrbisDesign
   import UIKit
 
-  /// The car's Orbis: Home, Library, and Playlists tabs over the phone's player. The tabs are
+  /// The car's Orbis: Home, Browse, Library, and Playlists tabs over the phone's player. The tabs are
   /// built once per connection and refilled from a `CarPlayCatalog` whenever the model changes, so
   /// the tab bar and anything pushed on it stay put while the rows update.
   @MainActor
@@ -16,6 +17,8 @@ import OrbisKit
     private enum Action {
       case playSet(String)
       case playPlaylist(String)
+      case playSets([SavedSet], shuffled: Bool)
+      case openTagList(CarPlayCatalog.TagList)
       case playCue(Cue, setId: String)
       case openPlaylist(Playlist)
       case openRail(String, [SavedSet])
@@ -36,6 +39,7 @@ import OrbisKit
     private var connection = 0
 
     private let homeTab = CPListTemplate(title: Destination.home.rawValue, sections: [])
+    private let browseTab = CPListTemplate(title: "Browse", sections: [])
     private let playlistsTab = CPListTemplate(title: Destination.playlists.rawValue, sections: [])
     private let libraryTab = CPListTemplate(title: Destination.library.rawValue, sections: [])
     /// The Tracklist pushed over Now Playing, so a Tracklist that arrives late fills it. Weak: the
@@ -60,12 +64,17 @@ import OrbisKit
         .home: homeTab, .library: libraryTab, .playlists: playlistsTab,
       ]
       // Ordered by `Destination`, the phone's tab order, so the car's tabs cannot drift from it.
-      let tabs = Destination.allCases.compactMap { destination in
+      var tabs = Destination.allCases.compactMap { destination in
         templates[destination].map { template in
           template.tabTitle = destination.rawValue
           template.tabImage = UIImage(systemName: destination.symbol)
           return template
         }
+      }
+      if hasBrowseTab {
+        browseTab.tabTitle = "Browse"
+        browseTab.tabImage = UIImage(systemName: "square.grid.2x2")
+        tabs.insert(browseTab, at: 1)
       }
       interfaceController.setRootTemplate(
         CPTabBarTemplate(templates: tabs), animated: false, completion: nil)
@@ -94,6 +103,15 @@ import OrbisKit
     nonisolated func nowPlayingTemplateUpNextButtonTapped(_ nowPlayingTemplate: CPNowPlayingTemplate) {
       MainActor.assumeIsolated { showTracklist() }
     }
+
+    /// Whether the ready-made lists get a tab. Apple allows an audio app four today and says to
+    /// ask; with fewer, the lists lead the Library.
+    private var hasBrowseTab: Bool {
+      Flags.client.getBooleanValue(.automaticTags) && CPTabBarTemplate.maximumTabCount >= 4
+    }
+
+    /// The most lists that lead the Library, so its Sets still show below them.
+    private static let leadingTagLists = 4
 
     // MARK: Model to templates
 
@@ -133,8 +151,16 @@ import OrbisKit
               + catalog.playlists.map(playlistItem))
         ]
       }
+      if hasBrowseTab {
+        fill(browseTab, status: catalog.library, empty: "No tags yet.") {
+          catalog.tagLists.isEmpty
+            ? [] : [CPListSection(items: catalog.tagLists.map(tagListItem))]
+        }
+      }
       fill(libraryTab, status: catalog.library, empty: "No sets are ready to play yet.") {
-        [CPListSection(items: setItems(catalog.sets, catalog: catalog))]
+        let lists = hasBrowseTab ? [] : catalog.tagLists.prefix(Self.leadingTagLists)
+        return (lists.isEmpty ? [] : [CPListSection(items: lists.map(tagListItem))])
+          + [CPListSection(items: setItems(catalog.sets, catalog: catalog))]
       }
       CPNowPlayingTemplate.shared.isUpNextButtonEnabled = !catalog.cues.isEmpty
       if let tracklist {
@@ -177,8 +203,8 @@ import OrbisKit
       var sections: [CPListSection] = []
       if let lead = home.lead {
         let card = CPListImageRowItemCardElement(
-          image: CarPlayArtwork.placeholder, showsImageFullHeight: true, title: lead.title,
-          subtitle: home.isResume ? SetPresentation.timeLeft(lead) : lead.creator, tintColor: nil)
+          image: CarPlayArtwork.placeholder, showsImageFullHeight: true, title: lead.shownName.title,
+          subtitle: home.isResume ? SetPresentation.timeLeft(lead) : lead.shownName.byline, tintColor: nil)
         artwork.apply(
           SetPresentation.pageArtwork(lead),
           size: CPListImageRowItemCardElement.maximumFullHeightImageSize
@@ -194,8 +220,8 @@ import OrbisKit
       }
       let rails: [(String, [SavedSet], (SavedSet) -> String?)] = [
         ("Continue listening", home.continueRail, SetPresentation.timeLeft),
-        (HeavyRotationView.title, home.heavyRotation, \.creator),
-        ("Recently filed", home.recentlyFiled, \.creator),
+        (HeavyRotationView.title, home.heavyRotation, \.shownName.byline),
+        ("Recently filed", home.recentlyFiled, \.shownName.byline),
       ]
       for (title, sets, detail) in rails where !sets.isEmpty {
         sections.append(CPListSection(items: [rail(title, sets: sets, detail: detail)]))
@@ -217,7 +243,7 @@ import OrbisKit
       let shown = Array(sets.prefix(Int(CPMaximumNumberOfGridImages)))
       let elements = shown.map { set in
         let element = CPListImageRowItemRowElement(
-          image: CarPlayArtwork.placeholder, title: set.title, subtitle: detail(set))
+          image: CarPlayArtwork.placeholder, title: set.shownName.title, subtitle: detail(set))
         artwork.apply(
           set.artworkUrl.flatMap(URL.init(string:)),
           size: CPListImageRowItemRowElement.maximumImageSize
@@ -240,6 +266,17 @@ import OrbisKit
         image: UIImage(systemName: Destination.playlists.symbol))
       item.accessoryType = .disclosureIndicator
       item.handler = handler(.openPlaylist(playlist))
+      return item
+    }
+
+    private func tagListItem(_ list: CarPlayCatalog.TagList) -> CPListItem {
+      let item = CPListItem(
+        text: list.name, detailText: "\(list.sets.count) sets", image: CarPlayArtwork.placeholder)
+      artwork.apply(list.artwork, size: CPListItem.maximumImageSize) { [weak item] in
+        item?.setImage($0)
+      }
+      item.accessoryType = .disclosureIndicator
+      item.handler = handler(.openTagList(list))
       return item
     }
 
@@ -266,7 +303,8 @@ import OrbisKit
     private func setItems(_ sets: [SavedSet], catalog: CarPlayCatalog?) -> [CPListItem] {
       sets.prefix(Int(CPListTemplate.maximumItemCount)).map { set in
         let item = CPListItem(
-          text: set.title, detailText: set.creator, image: CarPlayArtwork.placeholder)
+          text: set.shownName.title, detailText: set.shownName.byline,
+          image: CarPlayArtwork.placeholder)
         item.isPlaying = set.id == catalog?.playingSetId
         artwork.apply(set.artworkUrl.flatMap(URL.init(string:)), size: CPListItem.maximumImageSize) {
           [weak item] in item?.setImage($0)
@@ -331,6 +369,16 @@ import OrbisKit
         case .playPlaylist(let id):
           await model.playPlaylist(id)
           showNowPlaying(ifPlaying: model.audioPlayer.currentSetId != nil)
+        case .playSets(let sets, let shuffled):
+          await model.playSets(sets, shuffled: shuffled)
+          showNowPlaying(ifPlaying: model.audioPlayer.currentSetId != nil)
+        case .openTagList(let list):
+          let template = CPListTemplate(title: list.name, sections: [])
+          show(
+            .loaded(list.sets), in: template, empty: "Nothing here is ready to play yet.",
+            play: .playSets(list.sets, shuffled: false),
+            shuffle: .playSets(list.sets, shuffled: true))
+          interfaceController?.pushTemplate(template, animated: true, completion: nil)
         case .playCue(let cue, let setId):
           await model.playCue(cue, in: setId)
         case .openPlaylist(let playlist):
@@ -410,7 +458,8 @@ import OrbisKit
     }
 
     private func show(
-      _ state: Loadable<[SavedSet]>, in template: CPListTemplate, empty: String, play: Action
+      _ state: Loadable<[SavedSet]>, in template: CPListTemplate, empty: String, play: Action,
+      shuffle: Action? = nil
     ) {
       template.showsSpinnerWhileEmpty = false
       switch state {
@@ -424,9 +473,15 @@ import OrbisKit
         let playAll = CPListItem(
           text: "Play All", detailText: nil, image: UIImage(systemName: "play.fill"))
         playAll.handler = handler(play)
+        let shuffled = shuffle.map { action in
+          let item = CPListItem(
+            text: "Shuffle", detailText: nil, image: UIImage(systemName: "shuffle"))
+          item.handler = handler(action)
+          return item
+        }
         template.updateSections(
           Self.fit([
-            CPListSection(items: [playAll]),
+            CPListSection(items: [playAll, shuffled].compactMap(\.self)),
             CPListSection(items: setItems(playable, catalog: catalog)),
           ]))
       case .failed(let failure):
