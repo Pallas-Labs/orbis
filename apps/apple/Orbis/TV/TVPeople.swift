@@ -318,6 +318,7 @@ import OrbisKit
         friend = loaded
         await loaded.load()
       }
+      .saveAlert(friend?.saveFailure) { friend?.saveFailure = nil }
       .accessibilityElement(children: .contain)
       .accessibilityIdentifier("person-page")
     }
