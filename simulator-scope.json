@@ -101,6 +101,7 @@
       "paths": [
         "apps/apple/Orbis/AudioCache.swift",
         "apps/apple/Orbis/AudioPlayer.swift",
+        "apps/apple/Orbis/BackgroundTime.swift",
         "apps/apple/Orbis/AudioResourceLoader.swift",
         "apps/apple/Orbis/AVPlayerEngine.swift",
         "apps/apple/Orbis/MusicKitEngine.swift",
@@ -246,7 +247,10 @@
       ]
     },
     {
-      "paths": ["apps/apple/Orbis/AudioPlayer.swift"],
+      "paths": [
+        "apps/apple/Orbis/AudioPlayer.swift",
+        "apps/apple/Orbis/BackgroundTime.swift"
+      ],
       "platform": "ios",
       "tests": [
         "OrbisUITests/PlaybackReportUITests",
@@ -401,6 +405,7 @@
         "apps/apple/Orbis/Approval.swift",
         "apps/apple/Orbis/AudioCache.swift",
         "apps/apple/Orbis/AudioPlayer.swift",
+        "apps/apple/Orbis/BackgroundTime.swift",
         "apps/apple/Orbis/AudioResourceLoader.swift",
         "apps/apple/Orbis/ClientSettings.swift",
         "apps/apple/Orbis/CollectionViews.swift",
