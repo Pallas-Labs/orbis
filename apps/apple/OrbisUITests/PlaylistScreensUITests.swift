@@ -18,7 +18,7 @@ final class PlaylistScreensUITests: PlaylistJourney {
     super.tearDown()
   }
 
-  func testEveryScreenInLightAndDark() throws {
+  @MainActor func testEveryScreenInLightAndDark() throws {
     let seed = try seed()
     appearance = XCUIDevice.shared.appearance
     for (name, appearance) in [("light", XCUIDevice.Appearance.light), ("dark", .dark)] {
@@ -91,7 +91,7 @@ final class PlaylistScreensUITests: PlaylistJourney {
     }
   }
 
-  private func walk(_ seed: Seed, in app: XCUIApplication, named prefix: String) throws {
+  @MainActor private func walk(_ seed: Seed, in app: XCUIApplication, named prefix: String) throws {
     selectTab("Library", in: app)
     settle()
     capture("\(prefix)-0-library")
@@ -220,7 +220,7 @@ final class PlaylistScreensUITests: PlaylistJourney {
   }
 
   /// Keeps what the system's own audit says, for a person to read: it also names the system's bars.
-  private func audit(_ name: String, _ app: XCUIApplication) throws {
+  @MainActor private func audit(_ name: String, _ app: XCUIApplication) throws {
     var found: [[String: Any]] = []
     try app.performAccessibilityAudit(for: [.contrast, .hitRegion, .textClipped]) { issue in
       found.append([

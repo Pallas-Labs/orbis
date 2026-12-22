@@ -192,9 +192,10 @@ final class AppModel {
   /// Reads what the Playlists page shows and has not read yet, all at once: the folders show their
   /// Sets' artwork, which the Library holds.
   func readPlaylistsPage() async {
-    async let playlists: Void = playlists == .idle ? loadPlaylists() : ()
-    async let collections: Void = collections == .idle ? loadCollections() : ()
-    async let library: Void = library == .idle ? loadLibrary() : ()
+    let unread = (playlists == .idle, collections == .idle, library == .idle)
+    async let playlists: Void = unread.0 ? loadPlaylists() : ()
+    async let collections: Void = unread.1 ? loadCollections() : ()
+    async let library: Void = unread.2 ? loadLibrary() : ()
     _ = await (playlists, collections, library)
   }
 
