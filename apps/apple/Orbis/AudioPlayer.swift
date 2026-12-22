@@ -85,10 +85,17 @@ final class AudioPlayer {
   private(set) var duration: TimeInterval?
 
   var settledPosition: TimeInterval? {
-    guard pendingSeek == nil, !isSeeking, !isCheckingResume,
-      let seconds = engine?.currentTime, seconds.isFinite, seconds >= 0
-    else { return nil }
+    guard pendingSeek == nil, !isSeeking, !isCheckingResume, let engine else { return nil }
+    // Nothing says a dead item keeps its time, and a 0 would send every device back to the start.
+    let seconds = isItemDead(engine) ? elapsed : engine.currentTime
+    guard seconds.isFinite, seconds >= 0 else { return nil }
     return seconds
+  }
+
+  /// Whether the item can play no more. Its clock counts for nothing then: the Set's place is that
+  /// of the last tick, at most half a second before the end.
+  private func isItemDead(_ engine: any PlaybackEngine) -> Bool {
+    itemNeedsReload || engine.status == .failed
   }
 
   /// What makes the sound for the current Set; nil when nothing is loaded.
@@ -743,7 +750,6 @@ final class AudioPlayer {
   /// player tries once more on its own before it shows the failure.
   private func itemFailed(_ error: PlaybackDiagnostics.NormalizedError?, as failure: PlaybackFailure) {
     record(.item(.init(phase: .failed, error: error)))
-    capturePosition()
     if error?.isMediaServicesReset == true, reloadAfterReset() { return }
     if wantsSound, !device.isOnline() {
       retriedFailure = false
@@ -879,7 +885,7 @@ final class AudioPlayer {
     if pendingSeek != nil { return .pendingSeek }
     if isSeeking { return .seeking }
     if !sessionReady { return .sessionNotReady }
-    if itemNeedsReload || engine.status == .failed { return .itemNeedsReload }
+    if isItemDead(engine) { return .itemNeedsReload }
     return nil
   }
 
@@ -1110,7 +1116,7 @@ final class AudioPlayer {
     }
     elapsed = target
     timelineSample = nil
-    guard engine.status == .ready else {
+    guard engine.status == .ready, !itemNeedsReload else {
       perform(send(.seekHeld))
       logger.debug("Seek to \(clock(target), privacy: .public) held until the item is ready")
       pendingSeek = target
@@ -1386,7 +1392,7 @@ final class AudioPlayer {
       recordSoundIfStarted(engine)
       sampleTimeline()
       let seconds = engine.currentTime
-      guard !isSeeking, pendingSeek == nil, seconds.isFinite else { return }
+      guard !isSeeking, pendingSeek == nil, !isItemDead(engine), seconds.isFinite else { return }
       if let end = prematureEnd, abs(seconds - end.position) > 0.5 { prematureEnd = nil }
       let previousCue = currentCue?.position
       elapsed = seconds
@@ -1841,7 +1847,6 @@ final class AudioPlayer {
           MainActor.assumeIsolated {
             guard let self else { return }
             self.record(.reset)
-            self.capturePosition()
             if self.reloadAfterReset() {
               logger.notice("Media services reset; loading the audio again")
               return

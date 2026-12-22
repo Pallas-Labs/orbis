@@ -25,6 +25,8 @@ import XCTest
 ///   notice of the same reset uses up the one reload. An iPhone logged the item's failure, then a
 ///   notice 0.52 s later and another 13 ms after that.
 /// - A reset brings back a Set the person had paused.
+/// - A dead item answers 0 for its time, so the Set starts over, or the service is told 0.
+/// - A seek while the Set waits goes to the dead item, whose failure ends the wait.
 @MainActor
 final class PlaybackRecoveryTests: XCTestCase {
   /// SplitMix64, so a seed names one sequence on every machine.
@@ -195,6 +197,59 @@ final class PlaybackRecoveryTests: XCTestCase {
     online = true
     for _ in 0..<30 { other.look() }
     XCTAssertEqual(engines.count, 1, "the Set came back long after")
+  }
+
+  /// However the item dies, its clock may start over. The Set's place, and so what the service is
+  /// told, stays that of the last tick.
+  func testADeadItemThatForgetsItsTimeKeepsTheSetAtItsPlace() async throws {
+    for status in [PlaybackEngineStatus.ready, .failed] {
+      online = true
+      let player = try await playing()
+      defer { player.stop() }
+      let first = try XCTUnwrap(engines.last)
+      sound(player, first, seconds: 600)
+      online = false
+      first.time = 0
+      first.status = status
+      first.failure = lost
+      if status == .failed {
+        XCTAssertEqual(player.settledPosition, 600, "a report before the player hears of it")
+        first.send(.statusChanged)
+      } else {
+        first.send(.failed(lost))
+      }
+      first.send(.tick)
+      for _ in 0..<10 {
+        player.look()
+        XCTAssertEqual(player.settledPosition, 600)
+        XCTAssertEqual(player.elapsed, 600)
+      }
+      online = true
+      for _ in 0..<PlaybackWatch.reloadLooks { player.look() }
+      XCTAssertEqual(engines.count, 2)
+      try XCTUnwrap(engines.last).ready(duration: 5400)
+      await player.sessionWork?.value
+      XCTAssertEqual(engines.last?.time, 600)
+    }
+  }
+
+  func testASeekWhileTheSetWaitsIsWhereItComesBack() async throws {
+    let player = try await playing()
+    defer { player.stop() }
+    let first = try XCTUnwrap(engines.last)
+    sound(player, first, seconds: 5)
+    online = false
+    first.send(.failed(lost))
+    player.seek(to: 900)
+    XCTAssertEqual(first.time, 5, "the seek went to the dead item")
+    XCTAssertEqual(player.state, .loading)
+    online = true
+    for _ in 0..<PlaybackWatch.reloadLooks { player.look() }
+    XCTAssertEqual(engines.count, 2)
+    try XCTUnwrap(engines.last).ready(duration: 5400)
+    await player.sessionWork?.value
+    XCTAssertEqual(engines.last?.time, 900)
+    XCTAssertEqual(player.state, .playing)
   }
 
   /// The network goes, iOS suspends the app, and the person opens it ten hours later with the

@@ -236,7 +236,8 @@ final class PlaybackReliabilityTests: XCTestCase {
       }
       XCTAssertEqual(oldEngine.rate, 0)
       XCTAssertEqual(player.currentSetId, fixture.set.id)
-      XCTAssertEqual(player.elapsed, position, accuracy: 0.3)
+      // The place is that of the last tick, and ticks come twice a second.
+      XCTAssertEqual(player.elapsed, position, accuracy: 0.6)
       try await Task.sleep(for: .milliseconds(200))
       XCTAssertEqual(oldEngine.rate, 0, "Old callbacks must not resume the invalid player")
       if paused { model.togglePlayback() }
@@ -246,7 +247,7 @@ final class PlaybackReliabilityTests: XCTestCase {
       let recovered = try XCTUnwrap(player.player)
       XCTAssertFalse(recovered === oldEngine)
       let resumed = recovered.currentTime().seconds
-      XCTAssertGreaterThanOrEqual(resumed, position - 0.2)
+      XCTAssertGreaterThanOrEqual(resumed, position - 0.7)
       XCTAssertLessThan(resumed, position + 2)
       try await waitUntil("The recovered stream must keep advancing") {
         recovered.currentTime().seconds > resumed + 0.3
