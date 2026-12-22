@@ -56,6 +56,7 @@ final class AudioPlayer {
       let after = diagnosticState(state)
       if before != after { record(.state(.init(from: before, to: after))) }
       if state.wantsSound != oldValue.wantsSound { watchWantedSound() }
+      if (state == .loading) != (oldValue == .loading) { device.stayAwake(state == .loading) }
       if state == .playing, oldValue != .playing, let currentSetId {
         onStartedPlaying?(currentSetId, settledPosition ?? elapsed)
       }
@@ -221,8 +222,16 @@ final class AudioPlayer {
     var isOnline: @MainActor () -> Bool
     /// The time, which goes on while the app is suspended.
     var now: @MainActor () -> ContinuousClock.Instant
+    /// Holds off the suspension of the app while true, for as long as the system allows.
+    var stayAwake: @MainActor (Bool) -> Void
 
-    static let system = Device(isOnline: NetworkPath.shared.isOnline, now: { .now })
+    static let system = Device(
+      isOnline: NetworkPath.shared.isOnline, now: { .now },
+      stayAwake: { isWanted in
+        #if canImport(UIKit)
+          BackgroundTime.shared.set(isWanted)
+        #endif
+      })
   }
 
   private let device: Device

@@ -25,6 +25,8 @@ import XCTest
 ///   notice of the same reset uses up the one reload. An iPhone logged the item's failure, then a
 ///   notice 0.52 s later and another 13 ms after that.
 /// - A reset brings back a Set the person had paused.
+/// - iOS suspends a locked phone's app in the silence, so nothing brings the sound back.
+/// - The app holds on to background time after the silence ends, and iOS ends the app for it.
 /// - A dead item answers 0 for its time, so the Set starts over, or the service is told 0.
 /// - A seek while the Set waits goes to the dead item, whose failure ends the wait.
 @MainActor
@@ -44,6 +46,7 @@ final class PlaybackRecoveryTests: XCTestCase {
   private var engines: [FakeEngine] = []
   private var online = true
   private var now = ContinuousClock.now
+  private var awake = false
   private let lost = PlaybackDiagnostics.NormalizedError(
     domain: NSURLErrorDomain, code: NSURLErrorNetworkConnectionLost)
 
@@ -56,7 +59,9 @@ final class PlaybackRecoveryTests: XCTestCase {
         self.engines.append(engine)
         return engine
       },
-      device: .init(isOnline: { [unowned self] in online }, now: { [unowned self] in now }))
+      device: .init(
+        isOnline: { [unowned self] in online }, now: { [unowned self] in now },
+        stayAwake: { [unowned self] in awake = $0 }))
     let set = Fixtures.savedSet(title: "Night session", tags: [], downloadState: "ready")
     player.play(
       set: try JSONDecoder().decode(SavedSet.self, from: Data(set.utf8)),
@@ -197,6 +202,41 @@ final class PlaybackRecoveryTests: XCTestCase {
     online = true
     for _ in 0..<30 { other.look() }
     XCTAssertEqual(engines.count, 1, "the Set came back long after")
+  }
+
+  func testTheAppStaysAwakeOnlyWhileWantedSoundIsSilent() async throws {
+    let player = try await playing()
+    XCTAssertFalse(awake)
+    let engine = try XCTUnwrap(engines.last)
+    sound(player, engine, seconds: 5)
+    online = false
+    engine.send(.failed(lost))
+    XCTAssertTrue(awake, "the phone may suspend the app in the silence")
+    online = true
+    for _ in 0..<PlaybackWatch.reloadLooks { player.look() }
+    XCTAssertEqual(engines.count, 2)
+    XCTAssertTrue(awake, "the reload needs the time as well")
+    try XCTUnwrap(engines.last).ready(duration: 5400)
+    await player.sessionWork?.value
+    XCTAssertFalse(awake)
+
+    let ends: [(AudioPlayer) -> Void] = [
+      { $0.pause() }, { $0.stop() },
+      { [self] in
+        now += PlaybackWatch.longestSilence
+        $0.look()
+      },
+    ]
+    for end in ends {
+      let player = try await playing()
+      engines.last?.send(.stalled)
+      engines.last?.waiting = true
+      engines.last?.send(.timeControlChanged)
+      XCTAssertTrue(awake)
+      end(player)
+      XCTAssertFalse(awake)
+      player.stop()
+    }
   }
 
   /// However the item dies, its clock may start over. The Set's place, and so what the service is
