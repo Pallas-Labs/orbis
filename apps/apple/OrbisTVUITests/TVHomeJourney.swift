@@ -87,15 +87,13 @@ final class TVHomeJourney: XCTestCase {
     capture("home-newest")
   }
 
-  func testWithNoServiceHomeSaysSoAndOffersToTryAgain() {
-    // Nothing answers here, which to the app is the same as no network.
-    let app = launchOrbis(address: "http://127.0.0.1:9", token: "none", arguments: ["-flags", "all-on"])
-    self.app = app
+  func testWithNoServiceHomeSaysSoAndOffersToTryAgain() throws {
+    let app = try launchUnanswered("tv-home-error")
     let screen = app.descendants(matching: .any)
     XCTAssertTrue(screen["home-loading"].waitForExistence(timeout: 15), app.debugDescription)
     capture("home-loading")
     let again = app.buttons["Try again"]
-    // The app tries for about a minute before it gives up.
+    // The app waits 15 s for an answer.
     XCTAssertTrue(waitUntil(timeout: 120) { again.exists && again.hasFocus }, app.debugDescription)
     XCTAssertTrue(screen["home-error"].exists)
     XCTAssertTrue(app.staticTexts["Cannot reach your library"].exists, app.debugDescription)
@@ -104,9 +102,8 @@ final class TVHomeJourney: XCTestCase {
     XCTAssertTrue(waitUntil { screen["home-loading"].exists }, "Try again must read the Library again")
   }
 
-  func testAPersonWhoLeftHomeKeepsTheRemoteWhenTheLoadEnds() {
-    let app = launchOrbis(address: "http://127.0.0.1:9", token: "none", arguments: ["-flags", "all-on"])
-    self.app = app
+  func testAPersonWhoLeftHomeKeepsTheRemoteWhenTheLoadEnds() throws {
+    let app = try launchUnanswered("tv-home-left")
     let screen = app.descendants(matching: .any)
     let bar = app.tabBars.buttons
     XCTAssertTrue(screen["home-loading"].waitForExistence(timeout: 15), app.debugDescription)
@@ -121,6 +118,16 @@ final class TVHomeJourney: XCTestCase {
       waitUntil(timeout: 3) { !bar["Home"].hasFocus },
       "Passing along the bar must stay on the bar\n\(app.debugDescription)")
     XCTAssertTrue(moveFocus(to: app.buttons["Try again"], pressing: .down, limit: 1))
+  }
+
+  /// Opens the app on a service that takes each request and never answers. One that refuses them
+  /// ends the load at once, so its loading screen is gone before a test can look.
+  private func launchUnanswered(_ name: String) throws -> XCUIApplication {
+    let address = try LaneService.quietableAddress(name)
+    try LaneService.settingsPerson().silence(name)
+    let app = launchOrbis(address: address, token: "none", arguments: ["-flags", "all-on"])
+    self.app = app
+    return app
   }
 
   private func launch(_ service: LaneService) -> XCUIApplication {
