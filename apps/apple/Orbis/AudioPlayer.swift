@@ -134,9 +134,10 @@ final class AudioPlayer {
     let token: String
   }
   @ObservationIgnored private var source: Source?
-  /// Whether this Set already had its one automatic retry after a network failure, and its one
-  /// automatic reload after a stall and after a media reset. A person's Play clears them, and so
-  /// does sound that holds, so a long Set recovers from each bad stretch of the road.
+  /// Whether this Set already had its one automatic reload after a media reset, and, until it has
+  /// sounded, its one automatic retry after a network failure and after a stall. A person's Play
+  /// clears them, and so does sound that holds, so a long Set recovers from each bad stretch of the
+  /// road.
   @ObservationIgnored private var retriedFailure = false
   @ObservationIgnored private var reloadedStall = false
   @ObservationIgnored private var reloadedReset = false
@@ -755,12 +756,13 @@ final class AudioPlayer {
   }
 
   /// What a broken item does next. Without a network any failure is the network's, so the Set waits
-  /// for it. With one, a network failure is often a slow path that the next try crosses, so the
-  /// player tries once more on its own before it shows the failure.
+  /// for it. With one, a network failure is often a slow path that the next try crosses: a Set that
+  /// has sounded keeps trying until the silence is too long, and one that has not tries once more
+  /// before it shows the failure.
   private func itemFailed(_ error: PlaybackDiagnostics.NormalizedError?, as failure: PlaybackFailure) {
     record(.item(.init(phase: .failed, error: error)))
     if error?.isMediaServicesReset == true, reloadAfterReset() { return }
-    if wantsSound, !device.isOnline() {
+    if wantsSound, !device.isOnline() || (watch.hasSounded && error?.domain == .url) {
       retriedFailure = false
       waitToReload()
     } else if wantsSound, !retriedFailure, error?.domain == .url {
@@ -800,12 +802,13 @@ final class AudioPlayer {
     logBuffer(engine, reason: .stalled)
   }
 
-  /// A stall that is still loading after the window reloads the item once; one that still
-  /// does not play after its reload fails, so the screen says so instead of loading for good.
+  /// A stall that is still loading after the window reloads the item. A Set that has sounded does so
+  /// again after each longer window; one that has not fails after its first reload, so the screen
+  /// says so instead of loading for good.
   private func stallWindowEnded() {
     guard state == .loading, let engine else { return }
     capturePosition()
-    if !reloadedStall {
+    if !reloadedStall || watch.hasSounded {
       reloadedStall = true
       // The stall's reload is its one automatic retry, so a failure of the reloaded item goes
       // to the stall's Failed state instead of a second reload.

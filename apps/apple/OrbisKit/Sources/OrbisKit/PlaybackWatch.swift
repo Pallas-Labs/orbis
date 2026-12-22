@@ -28,6 +28,8 @@ public struct PlaybackWatch: Equatable, Sendable {
   /// How many looks with a network a reload waits. A network that has just come back often refuses
   /// the first request, and the system can tell of one media reset twice.
   public static let reloadLooks = 2
+  /// The longest a Set that has sounded goes between two tries.
+  public static let longestGap = 60
 
   private var lastClock: Double?
   private var still = 0
@@ -38,15 +40,24 @@ public struct PlaybackWatch: Equatable, Sendable {
   private var lastLook: ContinuousClock.Instant
   /// When sound was last known before this silence.
   private var silentSince: ContinuousClock.Instant?
+  /// The reloads since sound last held. Each one doubles the wait for the next.
+  private var tries = 0
+  /// Whether sound came since it was wanted. Such a Set keeps trying through a dead stretch of the
+  /// road; one that never sounded fails soon, so a person who just pressed Play learns of it.
+  public private(set) var hasSounded = false
 
   /// Sound is wanted from `start`.
   public init(at start: ContinuousClock.Instant) { lastLook = start }
 
   /// A stall began, or its reload did: the window counts from here.
-  public mutating func stallBegan() { windowLeft = Self.windowLooks }
+  public mutating func stallBegan() { windowLeft = gap(from: Self.windowLooks) }
 
-  /// The Set must load again, `reloadLooks` from now.
-  public mutating func reloadSoon() { reloadIn = Self.reloadLooks }
+  /// The Set must load again, `reloadLooks` from now or later.
+  public mutating func reloadSoon() { reloadIn = gap(from: Self.reloadLooks) }
+
+  private func gap(from first: Int) -> Int {
+    hasSounded ? min(first << min(tries, 5), Self.longestGap) : first
+  }
 
   /// The clock is about to move for another reason, such as a seek, so what was seen of it is
   /// void. A stall's window goes on.
@@ -89,11 +100,16 @@ public struct PlaybackWatch: Equatable, Sendable {
       if let lastClock, place != lastClock {
         windowLeft = nil
         silentSince = nil
+        hasSounded = true
         moved += 1
       }
       still = place == lastClock ? still + 1 : 0
       lastClock = place
-      guard still >= Self.stillLooks else { return moved == Self.steadyLooks ? .steady : nil }
+      guard still >= Self.stillLooks else {
+        guard moved == Self.steadyLooks else { return nil }
+        tries = 0
+        return .steady
+      }
       clockMoves()
       stoppedAt = place
       stallBegan()
@@ -107,10 +123,12 @@ public struct PlaybackWatch: Equatable, Sendable {
     guard online else { return nil }
     if let left = reloadIn {
       reloadIn = left > 1 ? left - 1 : nil
+      if left == 1 { tries += 1 }
       return left > 1 ? nil : .reload
     }
     guard let left = windowLeft else { return nil }
     windowLeft = left > 1 ? left - 1 : nil
+    if left == 1 { tries += 1 }
     return left > 1 ? nil : .windowEnded
   }
 }

@@ -103,6 +103,31 @@ struct PlaybackWatchTests {
     #expect((0..<299).allSatisfy { _ in looks.look(clock: 32, playing: false, online: false) == nil })
   }
 
+  @Test func theTriesOfASetThatSoundedGrowApartUntilSoundHolds() {
+    var looks = Looks()
+    var place = 0.0
+    func gaps(_ start: (inout PlaybackWatch) -> Void) -> [Int] {
+      (0..<4).map { _ in
+        start(&looks.watch)
+        return (1...100).first { _ in looks.look(clock: place, playing: false, online: true) != nil } ?? 0
+      }
+    }
+    func sound(_ seconds: Int) {
+      for _ in 0..<seconds {
+        place += 1
+        _ = looks.look(clock: place, playing: true, online: true)
+      }
+    }
+    #expect(gaps { $0.stallBegan() } == [20, 20, 20, 20])
+    sound(31)
+    #expect(gaps { $0.stallBegan() } == [20, 40, 60, 60])
+    // A few seconds of sound end the silence, and the next try is no sooner for them.
+    sound(5)
+    #expect(gaps { $0.reloadSoon() }.first == 32)
+    sound(31)
+    #expect(gaps { $0.reloadSoon() } == [2, 4, 8, 16])
+  }
+
   @Test func soundThatHoldsIsSteadyOnce() {
     var looks = Looks()
     let verdicts = (0..<100).map { looks.look(clock: Double($0), playing: true, online: true) }

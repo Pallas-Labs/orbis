@@ -18,6 +18,8 @@ import XCTest
 /// - The next report from the engine says playing again while the clock still stands.
 /// - A long Set recovers from its first bad stretch of network and gives up on the second.
 /// - A stream that breaks after it started waits for the person, though the network is back.
+/// - A dead stretch of the road longer than one reload ends the music until a tap.
+/// - A Set that cannot play at all goes on trying, and the person waits for nothing.
 /// - The player spends its one reload while there is no network to load from.
 /// - Sound starts by itself long after the person gave up, above all in an app that iOS suspended and
 ///   the person opens hours later.
@@ -134,22 +136,79 @@ final class PlaybackRecoveryTests: XCTestCase {
     }
   }
 
-  func testAStreamThatBreaksLoadsAgainOnceOnItsOwn() async throws {
+  /// A network with bars and no data: the path says it is up, and nothing arrives. Every item that
+  /// the player loads fails, or hangs, until the data comes back.
+  func testASetThatHasSoundedKeepsTryingThroughADeadStretch() async throws {
+    for hangs in [false, true] {
+      let player = try await playing()
+      defer { player.stop() }
+      sound(player, try XCTUnwrap(engines.last), seconds: 5)
+      if hangs { engines.last?.send(.stalled) }
+      engines.last?.waiting = hangs
+      engines.last?.send(hangs ? .timeControlChanged : .failed(lost))
+      var gaps: [Int] = []
+      var gap = 0
+      for second in 1...245 {
+        let made = engines.count
+        now += .seconds(1)
+        player.look()
+        gap += 1
+        XCTAssertEqual(player.state, .loading)
+        guard engines.count > made else { continue }
+        gaps.append(gap)
+        gap = 0
+        if !hangs, second < 240 {
+          engines.last?.status = .failed
+          engines.last?.failure = lost
+          engines.last?.send(.statusChanged)
+        }
+      }
+      XCTAssertEqual(gaps, hangs ? [20, 40, 60, 60, 60] : [2, 4, 8, 16, 32, 60, 60, 60])
+
+      // The data comes back.
+      let last = try XCTUnwrap(engines.last)
+      last.ready(duration: 5400)
+      await player.sessionWork?.value
+      XCTAssertEqual(last.time, 5)
+      XCTAssertEqual(player.state, .playing)
+    }
+  }
+
+  func testADeadStretchOfFiveMinutesEndsTheSet() async throws {
     let player = try await playing()
     defer { player.stop() }
-    let first = try XCTUnwrap(engines.last)
-    sound(player, first, seconds: 5)
-    first.send(.failed(lost))
-    XCTAssertEqual(engines.count, 2, "a broken stream waited for the person")
-    let second = try XCTUnwrap(engines.last)
-    second.ready(duration: 5400)
-    await player.sessionWork?.value
-    XCTAssertEqual(second.time, 5)
-    XCTAssertEqual(player.state, .playing)
+    sound(player, try XCTUnwrap(engines.last), seconds: 5)
+    engines.last?.send(.failed(lost))
+    var silent = 0
+    while player.state == .loading, silent < 1_000 {
+      silent += 1
+      now += .seconds(1)
+      let made = engines.count
+      player.look()
+      if engines.count > made { engines.last?.send(.failed(lost)) }
+    }
+    XCTAssertEqual(player.state, .failed("The audio stopped loading."))
+    XCTAssertEqual(silent, 300, accuracy: 2)
+  }
 
-    second.send(.failed(lost))
+  /// A person who just pressed Play learns soon that nothing comes.
+  func testASetThatNeverSoundedTriesOnceMore() async throws {
+    let player = try await playing()
+    defer { player.stop() }
+    engines.last?.send(.failed(lost))
+    XCTAssertEqual(engines.count, 2)
+    engines.last?.send(.failed(lost))
     XCTAssertEqual(player.state, .failed("The audio stopped loading."))
     XCTAssertEqual(engines.count, 2)
+  }
+
+  func testABrokenFileFailsAtOnceThoughTheSetHasSounded() async throws {
+    let player = try await playing()
+    defer { player.stop() }
+    sound(player, try XCTUnwrap(engines.last), seconds: 5)
+    engines.last?.send(.failed(.init(domain: AVFoundationErrorDomain, code: -11829)))
+    XCTAssertEqual(player.state, .failed("The audio stopped loading."))
+    XCTAssertEqual(engines.count, 1)
   }
 
   func testABrokenStreamComesBackWithTheNetwork() async throws {
