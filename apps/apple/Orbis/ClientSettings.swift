@@ -32,6 +32,14 @@ protocol ClientSettingsStore: AnyObject {
   /// next launch.
   @discardableResult
   func store(deviceToken newToken: String?) -> Bool
+
+  /// The key this device was given when it signed in, which a sign-out revokes. Nil for a key it
+  /// only borrows, which others go on using: the development file's, and one a journey was launched
+  /// with.
+  var ownKey: String? { get }
+
+  /// Whether a journey's launch arguments gave the stored key. Storing another clears it.
+  var isKeyLent: Bool { get set }
 }
 
 extension ClientSettingsStore {
@@ -54,16 +62,31 @@ final class LiveClientSettings: ClientSettingsStore {
   /// The same item asked for without an access group, where early builds stored the key.
   private let legacy: KeychainStore?
   private let developmentToken: () -> String?
+  private let defaults: UserDefaults
+  private static let lentKey = "orbisKeyIsLent"
 
   /// The provider is held rather than called, so constructing a store never opens the
   /// development file, and a test supplies one that answers nil.
   init(
     keychain: KeychainStore, legacy: KeychainStore? = nil,
-    developmentToken: @escaping () -> String?
+    developmentToken: @escaping () -> String?, defaults: UserDefaults = .standard
   ) {
     self.keychain = keychain
     self.legacy = legacy
     self.developmentToken = developmentToken
+    self.defaults = defaults
+  }
+
+  /// Kept across launches, as the key is: a journey opens the app again without the argument.
+  var isKeyLent: Bool {
+    get { defaults.bool(forKey: Self.lentKey) }
+    set { defaults.set(newValue ? true : nil, forKey: Self.lentKey) }
+  }
+
+  /// The keychain's, never the development file's: `storedKey` falls back to that one.
+  var ownKey: String? {
+    guard !isKeyLent, case .key(let key) = readKeychain() else { return nil }
+    return key
   }
 
   var storedKey: StoredKey {
@@ -85,6 +108,7 @@ final class LiveClientSettings: ClientSettingsStore {
 
   @discardableResult
   func store(deviceToken newToken: String?) -> Bool {
+    isKeyLent = false
     guard let newToken else {
       keychain.delete()
       legacy?.delete()
@@ -101,9 +125,12 @@ final class MemoryClientSettings: ClientSettingsStore {
   private var token: String?
 
   var storedKey: StoredKey { token.map(StoredKey.key) ?? .absent }
+  var isKeyLent = false
+  var ownKey: String? { isKeyLent ? nil : token }
 
   @discardableResult
   func store(deviceToken newToken: String?) -> Bool {
+    isKeyLent = false
     token = newToken
     return true
   }

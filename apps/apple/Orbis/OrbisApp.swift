@@ -152,7 +152,13 @@ struct RootView: View {
         wasInBackground = false
         model.returnedToApp()
       }
-      if phase == .active { Task { await model.readKeyAgain() } }
+      if phase == .active {
+        Task { await model.readKeyAgain() }
+        Task { await model.signedOutKeys.revoke() }
+      }
+    }
+    .onChange(of: model.isConfigured) { _, isSignedIn in
+      if !isSignedIn { Task { await model.signedOutKeys.revoke() } }
     }
     // A TV's QR code opens `/pair#<code>` here (ADR 0022), an Orbis Link opens `/s/<id>`
     // (ADR 0023), and a Join Link opens `/join#<passcode>`, each as a universal link or as

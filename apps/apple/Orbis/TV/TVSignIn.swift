@@ -1,4 +1,5 @@
 import OrbisKit
+
 #if os(tvOS)
   import CoreImage.CIFilterBuiltins
   import OrbisDesign
@@ -58,6 +59,9 @@ import OrbisKit
         }
         .frame(maxWidth: .infinity)
         Spacer()
+        SignOutNotice(text: model.signOutNotice)
+          .frame(maxWidth: .infinity)
+          .padding(.bottom, 28)
         Button("Other Ways to Sign In") { path.append(.otherWays) }
           .font(.orbis.label)
           .accessibilityIdentifier("signin-other-ways")

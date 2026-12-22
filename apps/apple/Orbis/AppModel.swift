@@ -334,6 +334,8 @@ final class AppModel {
   /// Where this model keeps the key. Held per model, so a test hands a model a store of its
   /// own instead of writing the device's real one.
   private let settings: any ClientSettingsStore
+  /// The keys of finished sign-outs that the service has not revoked yet.
+  let signedOutKeys: SignedOutKeys
 
   /// Follows the player and reports where playback has reached. One of these exists at a time,
   /// because one Set plays at a time.
@@ -380,9 +382,13 @@ final class AppModel {
     settings: any ClientSettingsStore = ClientSettings.forCurrentProcess(),
     session: URLSession = .orbisAPI,
     recentStore: UserDefaults? = nil,
-    copies: LibraryCopyStore? = nil
+    copies: LibraryCopyStore? = nil,
+    signedOutKeys: (any SignedOutKeyStorage)? = nil
   ) {
     self.settings = settings
+    let signedOut = SignedOutKeys(
+      storage: signedOutKeys ?? Self.signedOutStorage(beside: settings), session: session)
+    self.signedOutKeys = signedOut
     self.session = session
     self.recentStore = recentStore
     self.copies = copies
@@ -403,6 +409,8 @@ final class AppModel {
     }
     libraryFilter = filter
     serviceAddress = OrbisService.address(for: arguments)
+    // The app was killed inside a sign-out, before it forgot the key.
+    if let key = settings.ownKey, signedOut.holds(key) { settings.store(deviceToken: nil) }
     let stored = settings.storedKey
     isKeyUnreadable = stored == .notReadable
     client = stored.client(address: serviceAddress, session: session)
@@ -424,6 +432,8 @@ final class AppModel {
   /// path; this one exists so tests and previews can drive a change without either.
   init(client: OrbisClient, settings: any ClientSettingsStore, player: AudioPlayer? = nil) {
     self.settings = settings
+    signedOutKeys = SignedOutKeys(
+      storage: Self.signedOutStorage(beside: settings), session: client.session)
     recentStore = nil
     copies = nil
     if let player { audioPlayer = player }
@@ -433,6 +443,14 @@ final class AppModel {
     refreshDerivedState()
     wirePlayerToQueue()
     startDiagnosticsSender()
+  }
+
+  /// The keychain beside the device's own settings, and memory beside any other, so no test reaches
+  /// a real key.
+  private static func signedOutStorage(
+    beside settings: any ClientSettingsStore
+  ) -> any SignedOutKeyStorage {
+    settings is LiveClientSettings ? SignedOutKeychain() : SignedOutMemory()
   }
 
   /// Clears the store the model was given when the launch arguments ask for a fresh install.
@@ -451,6 +469,7 @@ final class AppModel {
         arguments.indices.contains(flag + 1)
       else { return }
       settings.store(deviceToken: arguments[flag + 1])
+      settings.isKeyLent = true
     }
   #endif
 
@@ -789,8 +808,17 @@ final class AppModel {
     #endif
   }
 
-  /// Forgets this device's key and everything the signed-in Person's library put on screen.
+  /// What the sign-in screen says while the service has not heard of a sign-out.
+  var signOutNotice: String? {
+    signedOutKeys.isUnanswered
+      ? "Signed out on this device. Orbis will remove it from your account when it can connect." : nil
+  }
+
+  /// Forgets this device's key and everything the signed-in Person's library put on screen. The key
+  /// stays with `signedOutKeys` until the service has revoked it, which the window asks for as soon
+  /// as the app is signed out; nothing here waits for that.
   func signOut() {
+    if let client, settings.ownKey == client.token { signedOutKeys.add(client) }
     // Everything the service could still answer becomes unpublishable the moment this runs, so
     // no pending response repopulates a library this device is no longer signed in to.
     libraryGeneration += 1
