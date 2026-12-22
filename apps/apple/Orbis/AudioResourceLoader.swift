@@ -479,7 +479,7 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
       retryAfterAuthFailure(index, state)
       return
     }
-    if response.statusCode == 408 || response.statusCode == 429 || (500...599).contains(response.statusCode) {
+    if AudioRetryPolicy.shouldRetry(statusCode: response.statusCode) {
       retryAfterFailure(index, state)
       return
     }
