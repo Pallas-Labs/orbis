@@ -28,10 +28,12 @@ struct TapeTrack: Equatable, Identifiable {
 /// The place the remote has picked on the tape and not yet gone to. The Set plays on until a press
 /// commits it.
 ///
-/// Left and right pick a track. A press first picks the playhead instead, and left and right then
-/// move by time, which is how a place inside a long track is reached. A Set with no tracks to step
-/// between always moves by time.
-struct TapeCursor: Equatable {
+/// - The left or right edge pressed once steps: to a track, or by 10 seconds in a Set with none.
+/// - An edge held keeps moving and speeds up, so any place in the Set is about 4 seconds away.
+/// - A swipe moves with the thumb: slowly for a place nearby, fast to cross the Set.
+/// - A press with nothing picked picks the playhead, and the edges then step by 10 seconds, which is
+///   how an exact place inside a long track is reached.
+struct TapeCursor {
   enum Direction { case back, ahead }
 
   enum Pick: Equatable {
@@ -48,48 +50,41 @@ struct TapeCursor: Equatable {
 
   private(set) var pick: Pick?
   private var hasMoved = false
-  private var run = 0
-  private var lastMove: (direction: Direction, at: TimeInterval)?
+  private var stepsByTime = false
 
-  /// How far one move by time goes. Moves in quick succession go further each time, so the end of a
-  /// six-hour Set is seconds away.
-  static func step(afterRun run: Int) -> TimeInterval {
-    switch run {
-    case ..<5: 10
-    case ..<10: 30
-    case ..<15: 60
-    default: 300
-    }
+  /// The system player's own step.
+  static let step: TimeInterval = 10
+
+  /// How long an edge is down before it counts as held, in seconds.
+  static let holdDelay: TimeInterval = 0.4
+
+  /// How far an edge held this long has moved. It starts slow enough to stop on a minute, and
+  /// crosses half the Set in 4 seconds however long the Set is.
+  static func distance(heldFor seconds: TimeInterval, length: TimeInterval) -> TimeInterval {
+    length / 2 * pow(max(seconds, 0) / 4, 2)
   }
 
-  /// Two moves the same way within this many seconds belong to one run.
-  static let runGap: TimeInterval = 0.5
+  /// How far a swipe moves, as a part of the tape's width. A fast one across the whole width moves
+  /// half the Set, and a slow one down to a twentieth of that.
+  static func distance(swiped part: Double, speed: Double, length: TimeInterval) -> TimeInterval {
+    length / 2 * part * min(max(speed / 2_000, 0.05), 1)
+  }
 
-  mutating func move(
-    _ direction: Direction, tracks: [TapeTrack], elapsed: TimeInterval, now: TimeInterval
-  ) {
+  /// One press of an edge.
+  mutating func move(_ direction: Direction, tracks: [TapeTrack], elapsed: TimeInterval) {
     guard let length = tracks.last?.end else { return }
-    if let lastMove, lastMove.direction == direction, now - lastMove.at < Self.runGap {
-      run += 1
-    } else {
-      run = 0
-    }
-    lastMove = (direction, now)
-
-    var isByTime = tracks.count < 2
-    if case .time = pick { isByTime = true }
-    if isByTime {
-      moveByTime(direction, from: pick?.seconds ?? elapsed, length: length)
+    if stepsByTime || tracks.count < 2 {
+      let from = pick?.seconds ?? elapsed
+      moveTo(from + (direction == .ahead ? Self.step : -Self.step), length: length)
     } else {
       moveByTrack(direction, tracks: tracks, elapsed: elapsed)
     }
   }
 
-  private mutating func moveByTime(_ direction: Direction, from: TimeInterval, length: TimeInterval) {
-    let step = Self.step(afterRun: run)
-    let target = from + (direction == .ahead ? step : -step)
+  /// Picks a place by time, inside the Set.
+  mutating func moveTo(_ seconds: TimeInterval, length: TimeInterval) {
     // A second short of the end, so a press there does not finish the Set.
-    pick = .time(min(max(target, 0), max(length - 1, 0)))
+    pick = .time(min(max(seconds, 0), max(length - 1, 0)))
     hasMoved = true
   }
 
@@ -113,6 +108,7 @@ struct TapeCursor: Equatable {
   mutating func press(elapsed: TimeInterval) -> TimeInterval? {
     guard let pick else {
       self.pick = .time(elapsed)
+      stepsByTime = true
       return nil
     }
     let target = hasMoved ? pick.seconds : nil
@@ -123,6 +119,4 @@ struct TapeCursor: Equatable {
   mutating func cancel() {
     self = TapeCursor()
   }
-
-  static func == (left: TapeCursor, right: TapeCursor) -> Bool { left.pick == right.pick }
 }

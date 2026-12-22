@@ -43,6 +43,7 @@
         "apps/apple/Orbis/TV/Next/TVPlayerPage.swift",
         "apps/apple/Orbis/TV/Next/TVTape.swift",
         "apps/apple/Orbis/TV/Next/TVTapeCursor.swift",
+        "apps/apple/Orbis/TV/Next/TVTapeRemote.swift",
         "apps/apple/Orbis/TV/Next/TVUpNext.swift"
       ],
       "platform": "tvos",

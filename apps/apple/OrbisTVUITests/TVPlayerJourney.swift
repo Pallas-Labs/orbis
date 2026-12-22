@@ -114,6 +114,21 @@ final class TVPlayerJourney: XCTestCase {
     remote.press(.select)
     XCTAssertTrue(
       waitUntil { (before + 9...before + 11).contains(self.elapsed(in: app)) }, "One step must move 10 seconds")
+
+    // Left held goes on past its first step, back to the start.
+    remote.press(.left, forDuration: 4)
+    XCTAssertTrue(waitUntil { cursor.exists && cursor.label.contains("0:00") }, "A held edge must keep moving")
+    remote.press(.menu)
+    XCTAssertTrue(waitUntil { !cursor.exists }, "Menu must let go of the place")
+
+    // Right held for as long as a step takes to show, and not longer than the Set.
+    let held = elapsed(in: app)
+    remote.press(.right, forDuration: 2.4)
+    XCTAssertTrue(waitUntil { cursor.exists })
+    XCTAssertTrue(waitUntilSettled(cursor))
+    capture("player-held")
+    let reached = seconds(in: cursor.label)
+    XCTAssertGreaterThan(reached, held + 11, "A held edge must go further than one step")
   }
 
   private func launch(_ service: LaneService) -> XCUIApplication {
@@ -151,7 +166,10 @@ final class TVPlayerJourney: XCTestCase {
   }
 
   private func elapsed(in app: XCUIApplication) -> Int {
-    app.staticTexts["now-playing-elapsed"].label.split(separator: ":").compactMap { Int($0) }
-      .reduce(0) { $0 * 60 + $1 }
+    seconds(in: app.staticTexts["now-playing-elapsed"].label)
+  }
+
+  private func seconds(in time: String) -> Int {
+    time.split(separator: ":").compactMap { Int($0) }.reduce(0) { $0 * 60 + $1 }
   }
 }

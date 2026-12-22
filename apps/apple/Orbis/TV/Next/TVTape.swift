@@ -3,9 +3,9 @@ import OrbisKit
   import OrbisDesign
   import SwiftUI
 
-  /// Now Playing's one control: the whole Set as a tape, cut where its tracks begin. Left and right
-  /// pick a track, a press goes there, and Menu lets go of it. A press with nothing picked moves by
-  /// time instead. Without a Tracklist it is a plain bar that always moves by time.
+  /// Now Playing's one control: the whole Set as a tape, cut where its tracks begin, or a plain bar
+  /// without a Tracklist. The remote picks a place as `TapeCursor` says, a press goes there, and Menu
+  /// lets go of it.
   ///
   /// In its own view because the player publishes elapsed time twice a second, and only this view
   /// should redraw with it.
@@ -16,6 +16,9 @@ import OrbisKit
     let focus: FocusState<TVPlayerPage.Focus?>.Binding
 
     @State private var cursor = TapeCursor()
+    /// The remote's edge that is down.
+    @State private var held: TapeCursor.Direction?
+    @State private var width: CGFloat = 1
 
     private static let gap: CGFloat = 6
     private static let bubbleHeight: CGFloat = 60
@@ -24,6 +27,10 @@ import OrbisKit
 
     private var isFocused: Bool { focus.wrappedValue == .tape }
     private var duration: TimeInterval? { player.duration ?? fallbackDuration }
+    /// Only a step between tracks is animated: a hold or a swipe draws every frame itself.
+    private var pickedTrack: TimeInterval? {
+      if case .track(let start) = cursor.pick { start } else { nil }
+    }
 
     var body: some View {
       let length = duration ?? 0
@@ -43,14 +50,21 @@ import OrbisKit
         .buttonStyle(TVTapeButtonStyle())
         .focused(focus, equals: .tape)
         .onMoveCommand { direction in
-          switch direction {
-          case .left: move(.back, tracks)
-          case .right: move(.ahead, tracks)
           // The system may move focus up by itself. This makes sure of it.
-          case .up: focus.wrappedValue = .upNext
-          default: break
+          if direction == .up { focus.wrappedValue = .upNext }
+        }
+        .background {
+          TVTapeRemote(isEnabled: isFocused) { direction in
+            held = direction
+            if let direction { cursor.move(direction, tracks: tracks, elapsed: player.elapsed) }
+          } onSwipe: { points, speed in
+            move(
+              by: TapeCursor.distance(swiped: points / width, speed: speed, length: length),
+              from: cursor.pick?.seconds ?? player.elapsed)
           }
         }
+        .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = max($0, 1) }
+        .task(id: held) { await moveWhileHeld() }
         // With nothing picked there is no action, so Menu goes to the tab bar as on any page.
         .onExitCommand(perform: cursor.pick == nil ? nil : { cursor.cancel() })
         .accessibilityLabel("Position")
@@ -67,15 +81,31 @@ import OrbisKit
         clock
       }
       .orbisAnimation(.pressed, value: isFocused)
-      .orbisAnimation(.pressed, value: cursor)
+      .orbisAnimation(.pressed, value: pickedTrack)
       .onChange(of: isFocused) { _, isFocused in
-        if !isFocused { cursor.cancel() }
+        if !isFocused {
+          held = nil
+          cursor.cancel()
+        }
       }
     }
 
-    private func move(_ direction: TapeCursor.Direction, _ tracks: [TapeTrack]) {
-      cursor.move(
-        direction, tracks: tracks, elapsed: player.elapsed, now: ProcessInfo.processInfo.systemUptime)
+    private func move(by distance: TimeInterval, from origin: TimeInterval) {
+      guard let duration, duration > 0 else { return }
+      cursor.moveTo(origin + distance, length: duration)
+    }
+
+    private func moveWhileHeld() async {
+      guard let held, let length = duration else { return }
+      try? await Task.sleep(for: .seconds(TapeCursor.holdDelay))
+      let origin = cursor.pick?.seconds ?? player.elapsed
+      let began = ProcessInfo.processInfo.systemUptime
+      while !Task.isCancelled {
+        let distance = TapeCursor.distance(
+          heldFor: ProcessInfo.processInfo.systemUptime - began, length: length)
+        move(by: held == .ahead ? distance : -distance, from: origin)
+        try? await Task.sleep(for: .milliseconds(33))
+      }
     }
 
     private var spokenPosition: String {
@@ -123,7 +153,7 @@ import OrbisKit
             let isLast = track.end == length
             let width = max((track.end - track.start) * scale - (isLast ? 0 : Self.gap), 2)
             let played = min(max((player.elapsed - track.start) / (track.end - track.start), 0), 1)
-            let isPicked = cursor.pick == .track(track.start)
+            let isPicked = pickedTrack == track.start
             Rectangle()
               .fill(isPicked ? AnyShapeStyle(.white) : AnyShapeStyle(.white.opacity(0.25)))
               .overlay(alignment: .leading) {

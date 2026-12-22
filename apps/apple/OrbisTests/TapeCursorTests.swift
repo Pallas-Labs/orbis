@@ -10,7 +10,8 @@ import Testing
 /// - A track with no start time, or two at the same one, cuts a piece with no length.
 /// - A press with nothing moved seeks back to where the press was, so the Set repeats a second.
 /// - The middle of a long track is out of reach, because left and right only step by track.
-/// - Quick moves cross a six-hour Set too slowly, or a press at the end finishes the Set.
+/// - A hold or a swipe crosses a long Set too slowly, or is too fast to stop where a person wants.
+/// - A press at the end finishes the Set.
 struct TapeCursorTests {
   private static func cue(_ position: Int, _ start: TimeInterval?) throws -> Cue {
     let start = start.map { "\($0)" } ?? "null"
@@ -24,15 +25,12 @@ struct TapeCursorTests {
     return TapeTrack.tracks(cues: cues, length: length)
   }
 
-  /// One press of the remote's edge, a second after the last one, so no run builds up.
   private static func moves(
     _ directions: [TapeCursor.Direction], on tracks: [TapeTrack], from elapsed: TimeInterval,
-    apart gap: TimeInterval = 1, cursor: TapeCursor = TapeCursor()
+    cursor: TapeCursor = TapeCursor()
   ) -> TapeCursor {
     var cursor = cursor
-    for (index, direction) in directions.enumerated() {
-      cursor.move(direction, tracks: tracks, elapsed: elapsed, now: Double(index) * gap)
-    }
+    for direction in directions { cursor.move(direction, tracks: tracks, elapsed: elapsed) }
     return cursor
   }
 
@@ -97,13 +95,41 @@ struct TapeCursorTests {
     #expect(Self.moves(Array(repeating: .ahead, count: 9), on: tracks, from: 20).pick == .time(59))
   }
 
-  @Test func holdingTheEdgeCrossesASixHourSet() throws {
-    let length: TimeInterval = 6 * 3_600
-    let tracks = try Self.tracks([], length: length)
-    let held = Self.moves(Array(repeating: .ahead, count: 90), on: tracks, from: 0, apart: 0.1)
-    #expect(held.pick == .time(length - 1))
-    // Presses a second apart stay at the small step.
-    let pressed = Self.moves(Array(repeating: .ahead, count: 20), on: tracks, from: 0)
-    #expect(pressed.pick == .time(200))
+  @Test func aHoldReachesAnyPlaceFromTheMiddleInFiveSeconds() {
+    for hours in [1.0, 2, 3, 6] {
+      let length = hours * 3_600
+      let held = 5 - TapeCursor.holdDelay
+      #expect(TapeCursor.distance(heldFor: held, length: length) >= length / 2)
+    }
+  }
+
+  @Test func aHoldStartsSlowAndSpeedsUp() {
+    let length: TimeInterval = 2 * 3_600
+    let places = [0, 0.5, 1, 2, 4].map { TapeCursor.distance(heldFor: $0, length: length) }
+    #expect(places == [0, 56.25, 225, 900, 3_600])
+  }
+
+  @Test func aSwipeFollowsTheThumbAndAFastOneGoesFurther() {
+    let length: TimeInterval = 2 * 3_600
+    #expect(TapeCursor.distance(swiped: 1, speed: 4_000, length: length) == 3_600)
+    #expect(TapeCursor.distance(swiped: -0.5, speed: 4_000, length: length) == -1_800)
+    #expect(TapeCursor.distance(swiped: 0.1, speed: 50, length: length) == 18)
+  }
+
+  @Test func afterAHoldTheEdgesStepByTrackAgain() throws {
+    let tracks = try Self.tracks([0, 300, 900], length: 1_200)
+    var cursor = TapeCursor()
+    cursor.moveTo(500, length: 1_200)
+    #expect(Self.moves([.ahead], on: tracks, from: 100, cursor: cursor).pick == .track(900))
+    #expect(Self.moves([.back], on: tracks, from: 100, cursor: cursor).pick == .track(300))
+    #expect(cursor.press(elapsed: 100) == 500)
+  }
+
+  @Test func aHoldPastEitherEndStaysInTheSet() {
+    var cursor = TapeCursor()
+    cursor.moveTo(9_999, length: 1_200)
+    #expect(cursor.pick == .time(1_199))
+    cursor.moveTo(-50, length: 1_200)
+    #expect(cursor.pick == .time(0))
   }
 }
