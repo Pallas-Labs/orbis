@@ -87,15 +87,15 @@ final class PlaybackDiagnostics {
     /// The system reset its media services under the item: `AVErrorMediaServicesWereReset`.
     var isMediaServicesReset: Bool { domain == .avFoundation && code == -11819 }
 
-    /// True for a URL error that says the connection or route failed, which may clear on a fresh
-    /// request. An HTTP status such as 403, 404 or 500 is an answer from the service, and a bad
-    /// file will not improve by trying again.
-    var isConnectionFailure: Bool {
-      guard domain == .url else { return false }
+    /// True for a failure that will not clear by trying again: everything that is not a URL
+    /// error, and the URL answers that mean the request itself was refused or malformed. Every
+    /// other URL error may clear when the connection or service returns, including the server
+    /// errors AVPlayer reports as `resourceUnavailable` or `badServerResponse`.
+    var isFinalFailure: Bool {
+      guard domain == .url else { return true }
       switch URLError.Code(rawValue: code) {
-      case .timedOut, .cannotFindHost, .cannotConnectToHost, .networkConnectionLost,
-        .dnsLookupFailed, .notConnectedToInternet, .internationalRoamingOff, .callIsActive,
-        .dataNotAllowed, .secureConnectionFailed, .cannotLoadFromNetwork:
+      case .fileDoesNotExist, .noPermissionsToReadFile, .userAuthenticationRequired,
+        .badURL, .unsupportedURL:
         return true
       default:
         return false

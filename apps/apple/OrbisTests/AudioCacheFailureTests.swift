@@ -106,13 +106,6 @@ final class AudioCacheFailureTests: XCTestCase {
     }
   }
 
-  /// A valid Opus header and half second of audio without its end-of-stream flag, so a
-  /// partially cached page asks the loader for the rest of the file.
-  private static let unfinishedOgg = Data(
-    base64Encoded:
-      "T2dnUwACAAAAAAAAAABzgzi8AAAAANlvW+kBE09wdXNIZWFkAQE4AYC7AAAAAABPZ2dTAAAAAAAAAAAAAHODOLwBAAAAEnPTrQE9T3B1c1RhZ3MMAAAATGF2ZjYxLjcuMTAzAQAAAB0AAABlbmNvZGVyPUxhdmM2MS4xOS4xMDEgbGlib3B1c09nZ1MAAPheAAAAAAAAc4M4vAIAAADiZsSsGg8REhISEhISEhISEhISEhISEhISEhISEhISeAvkwTbsxY2MSUaZpCaweAfJcifhROpV8fDA1d3pUmB4B8l5yMlXwKISI/rvZ/NkwOB4B8l5yMlXwKISI/rvZ/NkwOB4B8l5yMlXwKISI/rvZ/NkwOB4B8l5yMlXwKISI/rvZ/NkwOB4B8l5yMlXwKISI/rvZ/NkwOB4B8l5yMlXwKISI/rvZ/NkwOB4B8l5yMlXwKISI/rvZ/NkwOB4B8l5yMlXwKISI/rvZ/NkwOB4B8l5yMlXwKISI/rvZ/NkwOB4B8l5yMlXwKISI/rvZ/NkwOB4B8l5yMlXwKISI/rvZ/NkwOB4B8l5yMlXwKISI/rvZ/NkwOB4B8l5yMlXwKISI/rvZ/NkwOB4B8l5yMlXwKISI/rvZ/NkwOB4B8l5yMlXwKISI/rvZ/NkwOB4B8l5yMlXwKISI/rvZ/NkwOB4B8l5yMlXwKISI/rvZ/NkwOB4B8l5yMlXwKISI/rvZ/NkwOB4B8l5yMlXwKISI/rvZ/NkwOB4B8l5yMlXwKISI/rvZ/NkwOB4B8l5yMlXwKISI/rvZ/NkwOA="
-  )!
-
   private func failure(
     status: Int, contentType: String = "application/json", body: String = "{}", cache: Bool,
     prepareStore: ((SparseAudioStore) async throws -> Void)? = nil
@@ -174,7 +167,7 @@ final class AudioCacheFailureTests: XCTestCase {
     let off = try await failure(status: 404, cache: false)
     let on = try await failure(status: 404, cache: true) { store in
       var page = Data(count: SparseAudioStore.pageBytes)
-      page.replaceSubrange(0..<Self.unfinishedOgg.count, with: Self.unfinishedOgg)
+      page.replaceSubrange(0..<AudioCacheTestAudio.unfinishedOgg.count, with: AudioCacheTestAudio.unfinishedOgg)
       let key = SparseAudioStore.Key(
         setId: "gone", fileSize: 600_000, fingerprint: "duration:60")
       let stored = try await store.write(page: 0, of: key, data: page)

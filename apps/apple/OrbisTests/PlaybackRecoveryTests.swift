@@ -209,7 +209,11 @@ final class PlaybackRecoveryTests: XCTestCase {
       PlaybackDiagnostics.NormalizedError(
         domain: NSURLErrorDomain, code: URLError.Code.noPermissionsToReadFile.rawValue),
       PlaybackDiagnostics.NormalizedError(
-        domain: NSURLErrorDomain, code: URLError.Code.resourceUnavailable.rawValue),
+        domain: NSURLErrorDomain, code: URLError.Code.userAuthenticationRequired.rawValue),
+      PlaybackDiagnostics.NormalizedError(
+        domain: NSURLErrorDomain, code: URLError.Code.badURL.rawValue),
+      PlaybackDiagnostics.NormalizedError(
+        domain: NSURLErrorDomain, code: URLError.Code.unsupportedURL.rawValue),
       PlaybackDiagnostics.NormalizedError(
         domain: AVFoundationErrorDomain, code: -11850),
     ] {
@@ -221,7 +225,31 @@ final class PlaybackRecoveryTests: XCTestCase {
       engine.failure = failure
       engine.send(.statusChanged)
       XCTAssertEqual(player.state, .failed("This audio would not play."))
-      XCTAssertEqual(engines.count, 1, "an HTTP failure is not a dead stretch of the road")
+      XCTAssertEqual(engines.count, 1, "a refusal or bad URL is not a dead stretch of the road")
+    }
+  }
+
+  func testAnHTTPServerErrorAfterSoundKeepsTrying() async throws {
+    for code in [
+      URLError.Code.resourceUnavailable.rawValue,
+      URLError.Code.badServerResponse.rawValue,
+    ] {
+      let player = try await playing()
+      defer { player.stop() }
+      sound(player, try XCTUnwrap(engines.last), seconds: 5)
+      let engine = try XCTUnwrap(engines.last)
+      engine.status = .failed
+      engine.failure = PlaybackDiagnostics.NormalizedError(
+        domain: NSURLErrorDomain, code: code)
+      engine.send(.statusChanged)
+      XCTAssertEqual(player.state, .loading)
+      for _ in 0..<PlaybackWatch.reloadLooks { player.look() }
+      XCTAssertEqual(engines.count, 2)
+      let second = try XCTUnwrap(engines.last)
+      second.ready(duration: 5400)
+      await player.sessionWork?.value
+      XCTAssertEqual(second.time, 5)
+      XCTAssertEqual(player.state, .playing)
     }
   }
 
