@@ -106,7 +106,7 @@ public actor SparseAudioStore {
     state.nextTick += 1
     if !existed { state.totalBytes += expected }
     Self.enforceLimits(&state, limits: limits)
-    return true
+    return state.pages[key]?[index] != nil
   }
   public func remove(setId: String) throws {
     for key in Array(state.pages.keys) where key.setId == setId {
@@ -167,34 +167,57 @@ public actor SparseAudioStore {
     try? FileManager.default.removeItem(at: page.url)
     if pages.isEmpty { state.pages.removeValue(forKey: key) } else { state.pages[key] = pages }
   }
-  private static func victim(in state: State, keys: [Key], limits: Limits) -> (Key, Int)? {
+  private static func pinnedPages(_ key: Key, _ limits: Limits) -> Int {
+    min(limits.pinnedHeadPages, (cap(key, limits) / 4) / pageBytes)
+  }
+  private static func isHead(_ index: Int, _ key: Key, _ limits: Limits) -> Bool {
+    index < pinnedPages(key, limits)
+  }
+  private static func perSetVictim(in state: State, key: Key, limits: Limits) -> Int? {
+    var nonHead: (Int, UInt64)?
+    var head: (Int, UInt64)?
+    for (index, page) in state.pages[key] ?? [:] {
+      if isHead(index, key, limits) {
+        if head == nil || page.tick < head!.1 { head = (index, page.tick) }
+      } else if nonHead == nil || page.tick < nonHead!.1 {
+        nonHead = (index, page.tick)
+      }
+    }
+    return (nonHead ?? head)?.0
+  }
+  private static func globalVictim(in state: State, limits: Limits) -> (Key, Int)? {
+    var headBytes = 0
     var nonHead: (Key, Int, UInt64)?
-    var any: (Key, Int, UInt64)?
-    for key in keys {
-      for (index, page) in state.pages[key] ?? [:] {
-        if any == nil || page.tick < any!.2 { any = (key, index, page.tick) }
-        if index >= limits.pinnedHeadPages, nonHead == nil || page.tick < nonHead!.2 {
+    var head: (Key, Int, UInt64)?
+    for (key, pages) in state.pages {
+      for (index, page) in pages {
+        if isHead(index, key, limits) {
+          headBytes += page.length
+          if head == nil || page.tick < head!.2 { head = (key, index, page.tick) }
+        } else if nonHead == nil || page.tick < nonHead!.2 {
           nonHead = (key, index, page.tick)
         }
       }
     }
-    return (nonHead ?? any).map { ($0.0, $0.1) }
+    if headBytes * 2 >= limits.maximumTotalBytes, let head { return (head.0, head.1) }
+    if let nonHead { return (nonHead.0, nonHead.1) }
+    if let head { return (head.0, head.1) }
+    return nil
   }
   private static func enforceLimits(_ state: inout State, limits: Limits) {
     for key in Array(state.pages.keys) {
       let limit = cap(key, limits)
       while bytes(in: state, for: key) > limit {
-        guard let victim = victim(in: state, keys: [key], limits: limits) else { break }
-        dropPage(victim.1, victim.0, &state)
+        guard let index = perSetVictim(in: state, key: key, limits: limits) else { break }
+        dropPage(index, key, &state)
       }
     }
     while state.totalBytes > limits.maximumTotalBytes {
-      guard let victim = victim(in: state, keys: Array(state.pages.keys), limits: limits) else {
-        break
-      }
+      guard let victim = globalVictim(in: state, limits: limits) else { break }
       dropPage(victim.1, victim.0, &state)
     }
   }
+
   private static func load(directory: URL, limits: Limits) throws -> State {
     let manager = FileManager.default
     let children = try manager.contentsOfDirectory(

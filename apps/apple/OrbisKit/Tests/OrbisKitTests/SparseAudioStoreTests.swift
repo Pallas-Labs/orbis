@@ -141,28 +141,53 @@ struct SparseAudioStoreTests {
     let page = StoreTestFixtures.page
     let source = StoreTestFixtures.source(page * 10)
     let key = SparseAudioStore.Key(setId: "set-a", fileSize: Int64(page * 10), fingerprint: "fp")
+    // Cap 4 pages; quarter of the cap pins one page (index 0). Half the 10-page file is 5 pages.
     let store = try SparseAudioStore(
       directory: directory,
-      limits: .init(maximumTotalBytes: page * 10, maximumBytesPerSet: page * 3, pinnedHeadPages: 2))
+      limits: .init(maximumTotalBytes: page * 10, maximumBytesPerSet: page * 4, pinnedHeadPages: 1))
     func data(_ index: Int) -> Data {
       StoreTestFixtures.slice(source, Int64(index * page)..<Int64((index + 1) * page))
     }
 
-    for index in 0...2 {
+    for index in 0...3 {
       #expect(try await store.write(page: index, of: key, data: data(index)))
     }
-    #expect(try await store.write(page: 3, of: key, data: data(3)))
-    #expect(try await store.read(key: key, range: 0..<Int64(page)) == data(0))
-    #expect(try await store.read(key: key, range: Int64(page)..<Int64(page * 2)) == data(1))
-    #expect(try await store.read(key: key, range: Int64(page * 2)..<Int64(page * 3)) == nil)
-    #expect(try await store.read(key: key, range: Int64(page * 3)..<Int64(page * 4)) == data(3))
-    #expect(await store.bytes(for: key) == page * 3)
-
     #expect(try await store.write(page: 4, of: key, data: data(4)))
     #expect(try await store.read(key: key, range: 0..<Int64(page)) == data(0))
-    #expect(try await store.read(key: key, range: Int64(page)..<Int64(page * 2)) == data(1))
-    #expect(try await store.read(key: key, range: Int64(page * 3)..<Int64(page * 4)) == nil)
+    #expect(try await store.read(key: key, range: Int64(page)..<Int64(page * 2)) == nil)
     #expect(try await store.read(key: key, range: Int64(page * 4)..<Int64(page * 5)) == data(4))
+    #expect(await store.bytes(for: key) == page * 4)
+
+    #expect(try await store.write(page: 5, of: key, data: data(5)))
+    #expect(try await store.read(key: key, range: 0..<Int64(page)) == data(0))
+    #expect(try await store.read(key: key, range: Int64(page * 2)..<Int64(page * 3)) == nil)
+    #expect(try await store.read(key: key, range: Int64(page * 5)..<Int64(page * 6)) == data(5))
+  }
+
+  @Test func globalCapReleasesHalfFullHeadsAndKeepsQuarterPinPerSet() async throws {
+    let directory = StoreTestFixtures.temporaryDirectory()
+    defer { StoreTestFixtures.cleanup(directory) }
+    let page = StoreTestFixtures.page
+    let source = StoreTestFixtures.source(page * 10)
+    let fileSize = Int64(page * 10)
+    let store = try SparseAudioStore(
+      directory: directory,
+      limits: .init(maximumTotalBytes: page * 4, maximumBytesPerSet: page * 4, pinnedHeadPages: 1))
+    let setA = SparseAudioStore.Key(setId: "a", fileSize: fileSize, fingerprint: "fp")
+    let setB = SparseAudioStore.Key(setId: "b", fileSize: fileSize, fingerprint: "fp")
+    func data(_ index: Int) -> Data {
+      StoreTestFixtures.slice(source, Int64(index * page)..<Int64((index + 1) * page))
+    }
+
+    // Two Sets: one pinned head page each (2 of 4 pages = half the global cap) and one middle page.
+    for (key, index) in [(setA, 0), (setA, 1), (setB, 0), (setB, 1)] {
+      #expect(try await store.write(page: index, of: key, data: data(index)))
+    }
+    // Adding a middle page now evicts the oldest head (Set A page 0), not the new page.
+    #expect(try await store.write(page: 2, of: setA, data: data(2)))
+    #expect(try await store.read(key: setA, range: 0..<Int64(page)) == nil)
+    #expect(try await store.read(key: setA, range: Int64(page * 2)..<Int64(page * 3)) == data(2))
+    #expect(await store.totalBytesStored <= page * 4)
   }
 
   @Test func survivesRestartAndIgnoresCrashedTemporaryOrInvalidPages() async throws {
