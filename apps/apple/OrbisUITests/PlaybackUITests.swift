@@ -322,6 +322,8 @@ final class PlaybackUITests: LibraryJourney {
     play.tap()
 
     let seek = openNowPlaying(seeded.title, in: app)
+    // The lane's Set lasts 30 seconds, and the player closes when it ends.
+    app.buttons["now-playing-play-toggle"].tap()
     let close = app.buttons["now-playing-close"]
     let artwork = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
     let resting = close.frame
