@@ -41,6 +41,7 @@
       "paths": [
         "apps/apple/OrbisTVUITests/TVPlayerJourney.swift",
         "apps/apple/Orbis/TV/Next/TVPlayerPage.swift",
+        "apps/apple/Orbis/TV/Next/TVArtworkBackdrop.swift",
         "apps/apple/Orbis/TV/Next/TVTape.swift",
         "apps/apple/Orbis/TV/Next/TVTapeCursor.swift",
         "apps/apple/Orbis/TV/Next/TVTapeRemote.swift",
@@ -48,6 +49,22 @@
       ],
       "platform": "tvos",
       "tests": ["OrbisTVUITests/TVPlayerJourney"]
+    },
+    {
+      "paths": [
+        "apps/apple/OrbisTVUITests/TVHomeJourney.swift",
+        "apps/apple/Orbis/TV/Next/TVHomePage.swift"
+      ],
+      "platform": "tvos",
+      "tests": ["OrbisTVUITests/TVHomeJourney"]
+    },
+    {
+      "paths": [
+        "apps/apple/OrbisTVUITests/TVSetDetailJourney.swift",
+        "apps/apple/Orbis/TV/Next/TVSetDetail.swift"
+      ],
+      "platform": "tvos",
+      "tests": ["OrbisTVUITests/TVSetDetailJourney"]
     },
     {
       "paths": [
