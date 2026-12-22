@@ -87,6 +87,23 @@ final class TVHomeJourney: XCTestCase {
     capture("home-newest")
   }
 
+  func testWithNoServiceHomeSaysSoAndOffersToTryAgain() {
+    // Nothing answers here, which to the app is the same as no network.
+    let app = launchOrbis(address: "http://127.0.0.1:9", token: "none", arguments: ["-flags", "all-on"])
+    self.app = app
+    let screen = app.descendants(matching: .any)
+    XCTAssertTrue(screen["home-loading"].waitForExistence(timeout: 15), app.debugDescription)
+    capture("home-loading")
+    let again = app.buttons["Try again"]
+    // The app tries for about a minute before it gives up.
+    XCTAssertTrue(waitUntil(timeout: 120) { again.exists && again.hasFocus }, app.debugDescription)
+    XCTAssertTrue(screen["home-error"].exists)
+    XCTAssertTrue(app.staticTexts["Cannot reach your library"].exists, app.debugDescription)
+    capture("home-error")
+    XCUIRemote.shared.press(.select)
+    XCTAssertTrue(waitUntil { screen["home-loading"].exists }, "Try again must read the Library again")
+  }
+
   private func launch(_ service: LaneService) -> XCUIApplication {
     let app = launchOrbis(address: service.address, token: service.token, arguments: ["-flags", "all-on"])
     self.app = app

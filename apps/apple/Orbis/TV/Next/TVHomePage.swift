@@ -16,6 +16,7 @@ import OrbisKit
     let people: PeopleModel
     @State private var scroll = ScrollPosition(edge: .top)
     @State private var isPastLead = false
+    @FocusState private var isOnFailure: Bool
 
     private var library: [SavedSet] {
       if case .loaded(let sets) = model.library { sets } else { [] }
@@ -38,13 +39,18 @@ import OrbisKit
         VStack(alignment: .leading, spacing: 40) {
           switch model.library {
           case .idle, .loading:
-            TVPageState { TVLoading() }
+            TVPageState { TVLoading().accessibilityIdentifier("home-loading") }
           case .failed(let failure):
             TVPageState {
               UnavailableState(failure: failure, context: "loading the library") {
                 Task { await model.loadLibrary() }
               }
+              .focused($isOnFailure)
+              // Try again is all there is to do here.
+              .onAppear { isOnFailure = true }
             }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("home-error")
           case .loaded(let sets):
             if sets.isEmpty { TVPageState { TVEmptyLibrary() } }
           }
