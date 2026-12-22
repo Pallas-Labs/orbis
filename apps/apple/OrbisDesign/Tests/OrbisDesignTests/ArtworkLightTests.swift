@@ -7,7 +7,7 @@ import Testing
   @Test(arguments: [(1, 1, 1), (0, 0, 0), (1, 0.9, 0), (0, 1, 1), (1, 0, 0.4)] as [(CGFloat, CGFloat, CGFloat)])
   func `quiet white text reads on every patch of any cover`(r: CGFloat, g: CGFloat, b: CGFloat) throws {
     let light = ArtworkLight(cgImage: try Self.solid(CGColor(srgbRed: r, green: g, blue: b, alpha: 1)))
-    for patch in light.patches + ArtworkLight.none.patches {
+    for patch in light.patches + ArtworkLight.plain.patches {
       let color = patch.color.resolve(in: EnvironmentValues())
       let channels = [Double(color.linearRed), Double(color.linearGreen), Double(color.linearBlue)]
       let background = luma(channels)

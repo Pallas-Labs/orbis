@@ -50,11 +50,16 @@ import OrbisKit
     let stage: TVStage
     /// Up Next is a list over the player, so it takes the light alone.
     var showsPicture = true
+    /// The last light that arrived, which stays until the next one has.
+    @State private var light = ArtworkLight.plain
 
     var body: some View {
       let scene = stage.scene
+      let shown = scene.light.map { ArtworkLightCache.shared.light(for: $0) ?? light } ?? .plain
       ZStack {
-        ArtworkLightField(url: scene.light)
+        ArtworkLightField(shown)
+          // Not a movement, so Reduce Motion keeps it.
+          .animation(.easeInOut(duration: 0.9), value: shown)
         if showsPicture, let picture = scene.picture {
           TVLeadPicture(stage: stage, url: picture, isSquare: scene.isSquare)
             .id(picture)
@@ -62,6 +67,11 @@ import OrbisKit
         }
       }
       .animation(.easeInOut(duration: 0.6), value: scene)
+      .task(id: scene.light) {
+        guard let url = scene.light, let loaded = await ArtworkLightCache.shared.load(url), !Task.isCancelled
+        else { return }
+        light = loaded
+      }
       .ignoresSafeArea()
       .accessibilityHidden(true)
     }

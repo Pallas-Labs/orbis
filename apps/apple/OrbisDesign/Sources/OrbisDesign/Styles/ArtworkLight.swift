@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The colours of a cover without the cover: a few soft, dark patches, placed as they are in the
 /// picture. White text reads on each of them, and nobody can tell which picture it was.
-nonisolated struct ArtworkLight: Equatable, Sendable {
+nonisolated public struct ArtworkLight: Equatable, Sendable {
   static let columns = 4
   static let rows = 3
 
@@ -26,7 +26,7 @@ nonisolated struct ArtworkLight: Equatable, Sendable {
   private static let maxChroma = 0.075
 
   /// A page with no artwork: near black, a little lighter toward the top, the same over the width.
-  static let none = ArtworkLight(
+  public static let plain = ArtworkLight(
     patches: [0.18, 0.15, 0.12].flatMap { l in
       Array(repeating: Patch(l: l, a: 0.001, b: -0.008), count: columns)
     })
@@ -36,7 +36,7 @@ nonisolated struct ArtworkLight: Equatable, Sendable {
   init(cgImage: CGImage) {
     let pixels = ArtworkField.pixels(of: cgImage, width: Self.columns, height: Self.rows)
     guard pixels.count == Self.columns * Self.rows else {
-      self = .none
+      self = .plain
       return
     }
     patches = pixels.enumerated().map { index, pixel in
@@ -54,29 +54,21 @@ nonisolated struct ArtworkLight: Equatable, Sendable {
   }
 }
 
-/// The light behind a page, from a cover or from none. It changes slowly from one to the next, and
-/// keeps the last until the next one has arrived.
+/// The light behind a page, over the whole screen. Who puts it there fades it from one light to the
+/// next.
 public struct ArtworkLightField: View {
-  private let url: URL?
-  @State private var light: ArtworkLight?
+  private let light: ArtworkLight
 
-  public init(url: URL?) { self.url = url }
+  public init(_ light: ArtworkLight = .plain) { self.light = light }
 
   public var body: some View {
-    let shown = url == nil ? .none : url.flatMap(ArtworkLightCache.shared.light(for:)) ?? light ?? .none
     MeshGradient(
       width: ArtworkLight.columns, height: ArtworkLight.rows, points: Self.points,
-      colors: shown.patches.map(\.color), smoothsColors: true
+      colors: light.patches.map(\.color), smoothsColors: true
     )
-    // Not a movement, so Reduce Motion keeps it.
-    .animation(.easeInOut(duration: 0.9), value: shown)
     .overlay { Self.grain.resizable(resizingMode: .tile) }
     .ignoresSafeArea()
     .accessibilityHidden(true)
-    .task(id: url) {
-      guard let url, let loaded = await ArtworkLightCache.shared.load(url), !Task.isCancelled else { return }
-      light = loaded
-    }
   }
 
   private static let points: [SIMD2<Float>] = (0..<ArtworkLight.rows).flatMap { row in
@@ -105,14 +97,14 @@ public struct ArtworkLightField: View {
   }()
 }
 
-@MainActor private final class ArtworkLightCache {
-  static let shared = ArtworkLightCache()
+@MainActor public final class ArtworkLightCache {
+  public static let shared = ArtworkLightCache()
   private var lights: [URL: ArtworkLight] = [:]
 
-  func light(for url: URL) -> ArtworkLight? { lights[url] }
+  public func light(for url: URL) -> ArtworkLight? { lights[url] }
 
   /// Nil when the image could not be read, so the next page that shows it tries again.
-  func load(_ url: URL) async -> ArtworkLight? {
+  public func load(_ url: URL) async -> ArtworkLight? {
     if let known = lights[url] { return known }
     let light = await Self.read(url)
     lights[url] = light
