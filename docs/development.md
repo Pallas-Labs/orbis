@@ -125,11 +125,11 @@ bun run format:check
 
 ## Feature flags
 
-A UI change in `apps/apple`, `apps/web` or `apps/raycast` can merge behind an off flag (factory v2). `flags.json` at the root declares each flag; its shape is `FlagFile` in the factory's `packages/flags`, and `flags.schema.json` is generated from it for editors. The declared `state` is the value every build compiles in.
+Finished work in `apps/apple`, `apps/web` or `apps/raycast` merges without a flag and ships in the next TestFlight build or web deploy. Use a flag for risky work, such as audio playback, or for a big change that lands in pieces. `flags.json` at the root declares each flag; its shape is `FlagFile` in the factory's `packages/flags`, and `flags.schema.json` is generated from it for editors. The declared `state` is the value every build compiles in.
 
 1. Add the flag to `flags.json` with `"state": "off"`, `"onAt": null` and `"removeBy": null`, then run `bun run flags generate`. It rewrites `flags.json` in canonical form and regenerates `apps/apple/Flags/Flags.gen.swift` and `apps/web/src/flags.gen.ts`.
 2. Read it through its accessor: `Flags.client.getBooleanValue(.roundsV2)` in Swift, `flags.roundsV2()` in the web app. An undeclared flag does not compile, and `bun run flags:check` fails while no code reads a declared flag.
-3. Leave `state` alone. When the issue is Live, the factory opens the flip PR that turns the flag on, and Parth merges it. A change to `apps/apple` ships an internal TestFlight build, so that merge is the release.
+3. Leave `state` alone. When the issue is Live, the factory opens the PR that turns the flag on. Prove it on that branch: the full journeys pass with the flag declared on, and `verify` is `success`. Then Gandalf merges it; Parth is not asked. A change to `apps/apple` ships an internal TestFlight build, so that merge is the release.
 
 Every build reads the declared states, internal TestFlight included. A Debug build launched with `-flags all-on` reads every flag as on, and with `-flags <key>` that flag alone (`apps/apple/Orbis/Flags.swift`). The generated Swift sits in `apps/apple/Flags/`, outside `Orbis/`, because its indentation is not this repo's swift-format style; `project.yml` adds it to the app target. `scripts/flags/flags.bundle` is the factory's `flags` CLI; [its README](../scripts/flags/README.md) says how to rebuild it.
 
