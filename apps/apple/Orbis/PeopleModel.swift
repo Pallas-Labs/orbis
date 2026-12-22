@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import OrbisDesign
 import OrbisKit
+import SwiftUI
 
 /// What People shows and the requests that change it.
 @MainActor
@@ -149,6 +150,8 @@ final class FriendModel {
   var state: Loadable<Content> = .idle
   /// Sets saved from this page, so their button says so before the Library reloads.
   var savedIds: Set<String> = []
+  /// Why the last save failed, until the person has read it.
+  var saveFailure: OrbisFailure?
 
   init(app: AppModel, personId: String) {
     self.app = app
@@ -175,10 +178,40 @@ final class FriendModel {
 
   /// Saves a friend's Set into the signed-in Person's own Library, by its link.
   func save(_ set: SavedSet) async {
-    let saved = await settingsRequest(app, { _ in }, { try await $0.save(url: set.url) })
+    let saved = await settingsRequest(app, { self.saveFailure = $0 }, { try await $0.save(url: set.url) })
     if saved != nil {
       savedIds.insert(set.id)
       await app.refreshLibraryQuietly()
     }
+  }
+}
+
+extension View {
+  /// Says why someone else's Set was not saved. An alert, because Save is also in the menu of a Set
+  /// far down the page.
+  func saveAlert(_ failure: OrbisFailure?, dismiss: @escaping () -> Void) -> some View {
+    modifier(SaveAlert(failure: failure, dismiss: dismiss))
+  }
+}
+
+private struct SaveAlert: ViewModifier {
+  let failure: OrbisFailure?
+  let dismiss: () -> Void
+  /// Two pages can share one model, one opened over the other, and only the one in front may ask.
+  @State private var isOnScreen = false
+
+  func body(content: Content) -> some View {
+    content
+      .onAppear { isOnScreen = true }
+      .onDisappear { isOnScreen = false }
+      .alert(
+        "Orbis could not save this Set",
+        isPresented: Binding(get: { isOnScreen && failure != nil }, set: { if !$0 { dismiss() } }),
+        presenting: failure
+      ) { _ in
+        Button("OK") {}
+      } message: { failure in
+        Text(failure.message)
+      }
   }
 }

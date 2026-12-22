@@ -120,6 +120,73 @@ final class TVPeopleJourney: XCTestCase {
     XCTAssertTrue(waitUntil { listening.exists && listening.hasFocus }, "Menu must return to People")
   }
 
+  func testASaveThatFailsSaysSoAndCanBeTriedAgain() throws {
+    let host = try LaneService()
+    let person = try LaneService.settingsPerson()
+    let friend = try host.me().username
+    let own = try person.saveReadySet(
+      title: "My own Set", url: "https://www.youtube.com/watch?v=tvpeople005")
+    let heard = try host.saveReadySet(
+      title: "Heard next door", url: "https://www.youtube.com/watch?v=tvpeople006")
+    let bare = try host.saveSet(
+      title: "Not on the service", url: "https://www.youtube.com/watch?v=tvpeople007")
+    let playlist = try host.createPlaylist(named: "A friend's evenings")
+    try host.setMembers(of: playlist.id, to: [bare.id])
+    addTeardownBlock {
+      try? host.deletePlaylist(playlist.id)
+      for set in [heard, bare] { _ = try? host.removeSet(set.id) }
+      _ = try? person.removeSet(own.id)
+    }
+    try host.turnOnSocial()
+    try person.turnOnSocial()
+    _ = try host.play(heard.id)
+    let playing = Listener(host, heard.id)
+    defer { playing.stop() }
+
+    let app = openPeople(as: person, address: try LaneService.quietableAddress("tv-friend-save"))
+    let remote = XCUIRemote.shared
+    let listening = app.buttons["listening-\(friend)"]
+    XCTAssertTrue(listening.waitForExistence(timeout: 30), app.debugDescription)
+    XCTAssertTrue(moveFocus(to: listening, pressing: .down, limit: 3), app.debugDescription)
+    remote.press(.select)
+    let play = app.buttons["person-play-now"]
+    XCTAssertTrue(waitUntil(timeout: 15) { play.exists && play.hasFocus }, app.debugDescription)
+    let offered = app.buttons["friend-\(playlist.id)-\(bare.id)"]
+    XCTAssertTrue(offered.waitForExistence(timeout: 15), app.debugDescription)
+    try person.silence("tv-friend-save")
+
+    let saveNow = app.buttons["person-save-now"]
+    XCTAssertTrue(moveFocus(to: saveNow, pressing: .right, limit: 1))
+    remote.press(.select)
+    readFailure(in: app, as: "people-friend-save-failed")
+    XCTAssertTrue(waitUntil { saveNow.hasFocus }, "The remote must be back on the button")
+    XCTAssertEqual(saveNow.label, "Save to Library")
+
+    // The same from the question about a Set with no audio, which closes as the save starts.
+    XCTAssertTrue(pressUntil(.down, limit: 6) { offered.hasFocus }, app.debugDescription)
+    remote.press(.select)
+    let save = app.buttons["Save to Library"].firstMatch
+    let cancel = app.buttons["Cancel"].firstMatch
+    XCTAssertTrue(cancel.waitForExistence(timeout: 10), app.debugDescription)
+    XCTAssertTrue(moveFocus(to: save, pressing: .right, limit: 1))
+    remote.press(.select)
+    readFailure(in: app, as: "people-friend-offer-failed")
+    XCTAssertTrue(waitUntil { offered.hasFocus }, "The remote must be back on the Set")
+  }
+
+  /// The app waits about a minute for an answer.
+  private func readFailure(in app: XCUIApplication, as name: String) {
+    let alert = app.alerts["Orbis could not save this Set"]
+    XCTAssertTrue(alert.waitForExistence(timeout: 120), app.debugDescription)
+    // The button holds another of the same name.
+    let ok = alert.buttons["OK"].firstMatch
+    XCTAssertTrue(waitUntil { ok.exists && ok.hasFocus }, app.debugDescription)
+    XCTAssertTrue(waitUntilSettled(ok))
+    capture(name)
+    XCUIRemote.shared.press(.select)
+    XCTAssertTrue(waitUntil { !alert.exists }, app.debugDescription)
+  }
+
   func testYouMakesASignInCodeAndAsksBeforeSigningOut() throws {
     let person = try LaneService.settingsPerson()
     let own = try person.saveReadySet(
@@ -172,8 +239,9 @@ final class TVPeopleJourney: XCTestCase {
     func stop() { timer.cancel() }
   }
 
-  private func openPeople(as person: LaneService) -> XCUIApplication {
-    let app = launchOrbis(address: person.address, token: person.token, arguments: ["-flags", "all-on"])
+  private func openPeople(as person: LaneService, address: String? = nil) -> XCUIApplication {
+    let app = launchOrbis(
+      address: address ?? person.address, token: person.token, arguments: ["-flags", "all-on"])
     self.app = app
     let bar = app.tabBars.buttons
     let lead = app.buttons["home-lead-play"]

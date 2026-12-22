@@ -29,6 +29,8 @@ final class GroupLibraryModel {
   var state: Loadable<Content> = .idle
   /// Sets saved from the Group Library, so their button says so before the Library reloads.
   var savedIds: Set<String> = []
+  /// Why the last save failed, until the person has read it.
+  var saveFailure: OrbisFailure?
   private var loadedFor: [String] = []
 
   init(app: AppModel) {
@@ -91,7 +93,7 @@ final class GroupLibraryModel {
 
   /// Saves a Group Set into the signed-in Person's own Library, by its link.
   func save(_ set: SavedSet) async {
-    let saved = await settingsRequest(app, { _ in }, { try await $0.save(url: set.url) })
+    let saved = await settingsRequest(app, { self.saveFailure = $0 }, { try await $0.save(url: set.url) })
     if saved != nil {
       savedIds.insert(set.id)
       await app.refreshLibraryQuietly()
@@ -147,6 +149,7 @@ struct GroupLibrarySection: View {
       }
     }
     .task(id: visible.map(\.id)) { await library.load(people.people) }
+    .saveAlert(library.saveFailure) { library.saveFailure = nil }
   }
 
   private var countLine: String {
@@ -295,6 +298,7 @@ struct GroupLibraryScreen: View {
       ArtworkGlow(url: library.entries.first.flatMap { SetPresentation.pageArtwork($0.set) }, reach: 0.5)
     }
     .navigationTitle("Group Library")
+    .saveAlert(library.saveFailure) { library.saveFailure = nil }
     .accessibilityIdentifier("group-library-page")
   }
 
