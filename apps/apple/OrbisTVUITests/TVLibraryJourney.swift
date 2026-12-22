@@ -66,6 +66,7 @@ final class TVLibraryJourney: XCTestCase {
     remote.press(.select)
     choose(["rooftop", "harbour"], in: app)
     XCTAssertTrue(screen["library-no-matches"].waitForExistence(timeout: 10), app.debugDescription)
+    XCTAssertTrue(app.staticTexts["No Set has all the tags you chose."].exists, app.debugDescription)
     remote.press(.menu)
     XCTAssertTrue(waitUntil { !screen["library-filter-rooftop"].exists })
     // The remote does nothing for a moment while a menu closes.
