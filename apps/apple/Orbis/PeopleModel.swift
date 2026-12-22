@@ -10,6 +10,8 @@ import SwiftUI
 final class PeopleModel {
   private let app: AppModel
   var me: Loadable<Me> = .idle
+  /// One line for a page on screen that the service has not confirmed, or nil.
+  private(set) var notice: String?
   var people: [PersonFilters] = [] {
     didSet { seen = Set(people.filter(\.see).map(\.id)) }
   }
@@ -49,23 +51,37 @@ final class PeopleModel {
   }
 
   /// Reads `/me` each time, not once: Social is switched in Settings too, and a stale answer is
-  /// what kept this screen on the invite after Social was on.
+  /// what kept this screen on the invite after Social was on. A read that fails keeps what is shown,
+  /// and one that ends after another Person signed in is dropped.
   func load() async {
-    guard app.isConfigured else { return }
-    if loadedToken != app.client?.token {
-      loadedToken = app.client?.token
+    guard let client = app.client else { return }
+    if loadedToken != client.token {
+      loadedToken = client.token
       me = .idle
+      notice = nil
       people = []
       listening = []
-      failure = nil
+      friends = [:]
     }
+    failure = nil
     if case .loaded = me {} else { me = .loading }
-    guard
-      let person = await settingsRequest(
-        app, { if let failure = $0 { self.me = .failed(failure) } }, { try await $0.me() })
-    else { return }
-    if person.social { await loadPeople() }
-    me = .loaded(person)
+    do {
+      let person = try await client.me()
+      let list = try await person.social ? client.socialFilters() : nil
+      guard app.client?.token == client.token else { return }
+      if let list { show(list) }
+      me = .loaded(person)
+      notice = nil
+    } catch OrbisError.cancelled {
+      return
+    } catch {
+      guard app.client?.token == client.token else { return }
+      if case .loaded = me {
+        notice = OrbisError.notice(for: error)
+      } else {
+        me = .failed(.explaining(error, at: client.address))
+      }
+    }
   }
 
   func turnOn() async {
@@ -128,9 +144,13 @@ final class PeopleModel {
 
   private func loadPeople() async {
     if let list = await settingsRequest(app, { self.failure = $0 }, { try await $0.socialFilters() }) {
-      people = list
-      listening = listening.filter { seen.contains($0.personId) }
+      show(list)
     }
+  }
+
+  private func show(_ list: [PersonFilters]) {
+    people = list
+    listening = listening.filter { seen.contains($0.personId) }
   }
 }
 
@@ -148,6 +168,8 @@ final class FriendModel {
   private let app: AppModel
   let personId: String
   var state: Loadable<Content> = .idle
+  /// One line for a page on screen that the service has not confirmed, or nil.
+  private(set) var notice: String?
   /// Sets saved from this page, so their button says so before the Library reloads.
   var savedIds: Set<String> = []
   /// Why the last save failed, until the person has read it.
@@ -159,18 +181,29 @@ final class FriendModel {
   }
 
   func load() async {
+    guard let client = app.client else { return }
     if case .loaded = state {} else { state = .loading }
-    let id = personId
-    let loaded = await settingsRequest(
-      app, { if let failure = $0 { self.state = .failed(failure) } },
-      { (client: OrbisClient) async throws -> ([SavedSet], [FriendPlaylist], [Listen]) in
-        async let sets = client.friendSets(id)
-        async let playlists = client.friendPlaylists(id)
-        async let listens = client.friendListens(id)
-        return try await (sets, playlists, listens)
-      })
-    guard let loaded else { return }
-    let (sets, playlists, listens) = loaded
+    let sets: [SavedSet]
+    let playlists: [FriendPlaylist]
+    let listens: [Listen]
+    do {
+      async let friendSets = client.friendSets(personId)
+      async let friendPlaylists = client.friendPlaylists(personId)
+      async let friendListens = client.friendListens(personId)
+      (sets, playlists, listens) = try await (friendSets, friendPlaylists, friendListens)
+    } catch OrbisError.cancelled {
+      return
+    } catch {
+      guard app.client?.token == client.token else { return }
+      if case .loaded = state {
+        notice = OrbisError.notice(for: error)
+      } else {
+        state = .failed(.explaining(error, at: client.address))
+      }
+      return
+    }
+    guard app.client?.token == client.token else { return }
+    notice = nil
     var seen = Set<String>()
     let recent = listens.filter { seen.insert($0.set.id).inserted }.prefix(12)
     state = .loaded(Content(sets: sets, playlists: playlists, recent: Array(recent)))
