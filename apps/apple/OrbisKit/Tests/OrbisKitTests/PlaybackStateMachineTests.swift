@@ -31,7 +31,7 @@ struct PlaybackStateMachineTests {
 
   static let seeds: ClosedRange<UInt64> = 1...2_000
 
-  static let failures: [PlaybackFailure] = [.stopped, .sessionUnavailable, .unplayable, .seek, .reset]
+  static let failures: [PlaybackFailure] = [.stopped, .sessionUnavailable, .unplayable, .seek, .reset, .unanswered]
 
   /// One random event. A load always follows an unload, as `AudioPlayer` stops the old Set before
   /// it loads the next.
@@ -168,6 +168,7 @@ struct PlaybackStateMachineTests {
         "This audio would not play.",
         "The audio could not move to that position.",
         "Audio was reset on this device. Press Play to resume.",
+        "Orbis did not answer.",
       ])
     #expect(
       PlaybackStateMachine.reduce(.playing, .engineFailed(.seek)).state

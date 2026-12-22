@@ -174,7 +174,7 @@ final class TVPeopleJourney: XCTestCase {
     XCTAssertTrue(waitUntil { offered.hasFocus }, "The remote must be back on the Set")
   }
 
-  /// The app waits about a minute for an answer.
+  /// The app waits 15 s for an answer.
   private func readFailure(in app: XCUIApplication, as name: String) {
     let alert = app.alerts["Orbis could not save this Set"]
     XCTAssertTrue(alert.waitForExistence(timeout: 120), app.debugDescription)

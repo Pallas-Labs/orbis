@@ -255,7 +255,7 @@ struct NowPlayingScreen: View {
     _ set: SavedSet, cues: [Cue], showsTracklistInPlace: Bool, includesBottomRow: Bool = true
   ) -> some View {
     let player = model.audioPlayer
-    let isPlaying = player.state == .playing || player.state == .loading
+    let isPlaying = player.shownState.wantsSound
     return VStack(spacing: 0) {
       if showsTracklistInPlace, !cues.isEmpty {
         Button {

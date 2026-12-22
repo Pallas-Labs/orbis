@@ -37,11 +37,7 @@ struct Transport: View {
   @ScaledMetric(relativeTo: .largeTitle) private var plainPlaySize: CGFloat = 48
 
   private var isPlaying: Bool {
-    guard isCurrent else { return false }
-    switch player.state {
-    case .playing, .loading: return true
-    default: return false
-    }
+    isCurrent && player.shownState.wantsSound
   }
 
   var body: some View {
@@ -234,7 +230,7 @@ private struct PlaybackProgress: View {
       HStack {
         Text(SetPresentation.timestamp(shown))
         Spacer()
-        if isCurrent, case .loading = player.state {
+        if isCurrent, player.shownState == .loading {
           ProgressView()
             .controlSize(.mini)
             .accessibilityLabel("Loading audio")
@@ -275,6 +271,25 @@ extension View {
       font(.system(size: plainSize))
         .frame(width: plainSize + 28, height: plainSize + 28)
         .contentShape(.circle)
+    }
+  }
+}
+
+/// The words of a wide play button, with a spinner for its glyph while the audio loads.
+struct PlayLabel: View {
+  let word: String
+  let isPlaying: Bool
+  let isLoading: Bool
+
+  var body: some View {
+    if isLoading {
+      HStack(spacing: 8) {
+        ProgressView().controlSize(.small)
+        Text(word)
+      }
+    } else {
+      Label(word, systemImage: isPlaying ? "pause.fill" : "play.fill")
+        .orbisSymbolReplace()
     }
   }
 }
