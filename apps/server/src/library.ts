@@ -13,7 +13,7 @@ import { Clock, Context, DateTime, Effect, Layer, Schema } from "effect";
 
 import { albumCues, appleMusicDownloadRefused } from "./apple-music.js";
 import { releaseAudio } from "./audio-release.js";
-import { filterByAutoTags } from "./auto-tag-rules.js";
+import { answersSearch, filterByAutoTags } from "./auto-tag-rules.js";
 import { currentTags, readSetTags } from "./auto-tags.js";
 import type { SetTags } from "./auto-tags.js";
 import { boundBatches, insertBatches } from "./db/batches.js";
@@ -101,6 +101,34 @@ const setNotFound = () =>
     message: "Set not found.",
     statusCode: 404,
   });
+
+/**
+ * The Sets that answer the words searched for: those named so first, then those that only a tag
+ * finds, each in the order given. It is asked of the Sets as their reader gets them, so a Person's
+ * own title hides the clean one, and a tag from one Person's Playlists finds a Set for them alone.
+ */
+const searchSets = (found: readonly SavedSet[], search: string): SavedSet[] => {
+  const wanted = search.trim().toLowerCase();
+
+  const isNamed = ({
+    artistLine,
+    cleanTitle,
+    creator,
+    title,
+    url,
+  }: SavedSet): boolean =>
+    [title, cleanTitle, artistLine, creator, url].some(
+      (text) => text?.toLowerCase().includes(wanted) ?? false
+    );
+
+  const isTagged = ({ autoTags = [] }: SavedSet): boolean =>
+    autoTags.some(({ name }) => answersSearch(name, search));
+
+  return [
+    ...found.filter(isNamed),
+    ...found.filter((set) => !isNamed(set) && isTagged(set)),
+  ];
+};
 
 const playlistNotFound = () =>
   new LibraryError({
@@ -606,6 +634,9 @@ export class Library extends Context.Service<
             ).pipe(Effect.provideService(Database, db)),
           };
 
+          const narrowed = (found: readonly SavedSet[]) =>
+            filterByAutoTags(searchSets(found, filters.q ?? ""), selection);
+
           const conditions =
             playlistId !== undefined && playlistId !== ""
               ? []
@@ -616,19 +647,7 @@ export class Library extends Context.Service<
               )))`,
                 ];
 
-          const entryTitle = sql`coalesce(${libraryEntries.titleOverride}, ${sets.title})`;
           const entryTags = sql`coalesce(${libraryEntries.tags}, ${sets.tags})`;
-
-          if (filters.q !== undefined && filters.q.trim() !== "") {
-            const query = filters.q.trim();
-            conditions.push(
-              sql`(
-                  instr(lower(${entryTitle}), lower(${query})) > 0
-                  OR instr(lower(${sets.url}), lower(${query})) > 0
-                  OR instr(lower(coalesce(${sets.creator}, '')), lower(${query})) > 0
-                )`
-            );
-          }
 
           if (filters.creatorId !== undefined && filters.creatorId !== "") {
             conditions.push(eq(sets.creatorId, filters.creatorId));
@@ -663,7 +682,7 @@ export class Library extends Context.Service<
               return yield* Effect.fail(playlistNotFound());
             }
 
-            return filterByAutoTags(
+            return narrowed(
               yield* buildAll(
                 yield* builtSets()
                   .innerJoin(playlistSets, eq(playlistSets.setId, sets.id))
@@ -671,18 +690,16 @@ export class Library extends Context.Service<
                     and(...conditions, eq(playlistSets.playlistId, playlistId))
                   )
                   .orderBy(asc(playlistSets.position))
-              ),
-              selection
+              )
             );
           }
 
-          return filterByAutoTags(
+          return narrowed(
             yield* buildAll(
               yield* builtSets()
                 .where(and(...conditions))
                 .orderBy(desc(sets.createdAt), desc(sql`${sets}.rowid`))
-            ),
-            selection
+            )
           );
         })
       )
