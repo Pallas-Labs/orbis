@@ -197,7 +197,7 @@ import OrbisKit
     }
 
     private var isCurrent: Bool { model.audioPlayer.currentSetId == set.id }
-    private var isPlaying: Bool { isCurrent && model.audioPlayer.state == .playing }
+    private var isPlaying: Bool { model.playbackWantsSound(for: self.set.id) }
     private var canPlay: Bool { self.set.downloadState == "ready" }
 
     private var playLabel: String {
