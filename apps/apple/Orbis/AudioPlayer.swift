@@ -1,5 +1,6 @@
 import AVFoundation
 import MediaPlayer
+import OrbisDesign
 import OrbisKit
 import os
 
@@ -984,11 +985,7 @@ final class AudioPlayer {
       return
     }
     artworkFetch = Task { [weak self] in
-      guard
-        let (data, response) = try? await URLSession.shared.data(
-          for: URLRequest(url: url, timeoutInterval: 15)),
-        let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode)
-      else { return }
+      guard let data = try? await ArtworkStore.shared.data(for: url) else { return }
       let artwork = await Self.artwork(from: data)
       guard let self, self.playbackGeneration == generation, let artwork else { return }
       self.currentArtwork = artwork
