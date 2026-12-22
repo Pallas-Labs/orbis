@@ -32,6 +32,8 @@ final class TVPeopleJourney: XCTestCase {
       for set in [own, heard, bare] { _ = try? person.removeSet(set.id) }
     }
     try host.turnOnSocial()
+    // A play the friend started and left, which they are not listening to now.
+    _ = try host.play(heard.id)
 
     let app = openPeople(as: person)
     let remote = XCUIRemote.shared
@@ -57,9 +59,11 @@ final class TVPeopleJourney: XCTestCase {
     remote.press(.select)
     XCTAssertTrue(screen["person-page"].waitForExistence(timeout: 15))
     let tiles = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'friend-'"))
+    let played = app.buttons["friend-recent-\(heard.id)"]
     XCTAssertTrue(
-      waitUntil(timeout: 20) { tiles.allElementsBoundByIndex.contains { $0.hasFocus } },
+      waitUntil(timeout: 20) { played.exists && played.hasFocus },
       "The remote must land on the friend's first Set\n\(app.debugDescription)")
+    XCTAssertTrue(app.staticTexts["Played Lately"].exists, app.debugDescription)
     capture("people-friend")
 
     // A Set with no audio can be reached, says so, and is offered to save.
