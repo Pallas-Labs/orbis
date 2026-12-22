@@ -177,8 +177,8 @@ import OrbisKit
       var sections: [CPListSection] = []
       if let lead = home.lead {
         let card = CPListImageRowItemCardElement(
-          image: CarPlayArtwork.placeholder, showsImageFullHeight: true, title: lead.title,
-          subtitle: home.isResume ? SetPresentation.timeLeft(lead) : lead.creator, tintColor: nil)
+          image: CarPlayArtwork.placeholder, showsImageFullHeight: true, title: lead.shownName.title,
+          subtitle: home.isResume ? SetPresentation.timeLeft(lead) : lead.shownName.byline, tintColor: nil)
         artwork.apply(
           SetPresentation.pageArtwork(lead),
           size: CPListImageRowItemCardElement.maximumFullHeightImageSize
@@ -194,8 +194,8 @@ import OrbisKit
       }
       let rails: [(String, [SavedSet], (SavedSet) -> String?)] = [
         ("Continue listening", home.continueRail, SetPresentation.timeLeft),
-        (HeavyRotationView.title, home.heavyRotation, \.creator),
-        ("Recently filed", home.recentlyFiled, \.creator),
+        (HeavyRotationView.title, home.heavyRotation, \.shownName.byline),
+        ("Recently filed", home.recentlyFiled, \.shownName.byline),
       ]
       for (title, sets, detail) in rails where !sets.isEmpty {
         sections.append(CPListSection(items: [rail(title, sets: sets, detail: detail)]))
@@ -217,7 +217,7 @@ import OrbisKit
       let shown = Array(sets.prefix(Int(CPMaximumNumberOfGridImages)))
       let elements = shown.map { set in
         let element = CPListImageRowItemRowElement(
-          image: CarPlayArtwork.placeholder, title: set.title, subtitle: detail(set))
+          image: CarPlayArtwork.placeholder, title: set.shownName.title, subtitle: detail(set))
         artwork.apply(
           set.artworkUrl.flatMap(URL.init(string:)),
           size: CPListImageRowItemRowElement.maximumImageSize
@@ -266,7 +266,8 @@ import OrbisKit
     private func setItems(_ sets: [SavedSet], catalog: CarPlayCatalog?) -> [CPListItem] {
       sets.prefix(Int(CPListTemplate.maximumItemCount)).map { set in
         let item = CPListItem(
-          text: set.title, detailText: set.creator, image: CarPlayArtwork.placeholder)
+          text: set.shownName.title, detailText: set.shownName.byline,
+          image: CarPlayArtwork.placeholder)
         item.isPlaying = set.id == catalog?.playingSetId
         artwork.apply(set.artworkUrl.flatMap(URL.init(string:)), size: CPListItem.maximumImageSize) {
           [weak item] in item?.setImage($0)

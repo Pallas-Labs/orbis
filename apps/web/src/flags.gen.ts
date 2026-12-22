@@ -2,7 +2,7 @@
 
 export type FlagState = "off" | "internal" | "on";
 
-export type FlagKey = "web-paste-tracklist" | "tv-redesign";
+export type FlagKey = "web-paste-tracklist" | "tv-redesign" | "automatic-tags";
 
 /** Who reads the flag: `internal` is the owner or a named tester. */
 export interface FlagViewer {
@@ -15,6 +15,7 @@ export const anonymous: FlagViewer = { internal: false };
 export const declared: Readonly<Record<FlagKey, FlagState>> = {
   "web-paste-tracklist": "off",
   "tv-redesign": "off",
+  "automatic-tags": "off",
 };
 
 export const evaluate = (state: FlagState, viewer: FlagViewer): boolean =>
@@ -62,6 +63,8 @@ export interface Flags {
   readonly webPasteTracklist: (viewer?: FlagViewer) => boolean;
   /** The Apple TV app's new design: five labelled tabs, one tile and one shelf on every screen, and a Now Playing tape. (PAL-4292, release). */
   readonly tvRedesign: (viewer?: FlagViewer) => boolean;
+  /** Automatic tags and clean titles in the Apple apps: names, the Set page, the Library filter, facts to check and CarPlay lists. (PAL-4325, release). */
+  readonly automaticTags: (viewer?: FlagViewer) => boolean;
 }
 
 export const makeFlags = (client: FlagClient): Flags => ({
@@ -69,6 +72,8 @@ export const makeFlags = (client: FlagClient): Flags => ({
     client.getBooleanValue("web-paste-tracklist", declared["web-paste-tracklist"] === "on", viewer),
   tvRedesign: (viewer) =>
     client.getBooleanValue("tv-redesign", declared["tv-redesign"] === "on", viewer),
+  automaticTags: (viewer) =>
+    client.getBooleanValue("automatic-tags", declared["automatic-tags"] === "on", viewer),
 });
 
 /** The accessors over the declared states. A server or a debug build passes its own client. */

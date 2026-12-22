@@ -19,6 +19,16 @@
       "state": "off",
       "onAt": null,
       "removeBy": null
+    },
+    {
+      "key": "automatic-tags",
+      "kind": "release",
+      "issue": "PAL-4325",
+      "owner": "Parth",
+      "purpose": "Automatic tags and clean titles in the Apple apps: names, the Set page, the Library filter, facts to check and CarPlay lists.",
+      "state": "off",
+      "onAt": null,
+      "removeBy": null
     }
   ],
   "retired": [

@@ -95,10 +95,10 @@ struct QueueList: View {
           .foregroundStyle(isActive ? Color.orbis.tint : Color.secondary)
           .frame(width: 20)
         SetRow(
-          title: set.title,
+          title: set.shownName.title,
           source: set.source.label,
           artwork: set.artworkUrl.flatMap(URL.init(string:)),
-          creator: set.creator,
+          creator: set.shownName.byline,
           length: set.durationSeconds.map(SetPresentation.length),
           tags: set.tags.map { SetRow.Tag($0, SetPresentation.category(for: $0)) },
           state: SetRow.State(remaining: SetPresentation.timeLeft(set)),
@@ -110,7 +110,8 @@ struct QueueList: View {
     }
     .buttonStyle(.plain)
     .accessibilityLabel(
-      isActive ? "\(set.title), playing" : "\(set.title), position \(position)"
+      isActive
+        ? "\(set.shownName.title), playing" : "\(set.shownName.title), position \(position)"
     )
     .accessibilityIdentifier("queue-entry-\(set.id)")
   }

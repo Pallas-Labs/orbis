@@ -112,8 +112,10 @@ targets:
           - ClientSettings.swift
           - OrbisService+Address.swift
           - PlaylistLink.swift
+          - Flags.swift
           - SetPresentation.swift
           - ShareCapture.swift
+      - Flags
     dependencies:
       - package: OrbisDesign
       - package: OrbisKit

@@ -714,7 +714,7 @@ struct AddSetsToPlaylistSheet: View {
                 if model.playlistFailure == nil { dismiss() }
               }
             } label: {
-              Text(set.title)
+              Text(set.shownName.title)
                 .font(.orbis.rowTitle)
             }
             .accessibilityIdentifier("playlist-add-\(set.id)")

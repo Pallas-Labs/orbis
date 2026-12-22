@@ -491,6 +491,12 @@ final class AppModel {
     destination = .library
   }
 
+  /// Opens the Library on the creator under a Set's title. An artist line names no creator, so
+  /// there is nothing to open.
+  func showByline(of set: SavedSet) -> (() -> Void)? {
+    set.shownName.byline == set.creator ? { self.showCreator(of: set) } : nil
+  }
+
   /// Goes to the Library filtered by one Tag, from Home, Search, or a Set's page.
   func showTag(_ tag: String) {
     showTags([tag])

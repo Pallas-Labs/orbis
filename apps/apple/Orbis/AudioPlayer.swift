@@ -611,8 +611,8 @@ final class AudioPlayer {
     stop()
     source = Source(set: set, baseURL: baseURL, token: token)
     currentSetId = set.id
-    currentTitle = set.title
-    currentArtist = set.creator
+    currentTitle = set.shownName.title
+    currentArtist = set.shownName.byline
     cues = []
     currentArtwork = nil
     serviceDuration = set.durationSeconds.flatMap { $0 > 0 ? TimeInterval($0) : nil }

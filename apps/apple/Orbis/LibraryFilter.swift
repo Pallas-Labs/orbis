@@ -111,7 +111,10 @@ enum LibrarySort: String, CaseIterable, Identifiable {
   func ordered(_ sets: [SavedSet]) -> [SavedSet] {
     switch self {
     case .newest: sets
-    case .title: sets.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    case .title:
+      sets.sorted {
+        $0.shownName.title.localizedStandardCompare($1.shownName.title) == .orderedAscending
+      }
     case .longest: sets.sorted { ($0.durationSeconds ?? 0) > ($1.durationSeconds ?? 0) }
     }
   }

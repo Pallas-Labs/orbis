@@ -16,6 +16,8 @@ public struct SetPage: View {
   public let failedToName: Bool
   public let dates: SetDetail.Dates?
   public let statistics: SetDetail.Statistics?
+  /// The source's own title, said at the foot of a page that is headed by another.
+  public let sourceTitle: String?
   public let retryName: () -> Void
   /// The Set's median tempo, once the audio node has measured it.
   public let bpm: Int?
@@ -30,7 +32,8 @@ public struct SetPage: View {
     title: String, source: String, creator: String? = nil, showCreator: (() -> Void)? = nil,
     length: String? = nil, artwork: URL? = nil, artworkStandIn: URL? = nil,
     failedToName: Bool = false, dates: SetDetail.Dates? = nil,
-    statistics: SetDetail.Statistics? = nil, retryName: @escaping () -> Void = {},
+    statistics: SetDetail.Statistics? = nil, sourceTitle: String? = nil,
+    retryName: @escaping () -> Void = {},
     bpm: Int? = nil, showAbout: (() -> Void)? = nil,
     @ViewBuilder controls: () -> some View,
     @ViewBuilder tracklist: () -> some View = { EmptyView() },
@@ -47,6 +50,7 @@ public struct SetPage: View {
     self.failedToName = failedToName
     self.dates = dates
     self.statistics = statistics
+    self.sourceTitle = sourceTitle
     self.retryName = retryName
     self.bpm = bpm
     self.showAbout = showAbout
@@ -228,7 +232,8 @@ public struct SetPage: View {
   }
 
   @ViewBuilder private var footer: some View {
-    let lines = SetDetail.footerLines(dates: dates, statistics: statistics)
+    let lines = SetDetail.footerLines(
+      dates: dates, statistics: statistics, sourceTitle: sourceTitle, source: source)
     if !lines.isEmpty {
       VStack(alignment: .leading, spacing: 2) {
         ForEach(lines, id: \.self) { Text($0) }

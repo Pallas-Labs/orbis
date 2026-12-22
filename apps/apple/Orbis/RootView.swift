@@ -341,11 +341,7 @@ struct DestinationView: View {
         !libraryQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
       else { return model.visibleSets }
       return .loaded(
-        sets.filter { set in
-          set.title.localizedCaseInsensitiveContains(libraryQuery)
-            || (set.creator?.localizedCaseInsensitiveContains(libraryQuery) ?? false)
-            || set.tags.contains { $0.localizedCaseInsensitiveContains(libraryQuery) }
-        })
+        sets.filter { SetPresentation.matches(libraryQuery, $0) })
     }
   #endif
 
@@ -849,7 +845,7 @@ struct HomeRails: View {
   private func card(_ set: SavedSet, detail: String?) -> SetCard {
     let isCurrent = model.audioPlayer.currentSetId == set.id
     return SetCard(
-      title: set.title,
+      title: set.shownName.title,
       detail: detail,
       artwork: SetPresentation.row(set).artwork,
       progress: SetPresentation.progress(of: set),
@@ -890,9 +886,9 @@ struct HomeRails: View {
     VStack(alignment: .leading, spacing: 10) {
       Artwork(url: SetPresentation.pageArtwork(set), seed: set.title, size: .header)
       VStack(alignment: .leading, spacing: 2) {
-        Text(set.title).font(.headline).lineLimit(2)
-        if let creator = set.creator {
-          Text(creator).font(.subheadline).foregroundStyle(.secondary)
+        Text(set.shownName.title).font(.headline).lineLimit(2)
+        if let byline = set.shownName.byline {
+          Text(byline).font(.subheadline).foregroundStyle(.secondary)
         }
       }
     }
@@ -926,7 +922,7 @@ struct HomeRails: View {
         zoom?.open(from: "rotation")
         model.openSet(set.id)
       } label: {
-        card(set, detail: set.creator)
+        card(set, detail: set.shownName.byline)
           .zoomsSetPage(set.id, place: "rotation")
       }
       .buttonStyle(.orbisPressable)
@@ -947,7 +943,8 @@ struct HomeRails: View {
       } label: {
         card(
           set,
-          detail: set.creator ?? set.durationSeconds.flatMap { $0 > 0 ? SetPresentation.length($0) : nil }
+          detail: set.shownName.byline
+            ?? set.durationSeconds.flatMap { $0 > 0 ? SetPresentation.length($0) : nil }
         )
         .zoomsSetPage(set.id, place: "recent")
       }
@@ -1095,17 +1092,17 @@ private struct HomeHero: View {
         .frame(maxWidth: maxArtworkWidth)
       }
       .buttonStyle(.orbisPressable)
-      .accessibilityLabel("Open \(set.title)")
+      .accessibilityLabel("Open \(set.shownName.title)")
       .accessibilityIdentifier("home-hero-\(set.id)")
       VStack(alignment: hero.alignment, spacing: 16) {
         VStack(alignment: hero.alignment, spacing: 6) {
           Eyebrow(isResume ? "Continue listening" : "Fresh in your library")
-          Text(set.title)
+          Text(set.shownName.title)
             .font(hero.isBeside ? Font.orbis.largeTitle : Font.orbis.title)
             .multilineTextAlignment(hero.textAlignment)
             .lineLimit(3)
-          if let creator = set.creator, !creator.isEmpty {
-            Text(creator)
+          if let byline = set.shownName.byline, !byline.isEmpty {
+            Text(byline)
               .font(.subheadline)
               .foregroundStyle(.secondary)
           }
@@ -1654,11 +1651,11 @@ private struct TopResult: View {
           )
           .zoomsSetPage(set.id)
           VStack(alignment: .leading, spacing: 2) {
-            Text(set.title)
+            Text(set.shownName.title)
               .font(.headline)
               .lineLimit(3)
               .foregroundStyle(isCurrent ? Color.orbis.tint : Color.primary)
-            Text(["Set", set.creator].compactMap { $0 }.joined(separator: " · "))
+            Text(["Set", set.shownName.byline].compactMap { $0 }.joined(separator: " · "))
               .font(.subheadline)
               .foregroundStyle(.secondary)
           }
@@ -1668,7 +1665,7 @@ private struct TopResult: View {
       }
       .buttonStyle(.orbisPressable)
       .accessibilityElement(children: .ignore)
-      .accessibilityLabel(set.title)
+      .accessibilityLabel(set.shownName.title)
       .accessibilityAddTraits(.isButton)
       .accessibilityIdentifier("search-top-result")
       if set.downloadState == "ready" {
@@ -1728,7 +1725,7 @@ private struct TracklistMatches: View {
               Text(match.cue.title)
                 .font(.body.weight(.semibold))
                 .lineLimit(1)
-              Text("\(match.cue.artist) · in \(match.set.title)")
+              Text("\(match.cue.artist) · in \(match.set.shownName.title)")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
