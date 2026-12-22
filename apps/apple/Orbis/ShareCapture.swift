@@ -18,6 +18,8 @@ enum ShareSaveOutcome: Equatable {
   case duplicate
   case unreachable(message: String)
   case notConfigured
+  /// This device is signed in, but its key cannot be read until it is unlocked.
+  case keyNotReadable
   case failure(message: String)
 }
 
@@ -51,8 +53,9 @@ enum ShareCapture {
     settings: any ClientSettingsStore,
     client: OrbisClient? = nil
   ) async -> ShareSaveOutcome {
-    guard let client = client ?? settings.configuredClient(address: serviceAddress) else {
-      return .notConfigured
+    let stored = client == nil ? settings.storedKey : nil
+    guard let client = client ?? stored?.client(address: serviceAddress) else {
+      return stored == .notReadable ? .keyNotReadable : .notConfigured
     }
     var saved: SavedSet
     do {

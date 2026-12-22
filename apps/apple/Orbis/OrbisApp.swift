@@ -65,6 +65,9 @@ struct RootView: View {
   @State private var observedPhase: ScenePhase?
   /// Set while the greeting after a join fades, so the fade has a value to watch.
   @State private var isWelcomeLeaving = false
+  /// The person chose to sign in rather than wait for a key this device cannot read, which is the
+  /// way out when it never becomes readable. The stored key stays until a sign-in replaces it.
+  @State private var isSigningInAgain = false
 
   #if os(iOS)
     /// The splash covers one launch and one load: a refresh, a Playlist, or a screen change is
@@ -117,6 +120,10 @@ struct RootView: View {
       await model.loadQueue()
       await model.refreshLibraryQuietly()
     }
+    // Not part of the task above, which leaving the app cancels: a load that starts here finishes.
+    .onChange(of: scenePhase, initial: true) { _, phase in
+      if phase == .active { Task { await model.readKeyAgain() } }
+    }
     // A TV's QR code opens `/pair#<code>` here (ADR 0022), an Orbis Link opens `/s/<id>`
     // (ADR 0023), and a Join Link opens `/join#<passcode>`, each as a universal link or as
     // `orbis://`.
@@ -159,10 +166,23 @@ struct RootView: View {
       #if os(macOS)
         SidebarShell(model: model)
       #elseif os(tvOS)
-        TVShell(model: model)
+        if Flags.client.getBooleanValue(.tvRedesign) { TVRoot(model: model) } else { TVShell(model: model) }
       #else
         TabShell(model: model)
       #endif
+    } else if model.isKeyUnreadable, !isSigningInAgain {
+      ContentUnavailableView {
+        Label("Orbis Can't Open Your Library Yet", systemImage: "lock")
+      } description: {
+        Text("You are still signed in. Unlock this device, then try again.")
+      } actions: {
+        Button("Try Again") { Task { await model.readKeyAgain() } }
+          .buttonStyle(.orbisPrimary)
+        Button("Sign In Again") { isSigningInAgain = true }
+          .buttonStyle(.orbisSecondary)
+          .accessibilityIdentifier("key-not-readable-sign-in")
+      }
+      .accessibilityIdentifier("key-not-readable")
     } else {
       #if os(tvOS)
         TVSignIn(model: model)

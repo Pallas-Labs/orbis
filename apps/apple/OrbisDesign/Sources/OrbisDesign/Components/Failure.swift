@@ -98,7 +98,7 @@ nonisolated public struct FailureReport: Equatable, Sendable {
 /// Copies a failure's details.
 ///
 /// Neutral rather than tinted, because it is never the action the screen is for, and it says so
-/// once it has copied rather than opening anything.
+/// once it has copied rather than opening anything. Nothing on tvOS, which has no clipboard.
 public struct CopyFailureButton: View {
   public let report: FailureReport
   @State private var copied = false
@@ -108,21 +108,23 @@ public struct CopyFailureButton: View {
   }
 
   public var body: some View {
-    Button(copied ? "Copied" : "Copy details") {
-      copyToPasteboard(report.text)
-      copied = true
-    }
-    .buttonStyle(.plain)
-    .font(.orbis.caption)
-    .foregroundStyle(Color.orbis.tint)
-    // A plain button is only as tappable as its text, which is a few characters wide. The
-    // padding and the row height give it an area a finger can actually find.
-    .padding(.horizontal, 4)
-    .contentShape(.rect)
-    .orbisRowHeight()
-    .accessibilityLabel(copied ? "Details copied" : "Copy failure details")
-    .accessibilityIdentifier("copy-failure")
-    .onChange(of: report) { copied = false }
+    #if !os(tvOS)
+      Button(copied ? "Copied" : "Copy details") {
+        copyToPasteboard(report.text)
+        copied = true
+      }
+      .buttonStyle(.plain)
+      .font(.orbis.caption)
+      .foregroundStyle(Color.orbis.tint)
+      // A plain button is only as tappable as its text, which is a few characters wide. The
+      // padding and the row height give it an area a finger can actually find.
+      .padding(.horizontal, 4)
+      .contentShape(.rect)
+      .orbisRowHeight()
+      .accessibilityLabel(copied ? "Details copied" : "Copy failure details")
+      .accessibilityIdentifier("copy-failure")
+      .onChange(of: report) { copied = false }
+    #endif
   }
 }
 

@@ -1,6 +1,21 @@
 import Foundation
 import OrbisKit
 import Security
+import os
+
+/// What a look for this device's key found. Only `absent` means signed out: a key the keychain
+/// will not hand over yet, as before the first unlock after a restart, is still this device's key.
+enum StoredKey: Equatable {
+  case key(String)
+  case absent
+  case notReadable
+
+  /// A client for the key, or nil when there is none to use.
+  func client(address: URL, session: URLSession = .orbisAPI) -> OrbisClient? {
+    guard case .key(let token) = self, !token.isEmpty else { return nil }
+    return OrbisClient(address: address, token: token, session: session)
+  }
+}
 
 /// Where the device's key lives. The address is not stored; every build knows it
 /// (`OrbisService.address(for:)`).
@@ -9,8 +24,8 @@ import Security
 /// of its own and prove what the app does without reaching a real key.
 @MainActor
 protocol ClientSettingsStore: AnyObject {
-  /// The stored device token, or nil when this device holds no key.
-  var deviceToken: String? { get }
+  /// Reads the key. Each call asks the storage again.
+  var storedKey: StoredKey { get }
 
   /// Stores the key, answering whether this device really holds it. A write that fails
   /// must not read as a saved token: the caller learns the truth here instead of on the
@@ -20,9 +35,14 @@ protocol ClientSettingsStore: AnyObject {
 }
 
 extension ClientSettingsStore {
+  /// The stored device token, or nil when there is none to use now.
+  var deviceToken: String? {
+    guard case .key(let token) = storedKey else { return nil }
+    return token
+  }
+
   func configuredClient(address: URL, session: URLSession = .orbisAPI) -> OrbisClient? {
-    guard let token = deviceToken, !token.isEmpty else { return nil }
-    return OrbisClient(address: address, token: token, session: session)
+    storedKey.client(address: address, session: session)
   }
 }
 
@@ -31,23 +51,43 @@ extension ClientSettingsStore {
 @MainActor
 final class LiveClientSettings: ClientSettingsStore {
   private let keychain: KeychainStore
+  /// The same item asked for without an access group, where early builds stored the key.
+  private let legacy: KeychainStore?
   private let developmentToken: () -> String?
 
   /// The provider is held rather than called, so constructing a store never opens the
   /// development file, and a test supplies one that answers nil.
-  init(keychain: KeychainStore, developmentToken: @escaping () -> String?) {
+  init(
+    keychain: KeychainStore, legacy: KeychainStore? = nil,
+    developmentToken: @escaping () -> String?
+  ) {
     self.keychain = keychain
+    self.legacy = legacy
     self.developmentToken = developmentToken
   }
 
-  var deviceToken: String? {
-    keychain.read() ?? developmentToken()
+  var storedKey: StoredKey {
+    let stored = readKeychain()
+    if case .key = stored { return stored }
+    return developmentToken().map(StoredKey.key) ?? stored
+  }
+
+  /// Reads the shared item, and copies an early build's key into it when there is none. The old
+  /// item stays: a query without an access group matches every group, so deleting it would
+  /// delete the copy too.
+  private func readKeychain() -> StoredKey {
+    let shared = keychain.read()
+    guard shared == .absent, let legacy else { return shared }
+    let old = legacy.read()
+    if case .key(let token) = old { _ = keychain.write(token) }
+    return old
   }
 
   @discardableResult
   func store(deviceToken newToken: String?) -> Bool {
     guard let newToken else {
       keychain.delete()
+      legacy?.delete()
       return true
     }
     return keychain.write(newToken)
@@ -60,7 +100,7 @@ final class LiveClientSettings: ClientSettingsStore {
 final class MemoryClientSettings: ClientSettingsStore {
   private var token: String?
 
-  var deviceToken: String? { token }
+  var storedKey: StoredKey { token.map(StoredKey.key) ?? .absent }
 
   @discardableResult
   func store(deviceToken newToken: String?) -> Bool {
@@ -149,8 +189,7 @@ enum ClientSettings {
   }
 
   /// The device's own storage: the shared keychain identity, so the share extension can read
-  /// the same key. A first launch migrates any token that still lives outside the access
-  /// group.
+  /// the same key.
   @MainActor
   private static func makeLiveStore() -> any ClientSettingsStore {
     let sharedKeychain = KeychainStore(
@@ -158,26 +197,24 @@ enum ClientSettings {
       account: OrbisSharedIdentity.keychainAccount,
       accessGroup: OrbisSharedIdentity.keychainAccessGroup
     )
-    migrateTokenIfNeeded(into: sharedKeychain)
     return LiveClientSettings(
       keychain: sharedKeychain,
+      legacy: KeychainStore(
+        service: OrbisSharedIdentity.keychainService,
+        account: OrbisSharedIdentity.keychainAccount
+      ),
       developmentToken: { developmentConfiguration?.token }
     )
   }
+}
 
-  /// Copies a token that was stored without an access group into the shared keychain item.
-  @MainActor
-  static func migrateTokenIfNeeded(into shared: KeychainStore) {
-    if shared.read() != nil { return }
-    let legacy = KeychainStore(
-      service: OrbisSharedIdentity.keychainService,
-      account: OrbisSharedIdentity.keychainAccount
-    )
-    guard let token = legacy.read() else { return }
-    if shared.write(token) {
-      legacy.delete()
-    }
-  }
+/// What Security answered a read: its status and, on success, the value and its policy.
+struct KeychainAnswer {
+  var status: OSStatus
+  var data: Data?
+  /// The item's `kSecAttrAccessible`, or nil where the keychain keeps none, as a Mac's file-based
+  /// one does.
+  var accessible: String?
 }
 
 /// The Security framework operations one keychain namespace needs. The live adapter calls the
@@ -188,12 +225,11 @@ enum ClientSettings {
 protocol KeychainOperations {
   func update(query: [String: Any], attributes: [String: Any]) -> OSStatus
   func add(attributes: [String: Any]) -> OSStatus
-  func read(query: [String: Any]) -> Data?
+  func read(query: [String: Any]) -> KeychainAnswer
   func delete(query: [String: Any]) -> OSStatus
 }
 
-/// The device's real keychain. Every method here is the framework call the store made before
-/// the seam existed, so production behavior is unchanged.
+/// The device's real keychain.
 @MainActor
 struct LiveKeychainOperations: KeychainOperations {
   func update(query: [String: Any], attributes: [String: Any]) -> OSStatus {
@@ -204,12 +240,14 @@ struct LiveKeychainOperations: KeychainOperations {
     SecItemAdd(attributes as CFDictionary, nil)
   }
 
-  func read(query: [String: Any]) -> Data? {
+  func read(query: [String: Any]) -> KeychainAnswer {
     var item: CFTypeRef?
-    guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
-      let data = item as? Data
-    else { return nil }
-    return data
+    let status = SecItemCopyMatching(query as CFDictionary, &item)
+    let found = item as? [String: Any]
+    return KeychainAnswer(
+      status: status,
+      data: found?[kSecValueData as String] as? Data,
+      accessible: found?[kSecAttrAccessible as String] as? String)
   }
 
   func delete(query: [String: Any]) -> OSStatus {
@@ -229,6 +267,7 @@ struct KeychainStore {
   /// entitlement — the share extension and the main app.
   let accessGroup: String?
   private let operations: any KeychainOperations
+  private static let log = Logger(subsystem: "app.orbis", category: "keychain")
 
   init(
     service: String,
@@ -258,9 +297,11 @@ struct KeychainStore {
   }
 
   /// What a write changes about an item: the value and the policy that keeps the credential on
-  /// this device alone, out of backups and out of iCloud Keychain.
+  /// this device alone, out of backups and out of iCloud Keychain. The key stays readable while
+  /// the device is locked, once it was unlocked after a restart: CarPlay starts Orbis on a locked
+  /// iPhone.
   private var valueAttributes: [String: Any] {
-    [kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
+    [kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
   }
 
   func write(_ token: String) -> Bool {
@@ -288,12 +329,30 @@ struct KeychainStore {
     }
   }
 
-  func read() -> String? {
+  func read() -> StoredKey {
     var query = identity
     query[kSecReturnData as String] = true
+    query[kSecReturnAttributes as String] = true
     query[kSecMatchLimit as String] = kSecMatchLimitOne
-    guard let data = operations.read(query: query) else { return nil }
-    return String(decoding: data, as: UTF8.self)
+    let answer = operations.read(query: query)
+    if answer.status == errSecItemNotFound { return .absent }
+    guard answer.status == errSecSuccess, let data = answer.data else {
+      Self.log.error("Keychain read failed: \(answer.status, privacy: .public)")
+      return .notReadable
+    }
+    upgradePolicy(from: answer.accessible)
+    return .key(String(decoding: data, as: UTF8.self))
+  }
+
+  /// Gives an item an earlier build stored the current policy. The update names the policy and
+  /// not the value, so a failure leaves the key as it was and the next read tries again.
+  private func upgradePolicy(from accessible: String?) {
+    guard let accessible, accessible != valueAttributes[kSecAttrAccessible as String] as? String
+    else { return }
+    let status = operations.update(query: identity, attributes: valueAttributes)
+    if status != errSecSuccess {
+      Self.log.error("Keychain policy upgrade failed: \(status, privacy: .public)")
+    }
   }
 
   func delete() {

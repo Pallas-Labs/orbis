@@ -345,7 +345,9 @@ final class AppModel {
     }
     libraryFilter = filter
     serviceAddress = OrbisService.address(for: arguments)
-    client = settings.configuredClient(address: serviceAddress, session: session)
+    let stored = settings.storedKey
+    isKeyUnreadable = stored == .notReadable
+    client = stored.client(address: serviceAddress, session: session)
     refreshDerivedState()
     wirePlayerToQueue()
     startDiagnosticsSender()
@@ -385,6 +387,18 @@ final class AppModel {
   #endif
 
   var isConfigured: Bool { client != nil }
+
+  /// This device holds a key it cannot read yet, so it is neither signed in nor signed out.
+  private(set) var isKeyUnreadable = false
+
+  /// Reads a key that was not readable before, and loads the library once it is.
+  func readKeyAgain() async {
+    guard isKeyUnreadable else { return }
+    let stored = settings.storedKey
+    isKeyUnreadable = stored == .notReadable
+    guard let client = stored.client(address: serviceAddress, session: session) else { return }
+    await start(with: client)
+  }
 
   var visibleCount: Int {
     guard case .loaded(let sets) = visibleSets else { return 0 }
@@ -484,8 +498,14 @@ final class AppModel {
       return
     }
     welcome = greeting
+    isKeyUnreadable = false
+    await start(with: OrbisClient(address: serviceAddress, token: key, session: session))
+  }
+
+  /// Signs the model in with a client whose key this device holds, and loads the shell.
+  private func start(with client: OrbisClient) async {
     joinPasscode = nil
-    client = OrbisClient(address: serviceAddress, token: key, session: session)
+    self.client = client
     startDiagnosticsSender()
     // A link that arrived while signed out is shown now, if its request is still live.
     if approval?.step == .awaitingSignIn {

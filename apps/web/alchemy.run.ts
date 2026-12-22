@@ -11,6 +11,7 @@ import * as Redacted from "effect/Redacted";
 
 import { deployCommit } from "./infra/commit.ts";
 import { DEV_AUDIO_NODE_URL, devSecrets, usesLocalState } from "./infra/dev.ts";
+import { secretsProblem } from "./infra/secrets.ts";
 import { stagePlan } from "./infra/stage.ts";
 
 // `alchemy dev` runs both Workers on this machine with no Cloudflare login; see infra/dev.ts.
@@ -79,7 +80,16 @@ export default Alchemy.Stack(
     }
 
     // Only prod claims the hostname and the zone route; see infra/stage.ts.
-    const plan = stagePlan(yield* Alchemy.Stage);
+    const stage = yield* Alchemy.Stage;
+    const plan = stagePlan(stage);
+
+    const problem = dev
+      ? null
+      : secretsProblem({ names: Object.keys(secrets), stage });
+
+    if (problem !== null) {
+      return yield* Effect.die(new Error(problem));
+    }
 
     const api = yield* Cloudflare.Worker("Api", {
       compatibility: { date: "2026-07-30", flags: ["nodejs_compat"] },
@@ -119,9 +129,10 @@ export default Alchemy.Stack(
       },
     });
 
-    // An unset secret keeps the value already on Cloudflare, so a deploy needs
-    // only the secrets it changes. A dev run has no Worker on Cloudflare to keep
-    // a value from, and the local runtime refuses an inherit binding.
+    // An unset secret keeps the value already on Cloudflare only when no deploy
+    // has uploaded it; infra/secrets.ts lists the ones each production deploy
+    // must set. A dev run has no Worker on Cloudflare to keep a value from, and
+    // the local runtime refuses an inherit binding.
     for (const name of dev ? [] : kept) {
       yield* api.bind`${name}`({ bindings: [{ name, type: "inherit" }] });
     }
