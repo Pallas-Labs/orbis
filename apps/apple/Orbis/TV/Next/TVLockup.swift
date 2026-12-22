@@ -17,7 +17,6 @@ import OrbisKit
     let title: String
     var detail: String?
     var artwork: URL?
-    /// Shows square artwork whole, on a blur of itself, rather than cropped to 16:9.
     var isSquare = false
     /// The words on the tile while it has no picture. The title when nil.
     var nameplate: String?
@@ -82,10 +81,7 @@ import OrbisKit
     }
 
     private var picture: some View {
-      Color.orbis.muted.opacity(0.18)
-        .background(Color.orbis.paper)
-        .aspectRatio(16 / 9, contentMode: .fit)
-        .overlay { image }
+      TVPicture(url: artwork, isSquare: isSquare, nameplate: nameplate ?? title, progress: progress)
         .overlay(alignment: .bottomTrailing) {
           if isCurrent {
             EqualizerBars(isPlaying: status == .playing, color: .white)
@@ -96,6 +92,24 @@ import OrbisKit
               .padding(.bottom, 20)
           }
         }
+    }
+  }
+
+  /// A Set's picture at 16:9, as wide as it is offered: its artwork, or its nameplate, with how far
+  /// listening got along the bottom edge.
+  struct TVPicture: View {
+    let url: URL?
+    /// Shows square artwork whole, on a blur of itself, rather than cropped to 16:9.
+    var isSquare = false
+    let nameplate: String
+    /// From 0 to 1.
+    var progress: Double?
+
+    var body: some View {
+      Color.orbis.muted.opacity(0.18)
+        .background(Color.orbis.paper)
+        .aspectRatio(16 / 9, contentMode: .fit)
+        .overlay { image }
         .overlay(alignment: .bottom) {
           if Artwork.showsProgress(progress), let progress {
             Rectangle()
@@ -113,13 +127,14 @@ import OrbisKit
     }
 
     @ViewBuilder private var image: some View {
-      if let artwork {
-        CachedImage(url: artwork) { image in
+      if let url {
+        CachedImage(url: url) { image in
           if isSquare {
-            ZStack {
-              image.resizable().aspectRatio(contentMode: .fill).blur(radius: 30, opaque: true)
-              image.resizable().aspectRatio(contentMode: .fit)
-            }
+            // Overlays, which keep the picture's size. In a stack the blur, which is taller, would
+            // set the size that the whole cover then fills.
+            Color.clear
+              .overlay { image.resizable().aspectRatio(contentMode: .fill).blur(radius: 30, opaque: true) }
+              .overlay { image.resizable().aspectRatio(contentMode: .fit) }
           } else {
             image.resizable().aspectRatio(contentMode: .fill)
           }
@@ -132,13 +147,18 @@ import OrbisKit
     }
 
     private var plate: some View {
-      Text(nameplate ?? title)
+      Text(nameplate)
         .font(.headline.bold())
         .lineLimit(3)
         .multilineTextAlignment(.leading)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .padding(28)
     }
+  }
+
+  extension SavedSet {
+    /// Whether its source supplies album covers rather than video thumbnails.
+    var hasSquareArtwork: Bool { source == .soundcloud || source == .appleMusic }
   }
 
   /// A Set as a `TVLockup`, marked while it is in the player and while its audio downloads.
@@ -170,7 +190,7 @@ import OrbisKit
         // The listing's image, not the page's: the image cache holds about 17 of the large ones,
         // fewer than a Library shows.
         artwork: set.artworkUrl.flatMap(URL.init(string:)),
-        isSquare: set.source == .soundcloud || set.source == .appleMusic,
+        isSquare: set.hasSquareArtwork,
         nameplate: set.creator.flatMap { $0.isEmpty ? nil : $0 },
         progress: SetPresentation.progress(of: set),
         status: status,

@@ -227,22 +227,22 @@ final class AutoTagsUITests: LibraryJourney {
         title: "Long #\(episode)",
         performers: ["Interplanetary Mira Vale", "The Odd Tide Sound System", "Anouk Reyes"]))
     try service.seedTracklist(own.set.id)
-    addTeardownBlock { @MainActor in XCUIDevice.shared.appearance = .light }
 
-    for (name, look, size) in [
-      ("dark", XCUIDevice.Appearance.dark, nil),
-      ("largest-text", .light, "UICTContentSizeCategoryAccessibilityXXXL"),
+    for (name, arguments) in [
+      ("dark", ["-orbisAppearance", "dark"]),
+      (
+        "largest-text",
+        ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+      ),
     ] {
-      XCUIDevice.shared.appearance = look
       let app = launchOrbis(
         address: service.address, token: service.token,
-        arguments: ["-flags", "all-on"]
-          + (size.map { ["-UIPreferredContentSizeCategoryName", $0] } ?? []))
+        arguments: ["-flags", "all-on"] + arguments)
       openSet(own.set.id, in: app)
       let suggested = app.buttons["detail-suggested-bassline"]
       XCTAssertTrue(suggested.waitForExistence(timeout: 20), "\(app.debugDescription)")
       capture("auto-tags-\(name)-set-page")
-      if look == .dark {
+      if name == "dark" {
         // The page asks about three; the fourth waits behind the dots.
         XCTAssertTrue(app.buttons["detail-suggested-rave"].exists)
         XCTAssertFalse(app.buttons["detail-suggested-speedgarage"].exists)
@@ -269,8 +269,8 @@ final class AutoTagsUITests: LibraryJourney {
       let filter = app.buttons["library-filter"]
       XCTAssertTrue(filter.waitForExistence(timeout: 10))
       capture("auto-tags-\(name)-library")
-      if look == .dark {
-        XCTAssertLessThan(try brightness(), 0.4, "the simulator must have turned dark")
+      if name == "dark" {
+        XCTAssertLessThan(try brightness(), 0.4, "the app must be dark")
       }
       filter.tap()
       XCTAssertTrue(app.staticTexts["filter-count"].waitForExistence(timeout: 10))

@@ -39,9 +39,12 @@ import {
 // - a model that is slow, down, or wrong
 // - a correction or a decision followed by another run
 // - a fact the Host refused coming back, or an unverified one applied as if it were checked
+// - a sound the Host confirmed for an artist landing on Sets that do not have it
 // - the Set removed while a run is out
 // - two runs of one Set at once
 // - a run lost to a restart
+// - a tag that only one Person's Playlists suggest, applied with nothing else behind it
+// - a Playlist named after a tag whose tag outlasts it, or beats a refusal
 // - a Playlist's name reaching another Person, or a friend's reaching the proposer
 // - a dry run that stores something
 
@@ -1019,10 +1022,141 @@ test("facts to check come by how many Sets they affect, and the Host settles eac
     a tag nobody has, with no facet  -> 400 "Say whether a new tag is a sound, a vibe or a scene."
     a fact about a sound  -> 404 "Artist or series not found."
     facts to check now  -> Old Pier (1) plays House: unverified; ATW (0) plays Cheeky: unverified; ATW (0) spelled ATW Records: unverified; ATW (0) spelled All The Wicked: unverified
-    the Set  -> artist: Nova Kay (title); sound: Trance (correction)
-    the Set after another run  -> artist: Nova Kay (title); sound: Trance (correction)
+    the Set  -> artist: Nova Kay (title) | suggested sound: Trance (proposed)
+    the Set after another run  -> artist: Nova Kay (title) | suggested sound: Trance (artist)
     a friend asks  -> 403 "Only the Host can do this."
     a researched fact  -> 3 links, checked 2026-12-21
+    "
+  `);
+});
+
+test("a fact the Host confirms applies where a run heard it, and one the Host adds applies everywhere", async () => {
+  const steps = transcript();
+
+  const heard = new Map<string | null, string>([
+    [VIDEOS.basement.title, "artist: Old Pier; sound: Hardwave"],
+    [VIDEOS.boiler.title, "artist: Nova Kay; sound: Trance"],
+    [VIDEOS.duo.title, "artist: Nova Kay; sound: Trance"],
+    [VIDEOS.tape.title, "kind: mix"],
+    [VIDEOS.warehouse.title, "artist: Nova Kay; sound: Wave"],
+  ]);
+
+  await withServer(
+    {
+      propose: ({ set }) =>
+        Effect.succeed(
+          answer(set, heard.get(set.title) ?? "kind: mix", {
+            "Nova Kay": "sound: Trance",
+          })
+        ),
+    },
+    async ({ call, read, save, settled, sql }) => {
+      const ids = new Map<Video, string>();
+
+      await runInOrder(
+        ["boiler", "duo", "warehouse", "basement", "tape"] as const,
+        async (video) => {
+          const id = await save(video);
+          ids.set(video, id);
+          await settled(id);
+        }
+      );
+
+      const show = async (step: string, ...videos: Video[]) => {
+        await runInOrder(videos, async (video) => {
+          steps.step(
+            `${step}: ${video}`,
+            page(await read(ids.get(video) ?? ""))
+          );
+        });
+      };
+
+      const check = async (payload: RequestPayload) => {
+        const response = await call(
+          "host",
+          "PUT",
+          "/auto-tags/artist:novakay/facts",
+          { relation: "plays", verdict: "right", ...payload }
+        );
+
+        expect(response.statusCode).toBe(200);
+      };
+
+      const decide = async (video: Video, id: string, state: string) => {
+        await call("host", "PUT", `/sets/${ids.get(video)}/auto-tags`, {
+          decisions: [{ id, state }],
+        });
+      };
+
+      // The Host names the artist of a Set whose run did not, and the next run keeps what it plays.
+      await decide("tape", "artist:novakay", "accepted");
+      await call("host", "POST", `/sets/${ids.get("tape")}/auto-tags/run`, {
+        again: true,
+      });
+
+      // A tempo far from Trance's keeps the evidence too low, and the Host's word settles it.
+      sql(
+        "INSERT INTO set_analysis (set_id, analysis, updated_at, median_bpm) VALUES (?, '{}', '', 100)",
+        ids.get("duo") ?? ""
+      );
+
+      const artists = ["boiler", "warehouse", "tape"] as const;
+      await show("before", ...artists);
+      await check({ name: "Trance" });
+      await show("confirm Trance, which a run had", ...artists, "duo");
+      await check({ name: "Wave", reach: "heard" });
+      await show("Wave only where heard, which no fact had", ...artists);
+      await check({ name: "Wave" });
+      await show("confirm Wave again", "boiler");
+      await check({ name: "Trance", reach: "all" });
+      await show("Trance on every Set", ...artists);
+      await check({ name: "Trance", reach: "heard" });
+      await decide("warehouse", "trance", "rejected");
+      await show("back to heard, and refused on one Set", ...artists);
+      await check({ name: "House" });
+      await show("add House, which nobody had", ...artists, "basement");
+      await check({ name: "House", verdict: "wrong" });
+      await check({ name: "Wave", verdict: "wrong" });
+      await show("refuse House and Wave", ...artists);
+      await check({
+        instead: "Hardwave",
+        name: "Trance",
+        reach: "heard",
+        verdict: "wrong",
+      });
+      await show("Hardwave for Trance, where heard", ...artists);
+    }
+  );
+
+  expect(steps.text()).toMatchInlineSnapshot(`
+    "
+    before: boiler  -> artist: Nova Kay (title) | suggested sound: Trance (proposed)
+    before: warehouse  -> artist: Nova Kay (title) | suggested sound: Wave (proposed); sound: Trance (artist)
+    before: tape  -> artist: Nova Kay (correction, accepted) | suggested sound: Trance (artist); kind: mix (proposed)
+    confirm Trance, which a run had: boiler  -> artist: Nova Kay (title); sound: Trance (proposed)
+    confirm Trance, which a run had: warehouse  -> artist: Nova Kay (title) | suggested sound: Wave (proposed); sound: Trance (artist)
+    confirm Trance, which a run had: tape  -> artist: Nova Kay (correction, accepted) | suggested sound: Trance (artist); kind: mix (proposed)
+    confirm Trance, which a run had: duo  -> artist: Nova Kay (title); sound: Trance (artist); tempo: 100–119 BPM (audio)
+    Wave only where heard, which no fact had: boiler  -> artist: Nova Kay (title); sound: Trance (proposed) | suggested sound: Wave (artist)
+    Wave only where heard, which no fact had: warehouse  -> artist: Nova Kay (title); sound: Wave (proposed) | suggested sound: Trance (artist)
+    Wave only where heard, which no fact had: tape  -> artist: Nova Kay (correction, accepted) | suggested sound: Trance (artist); sound: Wave (artist); kind: mix (proposed)
+    confirm Wave again: boiler  -> artist: Nova Kay (title); sound: Trance (proposed) | suggested sound: Wave (artist)
+    Trance on every Set: boiler  -> artist: Nova Kay (title); sound: Trance (correction) | suggested sound: Wave (artist)
+    Trance on every Set: warehouse  -> artist: Nova Kay (title); sound: Trance (correction); sound: Wave (proposed)
+    Trance on every Set: tape  -> artist: Nova Kay (correction, accepted); sound: Trance (correction) | suggested sound: Wave (artist); kind: mix (proposed)
+    back to heard, and refused on one Set: boiler  -> artist: Nova Kay (title); sound: Trance (proposed) | suggested sound: Wave (artist)
+    back to heard, and refused on one Set: warehouse  -> artist: Nova Kay (title); sound: Wave (proposed) | rejected sound: Trance (artist)
+    back to heard, and refused on one Set: tape  -> artist: Nova Kay (correction, accepted) | suggested sound: Trance (artist); sound: Wave (artist); kind: mix (proposed)
+    add House, which nobody had: boiler  -> artist: Nova Kay (title); sound: House (correction); sound: Trance (proposed) | suggested sound: Wave (artist)
+    add House, which nobody had: warehouse  -> artist: Nova Kay (title); sound: House (correction); sound: Wave (proposed) | rejected sound: Trance (artist)
+    add House, which nobody had: tape  -> artist: Nova Kay (correction, accepted); sound: House (correction) | suggested sound: Trance (artist); sound: Wave (artist); kind: mix (proposed)
+    add House, which nobody had: basement  -> artist: Old Pier (title) | suggested sound: Hardwave (proposed)
+    refuse House and Wave: boiler  -> artist: Nova Kay (title); sound: Trance (proposed)
+    refuse House and Wave: warehouse  -> artist: Nova Kay (title) | rejected sound: Trance (artist)
+    refuse House and Wave: tape  -> artist: Nova Kay (correction, accepted) | suggested sound: Trance (artist); kind: mix (proposed)
+    Hardwave for Trance, where heard: boiler  -> artist: Nova Kay (title) | suggested sound: Hardwave (artist)
+    Hardwave for Trance, where heard: warehouse  -> artist: Nova Kay (title) | suggested sound: Hardwave (artist) | rejected sound: Trance (artist)
+    Hardwave for Trance, where heard: tape  -> artist: Nova Kay (correction, accepted) | suggested sound: Hardwave (artist); kind: mix (proposed)
     "
   `);
 });
@@ -1443,6 +1577,7 @@ test("what a Person's Playlists teach stays that Person's, through friends, shar
   const steps = transcript();
   const vocabularies: string[] = [];
   const secret = "Heartbreak drives";
+  const alias = "2000s revival";
 
   await withServer(
     {
@@ -1454,21 +1589,34 @@ test("what a Person's Playlists teach stays that Person's, through friends, shar
       proposeForPerson: ({ groups, set }) =>
         Effect.succeed({
           set: { id: set.id, title: set.title },
-          tags: groups.map(({ name }) => ({ facet: "vibe", name })),
+          tags: ["Night drive", ...groups.map(({ name }) => name)].map(
+            (name) => ({ facet: "vibe", name })
+          ),
         }),
     },
-    async ({ call, events, read, save, settled }) => {
+    async ({ call, events, read, save, settled, sql }) => {
       const list = await call("host", "POST", "/playlists", { name: secret });
       const playlist = `/playlists/${idIn(list)}`;
       const id = await save("jungle");
       await call("host", "PUT", `${playlist}/sets`, { setIds: [id] });
       await settled(id, "tags:host");
       steps.step("the owner reads the Set", page(await read(id)));
+      steps.step(
+        "stored rows that hold the Playlist's name",
+        String(
+          sql("SELECT 1 FROM person_auto_tags WHERE name = ?", secret).length
+        )
+      );
+
+      await call("host", "PUT", `/sets/${id}/auto-tags`, {
+        decisions: [{ id: "nightdrive", state: "accepted" }],
+      });
+
       const mine = await call("host", "GET", "/auto-tags");
 
       const own = mine
         .json()
-        .autoTags.find(({ name }: { name: string }) => name === secret);
+        .autoTags.find(({ name }: { name: string }) => name === "Night drive");
 
       steps.step("the owner's tag list", `${own.facet}: ${own.name}`);
 
@@ -1483,17 +1631,32 @@ test("what a Person's Playlists teach stays that Person's, through friends, shar
         `${filtered.json().sets.length} Set`
       );
 
+      // This name is an alias of Y2K, so the Playlist alone gives the tag.
+      const named = await call("host", "POST", "/playlists", { name: alias });
+      const namedPlaylist = `/playlists/${idIn(named)}`;
+      await call("host", "PUT", `${namedPlaylist}/sets`, { setIds: [id] });
+      steps.step("a Playlist is named after a tag", page(await read(id)));
       await save("jungle", "bob");
-      await call("host", "PUT", `${playlist}/collaboration`, {
-        collaborative: true,
+
+      await runInOrder([playlist, namedPlaylist], async (url) => {
+        await call("host", "PUT", `${url}/collaboration`, {
+          collaborative: true,
+        });
+        await call("host", "PUT", `${url}/editors`, { editorIds: ["bob"] });
       });
-      await call("host", "PUT", `${playlist}/editors`, { editorIds: ["bob"] });
+
       const editor = await call("bob", "GET", playlist);
       steps.step("the editor opens the Playlist", statusLine(editor));
       steps.step(
         "tags the editor sees there",
         line(editor.json().sets[0].autoTags)
       );
+
+      const decided = await call("host", "PUT", `/sets/${id}/auto-tags`, {
+        decisions: [{ id: "y2k", state: "accepted" }],
+      });
+
+      steps.step("the owner accepts that tag", page(decided.json()));
 
       const views = {
         "GET /auto-tags": await call("bob", "GET", "/auto-tags"),
@@ -1506,7 +1669,11 @@ test("what a Person's Playlists teach stays that Person's, through friends, shar
         steps.step(
           `bob: ${route}`,
           `${response.statusCode}, ${
-            JSON.stringify(response.json()).includes(secret) ? "LEAKS" : "clean"
+            [secret, "Night drive", alias, "Y2K"].some((name) =>
+              JSON.stringify(response.json()).includes(name)
+            )
+              ? "LEAKS"
+              : "clean"
           }`
         );
       }
@@ -1531,28 +1698,192 @@ test("what a Person's Playlists teach stays that Person's, through friends, shar
       steps.step(
         "log events that hold the name",
         String(
-          events.filter((event) => JSON.stringify(event).includes(secret))
-            .length
+          events.filter((event) =>
+            [secret, alias, "Y2K"].some((name) =>
+              JSON.stringify(event).includes(name)
+            )
+          ).length
         )
+      );
+      steps.step(
+        "shared decisions stored",
+        String(sql("SELECT 1 FROM set_auto_tag_decisions").length)
       );
     }
   );
 
   expect(steps.text()).toMatchInlineSnapshot(`
     "
-    the owner reads the Set  -> sound: Jungle (title); vibe: Heartbreak drives (playlists)
-    the owner's tag list  -> vibe: Heartbreak drives
+    the owner reads the Set  -> sound: Jungle (title) | suggested vibe: Night drive (playlists)
+    stored rows that hold the Playlist's name  -> 0
+    the owner's tag list  -> vibe: Night drive
     the owner filters by it  -> 1 Set
+    a Playlist is named after a tag  -> sound: Jungle (title); vibe: Night drive (playlists, accepted); scene: Y2K (playlists)
     the editor opens the Playlist  -> 200
     tags the editor sees there  -> sound: Jungle (title)
+    the owner accepts that tag  -> sound: Jungle (title); vibe: Night drive (playlists, accepted); scene: Y2K (playlists, accepted)
     bob: GET /auto-tags  -> 200, clean
     bob: GET /people/host/sets  -> 200, clean
     bob: GET /sets  -> 200, clean
     bob: GET /sets/:id  -> 200, clean
     shared questions that hold the name  -> 0
     bob decides on the owner's tag  -> 403 "Only the Host can do this."
-    the owner rejects it  -> sound: Jungle (title) | rejected vibe: Heartbreak drives (playlists)
+    the owner rejects it  -> sound: Jungle (title); scene: Y2K (playlists, accepted) | rejected vibe: Night drive (playlists)
     log events that hold the name  -> 0
+    shared decisions stored  -> 0
+    "
+  `);
+});
+
+test("a Playlist named after a tag gives its Sets that tag, for its Person alone and while it lasts", async () => {
+  const steps = transcript();
+
+  await withServer(
+    {
+      propose: ({ set }) => Effect.succeed(answer(set, "sound: Jungle")),
+    },
+    async ({ call, read, save, settled, sql }) => {
+      const id = await save("jungle");
+      await settled(id);
+      await save("jungle", "bob");
+
+      const playlist = async (who: Who, name: string) => {
+        const url = `/playlists/${idIn(await call(who, "POST", "/playlists", { name }))}`;
+        await call(who, "PUT", `${url}/sets`, { setIds: [id] });
+
+        return url;
+      };
+
+      const show = async (step: string, who: Who = "host") => {
+        steps.step(step, page(await read(id, who)));
+      };
+
+      const decide = async (who: Who, tag: string, state: string) => {
+        const response = await call(who, "PUT", `/sets/${id}/auto-tags`, {
+          decisions: [{ id: tag, state }],
+        });
+
+        steps.step(`${who} makes ${tag} ${state}`, page(response.json()));
+      };
+
+      await playlist("host", "Y2K summer");
+      await playlist("host", "Boiler Room");
+      await show("part of a name, and a series");
+      const revival = await playlist("host", "2000s Revival");
+      const london = await playlist("host", "LONDON");
+      await show("an alias, and a place");
+      await playlist("bob", "Night drive");
+      await show("bob, with a Playlist of their own", "bob");
+      await decide("bob", "nightdrive", "rejected");
+      await decide("host", "y2k", "rejected");
+      await call("host", "PATCH", revival, { name: "Dark" });
+      await show("renamed, and the refusal stays");
+      await call("host", "PATCH", revival, { name: "Y2K" });
+      await show("named after the refused tag again");
+      await decide("host", "y2k", "undecided");
+      await call("host", "PUT", `${revival}/sets`, { setIds: [] });
+      await call("host", "DELETE", london);
+      await show("out of one Playlist, and the other removed");
+      steps.step(
+        "shared decisions stored",
+        String(sql("SELECT 1 FROM set_auto_tag_decisions").length)
+      );
+    }
+  );
+
+  expect(steps.text()).toMatchInlineSnapshot(`
+    "
+    part of a name, and a series  -> sound: Jungle (title)
+    an alias, and a place  -> sound: Jungle (title); scene: London (playlists); scene: Y2K (playlists)
+    bob, with a Playlist of their own  -> sound: Jungle (title); vibe: Night drive (playlists)
+    bob makes nightdrive rejected  -> sound: Jungle (title) | rejected vibe: Night drive (playlists)
+    host makes y2k rejected  -> sound: Jungle (title); scene: London (playlists) | rejected scene: Y2K (playlists)
+    renamed, and the refusal stays  -> sound: Jungle (title); vibe: Dark (playlists); scene: London (playlists) | rejected scene: Y2K (playlists)
+    named after the refused tag again  -> sound: Jungle (title); scene: London (playlists) | rejected scene: Y2K (playlists)
+    host makes y2k undecided  -> sound: Jungle (title); scene: London (playlists); scene: Y2K (playlists)
+    out of one Playlist, and the other removed  -> sound: Jungle (title)
+    shared decisions stored  -> 0
+    "
+  `);
+});
+
+test("a personal tag applies when the shared run or two Sets beside it in a Playlist agree", async () => {
+  const steps = transcript();
+
+  await withServer(
+    {
+      propose: ({ set }) => Effect.succeed(answer(set, "vibe: Rave")),
+      proposeForPerson: ({ set }) =>
+        Effect.succeed({
+          set: { id: set.id, title: set.title },
+          tags: tagsIn(
+            "sound: House; vibe: Rave, Dark; scene: London, Former prison"
+          ),
+        }),
+    },
+    async ({ call, read, save, settled, sql }) => {
+      const list = await call("host", "POST", "/playlists", { name: "Mine" });
+      const sets = `/playlists/${idIn(list)}/sets`;
+      const id = await save("jungle");
+      await settled(id, "tags:host");
+      const beside = await save("tape");
+      await settled(beside, "tags:host");
+      const other = await save("basement");
+      await settled(other, "tags:host");
+
+      const show = async (step: string) => {
+        steps.step(step, page(await read(id)));
+      };
+
+      const accept = async (set: string) => {
+        await call("host", "PUT", `/sets/${set}/auto-tags`, {
+          decisions: ["Warehouse", "London"].map((name) => ({
+            facet: name === "London" ? "scene" : "vibe",
+            name,
+            state: "accepted",
+          })),
+        });
+      };
+
+      await show("in no Playlist");
+      // A row from before a personal run kept to the Group's names, and one it could have stored.
+      sql(
+        "INSERT INTO person_auto_tags (person_id, set_id, key, facet, name, rank, state) VALUES ('host', ?, 'farewellset', 'scene', 'Farewell set', 8, 'applied'), ('host', ?, 'warehouse', 'vibe', 'Warehouse', 9, 'applied')",
+        id,
+        id
+      );
+      await call("host", "PUT", sets, { setIds: [id, beside, other] });
+      await accept(beside);
+      await show("one Set beside it is Warehouse, from London");
+      await accept(other);
+      await show("two are");
+      await call("host", "PUT", sets, { setIds: [beside, other] });
+      const library = await call("host", "GET", "/sets");
+      const all: SavedSet[] = library.json().sets;
+      steps.step(
+        "outside the Playlist, read with the Sets in it",
+        page(all.find((set) => set.id === id) ?? {})
+      );
+      await call("host", "PUT", sets, { setIds: [id, beside] });
+      await show("one leaves the Playlist");
+      await call("host", "PUT", `/sets/${id}/auto-tags`, {
+        decisions: [
+          { id: "dark", state: "accepted" },
+          { id: "house", state: "rejected" },
+        ],
+      });
+      await show("the Person decides");
+    }
+  );
+
+  expect(steps.text()).toMatchInlineSnapshot(`
+    "
+    in no Playlist  -> vibe: Rave (playlists) | suggested sound: House (playlists); vibe: Dark (playlists); scene: London (playlists)
+    one Set beside it is Warehouse, from London  -> vibe: Rave (playlists) | suggested sound: House (playlists); vibe: Dark (playlists); vibe: Warehouse (playlists); scene: London (playlists)
+    two are  -> vibe: Rave (playlists); vibe: Warehouse (playlists) | suggested sound: House (playlists); vibe: Dark (playlists); scene: London (playlists)
+    outside the Playlist, read with the Sets in it  -> vibe: Rave (playlists)
+    one leaves the Playlist  -> vibe: Rave (playlists) | suggested sound: House (playlists); vibe: Dark (playlists); vibe: Warehouse (playlists); scene: London (playlists)
+    the Person decides  -> vibe: Rave (playlists); vibe: Dark (playlists, accepted) | suggested vibe: Warehouse (playlists); scene: London (playlists) | rejected sound: House (playlists)
     "
   `);
 });

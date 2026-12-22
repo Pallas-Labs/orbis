@@ -42,10 +42,9 @@ const candidatesOf = (
       facet === "artist"
         ? facts
             .given(id)
-            .flatMap(({ known, tag }) =>
-              known === "unverified" || decided.rejected.has(tag.id)
-                ? []
-                : [tag]
+            .filter(
+              ({ known, tag }) =>
+                known !== "unverified" && !decided.rejected.has(tag.id)
             )
         : []
     );
@@ -56,13 +55,17 @@ const candidatesOf = (
   const given = [
     ...givenByHost,
     ...givenBy([...found.values()].filter(isNamed)),
-  ];
+  ].map(({ tag }) => tag);
 
   const confident = new Set(given.map(({ id }) => id));
 
-  const hosted = new Set(
-    [...decided.accepted, ...givenByHost].map(({ id }) => id)
-  );
+  // A fact the Host confirmed only where it is heard still needs the run to have named it.
+  const hosted = new Set([
+    ...accepted,
+    ...givenByHost.flatMap(({ known, reach, tag }) =>
+      known === "host" && reach === "heard" ? [] : [tag.id]
+    ),
+  ]);
 
   for (const tag of [...decided.accepted, ...given]) {
     if (!found.has(tag.id)) {

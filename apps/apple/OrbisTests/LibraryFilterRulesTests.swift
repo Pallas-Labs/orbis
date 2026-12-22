@@ -55,7 +55,7 @@ struct LibraryFilterRulesTests {
     #expect(!filter.isFiltering)
   }
 
-  @Test func aSetPageAsksAboutTheBestSuggestionOfEachFacetFirst() {
+  @MainActor @Test func aSetPageAsksAboutTheBestSuggestionOfEachFacetFirst() {
     let suggested = [
       tag(.sound, "House"), tag(.sound, "Techno"), tag(.vibe, "Dark"), tag(.vibe, "Rave"),
       tag(.vibe, "Euphoric"),

@@ -46,12 +46,13 @@ final class TVFrameJourney: XCTestCase {
     let screen = app.descendants(matching: .any)
 
     XCTAssertTrue(screen["tv-home"].waitForExistence(timeout: 30))
-    let continueTile = app.buttons["home-continue-\(started.id)"]
+    let lead = app.buttons["home-lead-play"]
     let downloadTile = app.buttons["home-recent-\(downloading.id)"]
-    XCTAssertTrue(continueTile.waitForExistence(timeout: 30), app.debugDescription)
+    XCTAssertTrue(waitUntil(timeout: 30) { lead.exists && lead.hasFocus }, app.debugDescription)
     XCTAssertTrue(downloadTile.waitForExistence(timeout: 10), app.debugDescription)
     XCTAssertEqual(bar.allElementsBoundByIndex.map { $0.label }, Self.tabs)
-    XCTAssertTrue(waitUntilSettled(continueTile))
+    XCTAssertTrue(moveFocus(to: bar["Home"], pressing: .menu, limit: 1), "Menu must go to the bar")
+    XCTAssertTrue(waitUntilSettled(lead))
     capture("frame-tab-1-home")
 
     for (index, page) in ["tv-library", "tv-people", "now-playing-rest", "tv-search"].enumerated() {
@@ -86,8 +87,8 @@ final class TVFrameJourney: XCTestCase {
 
     // Home: the focused tile, then a Set that starts downloading and shows it on its tile.
     XCTAssertTrue(pressUntil(.left, limit: 4) { bar["Home"].hasFocus })
-    XCTAssertTrue(moveFocus(to: continueTile, pressing: .down, limit: 3))
-    XCTAssertTrue(waitUntilSettled(continueTile))
+    XCTAssertTrue(moveFocus(to: lead, pressing: .down, limit: 1))
+    XCTAssertTrue(waitUntilSettled(lead))
     capture("frame-home-focus")
     XCTAssertTrue(moveFocus(to: downloadTile, pressing: .down, limit: 3))
     remote.press(.select)
@@ -143,9 +144,12 @@ final class TVFrameJourney: XCTestCase {
     // The system opens it in the running app; `app.open` would relaunch, with nothing in the player.
     XCUIDevice.shared.system.open(try XCTUnwrap(URL(string: "orbis://s/\(portrait.id)")))
     XCTAssertTrue(screen["tv-set-page"].waitForExistence(timeout: 15), "The link must leave Now Playing")
+    let linkedPlay = app.buttons["detail-play-toggle"]
+    XCTAssertTrue(
+      waitUntil { linkedPlay.exists && linkedPlay.hasFocus }, "The remote must be on the page\n\(app.debugDescription)")
     capture("frame-link-from-now-playing")
     XCTAssertTrue(
-      pressUntil(.menu, limit: 3) { bar["Home"].hasFocus }, "The link opens on Home\n\(app.debugDescription)")
+      moveFocus(to: bar["Home"], pressing: .menu, limit: 3), "The link opens on Home\n\(app.debugDescription)")
     XCTAssertTrue(pressUntil(.right, limit: 5) { bar["Now Playing"].hasFocus })
     XCTAssertTrue(
       moveFocus(to: tape, pressing: .down, limit: 3), "The Set is still in the player\n\(app.debugDescription)")

@@ -5,6 +5,10 @@ import SwiftUI
 struct OrbisApp: App {
   @State private var model = OrbisSession.model
 
+  init() {
+    AudioCache.prepare()
+  }
+
   var body: some Scene {
     #if os(macOS)
       WindowGroup {
@@ -29,6 +33,7 @@ struct OrbisApp: App {
         RootView(model: model)
           .frame(minWidth: 320, minHeight: 320)
           .orbisReduceMotion(Self.forcedReduceMotion)
+          .preferredColorScheme(Self.forcedColorScheme)
       }
       .windowResizability(.contentMinSize)
     #else
@@ -45,6 +50,18 @@ struct OrbisApp: App {
       let arguments = ProcessInfo.processInfo.arguments
       if zip(arguments, arguments.dropFirst()).contains(where: { $0 == ("-orbisReduceMotion", "YES") }) {
         return true
+      }
+    #endif
+    return nil
+  }()
+
+  /// A Debug journey launched with `-orbisAppearance dark` sees the app in the dark: a leased
+  /// simulator ignores a test that turns its appearance. `nil` leaves the system's.
+  private static let forcedColorScheme: ColorScheme? = {
+    #if DEBUG
+      let arguments = ProcessInfo.processInfo.arguments
+      if zip(arguments, arguments.dropFirst()).contains(where: { $0 == ("-orbisAppearance", "dark") }) {
+        return .dark
       }
     #endif
     return nil
