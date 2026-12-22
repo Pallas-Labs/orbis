@@ -130,10 +130,11 @@ import OrbisKit
       if let url {
         CachedImage(url: url) { image in
           if isSquare {
-            ZStack {
-              image.resizable().aspectRatio(contentMode: .fill).blur(radius: 30, opaque: true)
-              image.resizable().aspectRatio(contentMode: .fit)
-            }
+            // Overlays, which keep the picture's size. In a stack the blur, which is taller, would
+            // set the size that the whole cover then fills.
+            Color.clear
+              .overlay { image.resizable().aspectRatio(contentMode: .fill).blur(radius: 30, opaque: true) }
+              .overlay { image.resizable().aspectRatio(contentMode: .fit) }
           } else {
             image.resizable().aspectRatio(contentMode: .fill)
           }
