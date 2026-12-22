@@ -1,5 +1,5 @@
-// Runs the browser journeys side by side against the built client. Each journey asks the OS for
-// free ports (`freePort` in `helpers.mjs`) and has its own data directory and artifacts directory,
+// Runs the browser journeys side by side against the built client. Each journey holds its
+// own ports (`freePort` in `helpers.mjs`) and has its own data directory and artifacts directory,
 // so none waits for another, here or in another checkout on the same host. Each journey runs an
 // API server, `vite preview` and Chromium, so too many at once starve each other of CPU, and their
 // server starts and page waits time out. One runs for every two CPUs this process may use
