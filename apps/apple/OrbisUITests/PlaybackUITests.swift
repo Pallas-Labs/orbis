@@ -379,7 +379,7 @@ final class PlaybackUITests: LibraryJourney {
   }
 
   /// Up Next opens over the Tracklist, which stays behind it. A link closes both, and the player
-  /// comes back without Up Next.
+  /// comes back on the Tracklist, without Up Next.
   func testALinkClosesUpNextWithThePlayer() throws {
     let service = try LaneService()
     let seeded = try service.saveReadySet(
@@ -398,7 +398,8 @@ final class PlaybackUITests: LibraryJourney {
     // The lane's Set lasts 30 seconds, and the player closes when it ends.
     app.buttons["now-playing-play-toggle"].tap()
     app.buttons["now-playing-tracklist"].tap()
-    XCTAssertTrue(app.buttons["now-playing-cue-0"].waitForExistence(timeout: 5))
+    let cue = app.buttons["now-playing-cue-0"]
+    XCTAssertTrue(cue.waitForExistence(timeout: 5))
     app.buttons["now-playing-queue"].tap()
     let queue = app.buttons["queue-done"]
     XCTAssertTrue(queue.waitForExistence(timeout: 5))
@@ -407,7 +408,9 @@ final class PlaybackUITests: LibraryJourney {
     try openLink(to: seeded)
     XCTAssertTrue(queue.waitForNonExistence(timeout: 10), "a link must close Up Next")
     XCTAssertTrue(app.staticTexts["detail-title"].waitForExistence(timeout: 10))
-    _ = openNowPlaying(seeded.title, in: app)
+    app.navigationBars.buttons.firstMatch.tap()
+    app.buttons.matching(identifier: "mini-player").firstMatch.tap()
+    XCTAssertTrue(cue.waitForExistence(timeout: 10), "the player must come back on its Tracklist")
     XCTAssertFalse(
       queue.waitForExistence(timeout: 3), "the player must open without the Up Next it closed with")
     capture("player-after-a-link")
