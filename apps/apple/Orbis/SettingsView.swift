@@ -10,10 +10,11 @@ struct SettingsScreen: View {
   var done: (() -> Void)?
   @State private var settings: SettingsModel
 
-  init(model: AppModel, done: (() -> Void)? = nil) {
+  /// A sheet passes the `settings` it keeps, so it opens on what it showed last.
+  init(model: AppModel, settings: SettingsModel? = nil, done: (() -> Void)? = nil) {
     self.model = model
     self.done = done
-    _settings = State(initialValue: SettingsModel(app: model))
+    _settings = State(initialValue: settings ?? SettingsModel(app: model))
   }
 
   var body: some View {
@@ -87,15 +88,18 @@ struct SettingsView: View {
         }
         downloads(person)
       }
-      playbackSection
-      Section {
-        Button("Sign Out", role: .destructive) { isConfirmingSignOut = true }
-          .accessibilityIdentifier("settings-sign-out")
-      } footer: {
-        Text("Orbis \(FailureReport.appVersion)")
-          .frame(maxWidth: .infinity)
-          .padding(.top, 12)
-          .accessibilityIdentifier("settings-version")
+      // Sign Out waits for the sections above it, which would push it down under a finger.
+      if settings.me.isSettled {
+        playbackSection
+        Section {
+          Button("Sign Out", role: .destructive) { isConfirmingSignOut = true }
+            .accessibilityIdentifier("settings-sign-out")
+        } footer: {
+          Text("Orbis \(FailureReport.appVersion)")
+            .frame(maxWidth: .infinity)
+            .padding(.top, 12)
+            .accessibilityIdentifier("settings-version")
+        }
       }
     }
     .settingsPage()

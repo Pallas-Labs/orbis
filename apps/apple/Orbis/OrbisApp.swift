@@ -99,11 +99,14 @@ struct RootView: View {
     /// not an opening, so nothing puts it back. A launch that opens on the library this device
     /// kept has nothing to cover, so it draws none.
     @State private var splash: SplashPhase
+    /// Kept between openings, so Settings opens on what it showed last.
+    @State private var settings: SettingsModel
   #endif
 
   init(model: AppModel) {
     self.model = model
     #if os(iOS)
+      _settings = State(initialValue: SettingsModel(app: model))
       _splash = State(initialValue: model.library.isSettled ? .gone : .up)
     #endif
   }
@@ -169,7 +172,7 @@ struct RootView: View {
     #if os(iOS)
       .task { await uncoverWhenFirstLoadSettles() }
       .sheet(isPresented: $model.isShowingSettings) {
-        SettingsScreen(model: model) { model.isShowingSettings = false }
+        SettingsScreen(model: model, settings: settings) { model.isShowingSettings = false }
       }
     #endif
   }

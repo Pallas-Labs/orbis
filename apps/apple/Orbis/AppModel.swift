@@ -24,6 +24,10 @@ enum Loadable<Value: Equatable>: Equatable {
     case .loaded, .failed: true
     }
   }
+
+  var isLoaded: Bool {
+    if case .loaded = self { true } else { false }
+  }
 }
 
 @MainActor

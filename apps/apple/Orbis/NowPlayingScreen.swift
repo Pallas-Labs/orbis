@@ -309,8 +309,16 @@ struct NowPlayingScreen: View {
       )
       .padding(.top, 20)
       if !showsTracklistInPlace {
-        NextCueBar(player: player) { model.nowPlayingPanel = .tracklist }
-          .padding(.top, 16)
+        // The bar keeps its place while the Tracklist is read and after the last Cue, so the
+        // artwork and the controls stay where they are.
+        let holdsBar =
+          !cues.isEmpty
+          || TracklistSection.isReading(model.tracklists[set.id], saved: set.tracklistState)
+        ZStack {
+          NextCueBar(player: player) { model.nowPlayingPanel = .tracklist }
+        }
+        .frame(minHeight: holdsBar ? NextCueBar.height : 0)
+        .padding(.top, 16)
       }
       if includesBottomRow {
         Spacer(minLength: 20)
@@ -427,6 +435,8 @@ private struct NextCueBar: View {
   let player: AudioPlayer
   let open: () -> Void
 
+  static let height: CGFloat = 52
+
   var body: some View {
     if let next = player.nextCue, let start = next.startSeconds {
       Button(action: open) {
@@ -444,7 +454,7 @@ private struct NextCueBar: View {
             .foregroundStyle(.secondary)
         }
         .padding(.horizontal, 14)
-        .frame(minHeight: 52)
+        .frame(minHeight: Self.height)
         .background(.white.opacity(0.12), in: .rect(cornerRadius: Radius.field))
         .contentShape(.rect)
       }

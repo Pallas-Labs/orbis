@@ -44,21 +44,25 @@ final class SettingsModel {
       forgetPerson()
     }
     code = nil
-    if case .loaded = me {} else { me = .loading }
+    forgetFailures()
+    // Opened again, the page draws what it showed last while it is read again.
+    let isShown = me.isLoaded
+    if !isShown { me = .loading }
     guard
       let person = await settingsRequest(
-        app, { if let failure = $0 { self.me = .failed(failure) } }, { try await $0.me() })
+        app, { if !isShown, let failure = $0 { self.me = .failed(failure) } }, { try await $0.me() })
     else { return }
-    me = .loaded(person)
     username = person.username
-    guard person.host else {
-      await loadDevices()
-      return
-    }
+    if isShown { me = .loaded(person) }
     async let devicesLoad: Void = loadDevices()
-    async let passcodeLoad: Void = loadPasscode()
-    async let peopleLoad: Void = loadPeople()
-    _ = await (devicesLoad, passcodeLoad, peopleLoad)
+    if person.host {
+      async let passcodeLoad: Void = loadPasscode()
+      async let peopleLoad: Void = loadPeople()
+      _ = await (passcodeLoad, peopleLoad)
+    }
+    await devicesLoad
+    // The first time, the sections come in together, so none pushes another down.
+    if !isShown, !Task.isCancelled { me = .loaded(person) }
   }
 
   private func forgetPerson() {
@@ -67,6 +71,10 @@ final class SettingsModel {
     username = ""
     people = .idle
     devices = .idle
+    forgetFailures()
+  }
+
+  private func forgetFailures() {
     devicesFailure = nil
     accountFailure = nil
     groupFailure = nil
@@ -84,9 +92,11 @@ final class SettingsModel {
   }
 
   func loadPeople() async {
-    if case .loaded = people {} else { people = .loading }
+    let isShown = people.isLoaded
+    if !isShown { people = .loading }
     let list = await settingsRequest(
-      app, { if let failure = $0 { self.people = .failed(failure) } }, { try await $0.people() })
+      app, { if !isShown, let failure = $0 { self.people = .failed(failure) } },
+      { try await $0.people() })
     if let list { people = .loaded(list) }
   }
 
@@ -112,9 +122,11 @@ final class SettingsModel {
   }
 
   func loadDevices() async {
-    if case .loaded = devices {} else { devices = .loading }
+    let isShown = devices.isLoaded
+    if !isShown { devices = .loading }
     let list = await settingsRequest(
-      app, { if let failure = $0 { self.devices = .failed(failure) } }, { try await $0.devices() })
+      app, { if !isShown, let failure = $0 { self.devices = .failed(failure) } },
+      { try await $0.devices() })
     if let list { devices = .loaded(list.sorted { $0.addedAt > $1.addedAt }) }
   }
 
