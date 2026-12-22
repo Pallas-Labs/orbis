@@ -152,6 +152,12 @@ struct SetDetailScreen: View {
         .orbisAnimation(.playbackToggled, value: model.canPlayFromBeginning(set))
         if layout == .today, isCurrent {
           transport(set, isCurrent: true)
+        } else if isCurrent, case .failed(let message) = model.audioPlayer.state {
+          // The seek bar says this on the other layout.
+          Text(message)
+            .font(.orbis.detail)
+            .foregroundStyle(.secondary)
+            .accessibilityIdentifier("detail-playback-failure")
         }
         if let notice = model.queueNotice {
           Text(notice)
@@ -220,6 +226,8 @@ struct SetDetailScreen: View {
   /// pauses it when it is the one playing.
   private func playButton(_ set: SavedSet, isCurrent: Bool) -> some View {
     let isPlaying = model.playbackWantsSound(for: set.id)
+    // From the tap: the Set is not in the player until the service has answered.
+    let isLoading = isPlaying && !(isCurrent && model.audioPlayer.state == .playing)
     let resumes = !isCurrent && set.playbackPositionSeconds > 0
     let word = isPlaying ? "Pause" : resumes ? "Resume" : "Play"
     let left = resumes ? SetPresentation.timeLeft(set) : nil
@@ -229,8 +237,8 @@ struct SetDetailScreen: View {
     } label: {
       // The time left rides in the button it describes; it gives way first when space is short.
       ViewThatFits(in: .horizontal) {
-        playLabel(word, isPlaying: isPlaying, left: left)
-        playLabel(word, isPlaying: isPlaying, left: nil)
+        playLabel(word, isPlaying: isPlaying, isLoading: isLoading, left: left)
+        playLabel(word, isPlaying: isPlaying, isLoading: isLoading, left: nil)
       }
       .albumButton()
       .overlay(alignment: .bottom) {
@@ -239,15 +247,22 @@ struct SetDetailScreen: View {
     }
     .buttonStyle(.plain)
     .accessibilityLabel(word)
-    .accessibilityValue(left ?? "")
+    .accessibilityValue(isLoading ? "Loading audio" : left ?? "")
     .sensoryFeedback(.impact(weight: .medium), trigger: isPlaying)
     .accessibilityIdentifier("detail-play-toggle")
   }
 
-  private func playLabel(_ word: String, isPlaying: Bool, left: String?) -> some View {
+  private func playLabel(
+    _ word: String, isPlaying: Bool, isLoading: Bool, left: String?
+  ) -> some View {
     HStack(spacing: 8) {
-      Label(word, systemImage: isPlaying ? "pause.fill" : "play.fill")
-        .orbisSymbolReplace()
+      if isLoading {
+        ProgressView().controlSize(.small)
+        Text(word)
+      } else {
+        Label(word, systemImage: isPlaying ? "pause.fill" : "play.fill")
+          .orbisSymbolReplace()
+      }
       if let left {
         Text(left)
           .font(.footnote.weight(.medium))
