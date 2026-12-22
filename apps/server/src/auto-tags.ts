@@ -1,6 +1,7 @@
 import type { AutoTag } from "@orbis/contracts";
+import { DescriptiveFacet } from "@orbis/contracts/http-api";
 import { and, eq } from "drizzle-orm";
-import { Array as Arr, Effect, Order } from "effect";
+import { Array as Arr, Effect, Order, Schema } from "effect";
 
 import { KNOWN_TAG_SETS } from "./auto-tag-evidence.js";
 import { loadFacts } from "./auto-tag-facts.js";
@@ -8,6 +9,7 @@ import type { Facts } from "./auto-tag-facts.js";
 import { canonical, loadNames, oneOf } from "./auto-tag-names.js";
 import {
   keyOf,
+  nameKey,
   orderAutoTags,
   PERSONAL_PREFIX,
   TEMPO_PREFIX,
@@ -192,14 +194,20 @@ const readPersonal = Effect.fn("AutoTags.readPersonal")(function* readPersonal(
     );
 });
 
-/** The Sets of each of a Person's own Playlists that holds one of the Sets asked for. */
-const readOwnPlaylists = Effect.fn("AutoTags.readOwnPlaylists")(
+const isDescriptive = Schema.is(DescriptiveFacet);
+
+/**
+ * Each of a Person's own Playlists that holds one of the Sets asked for: its Sets, and the sound,
+ * vibe or scene that its whole name spells. The name itself goes no further than this.
+ */
+export const readOwnPlaylists = Effect.fn("AutoTags.readOwnPlaylists")(
   function* readOwnPlaylists(personId: string, setIds: readonly string[]) {
     const db = yield* Database;
 
     // bounded-read: one Person's own Playlists, each capped by MAX_SETS_PER_PLAYLIST.
     const rows = yield* db
       .select({
+        name: playlists.name,
         playlistId: playlistSets.playlistId,
         setId: playlistSets.setId,
       })
@@ -207,11 +215,62 @@ const readOwnPlaylists = Effect.fn("AutoTags.readOwnPlaylists")(
       .innerJoin(playlists, eq(playlists.id, playlistSets.playlistId))
       .where(eq(playlists.creatorId, personId));
 
-    return Object.values(Arr.groupBy(rows, ({ playlistId }) => playlistId))
-      .map((members) => new Set(members.map(({ setId }) => setId)))
-      .filter((members) => setIds.some((id) => members.has(id)));
+    const holding = Object.values(
+      Arr.groupBy(rows, ({ playlistId }) => playlistId)
+    )
+      .map((members) => ({
+        key: nameKey(members[0].name),
+        members: new Set(members.map(({ setId }) => setId)),
+      }))
+      .filter(({ members }) => setIds.some((id) => members.has(id)));
+
+    // bounded-read: one name at most for each Playlist (primary key).
+    const named = yield* db
+      .select({
+        facet: canonical.facet,
+        id: canonical.id,
+        key: autoTagNames.id,
+        name: canonical.name,
+      })
+      .from(autoTagNames)
+      .innerJoin(canonical, eq(canonical.id, autoTagNames.canonicalId))
+      .where(
+        oneOf(
+          autoTagNames.id,
+          holding.map(({ key }) => key)
+        )
+      );
+
+    return holding.map(({ key, members }) => ({
+      members,
+      tag: named.find((tag) => tag.key === key && isDescriptive(tag.facet)),
+    }));
   }
 );
+
+/** Applies the tags that a Person's Playlists around this Set are named after, unless decided on. */
+const applyPlaylistNames = (
+  tags: Map<string, PlacedTag>,
+  setId: string,
+  ownPlaylists: Effect.Success<ReturnType<typeof readOwnPlaylists>>
+) => {
+  for (const { members, tag } of ownPlaylists) {
+    if (
+      tag &&
+      members.has(setId) &&
+      (tags.get(tag.id)?.state ?? "suggested") === "suggested"
+    ) {
+      tags.set(tag.id, {
+        facet: tag.facet,
+        id: tag.id,
+        name: tag.name,
+        origin: "playlists",
+        rank: ADDED_RANK,
+        state: "applied",
+      });
+    }
+  }
+};
 
 /** The shared tags of each Set, the same for everyone, and the ids its last run named itself. */
 const readShared = Effect.fn("AutoTags.readShared")(function* readShared(
@@ -291,8 +350,9 @@ const readShared = Effect.fn("AutoTags.readShared")(function* readShared(
  * through its owner's Library, so without a viewer nothing learned from a Playlist is read at all.
  *
  * What a personal run answered applies only when the shared run named it too, or enough other Sets
- * of one of that Person's Playlists carry it on shared evidence. A place never does. This is worked
- * out on each read, so it follows the Playlists, and a new rule needs no new run.
+ * of one of that Person's Playlists carry it on shared evidence. A place never does. A Playlist
+ * named after a tag is the Person's own word, so its Sets have that tag. This is worked out on each
+ * read, so it follows the Playlists, and a new rule needs no new run.
  */
 export const readSetTags = Effect.fn("AutoTags.read")(function* readSetTags(
   setIds: readonly string[],
@@ -309,21 +369,21 @@ export const readSetTags = Effect.fn("AutoTags.read")(function* readSetTags(
   const personal =
     viewerId === undefined ? [] : yield* readPersonal(viewerId, setIds);
 
+  const ownPlaylists =
+    viewerId === undefined ? [] : yield* readOwnPlaylists(viewerId, setIds);
+
   const undecided = personal.filter(({ state }) => state === "applied");
 
-  const ownPlaylists =
-    viewerId === undefined || undecided.length === 0
-      ? []
-      : yield* readOwnPlaylists(
-          viewerId,
-          undecided.map(({ setId }) => setId)
-        );
-
-  const shared = yield* readShared(
-    Arr.dedupe([...setIds, ...ownPlaylists.flatMap((members) => [...members])])
+  // Only a tag still to be decided needs the evidence of the Sets beside it.
+  const evidence = ownPlaylists.filter(({ members }) =>
+    undecided.some(({ setId }) => members.has(setId))
   );
 
-  const carriedIn = ownPlaylists.map((members) => ({
+  const shared = yield* readShared(
+    Arr.dedupe([...setIds, ...evidence.flatMap(({ members }) => [...members])])
+  );
+
+  const carriedIn = evidence.map(({ members }) => ({
     counts: countCarriers([...members].map((id) => shared.get(id)?.tags)),
     members,
   }));
@@ -372,6 +432,7 @@ export const readSetTags = Effect.fn("AutoTags.read")(function* readSetTags(
         }
       }
 
+      applyPlaylistNames(tags, setId, ownPlaylists);
       const bpm = bpmBySet.get(setId) ?? null;
 
       const inState = (...states: AutoTag["state"][]) =>
