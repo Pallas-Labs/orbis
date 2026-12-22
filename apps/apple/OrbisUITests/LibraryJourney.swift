@@ -99,10 +99,17 @@ class LibraryJourney: XCTestCase {
   /// fold ends, together with the player's hit testing.
   func closeNowPlaying(in app: XCUIApplication) {
     let close = app.buttons["now-playing-close"]
-    close.tap()
+    tapClose(close)
     XCTAssertTrue(
       waitUntil(close, NSPredicate(format: "exists == false OR enabled == false"), timeout: 5),
       "Now Playing must fold into the mini player")
+  }
+
+  /// Taps the chevron, which sits at the top of its frame. The simulator has reported the button
+  /// with the page's frame, whose middle is the artwork (PAL-4305).
+  func tapClose(_ close: XCUIElement) {
+    close.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
+      .withOffset(CGVector(dx: 0, dy: 22)).tap()
   }
 
   static func elapsedSeconds(_ value: String?) -> Int? {

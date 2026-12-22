@@ -149,6 +149,10 @@ struct NowPlayingScreen: View {
       .labelStyle(.iconOnly)
       .buttonStyle(.orbisIcon)
       .font(.title3)
+      // Its own frame, not the page's: a reader's focus and a UI test's tap go to the middle of
+      // the frame it reports.
+      .frame(width: Self.closeClearance, height: Self.closeClearance)
+      .contentShape([.interaction, .accessibility], .rect)
       .keyboardShortcut(.cancelAction)
       .accessibilityIdentifier("now-playing-close")
   }
