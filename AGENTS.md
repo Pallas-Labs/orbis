@@ -23,7 +23,7 @@ For Effect code, read the `effect` skill (`~/.claude/skills/effect/SKILL.md`); t
 
 - Never skip a hook (`--no-verify`). Fix a failed hook or report it. A lint override names its rule and ends with ` -- <reason>`. [The fence](docs/development.md#the-fence) lists each check.
 - Run every Xcode or simulator step through `~/.local/share/factory/bin/factory lease run`, never over a bare `ssh`. iOS runs on `iPhone 17 Pro` (or `iPhone Duo` on the MacBook), never an iPad; tvOS on `Apple TV 4K (3rd generation)`. Run only the classes `factory journeys` names, each with `--only`. [Mac hosts](docs/development.md#mac-hosts) has the rest.
-- A UI change in `apps/apple`, `apps/web` or `apps/raycast` can merge behind an off flag in `flags.json`. Never turn a flag on. [Feature flags](docs/development.md#feature-flags) has the steps.
+- Finished UI work merges without a flag; risky work (playback) or a big change in pieces goes behind an off one. Never turn a flag on. See [Feature flags](docs/development.md#feature-flags).
 - The factory merges a PR only when `verify` on its head is `success`. To keep the evidence, use `.agents/skills/verify/SKILL.md`.
 
 ## Before you start
