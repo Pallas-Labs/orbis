@@ -224,7 +224,9 @@ final class PlaybackReliabilityTests: XCTestCase {
       try await waitUntil("The stream must play before media services reset") { player.state == .playing }
       if paused { player.pause() }
       let oldEngine = try XCTUnwrap(player.player)
+      let readAt = ProcessInfo.processInfo.systemUptime
       let position = oldEngine.currentTime().seconds
+      let shown = player.elapsed
       await Self.postMediaServicesReset()
       if paused {
         guard case .failed = player.state else {
@@ -236,8 +238,12 @@ final class PlaybackReliabilityTests: XCTestCase {
       }
       XCTAssertEqual(oldEngine.rate, 0)
       XCTAssertEqual(player.currentSetId, fixture.set.id)
-      // The place is that of the last tick, and ticks come twice a second.
-      XCTAssertEqual(player.elapsed, position, accuracy: 0.6)
+      // The place is that of the last tick, which a busy machine delivers late: no earlier than
+      // the place shown before the reset, and no later than the old player can have come since.
+      let kept = player.elapsed
+      XCTAssertGreaterThanOrEqual(kept, shown)
+      XCTAssertLessThanOrEqual(
+        kept, position + ProcessInfo.processInfo.systemUptime - readAt + 0.3)
       try await Task.sleep(for: .milliseconds(200))
       XCTAssertEqual(oldEngine.rate, 0, "Old callbacks must not resume the invalid player")
       if paused { model.togglePlayback() }
@@ -247,8 +253,8 @@ final class PlaybackReliabilityTests: XCTestCase {
       let recovered = try XCTUnwrap(player.player)
       XCTAssertFalse(recovered === oldEngine)
       let resumed = recovered.currentTime().seconds
-      XCTAssertGreaterThanOrEqual(resumed, position - 0.7)
-      XCTAssertLessThan(resumed, position + 2)
+      XCTAssertGreaterThanOrEqual(resumed, kept - 0.2)
+      XCTAssertLessThan(resumed, kept + 2)
       try await waitUntil("The recovered stream must keep advancing") {
         recovered.currentTime().seconds > resumed + 0.3
       }

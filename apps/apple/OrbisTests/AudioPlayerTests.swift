@@ -452,21 +452,27 @@ final class AudioPlayerTests: XCTestCase {
         return engine
       })
     defer { player.stop() }
+    let requestedAt = ProcessInfo.processInfo.systemUptime - 10
     player.play(
       set: set(durationSeconds: 5400), baseURL: try silentAddress, token: "token", startAt: 600,
-      requestedAt: ProcessInfo.processInfo.systemUptime - 10)
+      requestedAt: requestedAt)
     let engine = try XCTUnwrap(made)
     engine.ready(duration: 5400)
     await whenObserved { player.state == .playing }
     engine.send(.tick)
     engine.time = 604
+    // The tick reads the clock between these two, so they bound the start on any machine.
+    let earliest = (ProcessInfo.processInfo.systemUptime - requestedAt - 4) * 1_000
     engine.send(.tick)
+    let latest = (ProcessInfo.processInfo.systemUptime - requestedAt - 4) * 1_000
     let starts = try entries(player).compactMap { entry -> Double? in
       guard case .soundStarted(let sound) = entry.event else { return nil }
       return sound.msSinceCommand.value
     }
     XCTAssertEqual(starts.count, 1)
-    XCTAssertEqual(try XCTUnwrap(starts.first), 6_000, accuracy: 500)
+    let start = try XCTUnwrap(starts.first)
+    XCTAssertGreaterThanOrEqual(start, earliest - 1)
+    XCTAssertLessThanOrEqual(start, latest + 1)
   }
 
   /// PAL-3530: a resume whose `GET /queue` is held 2 s records the guard that held the sound,
@@ -589,46 +595,51 @@ final class AudioPlayerTests: XCTestCase {
     add(attachment)
   }
 
-  /// PAL-3525: a resume whose `GET /queue` is held 2 s plays within 0.35 s, from its own place,
-  /// and the late answer, which names a newer place, does not move the player.
+  /// PAL-3525: a resume waits 0.3 s for its queue check, then plays from its own place with the
+  /// check still out, and the late answer, which names a newer place, does not move the player.
+  /// The wait ends at once here and the check goes on when the test says so, so the order of
+  /// events proves it and a busy machine cannot fail it (PAL-4432). How soon a real resume sounds
+  /// is measured on the devices, as `soundStarted` (`playback.sound_started.ms` in SigNoz).
   func testAResumeWhoseQueueCheckIsSlowPlaysFromItsOwnPlace() async throws {
-    let gate = ResumeCheckGate()
     let atPause = "{\"queue\":{\"activeSetId\":\"a\",\"entries\":[\(Self.timingSet(id: "a", state: "ready"))]}}"
     let elsewhere = atPause.replacingOccurrences(
       of: "\"playbackPositionSeconds\":600", with: "\"playbackPositionSeconds\":1200")
     XCTAssertNotEqual(atPause, elsewhere)
+    let log = QueueTests.RequestLog()
     var made: [FakeEngine] = []
+    var waits: [Duration] = []
+    var device = AudioPlayer.Device.system
+    device.sleep = { waits.append($0) }
     let player = AudioPlayer(
       session: OwnSession().session,
       engines: { set in
         let engine = FakeEngine(source: set.source)
         made.append(engine)
         return engine
-      })
+      }, device: device)
     let model = AppModel(
       client: OrbisClient(
         address: try XCTUnwrap(URL(string: "https://orbis.example.test")), token: "token",
         session: StubProtocol.session(
           responder: { request in
-            switch (request.httpMethod, request.url?.path()) {
+            log.record(request)
+            return switch (request.httpMethod, request.url?.path()) {
             case ("PUT", "/queue/active"): (200, atPause)
             // Another device saved 1200 s since the pause.
             case ("GET", "/queue"): (200, elsewhere)
             case ("PUT", "/sets/a/position"): (200, Self.timingSet(id: "a", state: "ready"))
             default: (404, "{}")
             }
-          },
-          holding: { gate.hold($0) })
+          })
       ), settings: MemoryClientSettings(), player: player)
     defer { model.signOut() }
-    // Says when the player has the check's answer in hand: the player deals with it on the main
-    // actor straight after this returns, before the test's next turn there.
-    let (answered, answer) = AsyncStream.makeStream(of: Void.self)
+    let (ended, end) = AsyncStream.makeStream(of: Void.self)
+    player.onResumeCheckEnded = { end.yield() }
+    let (released, release) = AsyncStream.makeStream(of: Void.self)
     let check = try XCTUnwrap(player.onResumeCheck)
     player.onResumeCheck = { id, isCurrent in
-      let target = await check(id, isCurrent)
-      answer.yield()
-      return target
+      for await _ in released { break }
+      return await check(id, isCurrent)
     }
 
     await model.playSet("a")
@@ -638,18 +649,22 @@ final class AudioPlayerTests: XCTestCase {
     await whenObserved { player.state == .playing }
     player.pause()
     engine.time = 610
-    gate.arm()
-    let plays = engine.playedAt.count
-    let commandedAt = ProcessInfo.processInfo.systemUptime
     player.resume()
-    for await _ in gate.reached { break }
-    await whenObserved { player.state == .playing }
-    let playedAt = try XCTUnwrap(engine.playedAt.dropFirst(plays).first)
-    XCTAssertLessThan(playedAt - commandedAt, 0.35, "the resume waited on its queue check")
+    let played = expectation(description: "the resume plays with its queue check still out")
+    Task {
+      await whenObserved { player.state == .playing }
+      played.fulfill()
+    }
+    // Nothing on the way to the sound waits for a clock, so only a resume that waits for its
+    // check reaches this limit.
+    await fulfillment(of: [played], timeout: 10)
+    XCTAssertEqual(waits, [.milliseconds(300)], "the resume must wait 0.3 s for its queue check")
     XCTAssertEqual(engine.time, 610, "the resume did not play from its own place")
 
-    // The answer lands 2 s after the command and must change nothing.
-    for await _ in answered { break }
+    let reads = log.all.filter { $0 == "GET /queue" }.count
+    release.yield()
+    for await _ in ended { break }
+    XCTAssertEqual(log.all.filter { $0 == "GET /queue" }.count, reads + 1)
     XCTAssertEqual(engine.time, 610, "the late answer moved the player")
     XCTAssertEqual(player.state, .playing)
     XCTAssertTrue(engine.playing)
