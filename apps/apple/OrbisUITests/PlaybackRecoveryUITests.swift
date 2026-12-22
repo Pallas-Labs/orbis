@@ -107,9 +107,13 @@ final class PlaybackRecoveryUITests: LibraryJourney {
   /// A service that stops answering: the mini player shows the wait, then the reason, and keeps the
   /// tapped Set. The card on Home can be closed, and its Try Again plays the Set again.
   func testTheMiniPlayerShowsAPlayThatWaitsAndWhyItFailed() throws {
-    let service = try LaneService()
+    // Home must lead with this Set. The host's Home leads with whatever another journey, on the
+    // other simulator of this run, left part-way, so the lane's second Person plays this one.
+    let service = try LaneService.settingsPerson()
     let seeded = try service.saveReadySet(
       title: "Unanswered play", url: "https://www.youtube.com/watch?v=unanswered1")
+    addTeardownBlock { _ = try? service.removeSet(seeded.id) }
+    try service.setPosition(of: seeded.id, to: 12)
     let name = "mini-player-failure"
     let app = launchOrbis(address: try LaneService.quietableAddress(name), token: service.token)
     openLibrary(in: app)

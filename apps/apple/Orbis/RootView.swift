@@ -333,6 +333,8 @@ struct DestinationView: View {
   /// The Sets picked in the Library's selection mode, or nil when it is not selecting.
   @State private var selectedIds: Set<String>?
   @State private var isBulkTagging = false
+  /// How often the Library was sent to its top.
+  @State private var libraryTopRequests = 0
   /// A Set's page zooms out of the artwork that opened it.
   @Namespace private var setZoomNamespace
   @State private var setZoomOrigin: String?
@@ -395,6 +397,7 @@ struct DestinationView: View {
         togglePlayback: { set in model.togglePlayback(set.id) },
         groupsByDay: model.librarySort == .newest,
         animatesChanges: isFiltering,
+        topRequests: libraryTopRequests,
         menuTags: model.availableTags,
         toggleTag: { set, tag in
           Task { await model.setTag(tag, on: [set.id], to: !set.tags.contains(tag)) }
@@ -410,6 +413,14 @@ struct DestinationView: View {
       // A Set or another tab opened behind the half-height sheet takes its place.
       .onChange(of: model.openedSets[.library]) { isFiltering = false }
       .onChange(of: model.destination) { isFiltering = false }
+      .onChange(of: isFiltering) { _, isFiltering in
+        // Closed by a Set or another tab, the list keeps the place the person comes back to.
+        guard !isFiltering, model.openedSets[.library] == nil, model.destination == .library
+        else { return }
+        libraryTopRequests += 1
+      }
+      .onChange(of: model.libraryFilter.tags) { filterChanged() }
+      .onChange(of: model.activeCreator) { filterChanged() }
       .refreshable { await model.refreshLibraryQuietly() }
       // The first screenful's Tracklists, so a Set opened from here lands with its Tracklist
       // rather than pushing its facts down mid-zoom.
@@ -634,6 +645,11 @@ struct DestinationView: View {
   /// Automatic Tags lead the Library once it has some; until then the Person's own do.
   private var usesFilterSheet: Bool {
     TagFilter.usesSheet && !model.tagOptions.offered.isEmpty
+  }
+
+  /// The list keeps still under the open sheet, and goes to its top once the sheet is closed.
+  private func filterChanged() {
+    if usesFilterSheet, !isFiltering { libraryTopRequests += 1 }
   }
 
   private var libraryRails: AnyView? {
