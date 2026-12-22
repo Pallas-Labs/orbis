@@ -287,6 +287,11 @@ struct NowPlayingBar: View {
   var transition: Namespace.ID?
   let open: () -> Void
 
+  private var failure: String? {
+    guard case .failed(let message) = model.audioPlayer.shownState else { return nil }
+    return message
+  }
+
   var body: some View {
     let player = model.audioPlayer
     MiniPlayer(
@@ -294,7 +299,9 @@ struct NowPlayingBar: View {
       subtitle: player.currentCue.map { "\($0.title) · \($0.artist)" },
       artwork: model.playingSet?.artworkUrl
         .flatMap(URL.init(string:)),
-      isPlaying: player.state == .playing || player.state == .loading,
+      isPlaying: player.shownState.wantsSound,
+      isLoading: player.shownState == .loading,
+      failure: failure,
       progress: player.duration.map { $0 > 0 ? player.elapsed / $0 : 0 },
       surface: surface,
       transition: transition,

@@ -26,8 +26,9 @@ public enum QueueOutcome: Equatable, Sendable {
 /// queue, so each answer replaces the one on show, and an answer that arrives after a newer
 /// request began is dropped instead of published over it.
 ///
-/// Mutations run one at a time, in the order they were asked. A refresh may overlap them, because
-/// it only reads, but a refresh begun before a mutation never publishes after it. Signing out
+/// Mutations run one at a time, in the order they were asked. A play cancels the request of the
+/// play it replaces, so a slow one never holds up the next. A refresh may overlap them, because it
+/// only reads, but a refresh begun before a mutation never publishes after it. Signing out
 /// ends every request still in flight. Nothing here knows about audio: the app starts and stops
 /// playback from what a call answers.
 @MainActor
@@ -46,6 +47,8 @@ public final class ListeningQueueStore {
   /// Moves on at every mutation and at sign-out, so only the newest mutation's answer is published.
   @ObservationIgnored private var mutationRevision = 0
   @ObservationIgnored private var mutationChain: Task<Void, Never>?
+  /// The newest play's request. Only the newest play counts, so the next one cancels it.
+  @ObservationIgnored private var playRequest: Task<ListeningQueue, Error>?
 
   public init() {}
 
@@ -136,7 +139,9 @@ public final class ListeningQueueStore {
     _ id: String, client: OrbisClient, currentToken: @escaping @MainActor () -> String?,
     isCurrent: @escaping @MainActor () -> Bool = { true }
   ) async -> QueueOutcome {
-    await run(client: client, currentToken: currentToken, isCurrent: isCurrent, notice: nil) {
+    await run(
+      client: client, currentToken: currentToken, isCurrent: isCurrent, notice: nil, isPlay: true
+    ) {
       try await $0.playSet(id)
     }
   }
@@ -172,7 +177,9 @@ public final class ListeningQueueStore {
     currentToken: @escaping @MainActor () -> String?,
     isCurrent: @escaping @MainActor () -> Bool = { true }
   ) async -> QueueOutcome {
-    await run(client: client, currentToken: currentToken, isCurrent: isCurrent, notice: nil) {
+    await run(
+      client: client, currentToken: currentToken, isCurrent: isCurrent, notice: nil, isPlay: true
+    ) {
       try await $0.playPlaylist(id, shuffled: shuffled)
     }
   }
@@ -183,7 +190,9 @@ public final class ListeningQueueStore {
     currentToken: @escaping @MainActor () -> String?,
     isCurrent: @escaping @MainActor () -> Bool = { true }
   ) async -> QueueOutcome {
-    await run(client: client, currentToken: currentToken, isCurrent: isCurrent, notice: nil) {
+    await run(
+      client: client, currentToken: currentToken, isCurrent: isCurrent, notice: nil, isPlay: true
+    ) {
       try await $0.playCollection(id, shuffled: shuffled)
     }
   }
@@ -194,7 +203,9 @@ public final class ListeningQueueStore {
     currentToken: @escaping @MainActor () -> String?,
     isCurrent: @escaping @MainActor () -> Bool = { true }
   ) async -> QueueOutcome {
-    await run(client: client, currentToken: currentToken, isCurrent: isCurrent, notice: nil) {
+    await run(
+      client: client, currentToken: currentToken, isCurrent: isCurrent, notice: nil, isPlay: true
+    ) {
       try await $0.playSets(ids, shuffled: shuffled)
     }
   }
@@ -205,7 +216,9 @@ public final class ListeningQueueStore {
     currentToken: @escaping @MainActor () -> String?,
     isCurrent: @escaping @MainActor () -> Bool = { true }
   ) async -> QueueOutcome {
-    await run(client: client, currentToken: currentToken, isCurrent: isCurrent, notice: nil) {
+    await run(
+      client: client, currentToken: currentToken, isCurrent: isCurrent, notice: nil, isPlay: true
+    ) {
       try await $0.playHeavyRotation(range, shuffled: shuffled)
     }
   }
@@ -286,21 +299,34 @@ public final class ListeningQueueStore {
     }
   }
 
+  /// Whether the service itself said no, so the same request would get the same answer.
+  public static func isRefusal(_ error: OrbisError) -> Bool {
+    switch error {
+    case .notSignedIn: true
+    case .server: !mayOutlast(error)
+    default: false
+    }
+  }
+
   /// Sends `call` behind the mutations already asked for, while the key and `isCurrent` still
   /// hold. An answer the caller still wants is `.applied`, and is shown when no newer mutation
-  /// was asked since; a newer one answers after it and shows its own.
+  /// was asked since; a newer one answers after it and shows its own. A play first cancels the
+  /// play before it.
   private func run(
     client: OrbisClient,
     currentToken: @escaping @MainActor () -> String?,
     isCurrent: @escaping @MainActor () -> Bool = { true },
     notice message: String?,
+    isPlay: Bool = false,
     _ call: @escaping @Sendable (OrbisClient) async throws -> ListeningQueue
   ) async -> QueueOutcome {
     notice = nil
+    if isPlay { playRequest?.cancel() }
     let submission = submit(currentToken: currentToken) {
       guard isCurrent() else { throw CancellationError() }
       return try await call(client)
     }
+    if isPlay { playRequest = submission.request }
     do {
       let loaded = try await withTaskCancellationHandler {
         try await submission.request.value

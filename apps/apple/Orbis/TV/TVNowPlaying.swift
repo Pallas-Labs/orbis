@@ -52,7 +52,7 @@ import OrbisKit
     private func content(_ set: SavedSet) -> some View {
       let player = model.audioPlayer
       let cues = model.tracklists[set.id]?.cues.filter { $0.startSeconds != nil } ?? []
-      let isPlaying = player.state == .playing || player.state == .loading
+      let isPlaying = player.shownState.wantsSound
       return HStack(alignment: .top, spacing: 80) {
         VStack(alignment: .leading, spacing: 28) {
           Artwork(url: SetPresentation.pageArtwork(set), seed: set.title, size: .header)
@@ -81,7 +81,7 @@ import OrbisKit
     /// the trailing edge since it opens a list rather than moving the playhead.
     private var transport: some View {
       let player = model.audioPlayer
-      let isPlaying = player.state == .playing || player.state == .loading
+      let isPlaying = player.shownState.wantsSound
       return GlassEffectContainer {
         HStack(spacing: 24) {
           TVTransportButton(
@@ -211,7 +211,7 @@ import OrbisKit
           Text(SetPresentation.timestamp(player.elapsed))
             .accessibilityIdentifier("now-playing-elapsed")
           Spacer()
-          if case .loading = player.state {
+          if player.shownState == .loading {
             ProgressView()
               .accessibilityLabel("Loading audio")
           }

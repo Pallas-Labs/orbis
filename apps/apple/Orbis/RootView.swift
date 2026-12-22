@@ -333,6 +333,8 @@ struct DestinationView: View {
   /// The Sets picked in the Library's selection mode, or nil when it is not selecting.
   @State private var selectedIds: Set<String>?
   @State private var isBulkTagging = false
+  /// How often the Library was sent to its top.
+  @State private var libraryTopRequests = 0
   /// A Set's page zooms out of the artwork that opened it.
   @Namespace private var setZoomNamespace
   @State private var setZoomOrigin: String?
@@ -391,10 +393,11 @@ struct DestinationView: View {
         retry: { await model.loadLibrary() },
         select: { set in model.openSet(set.id) },
         currentSetId: model.audioPlayer.currentSetId,
-        isPlaying: model.audioPlayer.state == .playing,
+        isPlaying: model.currentSetWantsSound,
         togglePlayback: { set in model.togglePlayback(set.id) },
         groupsByDay: model.librarySort == .newest,
         animatesChanges: isFiltering,
+        topRequests: libraryTopRequests,
         menuTags: model.availableTags,
         toggleTag: { set, tag in
           Task { await model.setTag(tag, on: [set.id], to: !set.tags.contains(tag)) }
@@ -410,6 +413,14 @@ struct DestinationView: View {
       // A Set or another tab opened behind the half-height sheet takes its place.
       .onChange(of: model.openedSets[.library]) { isFiltering = false }
       .onChange(of: model.destination) { isFiltering = false }
+      .onChange(of: isFiltering) { _, isFiltering in
+        // Closed by a Set or another tab, the list keeps the place the person comes back to.
+        guard !isFiltering, model.openedSets[.library] == nil, model.destination == .library
+        else { return }
+        libraryTopRequests += 1
+      }
+      .onChange(of: model.libraryFilter.tags) { filterChanged() }
+      .onChange(of: model.activeCreator) { filterChanged() }
       .refreshable { await model.refreshLibraryQuietly() }
       // The first screenful's Tracklists, so a Set opened from here lands with its Tracklist
       // rather than pushing its facts down mid-zoom.
@@ -634,6 +645,11 @@ struct DestinationView: View {
   /// Automatic Tags lead the Library once it has some; until then the Person's own do.
   private var usesFilterSheet: Bool {
     TagFilter.usesSheet && !model.tagOptions.offered.isEmpty
+  }
+
+  /// The list keeps still under the open sheet, and goes to its top once the sheet is closed.
+  private func filterChanged() {
+    if usesFilterSheet, !isFiltering { libraryTopRequests += 1 }
   }
 
   private var libraryRails: AnyView? {
@@ -880,7 +896,7 @@ struct HomeRails: View {
     let isCurrent = model.audioPlayer.currentSetId == set.id
     if let playback = SetPresentation.playback(
       of: set, currentSetId: model.audioPlayer.currentSetId,
-      isPlaying: isCurrent && model.audioPlayer.state == .playing)
+      isPlaying: model.playbackWantsSound(for: set.id))
     {
       Button(playback.label, systemImage: playback.symbol) { model.togglePlayback(set.id) }
       if !isCurrent {
@@ -1086,8 +1102,8 @@ private struct HomeHero: View {
   /// The artwork spans a phone's width; beside the words in a wide window it is a cover's size.
   private var maxArtworkWidth: CGFloat { hero.isBeside ? 440 : 560 }
 
-  private var isCurrent: Bool { model.audioPlayer.currentSetId == set.id }
-  private var isPlaying: Bool { isCurrent && model.audioPlayer.state == .playing }
+  private var isPlaying: Bool { model.playbackWantsSound(for: self.set.id) }
+  private var isLoading: Bool { model.isPlaybackLoading(for: self.set.id) }
   private var canPlay: Bool { self.set.downloadState == "ready" }
 
   private var playLabel: String {
@@ -1139,16 +1155,18 @@ private struct HomeHero: View {
         Button {
           model.togglePlayback(set.id)
         } label: {
-          Label(playLabel, systemImage: isPlaying ? "pause.fill" : "play.fill")
+          PlayLabel(word: playLabel, isPlaying: isPlaying, isLoading: isLoading)
+            // The button's own tint would hide the spinner.
+            .tint(.white)
             .font(.headline)
             .monospacedDigit()
-            .orbisSymbolReplace()
             .padding(.horizontal, 6)
         }
         .buttonStyle(.glassProminent)
         .tint(Color.orbis.tint)
         .controlSize(.large)
         .sensoryFeedback(.impact(weight: .medium), trigger: isPlaying)
+        .accessibilityValue(isLoading ? "Loading audio" : "")
         .accessibilityIdentifier("home-hero-play")
         if model.canPlayFromBeginning(set) {
           Button {
@@ -1425,7 +1443,7 @@ struct SearchDestination: View {
       // A result is something to open, which is the whole reason to search.
       select: { set in model.openSet(set.id) },
       currentSetId: model.audioPlayer.currentSetId,
-      isPlaying: model.audioPlayer.state == .playing,
+      isPlaying: model.currentSetWantsSound,
       togglePlayback: { set in model.togglePlayback(set.id) },
       backdrop: backdrop
     )
@@ -1659,7 +1677,8 @@ private struct TopResult: View {
 
   var body: some View {
     let isCurrent = model.audioPlayer.currentSetId == set.id
-    let isPlaying = isCurrent && model.audioPlayer.state == .playing
+    let isPlaying = model.playbackWantsSound(for: set.id)
+    let isLoading = model.isPlaybackLoading(for: set.id)
     VStack(alignment: .leading, spacing: 12) {
       Button {
         model.openSet(set.id)
@@ -1693,16 +1712,18 @@ private struct TopResult: View {
           Button {
             model.togglePlayback(set.id)
           } label: {
-            Label(
-              isPlaying ? "Pause" : SetPresentation.timeLeft(set) ?? "Play",
-              systemImage: isPlaying ? "pause.fill" : "play.fill"
+            PlayLabel(
+              word: isPlaying ? "Pause" : SetPresentation.timeLeft(set) ?? "Play",
+              isPlaying: isPlaying, isLoading: isLoading
             )
+            .tint(.white)
             .font(.headline)
             .monospacedDigit()
             .frame(maxWidth: .infinity)
           }
           .buttonStyle(.glassProminent)
           .tint(Color.orbis.tint)
+          .accessibilityValue(isLoading ? "Loading audio" : "")
           Button {
             Task { await model.playNext(set.id) }
           } label: {

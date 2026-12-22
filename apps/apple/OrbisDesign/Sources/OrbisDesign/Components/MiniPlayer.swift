@@ -20,6 +20,10 @@ public struct MiniPlayer: View {
   public let subtitle: String?
   public let artwork: URL?
   public let isPlaying: Bool
+  /// Sound is wanted and has not started. The button still pauses.
+  public let isLoading: Bool
+  /// Why the Set stopped, in place of the track, or of the title where there is one line.
+  public let failure: String?
   /// How far listening got, from 0 to 1, for the hairline along the bottom edge.
   public let progress: Double?
   public let surface: Surface
@@ -47,6 +51,7 @@ public struct MiniPlayer: View {
 
   public init(
     title: String, subtitle: String? = nil, artwork: URL? = nil, isPlaying: Bool,
+    isLoading: Bool = false, failure: String? = nil,
     progress: Double? = nil, surface: Surface = .floating, transition: Namespace.ID? = nil,
     toggle: @escaping () -> Void, next: (() -> Void)? = nil, open: @escaping () -> Void
   ) {
@@ -54,6 +59,8 @@ public struct MiniPlayer: View {
     self.subtitle = subtitle
     self.artwork = artwork
     self.isPlaying = isPlaying
+    self.isLoading = isLoading
+    self.failure = failure
     self.progress = progress
     self.surface = surface
     self.transition = transition
@@ -70,6 +77,12 @@ public struct MiniPlayer: View {
     isPlaying ? "Pause" : "Play"
   }
 
+  /// The first line: the track or the Set, and the reason a Set stopped where it is the only line.
+  private var headline: String {
+    guard let failure else { return subtitle ?? title }
+    return isInline ? failure : title
+  }
+
   public var body: some View {
     HStack(spacing: 4) {
       Button(action: open) {
@@ -79,13 +92,13 @@ public struct MiniPlayer: View {
           Artwork(url: artwork, seed: title, size: .header, cornerRadius: 6)
             .frame(width: 64, height: 36)
           VStack(alignment: .leading, spacing: 1) {
-            Text(subtitle ?? title)
+            Text(headline)
               .font(.subheadline.weight(.semibold))
               .lineLimit(1)
               .contentTransition(.opacity)
               .orbisAnimation(.cueChanged, value: subtitle)
-            if subtitle != nil, !isInline {
-              Text(title)
+            if !isInline, let secondLine = failure ?? (subtitle == nil ? nil : title) {
+              Text(secondLine)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -97,16 +110,22 @@ public struct MiniPlayer: View {
       }
       .buttonStyle(.plain)
       .accessibilityLabel("Now playing, \(title)")
+      .accessibilityValue(failure ?? "")
       .accessibilityHint("Opens Now Playing")
       Button(action: toggle) {
-        Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-          .font(.title2)
-          .orbisSymbolReplace()
+        if isLoading {
+          ProgressView()
+        } else {
+          Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+            .font(.title2)
+            .orbisSymbolReplace()
+        }
       }
       .sensoryFeedback(.impact(weight: .light), trigger: isPlaying)
       .buttonStyle(.orbisIcon)
       .foregroundStyle(.primary)
       .accessibilityLabel(Self.toggleLabel(isPlaying: isPlaying))
+      .accessibilityValue(isLoading ? "Loading audio" : "")
       .accessibilityIdentifier("mini-player-toggle")
       if !isInline {
         Button("Next track", systemImage: "forward.fill") { next?() }
@@ -150,6 +169,19 @@ public struct MiniPlayer: View {
     )
     .padding()
   }
+  .background(Color.orbis.paper)
+}
+
+#Preview("Mini player, loading and failed") {
+  VStack {
+    Spacer()
+    MiniPlayer(
+      title: "Objekt — Live at Freerotation", isPlaying: true, isLoading: true, toggle: {}, open: {})
+    MiniPlayer(
+      title: "Objekt — Live at Freerotation", isPlaying: false,
+      failure: "The audio stopped loading.", toggle: {}, open: {})
+  }
+  .padding()
   .background(Color.orbis.paper)
 }
 
