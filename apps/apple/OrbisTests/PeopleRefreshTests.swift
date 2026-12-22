@@ -26,17 +26,45 @@ final class PeopleRefreshTests: XCTestCase {
     return (500, "{}")
   }
 
-  private func signedInApp() throws -> AppModel {
-    let session = StubProtocol.session { Self.answer($0) }
-    let client = OrbisClient(
-      address: try XCTUnwrap(URL(string: "https://orbis.example.test")), token: "token", session: session)
-    return AppModel(client: client, settings: MemoryClientSettings())
+  /// Signed in with the key `token`. A key signed in with later is answered by the same stub.
+  private func signedInApp(session: URLSession? = nil) -> AppModel {
+    let settings = MemoryClientSettings()
+    settings.store(deviceToken: "token")
+    return AppModel(settings: settings, session: session ?? StubProtocol.session { Self.answer($0) })
+  }
+
+  /// The first Person's app, whose answers carry `status` and are held back. The expectation is met
+  /// once it has asked for something.
+  private func heldApp(status: Int) -> (app: AppModel, asked: XCTestExpectation) {
+    let asked = expectation(description: "The first Person's request has started")
+    asked.assertForOverFulfill = false
+    let session = StubProtocol.session(
+      responder: { request in
+        guard Self.isFirst(request) else {
+          // Bo has not turned Social on.
+          return request.url?.path().hasSuffix("/me") == true
+            ? (200, #"{"id":"bo","username":"bo","host":false,"social":false,"autoDownload":true}"#)
+            : (500, "{}")
+        }
+        asked.fulfill()
+        return status == 200 ? Self.answer(request) : (status, "{}")
+      }, holding: { Self.isFirst($0) ? 1 : 0 })
+    return (signedInApp(session: session), asked)
+  }
+
+  private func signInAsBo(_ app: AppModel) async {
+    app.signOut()
+    await app.signIn(.approved(key: "another-key", username: "bo"))
+  }
+
+  nonisolated private static func isFirst(_ request: URLRequest) -> Bool {
+    request.value(forHTTPHeaderField: "Authorization") == "Bearer token"
   }
 
   private func fail() { StubProtocol.responder = { _ in (503, "{}") } }
 
   func testAFailedRefreshKeepsPeopleAndSaysSoUntilOneWorks() async throws {
-    let people = PeopleModel(app: try signedInApp())
+    let people = PeopleModel(app: signedInApp())
     await people.load()
     XCTAssertTrue(people.isSocial)
     XCTAssertNil(people.notice, "People just read are not old")
@@ -53,7 +81,7 @@ final class PeopleRefreshTests: XCTestCase {
   }
 
   func testAFirstReadThatFailsHasNothingToKeep() async throws {
-    let people = PeopleModel(app: try signedInApp())
+    let people = PeopleModel(app: signedInApp())
     fail()
     await people.load()
     guard case .failed = people.me else { return XCTFail("The page must say that it failed") }
@@ -68,7 +96,7 @@ final class PeopleRefreshTests: XCTestCase {
   }
 
   func testAnotherPersonSeesNothingOfTheLastOne() async throws {
-    let app = try signedInApp()
+    let app = signedInApp()
     let people = PeopleModel(app: app)
     await people.load()
     await people.friend("ada").load()
@@ -83,8 +111,49 @@ final class PeopleRefreshTests: XCTestCase {
     XCTAssertEqual(people.friend("ada").state, .idle)
   }
 
+  func testALateAnswerForTheLastPersonShowsNothing() async {
+    for status in [200, 503] {
+      let (app, asked) = heldApp(status: status)
+      let people = PeopleModel(app: app)
+      let late = Task { await people.load() }
+      await fulfillment(of: [asked], timeout: 10)
+      await signInAsBo(app)
+      await people.load()
+      await late.value
+      guard case .loaded(let person) = people.me else { return XCTFail("\(status): Bo's page must stay") }
+      XCTAssertEqual(person.id, "bo", "\(status)")
+      XCTAssertTrue(people.people.isEmpty, "\(status)")
+      XCTAssertNil(people.notice, "\(status)")
+    }
+  }
+
+  func testALateAnswerForTheLastPersonFillsNoFriendsPage() async {
+    for status in [200, 503] {
+      let (app, asked) = heldApp(status: status)
+      let friend = FriendModel(app: app, personId: "ada")
+      let late = Task { await friend.load() }
+      await fulfillment(of: [asked], timeout: 10)
+      await signInAsBo(app)
+      await late.value
+      XCTAssertEqual(friend.state, .loading, "\(status)")
+    }
+  }
+
+  func testALateAnswerForTheLastPersonFillsNoGroupLibrary() async throws {
+    let ada = try JSONDecoder().decode(PersonFilters.self, from: Data(Self.ada.utf8))
+    for status in [200, 503] {
+      let (app, asked) = heldApp(status: status)
+      let group = GroupLibraryModel(app: app)
+      let late = Task { await group.load([ada]) }
+      await fulfillment(of: [asked], timeout: 10)
+      await signInAsBo(app)
+      await late.value
+      XCTAssertEqual(group.state, .loading, "\(status)")
+    }
+  }
+
   func testAFailedRefreshKeepsAFriendsPage() async throws {
-    let friend = FriendModel(app: try signedInApp(), personId: "ada")
+    let friend = FriendModel(app: signedInApp(), personId: "ada")
     await friend.load()
     guard case .loaded(let content) = friend.state else { return XCTFail("The page must load") }
 
@@ -100,7 +169,7 @@ final class PeopleRefreshTests: XCTestCase {
 
   func testAFailedRefreshKeepsTheGroupLibraryAndNamesWhoIsMissing() async throws {
     let ada = try JSONDecoder().decode(PersonFilters.self, from: Data(Self.ada.utf8))
-    let group = GroupLibraryModel(app: try signedInApp())
+    let group = GroupLibraryModel(app: signedInApp())
     await group.load([ada])
     XCTAssertEqual(group.entries.count, 1)
 

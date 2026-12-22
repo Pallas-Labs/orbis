@@ -51,7 +51,8 @@ final class PeopleModel {
   }
 
   /// Reads `/me` each time, not once: Social is switched in Settings too, and a stale answer is
-  /// what kept this screen on the invite after Social was on. A read that fails keeps what is shown.
+  /// what kept this screen on the invite after Social was on. A read that fails keeps what is shown,
+  /// and one that ends after another Person signed in is dropped.
   func load() async {
     guard let client = app.client else { return }
     if loadedToken != client.token {
@@ -66,12 +67,15 @@ final class PeopleModel {
     if case .loaded = me {} else { me = .loading }
     do {
       let person = try await client.me()
-      if person.social { show(try await client.socialFilters()) }
+      let list = try await person.social ? client.socialFilters() : nil
+      guard app.client?.token == client.token else { return }
+      if let list { show(list) }
       me = .loaded(person)
       notice = nil
     } catch OrbisError.cancelled {
       return
     } catch {
+      guard app.client?.token == client.token else { return }
       if case .loaded = me {
         notice = OrbisError.notice(for: error)
       } else {
@@ -190,6 +194,7 @@ final class FriendModel {
     } catch OrbisError.cancelled {
       return
     } catch {
+      guard app.client?.token == client.token else { return }
       if case .loaded = state {
         notice = OrbisError.notice(for: error)
       } else {
@@ -197,6 +202,7 @@ final class FriendModel {
       }
       return
     }
+    guard app.client?.token == client.token else { return }
     notice = nil
     var seen = Set<String>()
     let recent = listens.filter { seen.insert($0.set.id).inserted }.prefix(12)
