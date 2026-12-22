@@ -37,15 +37,17 @@ import OrbisKit
       let showAll: () -> Void
     }
 
-    /// Automatic Tags first, then the Tags a person typed.
+    /// Automatic Tags first, then the Tags a person typed that are not one of them by another case.
     private var tagShelves: [TagShelf] {
       let automatic = TVTags.isAutomatic ? model.tagOptions.leading(each: 2, atLeast: Self.tagShelfMinimum) : []
       let named = automatic.compactMap { option -> TagShelf? in
         let sets = library.filter { $0.autoTags.contains { $0.id == option.id } }
         guard let tag = TVTags.automatic(option.id, in: sets) else { return nil }
-        return TagShelf(id: tag.id, name: tag.name, sets: sets) { model.showAutoTags([tag]) }
+        return TagShelf(id: "auto-\(tag.id)", name: tag.name, sets: sets) { model.showAutoTags([tag]) }
       }
-      let typed = model.availableTags.filter { model.tagCounts[$0, default: 0] >= Self.tagShelfMinimum }
+      let taken = Set(named.map { $0.name.lowercased() })
+      let typed = model.availableTags
+        .filter { model.tagCounts[$0, default: 0] >= Self.tagShelfMinimum && !taken.contains($0.lowercased()) }
         .map { tag in
           TagShelf(id: tag, name: tag, sets: library.filter { $0.tags.contains(tag) }) { model.showTag(tag) }
         }

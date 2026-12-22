@@ -73,6 +73,31 @@ final class TVHomeJourney: XCTestCase {
     XCTAssertTrue(play.hasFocus)
   }
 
+  func testATypedTagNamedLikeAnAutomaticOneHasNoShelfOfItsOwn() throws {
+    let service = try LaneService.settingsPerson()
+    // A tag that near half the Library carries has no shelf, so most Sets have none.
+    let sets = try (10...25).map { index in
+      try service.saveReadySet(
+        title: "Pier \(index)", url: "https://www.youtube.com/watch?v=tvhomepag\(index + 10)",
+        tags: index < 16 ? ["uk garage", "harbour"] : [])
+    }
+    addTeardownBlock { for set in sets { _ = try? service.removeSet(set.id) } }
+    for set in sets.prefix(6) { try service.seedAutoTags(set.id, .init(accepted: ["ukgarage"])) }
+
+    let app = launch(service)
+    func shelf(_ id: String) -> XCUIElementQuery {
+      app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "home-tag-\(id)-"))
+    }
+    let automatic = shelf("auto-ukgarage")
+    XCTAssertTrue(waitUntil(timeout: 30) { automatic.count > 0 }, app.debugDescription)
+    XCTAssertGreaterThan(shelf("harbour").count, 0, "Another typed Tag keeps its shelf")
+    XCTAssertEqual(shelf("uk garage").count, 0, "The same name must not have two shelves")
+    XCTAssertTrue(
+      pressUntil(.down, limit: 5) { automatic.allElementsBoundByIndex.contains { $0.hasFocus } }, app.debugDescription)
+    XCTAssertTrue(waitUntilSettled(automatic.firstMatch))
+    capture("home-automatic-shelf")
+  }
+
   func testWithNothingStartedHomeLeadsWithTheNewestSet() throws {
     let service = try LaneService.settingsPerson()
     let set = try service.saveReadySet(

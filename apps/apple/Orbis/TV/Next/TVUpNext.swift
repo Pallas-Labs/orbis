@@ -86,7 +86,7 @@ import OrbisKit
           }
           .font(.title3)
           .frame(minWidth: 48, alignment: .trailing)
-          Artwork(url: SetPresentation.row(set).artwork, seed: set.shownName.title, size: .lead)
+          Artwork(url: SetPresentation.row(set).artwork, seed: set.title, size: .lead)
           VStack(alignment: .leading, spacing: 4) {
             Text(set.shownName.title)
               .font(.headline)

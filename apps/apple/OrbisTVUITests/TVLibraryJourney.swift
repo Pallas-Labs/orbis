@@ -166,8 +166,19 @@ final class TVLibraryJourney: XCTestCase {
     XCTAssertTrue(moveFocus(to: app.buttons["library-shuffle-shown"], pressing: .right, limit: 1))
     capture("library-shuffle-shown")
     remote.press(.select)
-    XCTAssertTrue(app.buttons["Replace the queue"].waitForExistence(timeout: 20), app.debugDescription)
+    let replace = app.buttons["Replace the queue"]
+    XCTAssertTrue(replace.waitForExistence(timeout: 20), app.debugDescription)
+    XCTAssertTrue(waitUntilSettled(replace))
     capture("library-replace-queue")
+    // The queue as it is now holds the same two Sets, so one more in it shows that the answer replaced it.
+    _ = try service.addToQueue(sets[2].id)
+    XCTAssertTrue(waitUntil { (try? service.queue().ids.count) == 3 })
+    XCTAssertTrue(moveFocus(to: replace, pressing: .up, limit: 3))
+    remote.press(.select)
+    XCTAssertTrue(
+      waitUntil(timeout: 20) { (try? service.queue()).map { Set($0.ids) == [sets[0].id, sets[1].id] } ?? false },
+      "One answer must shuffle these Sets into the queue")
+    XCTAssertFalse(waitUntil(timeout: 3) { replace.exists }, "The question must be asked once")
   }
 
   func testATaggedSetLeadsToTheLibrary() throws {

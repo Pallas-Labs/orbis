@@ -86,8 +86,8 @@ import OrbisKit
     }
 
     /// The Sets shown, in their order or shuffled.
-    @ViewBuilder private func playButtons(_ shown: [SavedSet]) -> some View {
-      Group {
+    private func playButtons(_ shown: [SavedSet]) -> some View {
+      HStack(spacing: 24) {
         Button("Play", systemImage: "play.fill") { play(shown, shuffled: false) }
           .accessibilityIdentifier("library-play-shown")
         Button("Shuffle", systemImage: "shuffle") { play(shown, shuffled: true) }
