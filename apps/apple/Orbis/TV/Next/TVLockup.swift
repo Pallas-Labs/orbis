@@ -156,6 +156,45 @@ import OrbisKit
     }
   }
 
+  extension TVLockup.Status {
+    /// What the player does with this Set, from the press on, or nil when it has another.
+    @MainActor init?(playing id: String, in model: AppModel) {
+      if model.playbackWantsSound(for: id) {
+        self = .playing
+      } else if model.audioPlayer.currentSetId == id {
+        self = .paused
+      } else {
+        return nil
+      }
+    }
+  }
+
+  /// Plays a Set, or takes the press back while the service has not answered: Pause, with a spinner
+  /// for its glyph until the sound starts.
+  struct TVPlayButton: View {
+    let model: AppModel
+    let setId: String
+    /// What it says while no sound is wanted.
+    let word: String
+    let action: () -> Void
+
+    var body: some View {
+      let isLoading = model.isPlaybackLoading(for: setId)
+      let isPlaying = model.playbackWantsSound(for: setId)
+      Button(action: action) {
+        Label {
+          Text(isPlaying ? "Pause" : word)
+            .monospacedDigit()
+        } icon: {
+          // A symbol, not a `ProgressView`: with one in its label the button reports no focus.
+          Image(systemName: isLoading ? "progress.indicator" : isPlaying ? "pause.fill" : "play.fill")
+            .symbolEffect(.variableColor.iterative, isActive: isLoading)
+        }
+      }
+      .accessibilityValue(isLoading ? "Loading audio" : "")
+    }
+  }
+
   extension SavedSet {
     /// Whether its source supplies album covers rather than video thumbnails.
     var hasSquareArtwork: Bool { source == .soundcloud || source == .appleMusic }
@@ -171,9 +210,7 @@ import OrbisKit
     var action: (() -> Void)?
 
     private var status: TVLockup.Status? {
-      if model.audioPlayer.currentSetId == set.id {
-        return model.audioPlayer.state == .playing ? .playing : .paused
-      }
+      if let status = TVLockup.Status(playing: set.id, in: model) { return status }
       guard !set.isPlayable else { return nil }
       let phase = model.downloadPhase(set)
       return switch phase {

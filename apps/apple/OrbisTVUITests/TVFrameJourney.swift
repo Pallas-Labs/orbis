@@ -15,7 +15,6 @@ final class TVFrameJourney: XCTestCase {
   }
 
   func testFiveTabsStayAndAnEndingSetLeavesThePersonOnNowPlaying() throws {
-    // The lane's second Person, so the host's Library, which `TVJourney` reads, stays as seeded.
     let service = try LaneService.settingsPerson()
     let ending = try service.saveReadySet(
       title: "The Set that ends", url: "https://www.youtube.com/watch?v=tvframe0001")
