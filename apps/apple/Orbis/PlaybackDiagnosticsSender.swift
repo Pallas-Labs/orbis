@@ -51,16 +51,46 @@ actor PlaybackDiagnosticsEncoder {
   }
 }
 
+extension PlaybackDiagnostics.Event {
+  /// Whether playback went wrong here, which is worth a request at once.
+  fileprivate var isFault: Bool {
+    switch self {
+    case .stalled, .stallUnrecovered, .error, .reset: true
+    case .state(let event): event.to == .failed
+    case .item(let event): event.phase == .failed
+    case .session(let event): event.phase == .failed
+    case .activation(let event): event.phase == .failed
+    case .ended(let event): event.premature
+    default: false
+    }
+  }
+}
+
 @MainActor
 final class PlaybackDiagnosticsSender {
+  /// The most entries one request carries.
+  private static let batchLimit = 32
+
   private let task: Task<Void, Never>
 
-  init(player: AudioPlayer, client: OrbisClient, pollInterval: Duration = .seconds(5)) {
+  /// Looks for entries every `pollInterval`. On cellular it holds them for `cellularInterval`, so
+  /// the radio can rest, unless one is a fault or they fill a request.
+  init(
+    player: AudioPlayer, client: OrbisClient, pollInterval: Duration = .seconds(5),
+    cellularInterval: Duration = .seconds(60),
+    isCellular: @escaping @MainActor () -> Bool = {
+      // The device's own cellular network or another phone's hotspot.
+      PlaybackDiagnostics.network?.expensive == true
+    }
+  ) {
     let delivery = player.startDiagnosticsDelivery()
     task = Task { [weak player] in
       await Self.run(
         client: client, pollInterval: pollInterval,
-        pending: { [weak player] in player?.pendingDiagnostics(for: delivery, limit: 32) },
+        minimumWait: { isCellular() ? cellularInterval : .zero },
+        pending: { [weak player] in
+          player?.pendingDiagnostics(for: delivery, limit: Self.batchLimit)
+        },
         settle: { [weak player] batch, settlement in
           player?.settleDiagnostics(
             delivery, through: batch.lastEntry, lostCount: batch.lostCount, as: settlement)
@@ -84,6 +114,7 @@ final class PlaybackDiagnosticsSender {
   /// `PlaybackDiagnostics.unsentEntryLimit`, is declared lost in a later batch instead.
   private static func run(
     client: OrbisClient, pollInterval: Duration,
+    minimumWait: @MainActor () -> Duration,
     pending: @MainActor () -> PlaybackDiagnostics.Pending?,
     settle: @MainActor (PlaybackDiagnosticsEncoder.Batch, PlaybackDiagnostics.Settlement) -> Void
   ) async {
@@ -92,14 +123,19 @@ final class PlaybackDiagnosticsSender {
     let metadata = PlaybackDiagnostics.Metadata.current
     var delay = pollInterval
     var failures = 0
+    var lastSent: ContinuousClock.Instant?
     do {
       while !Task.isCancelled {
         try await Task.sleep(for: delay)
         delay = pollInterval
         guard let next = pending() else { return }
         guard !next.entries.isEmpty || !next.lost.isEmpty else { continue }
+        let isUrgent =
+          next.entries.count == batchLimit || next.entries.contains { $0.event.isFault }
+        if let lastSent, !isUrgent, .now < lastSent + minimumWait() { continue }
         let batch = try await encoder.encode(pending: next, runID: runID, metadata: metadata)
         try Task.checkCancellation()
+        lastSent = .now
         let outcome = await deliver(batch.body, client: client)
         try Task.checkCancellation()
         switch outcome {

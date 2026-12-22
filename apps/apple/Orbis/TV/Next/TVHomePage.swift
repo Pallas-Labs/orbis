@@ -65,6 +65,7 @@ import OrbisKit
           }
           shelves(home)
         }
+        .tvNotice(model.libraryNotice)
       }
       .scrollPosition($scroll)
       .scrollClipDisabled()

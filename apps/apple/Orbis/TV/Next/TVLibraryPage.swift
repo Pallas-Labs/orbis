@@ -26,6 +26,7 @@ import OrbisKit
           }
         }
         .padding(.vertical, 40)
+        .tvNotice(model.libraryNotice)
       }
       .scrollClipDisabled()
       .background { TintGlow() }
@@ -78,6 +79,11 @@ import OrbisKit
       Task { focus = TVFilterGroup.all(in: model).first?.id }
     }
 
+    private var noMatches: String {
+      let sets = model.activeCreator.map { "Set by \($0.name)" } ?? "Set"
+      return "No \(sets) has all the tags you chose."
+    }
+
     @ViewBuilder private var sets: some View {
       switch model.visibleSets {
       case .idle, .loading:
@@ -102,8 +108,16 @@ import OrbisKit
             }
           }
         } else if model.isFilteringLibrary {
-          TVPageState { NoResultsState(recover: clearFilters) }
-            .accessibilityIdentifier("library-no-matches")
+          TVPageState {
+            ContentUnavailableView {
+              Label("No matching Sets", systemImage: "line.3.horizontal.decrease")
+            } description: {
+              Text(noMatches)
+            } actions: {
+              Button("Clear filters", action: clearFilters)
+            }
+          }
+          .accessibilityIdentifier("library-no-matches")
         } else {
           TVPageState { TVEmptyLibrary() }
             .accessibilityIdentifier("library-empty")
