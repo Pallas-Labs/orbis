@@ -358,6 +358,7 @@ final class AppModel {
   /// device too. They go out in this order, because the service counts only the end of its active Set.
   @ObservationIgnored private var unsentEnds: [UnsentEnd] = [] {
     didSet {
+      queueStore.endedSets = unsentEnds.map(\.setId)
       guard unsentEnds != oldValue, let copies, let client else { return }
       copies.writeUnsentEnds(unsentEnds, owner: Self.owner(of: client))
     }
@@ -1463,8 +1464,7 @@ final class AppModel {
   /// queue holds next are the model's work.
   private func wirePlayerToQueue() {
     queueStore.onLoaded = { [weak self] queue in self?.keep { $0.queue = queue } }
-    // A play takes the active place from the Set that ended, whose end then no longer counts.
-    queueStore.beforePlay = { [weak self] in _ = try? await self?.landEnds() }
+    queueStore.sendEnds = { [weak self] in try await self?.landEnds() }
     audioPlayer.onFinished = { [weak self] setId in
       Task { await self?.finishedPlaying(setId) }
     }
@@ -1605,6 +1605,12 @@ final class AppModel {
 
   /// `playbackWantsSound(for:)` for the Set in the player.
   var currentSetWantsSound: Bool { audioPlayer.currentSetId.map(playbackWantsSound) ?? false }
+
+  /// Whether a queue on screen marks this Set as the one playing now: the Set that sounds here, which
+  /// the service's queue may not know yet, or else the queue's own.
+  func isPlayingNow(_ id: String, in queue: ListeningQueue) -> Bool {
+    currentSetWantsSound ? audioPlayer.currentSetId == id : queue.isActive(id)
+  }
 
   /// Whether a Set's sound is wanted and has not started. True from the tap: the Set may not be in
   /// the player until the service has answered.
@@ -2176,16 +2182,10 @@ final class AppModel {
 
   /// One more try for the ends the service has not confirmed.
   private func sendUnsentEnds() async {
-    guard !unsentEnds.isEmpty else { return }
-    let sending = queueStore.submit(currentToken: currentToken) { [weak self] in
-      try await self?.landEnds()
-    }
-    guard let queue = try? await sending.request.value else { return }
-    queueStore.publish(queue, revision: sending.revision)
-    follow(queue)
+    if let queue = await queueStore.sendHeldEnds(currentToken: currentToken) { follow(queue) }
   }
 
-  /// In this order, because the read would show the queue from before the ends.
+  /// In this order, because an end that lands drops the answer of a read that began before it.
   private func sendUnsentEndsAndLoadQueue() async {
     await sendUnsentEnds()
     await loadQueue()

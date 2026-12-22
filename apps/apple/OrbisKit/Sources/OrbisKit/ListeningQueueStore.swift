@@ -40,9 +40,14 @@ public final class ListeningQueueStore {
   }
   /// Hears each queue the store shows, for the copy the app keeps on the device.
   @ObservationIgnored public var onLoaded: (@MainActor (ListeningQueue) -> Void)?
-  /// Runs in the turn of a play, just before its request, and is cut off with it when a newer play
-  /// replaces it. What it sends reaches the service before the play does.
-  @ObservationIgnored public var beforePlay: (@MainActor () async -> Void)?
+  /// The Sets that ended here and whose ends the service has not confirmed, the oldest first. Its
+  /// queue still starts with them, so what the store shows of it is what follows them.
+  @ObservationIgnored public var endedSets: [String] = []
+  /// Sends the ends of `endedSets` and answers the service's queue after them.
+  @ObservationIgnored public var sendEnds: (@MainActor () async throws -> ListeningQueue?)?
+  /// How long a play waits for the ends before it. A person's tap comes before a count. A test
+  /// shortens it.
+  @ObservationIgnored public var endsBeforePlay = Duration.seconds(3)
   /// What the last queue action did, said where the action was taken.
   public var notice: String?
 
@@ -53,6 +58,8 @@ public final class ListeningQueueStore {
   @ObservationIgnored private var mutationChain: Task<Void, Never>?
   /// The newest play's request. Only the newest play counts, so the next one cancels it.
   @ObservationIgnored private var playRequest: Task<ListeningQueue, Error>?
+  /// By revision, how to cancel each request that carries the end of a Set.
+  @ObservationIgnored private var endCuts: [Int: @Sendable () -> Void] = [:]
 
   public init() {}
 
@@ -89,8 +96,12 @@ public final class ListeningQueueStore {
   @discardableResult
   public func publish(_ queue: ListeningQueue, revision: Int) -> Bool {
     guard revision == mutationRevision else { return false }
-    state = .loaded(queue)
+    show(queue)
     return true
+  }
+
+  private func show(_ answer: ListeningQueue) {
+    state = .loaded(endedSets.reduce(answer) { $0.past(ended: $1) })
   }
 
   /// The revision the latest mutation holds, for a caller that publishes on its own.
@@ -116,17 +127,40 @@ public final class ListeningQueueStore {
   }
 
   /// A Set ended here, and the service does not know yet: shows the queue the service will answer
-  /// with, and returns it. Nil, and nothing changes, when the queue on show does not say what
-  /// follows the Set.
+  /// with, and returns it. Nil, and nothing changes, when the queue on show does not say what plays
+  /// next.
   public func advance(past id: String) -> ListeningQueue? {
-    guard case .loaded(let queue) = state,
-      let at = queue.entries.firstIndex(where: { $0.id == id }), at + 1 < queue.entries.count
-    else { return nil }
-    let next = ListeningQueue(
-      activeSetId: queue.entries[at + 1].id, entries: queue.entries.filter { $0.id != id })
+    guard case .loaded(let queue) = state else { return nil }
+    let next = queue.past(ended: id)
+    guard next.active != nil else { return nil }
     readGeneration += 1
     state = .loaded(next)
     return next
+  }
+
+  /// One try for the ends the service has not confirmed. Answers its queue after them, or nil when
+  /// there are none or one got no answer.
+  public func sendHeldEnds(currentToken: @escaping @MainActor () -> String?) async -> ListeningQueue? {
+    guard let ends = submitEnds(currentToken: currentToken) else { return nil }
+    defer { endCuts[ends.revision] = nil }
+    guard let queue = try? await ends.request.value else { return nil }
+    publish(queue, revision: ends.revision)
+    return queue
+  }
+
+  private func submitEnds(
+    currentToken: @escaping @MainActor () -> String?
+  ) -> Submission<ListeningQueue?>? {
+    guard !endedSets.isEmpty, let sendEnds else { return nil }
+    let ends = submit(currentToken: currentToken) { try await sendEnds() }
+    endCuts[ends.revision] = { ends.request.cancel() }
+    return ends
+  }
+
+  /// Cuts off the ends that a play has waited for long enough. Cancelled once the play is over.
+  private func cutEnds(ifPlay isPlay: Bool) async {
+    guard isPlay, (try? await Task.sleep(for: endsBeforePlay)) != nil else { return }
+    for cut in endCuts.values { cut() }
   }
 
   /// Reads the one Listening Queue. A refresh that a newer request overtook publishes nothing,
@@ -137,7 +171,7 @@ public final class ListeningQueueStore {
     do {
       let loaded = try await client.listeningQueue()
       guard generation == readGeneration, !Task.isCancelled else { return }
-      state = .loaded(loaded)
+      show(loaded)
     } catch {
       guard generation == readGeneration else { return }
       if case .loaded = state { return }
@@ -285,7 +319,7 @@ public final class ListeningQueueStore {
     while true {
       let outcome = await run(
         client: client.withoutNetworkWait, currentToken: currentToken, isCurrent: isCurrent,
-        notice: nil
+        notice: nil, isEnd: true
       ) { [lastPlace] in
         try await sendEarlier()
         _ = await lastPlace?.value
@@ -332,26 +366,28 @@ public final class ListeningQueueStore {
   /// Sends `call` behind the mutations already asked for, while the key and `isCurrent` still
   /// hold. An answer the caller still wants is `.applied`, and is shown when no newer mutation
   /// was asked since; a newer one answers after it and shows its own. A play first cancels the
-  /// play before it.
+  /// play before it, and goes out behind the held ends, which no longer count once it lands; it
+  /// waits for them no longer than `endsBeforePlay`.
   private func run(
     client: OrbisClient,
     currentToken: @escaping @MainActor () -> String?,
     isCurrent: @escaping @MainActor () -> Bool = { true },
     notice message: String?,
     isPlay: Bool = false,
+    isEnd: Bool = false,
     _ call: @escaping @Sendable (OrbisClient) async throws -> ListeningQueue
   ) async -> QueueOutcome {
     notice = nil
     if isPlay { playRequest?.cancel() }
+    let ends = isPlay ? submitEnds(currentToken: currentToken) : nil
     let submission = submit(currentToken: currentToken) {
       guard isCurrent() else { throw CancellationError() }
-      if isPlay, let beforePlay = self.beforePlay {
-        await beforePlay()
-        guard isCurrent(), !Task.isCancelled else { throw CancellationError() }
-      }
       return try await call(client)
     }
     if isPlay { playRequest = submission.request }
+    if isEnd { endCuts[submission.revision] = { submission.request.cancel() } }
+    defer { for revision in [ends?.revision, submission.revision] { revision.map { endCuts[$0] = nil } } }
+    async let _ = cutEnds(ifPlay: isPlay)
     do {
       let loaded = try await withTaskCancellationHandler {
         try await submission.request.value
@@ -380,6 +416,15 @@ public final class ListeningQueueStore {
 }
 
 extension ListeningQueue {
+  /// The queue once the end of a Set counts, by the service's own rule: the active Set leaves, and
+  /// what followed it plays. The end of any other Set changes nothing.
+  public func past(ended id: String) -> ListeningQueue {
+    guard isActive(id), let at = entries.firstIndex(where: { $0.id == id }) else { return self }
+    return ListeningQueue(
+      activeSetId: at + 1 < entries.count ? entries[at + 1].id : nil,
+      entries: entries.filter { $0.id != id })
+  }
+
   /// The queue as plain text, one entry to a line, with `>` before the Set playing now.
   public var text: String {
     guard !entries.isEmpty else { return "The queue is empty." }

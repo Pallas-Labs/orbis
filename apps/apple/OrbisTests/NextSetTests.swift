@@ -19,6 +19,8 @@ import XCTest
 /// 6. A play a person asks for goes out before the end, which then no longer counts.
 /// 7. Another device plays the Set again, and the old end stops it there.
 /// 8. The next Set starts at the old place this device knows, though the service has a newer one.
+/// 9. A person taps a Set while the service is silent, and waits for the held end first.
+/// 10. The queue is read while an end is held, and the screens mark the Set that ended.
 @MainActor
 final class NextSetTests: XCTestCase {
   /// The service as the stub plays it, with its own rule for an end: only the active Set's counts.
@@ -30,11 +32,23 @@ final class NextSetTests: XCTestCase {
     private var counted: [String] = []
     private var isDown = false
     private var losesEnds = false
+    private var refusesEnds = false
+    private var isSilent = false
 
     func goDown() { lock.withLock { isDown = true } }
     /// An end lands, and no answer comes back.
     func loseEnds() { lock.withLock { losesEnds = true } }
-    func recover() { lock.withLock { (isDown, losesEnds) = (false, false) } }
+    /// No end lands, and all else works.
+    func refuseEnds() { lock.withLock { refusesEnds = true } }
+    /// A read of the queue and an end get no answer for 5 s.
+    func goSilent() { lock.withLock { isSilent = true } }
+    func recover() {
+      lock.withLock { (isDown, losesEnds, refusesEnds, isSilent) = (false, false, false, false) }
+    }
+    func wait(for request: URLRequest) -> TimeInterval {
+      let isHeld = ["/queue", "/queue/completion"].contains(request.url?.path() ?? "")
+      return lock.withLock { isSilent && isHeld } ? 5 : 0
+    }
     /// Another device changes the queue or a place.
     func change(queue ids: [String], active id: String?) {
       lock.withLock { (queue, active) = (ids, id) }
@@ -54,6 +68,7 @@ final class NextSetTests: XCTestCase {
           as? [String: Any] ?? [:]
         let named = fields["setId"] as? String ?? fields["id"] as? String
         switch (request.httpMethod, path) {
+        case ("POST", "/queue/completion") where refusesEnds: return (503, "{}")
         case ("POST", "/queue/completion"):
           if let named, named == active, let at = queue.firstIndex(of: named) {
             active = at + 1 < queue.count ? queue[at + 1] : nil
@@ -105,6 +120,8 @@ final class NextSetTests: XCTestCase {
 
   private let service = Service()
   private var engine: FakeEngine?
+  /// Whether a new engine waits for its data, as a stream does. Else it sounds at once.
+  private var isBuffering = false
   private var awake: [Bool] = []
   private var directory = URL.temporaryDirectory
   private var store = LibraryCopyStore(directory: URL.temporaryDirectory)
@@ -123,11 +140,14 @@ final class NextSetTests: XCTestCase {
   private func launch() throws -> AppModel {
     let client = OrbisClient(
       address: try XCTUnwrap(URL(string: "https://orbis.example.test")), token: "token",
-      session: StubProtocol.session(responder: { [service] in service.answer($0) }))
+      session: StubProtocol.session(
+        responder: { [service] in service.answer($0) },
+        holding: { [service] in service.wait(for: $0) }))
     let player = AudioPlayer(
       session: OwnSession().session,
       engines: { [unowned self] set in
         let made = FakeEngine(source: set.source)
+        made.waiting = isBuffering
         engine = made
         return made
       })
@@ -147,7 +167,10 @@ final class NextSetTests: XCTestCase {
   }
 
   private func sound(_ id: String, in model: AppModel) async throws {
-    try XCTUnwrap(engine).ready(duration: 5400)
+    let engine = try XCTUnwrap(engine)
+    engine.waiting = false
+    engine.ready(duration: 5400)
+    engine.send(.timeControlChanged)
     await settle("\(id) does not sound") {
       model.audioPlayer.currentSetId == id && model.audioPlayer.state == .playing
     }
@@ -247,6 +270,9 @@ final class NextSetTests: XCTestCase {
     XCTAssertEqual(later.audioPlayer.currentSetId, "b")
     guard case .loaded(let queue) = later.queueStore.state else { return XCTFail("no queue") }
     XCTAssertEqual(queue.activeSetId, "x", "the queue on show must be the service's")
+    XCTAssertEqual(
+      queue.entries.map(\.id).filter { later.isPlayingNow($0, in: queue) }, ["b"],
+      "the queue must mark the Set that sounds")
     later.audioPlayer.stop()
   }
 
@@ -262,6 +288,43 @@ final class NextSetTests: XCTestCase {
     XCTAssertEqual(service.ends, ["a"])
     XCTAssertEqual(service.activeId, "x")
     XCTAssertEqual(model.audioPlayer.currentSetId, "x")
+    model.audioPlayer.stop()
+  }
+
+  func testATapWithASilentServiceDoesNotWaitForTheHeldEnd() async throws {
+    let model = try await launchPlaying()
+    model.queueStore.endsBeforePlay = .milliseconds(200)
+    service.goDown()
+    try await end(model, then: "b")
+    try await sound("b", in: model)
+
+    // Failure 9.
+    service.recover()
+    service.goSilent()
+    let tapped = ContinuousClock.now
+    await model.playSet("x")
+    XCTAssertLessThan(ContinuousClock.now - tapped, .seconds(2), "the tap waited for the end")
+    XCTAssertEqual(model.audioPlayer.currentSetId, "x")
+    model.audioPlayer.stop()
+
+    service.recover()
+    await model.readFirstScreens()
+    XCTAssertEqual(service.activeId, "x", "the old end came after the play")
+  }
+
+  func testARefreshWithAHeldEndKeepsTheMarkOnTheSetThatPlays() async throws {
+    let model = try await launchPlaying()
+    service.refuseEnds()
+    try await end(model, then: "b")
+    try await sound("b", in: model)
+
+    // Failure 10.
+    await model.readFirstScreens()
+    XCTAssertEqual(service.activeId, "a", "the end must still be held")
+    guard case .loaded(let queue) = model.queueStore.state else { return XCTFail("no queue") }
+    XCTAssertEqual(queue.entries.map(\.id), ["b", "c"])
+    XCTAssertEqual(queue.activeSetId, "b")
+    XCTAssertTrue(model.isPlayingNow("b", in: queue))
     model.audioPlayer.stop()
   }
 
@@ -283,6 +346,7 @@ final class NextSetTests: XCTestCase {
   func testTheNextSetStartsAtTheServicesPlaceWhenThatIsNewer() async throws {
     let model = try await launchPlaying()
     service.save("b", 1500)
+    isBuffering = true
 
     // Failure 8: the queue on this device says 0. The answer comes before the Set sounds.
     try await end(model, then: "b")

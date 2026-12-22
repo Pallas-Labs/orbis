@@ -509,29 +509,71 @@ final class QueueTests: XCTestCase {
     XCTAssertEqual(next?.entries.map(\.id), ["z", "b", "c"])
     XCTAssertEqual(loaded(store), next)
 
+    XCTAssertEqual(store.advance(past: "c"), next, "only the end of the active Set counts")
+    _ = store.advance(past: "b")
     XCTAssertNil(store.advance(past: "c"), "nothing follows the last Set")
-    XCTAssertNil(store.advance(past: "gone"))
-    XCTAssertEqual(loaded(store), next)
+    XCTAssertEqual(loaded(store)?.activeSetId, "c")
   }
 
-  /// What must reach the service before a play goes out in the play's own turn. A play that was
-  /// replaced meanwhile is not sent.
-  func testWhatGoesBeforeAPlayIsSentFirstAndAReplacedPlayIsNot() async throws {
+  /// Until the ends land, the service's queue still starts with the Sets that ended.
+  func testAQueueReadWhileEndsAreHeldShowsWhatFollowsThem() async throws {
+    let client = try client { _ in
+      (200, Self.queueBody(active: "a", entries: ["a", "b", "c"].map { Self.set(id: $0) }))
+    }
+    let store = ListeningQueueStore()
+    store.endedSets = ["a", "b"]
+    await store.load(from: client)
+    XCTAssertEqual(loaded(store)?.activeSetId, "c")
+    XCTAssertEqual(loaded(store)?.entries.map(\.id), ["c"])
+    _ = await store.addToEnd("c", client: client, currentToken: signedIn)
+    XCTAssertEqual(loaded(store)?.activeSetId, "c", "the answer to an action shows it too")
+
+    store.endedSets = ["b"]
+    await store.load(from: client)
+    XCTAssertEqual(loaded(store)?.activeSetId, "a", "the end of a Set that is not active changes nothing")
+  }
+
+  /// Held ends reach the service before a play, or never: they no longer count after it.
+  func testHeldEndsGoOutBeforeAPlay() async throws {
     let log = RequestLog()
     let client = try client(log: log) { _ in
       (200, Self.queueBody(active: "b", entries: [Self.set(id: "b")]))
     }
     let store = ListeningQueueStore()
-    var isWanted = true
-    store.beforePlay = { _ = try? await client.reportCompletion("a") }
-    _ = await store.play("b", client: client, currentToken: signedIn, isCurrent: { isWanted })
-    XCTAssertEqual(log.all, ["POST /queue/completion", "PUT /queue/active"])
+    store.sendEnds = { try await client.reportCompletion("a") }
+    _ = await store.play("b", client: client, currentToken: signedIn)
+    XCTAssertEqual(log.all, ["PUT /queue/active"], "there was no end to send")
 
-    store.beforePlay = { isWanted = false }
-    let replaced = await store.play(
-      "b", client: client, currentToken: signedIn, isCurrent: { isWanted })
-    XCTAssertEqual(replaced, .superseded)
-    XCTAssertEqual(log.all.count, 2)
+    store.endedSets = ["a"]
+    _ = await store.play("b", client: client, currentToken: signedIn)
+    XCTAssertEqual(
+      log.all, ["PUT /queue/active", "POST /queue/completion", "PUT /queue/active"])
+  }
+
+  /// A person's tap comes before a count, also when the end was already on its way.
+  func testAPlayDoesNotWaitLongForAnEndWithNoAnswer() async throws {
+    for isOnItsWay in [true, false] {
+      let log = RequestLog()
+      let client = try client(
+        log: log, holding: { $0.url?.path == "/queue/completion" ? 5 : 0 },
+        responder: { _ in (200, Self.queueBody(active: "b", entries: [Self.set(id: "b")])) })
+      let store = ListeningQueueStore()
+      store.endsBeforePlay = .milliseconds(200)
+      store.sendEnds = { try await client.reportCompletion("a") }
+      let finished = Task {
+        isOnItsWay
+          ? await store.finished("a", client: client, currentToken: signedIn) : .superseded
+      }
+      if isOnItsWay { while log.all.isEmpty { await Task.yield() } } else { store.endedSets = ["a"] }
+
+      let tapped = ContinuousClock.now
+      let outcome = await store.play("b", client: client, currentToken: signedIn)
+      XCTAssertLessThan(ContinuousClock.now - tapped, .seconds(2), "the tap waited for the end")
+      guard case .applied = outcome else { return XCTFail("\(outcome)") }
+      XCTAssertEqual(log.all, ["POST /queue/completion", "PUT /queue/active"])
+      let ended = await finished.value
+      XCTAssertEqual(ended, .superseded)
+    }
   }
 
   /// An earlier end that got no answer keeps the later one back, and both go again.
