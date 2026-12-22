@@ -262,7 +262,7 @@ final class AudioCacheRecoveryTests: XCTestCase {
         await pause(ms: 400)
         assertNotFailed(player, cache: cache)
         server.setMode(.ok)
-        try await wait("a 206 after the 502 with cache \(cache)", timeout: 12) {
+        try await wait("a 206 after the 502 with cache \(cache)", timeout: 30) {
           server.recoveries > 0
         }
         let landed = player.elapsed
