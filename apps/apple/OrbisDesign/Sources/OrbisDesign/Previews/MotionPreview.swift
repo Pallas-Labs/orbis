@@ -52,6 +52,7 @@ enum MotionPreview {
     case .playbackToggled: "play.circle"
     case .cueChanged: "music.note.list"
     case .tracklistArrived: "list.number"
+    case .queueConfirmed: "text.badge.plus"
     }
   }
 
@@ -67,6 +68,7 @@ enum MotionPreview {
     case .playbackToggled: "Play"
     case .cueChanged: "Next Cue"
     case .tracklistArrived: "Load the Tracklist"
+    case .queueConfirmed: "Play Next"
     }
   }
 }

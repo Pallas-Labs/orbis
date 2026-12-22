@@ -497,6 +497,38 @@ final class PlaybackUITests: LibraryJourney {
     XCTAssertTrue(app.sliders["now-playing-seek"].waitForExistence(timeout: 10))
   }
 
+  /// Play Next is confirmed on the page it was asked from, over the page, and the confirmation goes
+  /// by itself (PAL-4392).
+  func testPlayNextIsConfirmedOnEachPageAndMovesNothing() throws {
+    let service = try LaneService()
+    let word = String((0..<8).map { _ in "abcdefghijklmnopqrstuvwxyz".randomElement() ?? "a" })
+    let seeded = try service.saveReadySet(
+      title: "Queued \(word)", url: "https://www.youtube.com/watch?v=\(word)que")
+    try service.seedTracklist(seeded.id)
+    let app = try launch()
+    submitSearch(word, in: app, spot: openSearch(in: app))
+    let playNext = app.buttons["Play Next"]
+    XCTAssertTrue(playNext.waitForExistence(timeout: 30))
+    playNext.tap()
+    let notice = app.descendants(matching: .any)["detail-queue-notice"].firstMatch
+    XCTAssertTrue(notice.waitForExistence(timeout: 5), "Search must say what Play Next did")
+    XCTAssertEqual(notice.label, "Plays next")
+    capture("queue-confirmed-search")
+    XCTAssertTrue(notice.waitForNonExistence(timeout: 6), "the confirmation must go by itself")
+
+    app.buttons["search-top-result"].tap()
+    let tracklist = app.descendants(matching: .any)["tracklist"]
+    XCTAssertTrue(tracklist.waitForExistence(timeout: 30))
+    let queue = app.buttons["detail-queue-actions"]
+    XCTAssertTrue(queue.isHittable)
+    let resting = tracklist.frame
+    queue.tap()
+    XCTAssertTrue(notice.waitForExistence(timeout: 5))
+    XCTAssertEqual(tracklist.frame, resting, "the confirmation must not push the page down")
+    capture("queue-confirmed-set-page")
+    XCTAssertTrue(notice.waitForNonExistence(timeout: 6))
+  }
+
   /// The last Set ends while its page is near its end, with the mini player at full size: the bar
   /// goes and the page stays where it is (PAL-4387).
   func testAPageNearItsEndStaysPutWhenTheLastSetEnds() throws {

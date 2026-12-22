@@ -132,7 +132,7 @@ struct SetDetailScreen: View {
 
   /// How the controls sit. `.today` puts the seek bar under them once the Set is in the player.
   /// `.thumbReach`, the iPhone page, has no seek bar, because Now Playing has one and
-  /// Resume shows the position (PAL-2293). It draws Play from Beginning and Play Next as icons,
+  /// Resume shows the position (PAL-2293). The mini player says why a Set stopped. It draws Play from Beginning and Play Next as icons,
   /// so the whole row fits one line.
   enum AudioLayout {
     case today
@@ -169,18 +169,6 @@ struct SetDetailScreen: View {
         .orbisAnimation(.playbackToggled, value: model.canPlayFromBeginning(set))
         if layout == .today, isCurrent {
           transport(set, isCurrent: true)
-        } else if isCurrent, case .failed(let message) = model.audioPlayer.state {
-          // The seek bar says this on the other layout.
-          Text(message)
-            .font(.orbis.detail)
-            .foregroundStyle(.secondary)
-            .accessibilityIdentifier("detail-playback-failure")
-        }
-        if let notice = model.queueNotice {
-          Text(notice)
-            .font(.orbis.detail)
-            .foregroundStyle(.secondary)
-            .accessibilityIdentifier("detail-queue-notice")
         }
       }
       .transition(.opacity.combined(with: .scale(0.96, anchor: .top)))

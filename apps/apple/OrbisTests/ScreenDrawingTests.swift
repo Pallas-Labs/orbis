@@ -43,6 +43,36 @@ final class ScreenDrawingTests: XCTestCase {
   }
 
   #if os(macOS)
+    /// "Saving" is drawn only when a change takes about a second, so a quick one flashes no box
+    /// (PAL-4392).
+    func testSavingWaitsForASecond() throws {
+      let model = AppModel(settings: MemoryClientSettings())
+      let view = NSHostingView(rootView: Color.white.setChangeStatus(model))
+      let window = NSWindow(
+        contentRect: CGRect(x: 0, y: 0, width: 200, height: 120), styleMask: [.borderless],
+        backing: .buffered, defer: false)
+      window.isReleasedWhenClosed = false
+      window.contentView = view
+      window.orderBack(nil)
+      defer { window.close() }
+      func picture() throws -> Data {
+        let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        return try XCTUnwrap(bitmap.tiffRepresentation)
+      }
+      RunLoop.main.run(until: .now + 0.2)
+      let idle = try picture()
+
+      model.isWorkingOnSet = true
+      let start = Date.now
+      var changed: TimeInterval?
+      while changed == nil, Date.now.timeIntervalSince(start) < 10 {
+        RunLoop.main.run(until: .now + 0.02)
+        if try picture() != idle { changed = Date.now.timeIntervalSince(start) }
+      }
+      XCTAssertGreaterThan(try XCTUnwrap(changed, "Saving never showed"), 0.9)
+    }
+
     /// Counts the pictures asked for: each row that is built asks for its own.
     private final class PictureRequests: URLProtocol {
       private static let lock = NSLock()

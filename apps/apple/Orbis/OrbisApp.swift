@@ -165,6 +165,7 @@ struct RootView: View {
       // A window already open takes the link. Otherwise SwiftUI opens a new window for each one.
       .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
       .approvalSheet(model) { $0.origin == .link && !model.isShowingSettings }
+      .queueConfirmation(model)
     #endif
     #if os(iOS)
       .task { await uncoverWhenFirstLoadSettles() }

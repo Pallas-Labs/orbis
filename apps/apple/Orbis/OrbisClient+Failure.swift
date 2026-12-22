@@ -4,48 +4,49 @@ import OrbisKit
 
 extension OrbisError {
   /// `address` is where the app was looking. Anything other than Orbis answering is the first
-  /// thing worth knowing, and the person reading the screen can check it in one look.
+  /// thing worth knowing, and the person reading the screen can check it in one look. The title
+  /// never repeats the message under it, which is also shown alone.
   func failure(at address: URL? = nil) -> OrbisFailure {
     var failure: OrbisFailure
     switch self {
     case .unreachable, .offline:
       failure = OrbisFailure(
-        title: "Cannot reach your library",
+        title: "Orbis Did Not Answer",
         message: message,
         symbol: "wifi.exclamationmark",
         isRetryable: true
       )
     case .notSignedIn:
       failure = OrbisFailure(
-        title: "This device is not signed in",
+        title: "Access Has Ended",
         message: message,
         symbol: "key.slash",
         isRetryable: false
       )
     case .malformed:
       failure = OrbisFailure(
-        title: "Orbis sent an answer this app cannot read",
+        title: "Orbis Is Out of Date",
         message: message,
         symbol: "doc.questionmark",
         isRetryable: false
       )
     case .server(let status, _):
       failure = OrbisFailure(
-        title: "Your library reported an error",
+        title: "Orbis Had a Problem",
         message: message,
         symbol: "exclamationmark.triangle",
         isRetryable: status >= 500
       )
     case .notOrbis:
       failure = OrbisFailure(
-        title: "A web page answered, not Orbis",
+        title: "Unexpected Answer",
         message: message,
         symbol: "globe",
         isRetryable: false
       )
     case .storageRefused:
       failure = OrbisFailure(
-        title: "This device could not save the key",
+        title: "Sign-In Did Not Finish",
         message: message,
         symbol: "key.slash",
         isRetryable: true

@@ -260,6 +260,29 @@ final class QueueTests: XCTestCase {
     XCTAssertTrue(engine.playing)
   }
 
+  /// The mini player holds the Set that did not play and says why, so no card says it again
+  /// (PAL-4392). It does not tell of a Playlist that failed after it, nor of anything on the page
+  /// where it stands aside.
+  func testTheMiniPlayerTellsOfTheFailedPlayOfItsOwnSet() async throws {
+    let (model, made) = try preloadingModel { (503, #"{"message":"Try again."}"#) }
+    defer { model.signOut() }
+    let play = try await startPlay(model)
+    try XCTUnwrap(made().last).ready(duration: 5400)
+    XCTAssertFalse(model.miniPlayerTellsFailure, "nothing has failed yet")
+    await play.value
+    XCTAssertNotNil(model.setFailure)
+    XCTAssertTrue(model.miniPlayerTellsFailure)
+
+    #if os(macOS)
+      model.openedSetId = "a"
+      XCTAssertFalse(model.miniPlayerTellsFailure, "the mini player is not on this page")
+      model.openedSetId = nil
+    #endif
+
+    model.setFailure = OrbisError.unreachable.failure()
+    XCTAssertFalse(model.miniPlayerTellsFailure, "a change that failed is not the play")
+  }
+
   /// The retry of a play that named a place starts there, not at the service's place.
   func testTheRetryOfAnUnansweredPlayKeepsTheChosenPlace() async throws {
     let answers = Answers([(503, #"{"message":"Try again."}"#), Self.answerAt900])
