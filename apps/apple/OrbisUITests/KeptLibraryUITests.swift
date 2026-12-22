@@ -12,7 +12,12 @@ final class KeptLibraryUITests: LibraryJourney {
     // The copy lives beside the key, so the key has to outlive the launch too.
     let address = try LaneService.quietableAddress(own.word)
     let app = launchOrbis(address: address, token: service.token, keychain: true)
-    addTeardownBlock { app.terminate() }
+    // The journeys share one Person, and a Playlist left behind pushes another's row off screen.
+    addTeardownBlock {
+      app.terminate()
+      try? service.deletePlaylist(playlist.id)
+      _ = try? service.removeSet(own.set.id)
+    }
     openLibrary(in: app)
     XCTAssertTrue(
       row(own, in: app).waitForExistence(timeout: 30),
