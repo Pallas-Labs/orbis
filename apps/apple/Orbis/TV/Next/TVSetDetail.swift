@@ -50,7 +50,7 @@ import OrbisKit
         VStack(alignment: .leading, spacing: 28) {
           TVPicture(
             url: SetPresentation.pageArtwork(set), isSquare: set.hasSquareArtwork,
-            nameplate: set.creator.flatMap { $0.isEmpty ? nil : $0 } ?? set.title,
+            nameplate: set.shownName.byline.flatMap { $0.isEmpty ? nil : $0 } ?? set.shownName.title,
             progress: SetPresentation.progress(of: set)
           )
           .shadow(color: .black.opacity(0.45), radius: 36, y: 20)
@@ -79,22 +79,61 @@ import OrbisKit
 
     private func words(_ set: SavedSet) -> some View {
       VStack(alignment: .leading, spacing: 8) {
-        Text(set.title)
+        Text(set.shownName.title)
           .font(.title3.bold())
           .lineLimit(3)
           .accessibilityAddTraits(.isHeader)
           .accessibilityIdentifier("detail-title")
-        Group {
-          Text(SetPresentation.subtitle(set) ?? set.source.label)
-          if !set.tags.isEmpty {
-            Text(set.tags.joined(separator: " · "))
-              .foregroundStyle(.white.opacity(0.7))
-              .accessibilityLabel("Tags: \(set.tags.formatted(.list(type: .and)))")
-              .accessibilityIdentifier("detail-tags")
+        byline(set)
+        tags(set)
+      }
+      .font(.body)
+      .lineLimit(1)
+    }
+
+    /// Who plays, which opens the Library on them when Orbis knows them, and how long it runs.
+    @ViewBuilder private func byline(_ set: SavedSet) -> some View {
+      if let name = set.shownName.byline, !name.isEmpty, let show = model.showByline(of: set) {
+        HStack(spacing: 0) {
+          Button(name, action: show)
+            .buttonStyle(TVWordButtonStyle(isPlain: true))
+            .accessibilityHint("Shows the Library filtered by them")
+            .accessibilityIdentifier("detail-byline")
+          if let seconds = set.durationSeconds, seconds > 0 {
+            Text("· \(SetPresentation.length(seconds))")
+              .fixedSize()
           }
         }
-        .font(.body)
-        .lineLimit(1)
+        // The words, not the capsule around them, line up with the title.
+        .padding(.leading, -TVWordButtonStyle.inset)
+      } else {
+        Text(SetPresentation.subtitle(set) ?? set.source.label)
+      }
+    }
+
+    /// What the Set is. Each opens the Library filtered by it.
+    @ViewBuilder private func tags(_ set: SavedSet) -> some View {
+      let automatic = TVTags.line(of: set)
+      if !automatic.isEmpty || !set.tags.isEmpty {
+        ScrollView(.horizontal) {
+          HStack(spacing: 12) {
+            ForEach(automatic) { tag in
+              let label = SetPresentation.tagLabel(tag, on: set)
+              Button(label) { model.showAutoTags([tag]) }
+                .accessibilityLabel("\(tag.facet.title), \(label)")
+                .accessibilityIdentifier("detail-auto-tag-\(tag.id)")
+            }
+            ForEach(set.tags, id: \.self) { tag in
+              Button(tag) { model.showTag(tag) }
+                .accessibilityLabel("Tag, \(tag)")
+                .accessibilityIdentifier("detail-tag-\(tag)")
+            }
+          }
+          .buttonStyle(TVWordButtonStyle())
+          .accessibilityHint("Shows the Library filtered by it")
+        }
+        .scrollIndicators(.hidden)
+        .focusSection()
       }
     }
   }
@@ -392,9 +431,9 @@ import OrbisKit
         TVLoading()
       case .shared(let set):
         ContentUnavailableView {
-          Label(set.title, systemImage: SetPresentation.sourceSymbol(set.source))
+          Label(set.shownName.title, systemImage: SetPresentation.sourceSymbol(set.source))
         } description: {
-          Text([set.creator, set.source.label].compactMap { $0 }.joined(separator: " · "))
+          Text([set.shownName.byline, set.source.label].compactMap { $0 }.joined(separator: " · "))
         } actions: {
           Button("Save", systemImage: "plus") { Task { await model.saveOpenedLink() } }
             .disabled(model.isWorkingOnSet)

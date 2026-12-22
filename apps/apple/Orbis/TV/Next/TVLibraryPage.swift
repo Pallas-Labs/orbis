@@ -10,6 +10,8 @@ import OrbisKit
     @Binding var place: Destination
     /// The filter menu under the remote, by its group's name.
     @FocusState private var focus: String?
+    /// The play asked for while something else plays, held until the person confirms.
+    @State private var pendingShuffle: Bool?
 
     var body: some View {
       ScrollView {
@@ -41,9 +43,8 @@ import OrbisKit
         placeButton("Sets", .library)
         placeButton("Playlists", .playlists)
         if place == .library {
-          ForEach(TVFilterGroup.all(in: model)) { group in
-            TVFilterMenu(group: group)
-              .focused($focus, equals: group.id)
+          ForEach(TVFilterMenu.all(in: model), id: \.name) { menu in
+            menu.focused($focus, equals: menu.name)
           }
           if model.isFilteringLibrary {
             Button("Clear", action: clearFilters)
@@ -76,12 +77,32 @@ import OrbisKit
     private func clearFilters() {
       model.clearLibraryFilters()
       // After the button has gone, or its going would move the remote again.
-      Task { focus = TVFilterGroup.all(in: model).first?.id }
+      Task { focus = TVFilterMenu.all(in: model).first?.name }
     }
 
     private var noMatches: String {
       let sets = model.activeCreator.map { "Set by \($0.name)" } ?? "Set"
       return "No \(sets) has all the tags you chose."
+    }
+
+    /// The Sets shown, in their order or shuffled.
+    @ViewBuilder private func playButtons(_ shown: [SavedSet]) -> some View {
+      Group {
+        Button("Play", systemImage: "play.fill") { play(shown, shuffled: false) }
+          .accessibilityIdentifier("library-play-shown")
+        Button("Shuffle", systemImage: "shuffle") { play(shown, shuffled: true) }
+          .accessibilityIdentifier("library-shuffle-shown")
+      }
+      .buttonBorderShape(.capsule)
+      .tvAsksToPlay("Play these Sets?", pending: $pendingShuffle) { await model.playSets(shown, shuffled: $0) }
+    }
+
+    private func play(_ shown: [SavedSet], shuffled: Bool) {
+      if model.isPlayingNow {
+        pendingShuffle = shuffled
+      } else {
+        Task { await model.playSets(shown, shuffled: shuffled) }
+      }
     }
 
     @ViewBuilder private var sets: some View {
@@ -98,11 +119,17 @@ import OrbisKit
         .accessibilityIdentifier("library-error")
       case .loaded(let loaded):
         if !loaded.isEmpty {
-          Text([tvSetCount(loaded.count), model.activeCreator?.name].compactMap { $0 }.joined(separator: " by "))
-            .foregroundStyle(.secondary)
-            .accessibilityIdentifier("library-count")
+          let shown = model.librarySort.ordered(loaded)
+          HStack(spacing: 24) {
+            if model.isFilteringLibrary, shown.contains(where: \.isPlayable) { playButtons(shown) }
+            Text([tvSetCount(shown.count), model.activeCreator?.name].compactMap { $0 }.joined(separator: " by "))
+              .foregroundStyle(.secondary)
+              .accessibilityIdentifier("library-count")
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .focusSection()
           TVGrid {
-            ForEach(model.librarySort.ordered(loaded)) { set in
+            ForEach(shown) { set in
               TVSetLockup(model: model, set: set)
                 .accessibilityIdentifier("library-set-\(set.id)")
             }

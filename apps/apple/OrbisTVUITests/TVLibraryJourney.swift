@@ -95,6 +95,129 @@ final class TVLibraryJourney: XCTestCase {
     capture("library-by-title")
   }
 
+  func testAutomaticTagsFilterTheSetsAndPlayWhatIsShown() throws {
+    let service = try LaneService.settingsPerson()
+    let sets = try taggedSets(on: service)
+    let app = openLibrary(on: service)
+    let remote = XCUIRemote.shared
+    let screen = app.descendants(matching: .any)
+    let count = app.staticTexts["library-count"]
+    XCTAssertTrue(waitUntil(timeout: 30) { count.exists && count.label == "6 Sets" }, app.debugDescription)
+    XCTAssertFalse(app.buttons["library-play-shown"].exists, "Play is for a filtered Library")
+    let playlists = app.buttons["library-place-Playlists"]
+    remote.press(.down)
+    XCTAssertTrue(
+      moveFocus(to: playlists, pressing: .left, limit: 5) || moveFocus(to: playlists, pressing: .right, limit: 1))
+    XCTAssertTrue(waitUntilSettled(playlists))
+    capture("library-tag-menus")
+
+    // Two sounds widen, and the vibe narrows both.
+    remote.press(.right)
+    remote.press(.select)
+    choose(["nightdrive"], in: app)
+    capture("library-vibe-menu")
+    remote.press(.menu)
+    XCTAssertTrue(waitUntil { !screen["library-filter-nightdrive"].exists })
+    XCTAssertEqual(screen["library-menu-Vibe"].label, "Vibe: Night drive")
+    // The remote does nothing for a moment while a menu closes.
+    XCTAssertTrue(waitUntilSettled(screen["library-menu-Sound"]))
+    remote.press(.right)
+    remote.press(.select)
+    choose(["ukgarage", "breakbeat"], in: app)
+    remote.press(.menu)
+    XCTAssertTrue(waitUntil { !screen["library-filter-ukgarage"].exists })
+    XCTAssertTrue(waitUntil { count.label == "2 Sets" }, app.debugDescription)
+    XCTAssertTrue(app.buttons["library-set-\(sets[0].id)"].exists)
+    XCTAssertTrue(app.buttons["library-set-\(sets[1].id)"].exists)
+
+    // The kinds the row has no room for are in More.
+    XCTAssertTrue(waitUntilSettled(screen["library-menu-More"]))
+    remote.press(.right)
+    remote.press(.select)
+    XCTAssertTrue(screen["library-menu-Artist"].waitForExistence(timeout: 10), app.debugDescription)
+    XCTAssertTrue(waitUntilSettled(screen["library-menu-Artist"].firstMatch))
+    capture("library-more-menu")
+    remote.press(.select)
+    choose(["miravale"], in: app)
+    capture("library-artist-menu")
+    XCTAssertTrue(pressUntil(.menu, limit: 3) { !screen["library-menu-Artist"].exists }, app.debugDescription)
+    XCTAssertTrue(waitUntilSettled(count))
+    capture("library-tags-chosen")
+
+    // Play takes exactly these, the newest first, and Shuffle asks before it takes their place.
+    let play = app.buttons["library-play-shown"]
+    XCTAssertTrue(moveFocus(to: play, pressing: .down, limit: 2), app.debugDescription)
+    remote.press(.select)
+    XCTAssertTrue(
+      waitUntil(timeout: 20) { (try? service.queue().ids) == [sets[1].id, sets[0].id] }, "The queue is the list")
+    XCTAssertTrue(moveFocus(to: app.buttons["library-shuffle-shown"], pressing: .right, limit: 1))
+    capture("library-shuffle-shown")
+    remote.press(.select)
+    XCTAssertTrue(app.buttons["Replace the queue"].waitForExistence(timeout: 20), app.debugDescription)
+    capture("library-replace-queue")
+  }
+
+  func testATaggedSetLeadsToTheLibrary() throws {
+    let service = try LaneService.settingsPerson()
+    let sets = try taggedSets(on: service)
+    let playlist = try service.createPlaylist(named: "Harbour nights")
+    try service.setMembers(of: playlist.id, to: [sets[0].id])
+    addTeardownBlock { try? service.deletePlaylist(playlist.id) }
+    let app = openLibrary(on: service)
+    let remote = XCUIRemote.shared
+    let screen = app.descendants(matching: .any)
+    let place = app.buttons["library-place-Playlists"]
+    let folder = app.buttons["tv-playlist-\(playlist.id)"]
+    remote.press(.down)
+    XCTAssertTrue(moveFocus(to: place, pressing: .left, limit: 5) || moveFocus(to: place, pressing: .right, limit: 1))
+    remote.press(.select)
+    XCTAssertTrue(folder.waitForExistence(timeout: 15), app.debugDescription)
+    remote.press(.down)
+    XCTAssertTrue(moveFocus(to: folder, pressing: .right, limit: 3) || moveFocus(to: folder, pressing: .left, limit: 3))
+    remote.press(.select)
+    let member = app.buttons["playlist-member-\(sets[0].id)"]
+    XCTAssertTrue(member.waitForExistence(timeout: 15), app.debugDescription)
+    XCTAssertTrue(waitUntil { app.buttons["playlist-play"].hasFocus })
+    remote.press(.down)
+    XCTAssertTrue(moveFocus(to: member, pressing: .left, limit: 3))
+    remote.press(.select)
+
+    // The page wears the clean name, and says what the Set is.
+    let play = app.buttons["detail-play-toggle"]
+    XCTAssertTrue(waitUntil(timeout: 15) { play.exists && play.hasFocus }, app.debugDescription)
+    XCTAssertEqual(app.staticTexts["detail-title"].label, "Harbour Sessions 1")
+    let byline = app.buttons["detail-byline"]
+    XCTAssertEqual(byline.label, "Mira Vale b2b Odd Tide")
+    let vibe = app.buttons["detail-auto-tag-nightdrive"]
+    XCTAssertEqual(vibe.label, "Vibe, Night drive")
+    XCTAssertTrue(waitUntilSettled(vibe))
+    capture("tagged-set-page")
+    remote.press(.up)
+    XCTAssertTrue(moveFocus(to: vibe, pressing: .left, limit: 3), app.debugDescription)
+    XCTAssertTrue(waitUntilSettled(vibe))
+    capture("tagged-set-tag-focus")
+    XCTAssertTrue(moveFocus(to: byline, pressing: .up, limit: 1), app.debugDescription)
+    XCTAssertTrue(waitUntilSettled(byline))
+    capture("tagged-set-byline-focus")
+
+    // Who plays opens every Set of theirs.
+    remote.press(.select)
+    let count = app.staticTexts["library-count"]
+    XCTAssertTrue(waitUntil(timeout: 15) { count.exists && count.label == "2 Sets" }, app.debugDescription)
+    XCTAssertFalse(play.exists, "The Set's page must give way to the Library")
+    XCTAssertTrue(app.buttons["library-play-shown"].exists)
+    XCTAssertTrue(waitUntilSettled(count))
+    capture("library-by-artist")
+
+    // The Playlists are back at their first page.
+    XCTAssertTrue(
+      moveFocus(to: place, pressing: .down, limit: 1) || moveFocus(to: place, pressing: .left, limit: 6)
+        || moveFocus(to: place, pressing: .right, limit: 1), app.debugDescription)
+    remote.press(.select)
+    XCTAssertTrue(folder.waitForExistence(timeout: 15), app.debugDescription)
+    XCTAssertFalse(screen["tv-playlist-page"].exists)
+  }
+
   func testAPlaylistShufflesIntoTheQueue() throws {
     let service = try LaneService.settingsPerson()
     let members = try (1...5).map {
@@ -260,6 +383,30 @@ final class TVLibraryJourney: XCTestCase {
     XCTAssertTrue(waitUntil { member.exists && member.hasFocus }, app.debugDescription)
     remote.press(.menu)
     XCTAssertTrue(waitUntil { folder.exists && folder.hasFocus }, app.debugDescription)
+  }
+
+  /// Six Sets: Night drive on two, UK garage and Breakbeat on two each, one artist on the first two,
+  /// and a typed Tag on two. No tag is on enough of them to count as common.
+  private func taggedSets(on service: LaneService) throws -> [LaneService.Set] {
+    let tags = [
+      ["nightdrive", "ukgarage", "miravale"], ["nightdrive", "breakbeat", "miravale"], ["ukgarage", "breakbeat"],
+      [], [], [],
+    ]
+    let sets = try tags.enumerated().map { index, accepted in
+      let set = try service.saveReadySet(
+        title: "tagged upload \(index)", url: "https://www.youtube.com/watch?v=tvlibrary3\(index)",
+        tags: index % 3 == 0 ? ["harbour"] : [])
+      if !accepted.isEmpty {
+        try service.seedAutoTags(
+          set.id,
+          .init(
+            names: [.init(id: "miravale", facet: "artist", name: "Mira Vale")], accepted: accepted,
+            episode: String(index + 1), title: "MIRA VALE B2B ODD TIDE | Harbour Sessions #\(index + 1) [4K]"))
+      }
+      return set
+    }
+    addTeardownBlock { for set in sets { _ = try? service.removeSet(set.id) } }
+    return sets
   }
 
   /// Checks these Tags in the open menu, which holds the remote on its first row.

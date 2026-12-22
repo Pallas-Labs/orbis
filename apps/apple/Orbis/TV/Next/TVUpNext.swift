@@ -86,9 +86,9 @@ import OrbisKit
           }
           .font(.title3)
           .frame(minWidth: 48, alignment: .trailing)
-          Artwork(url: SetPresentation.row(set).artwork, seed: set.title, size: .lead)
+          Artwork(url: SetPresentation.row(set).artwork, seed: set.shownName.title, size: .lead)
           VStack(alignment: .leading, spacing: 4) {
-            Text(set.title)
+            Text(set.shownName.title)
               .font(.headline)
             Text(SetPresentation.subtitle(set) ?? "")
               .font(.body)
@@ -101,7 +101,7 @@ import OrbisKit
         .padding(.vertical, 12)
       }
       .buttonStyle(.card)
-      .accessibilityLabel(isActive ? "\(set.title), playing" : "\(set.title), position \(position)")
+      .accessibilityLabel(isActive ? "\(set.shownName.title), playing" : "\(set.shownName.title), position \(position)")
       .accessibilityAddTraits(isActive ? .isSelected : [])
       .accessibilityIdentifier("queue-entry-\(set.id)")
     }

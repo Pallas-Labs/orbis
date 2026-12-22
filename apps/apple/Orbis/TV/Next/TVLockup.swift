@@ -185,13 +185,13 @@ import OrbisKit
 
     var body: some View {
       TVLockup(
-        title: set.title,
+        title: set.shownName.title,
         detail: detail ?? SetPresentation.subtitle(set),
         // The listing's image, not the page's: the image cache holds about 17 of the large ones,
         // fewer than a Library shows.
         artwork: set.artworkUrl.flatMap(URL.init(string:)),
         isSquare: set.hasSquareArtwork,
-        nameplate: set.creator.flatMap { $0.isEmpty ? nil : $0 },
+        nameplate: set.shownName.byline.flatMap { $0.isEmpty ? nil : $0 },
         progress: SetPresentation.progress(of: set),
         status: status,
         action: action ?? { model.openSet(set.id) })

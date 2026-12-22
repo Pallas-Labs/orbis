@@ -26,7 +26,8 @@ final class TVSetDetailJourney: XCTestCase {
 
     XCTAssertTrue(waitUntil { play.hasFocus }, "The page must open on Play\n\(app.debugDescription)")
     XCTAssertEqual(play.label, "Resume from 0:14")
-    XCTAssertEqual(app.staticTexts["detail-tags"].label, "Tags: house and uk garage")
+    XCTAssertTrue(app.buttons["detail-tag-house"].exists)
+    XCTAssertEqual(app.buttons["detail-tag-uk garage"].label, "Tag, uk garage")
     XCTAssertTrue(stopped.waitForExistence(timeout: 15), app.debugDescription)
     XCTAssertTrue(stopped.label.hasSuffix("You stopped here"), stopped.label)
     XCTAssertTrue(waitUntilSettled(play))
@@ -79,7 +80,7 @@ final class TVSetDetailJourney: XCTestCase {
     XCTAssertEqual(play.label, "Play")
     XCTAssertTrue(app.staticTexts["tracklist-none"].waitForExistence(timeout: 15), app.debugDescription)
     XCTAssertFalse(app.buttons["detail-play-from-beginning"].exists, "There is no place to start over from")
-    XCTAssertFalse(app.staticTexts["detail-tags"].exists)
+    XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'detail-tag-'")).firstMatch.exists)
     capture("set-page-no-tracklist")
   }
 

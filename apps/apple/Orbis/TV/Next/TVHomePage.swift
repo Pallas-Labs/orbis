@@ -30,9 +30,26 @@ import OrbisKit
       return HomeSelection(library: library, visible: visible, heavyRotation: model.heavyRotation)
     }
 
-    private var shelfTags: [String] {
-      let common = model.availableTags.filter { model.tagCounts[$0, default: 0] >= Self.tagShelfMinimum }
-      return Array(common.prefix(Self.tagShelfLimit))
+    private struct TagShelf: Identifiable {
+      let id: String
+      let name: String
+      let sets: [SavedSet]
+      let showAll: () -> Void
+    }
+
+    /// Automatic Tags first, then the Tags a person typed.
+    private var tagShelves: [TagShelf] {
+      let automatic = TVTags.isAutomatic ? model.tagOptions.leading(each: 2, atLeast: Self.tagShelfMinimum) : []
+      let named = automatic.compactMap { option -> TagShelf? in
+        let sets = library.filter { $0.autoTags.contains { $0.id == option.id } }
+        guard let tag = TVTags.automatic(option.id, in: sets) else { return nil }
+        return TagShelf(id: tag.id, name: tag.name, sets: sets) { model.showAutoTags([tag]) }
+      }
+      let typed = model.availableTags.filter { model.tagCounts[$0, default: 0] >= Self.tagShelfMinimum }
+        .map { tag in
+          TagShelf(id: tag, name: tag, sets: library.filter { $0.tags.contains(tag) }) { model.showTag(tag) }
+        }
+      return Array((named + typed).prefix(Self.tagShelfLimit))
     }
 
     var body: some View {
@@ -101,7 +118,7 @@ import OrbisKit
           ForEach(people.listening, id: \.personId) { presence in
             // Not `TVSetLockup`, whose progress and download are this person's own.
             TVLockup(
-              title: presence.set.title, detail: presence.username,
+              title: presence.set.shownName.title, detail: presence.username,
               artwork: presence.set.artworkUrl.flatMap(URL.init(string:)),
               isSquare: presence.set.hasSquareArtwork
             ) { model.destination = .people }
@@ -129,14 +146,14 @@ import OrbisKit
           .accessibilityIdentifier("home-rotation-all")
         }
       }
-      ForEach(shelfTags, id: \.self) { tag in
-        TVShelf(title: tag) {
-          ForEach(library.filter { $0.tags.contains(tag) }.prefix(HomeSelection.recentLimit)) { set in
+      ForEach(tagShelves) { shelf in
+        TVShelf(title: shelf.name) {
+          ForEach(shelf.sets.prefix(HomeSelection.recentLimit)) { set in
             TVSetLockup(model: model, set: set)
-              .accessibilityIdentifier("home-tag-\(tag)-\(set.id)")
+              .accessibilityIdentifier("home-tag-\(shelf.id)-\(set.id)")
           }
-          TVLockup(title: "See All", nameplate: tag) { model.showTag(tag) }
-            .accessibilityIdentifier("home-tag-\(tag)-all")
+          TVLockup(title: "See All", nameplate: shelf.name, action: shelf.showAll)
+            .accessibilityIdentifier("home-tag-\(shelf.id)-all")
         }
       }
     }
@@ -164,14 +181,14 @@ import OrbisKit
 
     private var detail: String? {
       guard isResume else { return SetPresentation.subtitle(self.set) }
-      let creator = self.set.creator.flatMap { $0.isEmpty ? nil : $0 }
+      let creator = self.set.shownName.byline.flatMap { $0.isEmpty ? nil : $0 }
       return [creator, SetPresentation.timeLeft(self.set)].compactMap { $0 }.joined(separator: " · ")
     }
 
     var body: some View {
       VStack(alignment: .leading, spacing: 32) {
         VStack(alignment: .leading, spacing: 8) {
-          Text(self.set.title)
+          Text(self.set.shownName.title)
             .font(.orbis.largeTitle)
             .lineLimit(2)
             .accessibilityAddTraits(.isHeader)
