@@ -505,7 +505,7 @@ final class FakeEngine: PlaybackEngine {
   var timeControl: PlaybackEngineTimeControl { playing ? (waiting ? .waiting : .playing) : .paused }
   var waitingReason: PlaybackDiagnostics.WaitingReason { .none }
   var waitingReasonName: String? { nil }
-  var failure: PlaybackDiagnostics.NormalizedError? { nil }
+  var failure: PlaybackDiagnostics.NormalizedError?
   var buffer: PlaybackEngineBuffer { PlaybackEngineBuffer() }
   var access: PlaybackEngineAccess? { nil }
 }

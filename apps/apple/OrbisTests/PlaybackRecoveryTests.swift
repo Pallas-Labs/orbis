@@ -16,6 +16,10 @@ import XCTest
 ///   Set again under the person.
 /// - Sound that comes back stays on loading.
 /// - The next report from the engine says playing again while the clock still stands.
+/// - A long Set recovers from its first bad stretch of network and gives up on the second.
+/// - A stream that breaks after it started waits for the person, though the network is back.
+/// - The player spends its one reload while there is no network to load from.
+/// - Sound starts by itself long after the person gave up.
 @MainActor
 final class PlaybackRecoveryTests: XCTestCase {
   /// SplitMix64, so a seed names one sequence on every machine.
@@ -31,6 +35,9 @@ final class PlaybackRecoveryTests: XCTestCase {
   }
 
   private var engines: [FakeEngine] = []
+  private var online = true
+  private let lost = PlaybackDiagnostics.NormalizedError(
+    domain: NSURLErrorDomain, code: NSURLErrorNetworkConnectionLost)
 
   private func playing() async throws -> AudioPlayer {
     engines = []
@@ -40,7 +47,8 @@ final class PlaybackRecoveryTests: XCTestCase {
         let engine = FakeEngine(source: set.source)
         self.engines.append(engine)
         return engine
-      })
+      },
+      isOnline: { [unowned self] in online })
     let set = Fixtures.savedSet(title: "Night session", tags: [], downloadState: "ready")
     player.play(
       set: try JSONDecoder().decode(SavedSet.self, from: Data(set.utf8)),
@@ -84,6 +92,97 @@ final class PlaybackRecoveryTests: XCTestCase {
     for _ in 0..<(4 + PlaybackWatch.windowLooks) { player.look() }
     XCTAssertEqual(player.state, .failed("The audio stopped loading."))
     XCTAssertEqual(engines.count, 2)
+  }
+
+  /// Sound for `seconds`, from where the engine stands.
+  private func sound(_ player: AudioPlayer, _ engine: FakeEngine, seconds: Int) {
+    for _ in 0..<seconds {
+      engine.time += 1
+      engine.send(.tick)
+      player.look()
+    }
+  }
+
+  func testEachLongStallOfALongSetGetsItsReload() async throws {
+    let player = try await playing()
+    defer { player.stop() }
+    for stall in 1...3 {
+      let engine = try XCTUnwrap(engines.last)
+      sound(player, engine, seconds: PlaybackWatch.steadyLooks + 2)
+      XCTAssertEqual(player.state, .playing)
+      let place = engine.time
+      for _ in 0..<(4 + PlaybackWatch.windowLooks) { player.look() }
+      XCTAssertEqual(engines.count, stall + 1, "stall \(stall) was not reloaded")
+      let next = try XCTUnwrap(engines.last)
+      next.ready(duration: 5400)
+      await player.sessionWork?.value
+      XCTAssertEqual(next.time, place)
+      XCTAssertEqual(player.state, .playing)
+    }
+  }
+
+  func testAStreamThatBreaksLoadsAgainOnceOnItsOwn() async throws {
+    let player = try await playing()
+    defer { player.stop() }
+    let first = try XCTUnwrap(engines.last)
+    sound(player, first, seconds: 5)
+    first.send(.failed(lost))
+    XCTAssertEqual(engines.count, 2, "a broken stream waited for the person")
+    let second = try XCTUnwrap(engines.last)
+    second.ready(duration: 5400)
+    await player.sessionWork?.value
+    XCTAssertEqual(second.time, 5)
+    XCTAssertEqual(player.state, .playing)
+
+    second.send(.failed(lost))
+    XCTAssertEqual(player.state, .failed("The audio stopped loading."))
+    XCTAssertEqual(engines.count, 2)
+  }
+
+  func testABrokenStreamComesBackWithTheNetwork() async throws {
+    let player = try await playing()
+    defer { player.stop() }
+    let first = try XCTUnwrap(engines.last)
+    sound(player, first, seconds: 5)
+    online = false
+    first.status = .failed
+    first.failure = lost
+    first.send(.statusChanged)
+    for _ in 0..<120 { player.look() }
+    XCTAssertEqual(player.state, .loading)
+    XCTAssertEqual(engines.count, 1, "the player loaded with no network")
+
+    online = true
+    player.look()
+    player.look()
+    XCTAssertEqual(engines.count, 2)
+    let second = try XCTUnwrap(engines.last)
+    second.ready(duration: 5400)
+    await player.sessionWork?.value
+    XCTAssertEqual(second.time, 5)
+    XCTAssertEqual(player.state, .playing)
+  }
+
+  func testAPauseEndsTheWaitForTheNetworkAndSoDoesTime() async throws {
+    let player = try await playing()
+    defer { player.stop() }
+    online = false
+    engines.last?.send(.failed(lost))
+    player.pause()
+    online = true
+    for _ in 0..<30 { player.look() }
+    XCTAssertEqual(player.state, .paused)
+    XCTAssertEqual(engines.count, 1, "the Set came back after the person paused it")
+
+    let other = try await playing()
+    defer { other.stop() }
+    online = false
+    engines.last?.send(.failed(lost))
+    for _ in 0..<PlaybackWatch.offlineLooks { other.look() }
+    XCTAssertEqual(other.state, .failed("The audio stopped loading."))
+    online = true
+    for _ in 0..<30 { other.look() }
+    XCTAssertEqual(engines.count, 1, "the Set came back long after")
   }
 
   func testPlayingOverAStillClockNeverLastsInAnyOrderOfEvents() async throws {

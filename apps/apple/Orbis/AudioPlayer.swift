@@ -126,8 +126,9 @@ final class AudioPlayer {
     let token: String
   }
   @ObservationIgnored private var source: Source?
-  /// Whether this Set already had its one automatic retry after a network failure before it
-  /// first played, and its one automatic reload after a stall. A person's Play clears both.
+  /// Whether this Set already had its one automatic retry after a network failure, and its one
+  /// automatic reload after a stall. A person's Play clears both, and so does sound that holds, so
+  /// a long Set recovers from each bad stretch of the road.
   @ObservationIgnored private var retriedFailure = false
   @ObservationIgnored private var reloadedStall = false
   /// Finds sound that stopped while the engine says it plays, and ends a stall, or a stall's
@@ -206,6 +207,9 @@ final class AudioPlayer {
 
   private let session: Session
 
+  /// Whether the device has a network. The system's answer in the app; a test gives its own.
+  private let isOnline: @MainActor () -> Bool
+
   /// Makes the engine for a Set. The app's chooses by the Set's source; a test passes its own.
   private let makeEngine: @MainActor (SavedSet) -> any PlaybackEngine
 
@@ -224,9 +228,11 @@ final class AudioPlayer {
   init(
     session: Session = .system,
     engines: @escaping @MainActor (SavedSet) -> any PlaybackEngine = AudioPlayer.engine(for:),
-    resumeCheckWait: Duration = .milliseconds(300)
+    resumeCheckWait: Duration = .milliseconds(300),
+    isOnline: @escaping @MainActor () -> Bool = NetworkPath.shared.isOnline
   ) {
     self.session = session
+    self.isOnline = isOnline
     makeEngine = engines
     self.resumeCheckWait = resumeCheckWait
     answerRemoteCommands()
@@ -680,14 +686,58 @@ final class AudioPlayer {
   func look() {
     guard wantsSound, let engine else { return }
     let playing = state == .playing && !isSeeking && pendingSeek == nil && !completionReported
-    switch watch.look(clock: engine.currentTime, playing: playing) {
+    switch watch.look(clock: engine.currentTime, playing: playing, online: isOnline()) {
     case .clockStopped:
       stalled(engine)
       send(.engineStalled)
       publishNowPlaying(isPlaying: false)
     case .windowEnded: stallWindowEnded()
+    case .reload:
+      reloadAutomatically(from: elapsed)
+      watch.stallBegan()
+    case .networkGone:
+      logger.error("No network came back at \(clock(self.elapsed), privacy: .public)")
+      failItem(as: .stopped)
+    case .steady:
+      retriedFailure = false
+      reloadedStall = false
     case nil: break
     }
+  }
+
+  /// Keeps the Set in loading, at its place, and loads it again shortly, once there is a network.
+  private func waitToReload() {
+    itemNeedsReload = true
+    timelineSample = nil
+    engine?.pause()
+    send(.engineStalled)
+    watch.reloadSoon()
+    publishNowPlaying(isPlaying: false)
+  }
+
+  /// What a broken item does next. Without a network any failure is the network's, so the Set waits
+  /// for it. With one, a network failure is often a slow path that the next try crosses, so the
+  /// player tries once more on its own before it shows the failure.
+  private func itemFailed(_ error: PlaybackDiagnostics.NormalizedError?, as failure: PlaybackFailure) {
+    record(.item(.init(phase: .failed, error: error)))
+    capturePosition()
+    if wantsSound, !isOnline() {
+      retriedFailure = false
+      waitToReload()
+    } else if wantsSound, !retriedFailure, error?.domain == .url {
+      retriedFailure = true
+      reloadAutomatically(from: elapsed)
+    } else {
+      failItem(as: failure)
+    }
+  }
+
+  /// Leaves the Set failed, with the person's Play as the way back.
+  private func failItem(as failure: PlaybackFailure) {
+    itemNeedsReload = true
+    timelineSample = nil
+    perform(send(.engineFailed(failure)))
+    publishNowPlaying(isPlaying: false)
   }
 
   /// Records a stall, whether the engine told of it or its clock did.
@@ -716,10 +766,7 @@ final class AudioPlayer {
       return
     }
     logger.error("Playback did not recover at \(clock(self.elapsed), privacy: .public)")
-    itemNeedsReload = true
-    timelineSample = nil
-    perform(send(.engineFailed(.stopped)))
-    publishNowPlaying(isPlaying: false)
+    failItem(as: .stopped)
   }
 
   /// Starts the sound once the audio session is up. Every start goes through here (the first
@@ -1170,19 +1217,7 @@ final class AudioPlayer {
       let itemError = engine.failure
       let detail = itemError.map(Self.describe) ?? "no error"
       logger.error("Item failed: \(detail, privacy: .public)")
-      record(.item(.init(phase: .failed, error: itemError)))
-      capturePosition()
-      // A network failure before the first sound is often a slow path that the next try
-      // crosses, so the player tries once more on its own before it shows the failure.
-      if wantsSound, !hasStartedSound, !retriedFailure, itemError?.domain == .url {
-        retriedFailure = true
-        reloadAutomatically(from: elapsed)
-        return
-      }
-      itemNeedsReload = true
-      timelineSample = nil
-      perform(send(.engineFailed(reloadedStall ? .stopped : .unplayable)))
-      publishNowPlaying(isPlaying: false)
+      itemFailed(itemError, as: reloadedStall ? .stopped : .unplayable)
     case .unknown:
       break
     }
@@ -1327,12 +1362,7 @@ final class AudioPlayer {
       logger.error(
         "Playback broke at \(clock(self.elapsed), privacy: .public): \(detail, privacy: .public)"
       )
-      record(.item(.init(phase: .failed, error: error)))
-      capturePosition()
-      itemNeedsReload = true
-      timelineSample = nil
-      perform(send(.engineFailed(.stopped)))
-      publishNowPlaying(isPlaying: false)
+      itemFailed(error, as: .stopped)
     case .pausedBySystem:
       record(.command(.init(kind: .pause, origin: .systemRemote)))
       logger.debug("Paused by the system's controls")
