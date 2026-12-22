@@ -111,6 +111,8 @@ import OrbisKit
           "\(choice.name) (\(choice.count))",
           isOn: Binding(get: { choice.isChosen }, set: { _ in choice.toggle() })
         )
+        // In its place, but not to choose, when it would leave no Set.
+        .disabled(choice.count == 0 && !choice.isChosen)
         .accessibilityIdentifier("library-filter-\(choice.id)")
       }
       .menuActionDismissBehavior(.disabled)

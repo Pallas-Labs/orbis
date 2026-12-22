@@ -144,6 +144,19 @@ final class TVLibraryJourney: XCTestCase {
     XCTAssertTrue(waitUntilSettled(count))
     capture("library-tags-chosen")
 
+    // A tag that would leave no Set stays in its place and cannot be chosen. Yours is the last row.
+    remote.press(.select)
+    XCTAssertTrue(waitUntilSettled(screen["library-menu-Yours"].firstMatch), app.debugDescription)
+    for _ in 0..<5 { remote.press(.down) }
+    remote.press(.select)
+    let empty = screen["library-filter-pier"].firstMatch
+    XCTAssertTrue(empty.waitForExistence(timeout: 10), app.debugDescription)
+    XCTAssertFalse(empty.isEnabled, "No Set shown has this tag")
+    XCTAssertTrue(screen["library-filter-harbour"].firstMatch.isEnabled)
+    capture("library-empty-tag")
+    XCTAssertTrue(pressUntil(.menu, limit: 3) { !screen["library-menu-Yours"].exists }, app.debugDescription)
+    XCTAssertTrue(waitUntilSettled(count))
+
     // Play takes exactly these, the newest first, and Shuffle asks before it takes their place.
     let play = app.buttons["library-play-shown"]
     XCTAssertTrue(moveFocus(to: play, pressing: .down, limit: 2), app.debugDescription)
@@ -395,7 +408,7 @@ final class TVLibraryJourney: XCTestCase {
     let sets = try tags.enumerated().map { index, accepted in
       let set = try service.saveReadySet(
         title: "tagged upload \(index)", url: "https://www.youtube.com/watch?v=tvlibrary3\(index)",
-        tags: index % 3 == 0 ? ["harbour"] : [])
+        tags: index % 3 == 0 ? ["harbour"] : index == 4 ? ["pier"] : [])
       if !accepted.isEmpty {
         try service.seedAutoTags(
           set.id,
