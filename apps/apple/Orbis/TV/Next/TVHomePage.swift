@@ -40,7 +40,7 @@ import OrbisKit
     var body: some View {
       let home = home
       ScrollView {
-        VStack(alignment: .leading, spacing: 40) {
+        VStack(alignment: .leading, spacing: TVSpace.controls) {
           switch model.library {
           case .idle, .loading:
             TVPageState { TVLoading().accessibilityIdentifier("home-loading") }
@@ -65,7 +65,8 @@ import OrbisKit
               withAnimation { scroll.scrollTo(edge: .top) }
             }
           }
-          shelves(home)
+          VStack(alignment: .leading, spacing: TVSpace.section) { shelves(home) }
+            .padding(.bottom, TVSpace.controls)
         }
         .tvNotice(model.libraryNotice)
       }
@@ -164,8 +165,8 @@ import OrbisKit
     }
 
     var body: some View {
-      VStack(alignment: .leading, spacing: 32) {
-        VStack(alignment: .leading, spacing: 8) {
+      VStack(alignment: .leading, spacing: TVSpace.controls) {
+        VStack(alignment: .leading, spacing: TVSpace.words) {
           Text(self.set.title)
             .font(.orbis.largeTitle)
             .lineLimit(2)
@@ -177,7 +178,7 @@ import OrbisKit
             .lineLimit(1)
         }
         .frame(maxWidth: 1200, alignment: .leading)
-        HStack(spacing: 24) {
+        HStack(spacing: TVSpace.heading) {
           if offersPlay {
             TVPlayButton(model: model, setId: self.set.id, word: isResume ? "Resume" : "Play") {
               model.togglePlayback(self.set.id)

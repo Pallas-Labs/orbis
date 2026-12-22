@@ -16,7 +16,7 @@
 
     var body: some View {
       ScrollView {
-        VStack(alignment: .leading, spacing: 40) {
+        VStack(alignment: .leading, spacing: TVSpace.controls) {
           Button("You", systemImage: "person.crop.circle") { route = .you }
             .buttonBorderShape(.capsule)
             .accessibilityIdentifier("people-you")
@@ -24,7 +24,7 @@
             .focusSection()
           content
         }
-        .padding(.vertical, 40)
+        .padding(.vertical, TVSpace.controls)
         .tvNotice(people.notice)
       }
       .scrollClipDisabled()
@@ -55,7 +55,7 @@
       case .loaded(let me) where !me.social:
         invite
       case .loaded:
-        group
+        VStack(alignment: .leading, spacing: TVSpace.section) { group }
         failure
       }
     }
@@ -133,7 +133,7 @@
       Button(action: action) {
         PersonAvatar(name, diameter: 220)
           .hoverEffect(.highlight)
-        VStack(spacing: 4) {
+        VStack(spacing: TVSpace.words) {
           Text(name)
             .font(.body.weight(.medium))
           Text(isListening ? "Listening now" : "")

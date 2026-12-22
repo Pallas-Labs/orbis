@@ -16,7 +16,7 @@ import OrbisKit
 
     var body: some View {
       ScrollView {
-        LazyVStack(alignment: .leading, spacing: 16) {
+        LazyVStack(alignment: .leading, spacing: TVSpace.item) {
           HStack(alignment: .firstTextBaseline) {
             Text("Up Next")
               .font(.orbis.largeTitle)
@@ -28,10 +28,10 @@ import OrbisKit
                 .accessibilityIdentifier("queue-done")
             }
           }
-          .padding(.bottom, 24)
+          .padding(.bottom, TVSpace.heading)
           content
         }
-        .padding(.vertical, 40)
+        .padding(.vertical, TVSpace.controls)
       }
       .scrollClipDisabled()
       .background { TVBackground(stage: stage, showsPicture: false) }
@@ -74,7 +74,7 @@ import OrbisKit
       Button {
         Task { await model.playSet(set.id) }
       } label: {
-        HStack(spacing: 28) {
+        HStack(spacing: TVSpace.heading) {
           Group {
             if isActive {
               EqualizerBars(isPlaying: model.playbackWantsSound(for: set.id))
@@ -88,7 +88,7 @@ import OrbisKit
           .font(.title3)
           .frame(minWidth: 48, alignment: .trailing)
           Artwork(url: SetPresentation.row(set).artwork, seed: set.title, size: .lead)
-          VStack(alignment: .leading, spacing: 4) {
+          VStack(alignment: .leading, spacing: TVSpace.words) {
             Text(set.title)
               .font(.headline)
             Text(SetPresentation.subtitle(set) ?? "")
@@ -98,8 +98,8 @@ import OrbisKit
           .lineLimit(1)
           Spacer(minLength: 0)
         }
-        .padding(.horizontal, 24)
-        .padding(.vertical, 12)
+        .padding(.horizontal, TVSpace.heading)
+        .padding(.vertical, TVSpace.item)
       }
       .buttonStyle(.card)
       .accessibilityLabel(isActive ? "\(set.title), playing" : "\(set.title), position \(position)")
