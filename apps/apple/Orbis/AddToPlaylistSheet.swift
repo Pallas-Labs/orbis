@@ -36,7 +36,8 @@ struct AddToPlaylistSheet: View {
         }
       }
       .listStyle(.plain)
-      .paperSheet()
+      .scrollContentBackground(.hidden)
+      .background(Color.orbis.paper.ignoresSafeArea())
       .overlay {
         switch model.playlists {
         case .idle, .loading:

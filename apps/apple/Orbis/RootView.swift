@@ -1059,6 +1059,11 @@ struct HomeRails: View {
       }
     }
     .task(id: model.playlistItems.map(\.id)) { await model.prefetchPlaylistMembers() }
+    // The Library and the Playlists are lit by this picture, so it must be here before they open.
+    .task(id: model.libraryLead?.id) {
+      guard let light = model.libraryLead.flatMap(SetPresentation.pageArtwork) else { return }
+      await ArtworkPrefetch.load([light])
+    }
   }
 
   private func rail<Cards: View>(

@@ -60,8 +60,7 @@ struct PlaylistImportSheet: View {
         }
       }
       .formStyle(.grouped)
-      .scrollContentBackground(.hidden)
-      .background(Color.orbis.paper.ignoresSafeArea())
+      .formSheet()
       .task { focusLink = true }
       .navigationTitle(model.playlistImport.importedPlaylistId == nil ? "Import Playlist" : "Playlist Imported")
       .toolbarTitleDisplayMode(.inline)

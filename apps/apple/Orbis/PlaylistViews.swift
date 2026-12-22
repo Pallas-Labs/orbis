@@ -250,7 +250,7 @@ struct PlaylistsDestination: View {
         }
       }
       .formStyle(.grouped)
-      .paperSheet()
+      .formSheet()
       .navigationTitle("New playlist")
       .toolbarTitleDisplayMode(.inline)
       .toolbar {
@@ -330,10 +330,10 @@ extension View {
       .scrollEdgeEffectStyle(.soft, for: .bottom)
   }
 
-  /// A sheet's list or form on the app's paper, as the Add Set sheet has it.
-  func paperSheet() -> some View {
+  /// A sheet's form on the raised paper, where the light well of a field still shows.
+  func formSheet() -> some View {
     scrollContentBackground(.hidden)
-      .background(Color.orbis.paper.ignoresSafeArea())
+      .background(Color.orbis.paperRaised.ignoresSafeArea())
   }
 
   #if os(iOS)

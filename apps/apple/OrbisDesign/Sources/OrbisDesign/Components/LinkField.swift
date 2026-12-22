@@ -111,10 +111,17 @@ public struct LinkField: View {
 
   private var well: Color { isFormRow ? .clear : Color.orbis.field }
 
-  private var submitButton: some View {
-    Button(action, action: submit)
-      .buttonStyle(.orbisPrimary)
-      .disabled(!Self.canSubmit(link: link, state: state))
+  /// Plain glass until there is a link to submit, because the system draws a disabled prominent
+  /// button as a dark grey pill, heavier than the disabled button in a sheet's toolbar.
+  @ViewBuilder private var submitButton: some View {
+    if Self.canSubmit(link: link, state: state) {
+      Button(action, action: submit).buttonStyle(.orbisPrimary)
+    } else {
+      Button(action, action: submit)
+        .font(.orbis.body.weight(.semibold))
+        .buttonStyle(.orbisSecondary)
+        .disabled(true)
+    }
   }
 
   /// The address a piece of text names, when it names one.
