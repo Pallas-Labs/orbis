@@ -2,6 +2,7 @@ import type { AutoTag } from "@orbis/contracts";
 import { and, eq } from "drizzle-orm";
 import { Array as Arr, Effect, Order } from "effect";
 
+import { KNOWN_TAG_SETS } from "./auto-tag-evidence.js";
 import { loadFacts } from "./auto-tag-facts.js";
 import type { Facts } from "./auto-tag-facts.js";
 import { canonical, loadNames, oneOf } from "./auto-tag-names.js";
@@ -16,6 +17,8 @@ import {
   autoTagFacts,
   autoTagNames,
   personAutoTags,
+  playlists,
+  playlistSets,
   setAnalysis,
   setAutoTagDecisions,
   setAutoTags,
@@ -25,11 +28,6 @@ import type { VocabularyTag } from "./tag-proposer.js";
 
 interface PlacedTag extends AutoTag {
   readonly rank: number;
-}
-
-interface FoundTag extends PlacedTag {
-  /** The run named it on this Set, and did not only inherit it from an artist or a series. */
-  readonly proposed: boolean;
 }
 
 /** Places a corrected tag before what a run found, and a tag the Host added by hand after it. */
@@ -42,17 +40,17 @@ const isGuess = ({ origin, state }: PlacedTag) =>
   (origin === "proposed" || origin === "artist") &&
   (state === "applied" || state === "suggested");
 
-/** A Set's shared tags: what the last run found, then the Host's corrections, then their decisions. */
+/**
+ * A Set's shared tags: what the last run found, then the Host's corrections, then their decisions.
+ * `heard` holds the tags the run named itself, and did not only inherit from an artist or a series.
+ */
 const placeTags = (
-  found: readonly FoundTag[],
+  found: readonly PlacedTag[],
+  heard: ReadonlySet<string>,
   decisions: ReadonlyMap<string, PlacedTag>,
   facts: Facts | null
 ) => {
-  const placed = new Map<string, PlacedTag>(found.map((tag) => [tag.id, tag]));
-
-  const heard = new Set(
-    found.flatMap(({ id, proposed }) => (proposed ? [id] : []))
-  );
+  const placed = new Map(found.map((tag) => [tag.id, tag]));
 
   for (const [id, decision] of decisions) {
     placed.set(id, {
@@ -132,6 +130,28 @@ const acceptedLast = Order.mapInput(
   ({ state }: Pick<Placed, "state">) => state === "accepted"
 );
 
+const NO_TAGS = {
+  heard: new Set<string>(),
+  tags: new Map<string, PlacedTag>(),
+};
+
+/** How many of these Sets carry each tag, applied on evidence or accepted by the Host. */
+const countCarriers = (
+  sets: readonly (ReadonlyMap<string, PlacedTag> | undefined)[]
+) => {
+  const counts = new Map<string, number>();
+
+  for (const tags of sets) {
+    for (const { id, state } of tags?.values() ?? []) {
+      if (state === "applied" || state === "accepted") {
+        counts.set(id, (counts.get(id) ?? 0) + 1);
+      }
+    }
+  }
+
+  return counts;
+};
+
 export interface SetTags {
   /** The applied and accepted tags, with the caller's own and the measured tempo. */
   readonly autoTags: readonly AutoTag[];
@@ -153,6 +173,7 @@ const readPersonal = Effect.fn("AutoTags.readPersonal")(function* readPersonal(
       facet: personAutoTags.facet,
       key: personAutoTags.key,
       name: personAutoTags.name,
+      place: canonical.place,
       rank: personAutoTags.rank,
       setId: personAutoTags.setId,
       sharedFacet: canonical.facet,
@@ -171,13 +192,30 @@ const readPersonal = Effect.fn("AutoTags.readPersonal")(function* readPersonal(
     );
 });
 
-/**
- * The Automatic Tags of each Set. `viewerId` names whose own tags join them: a friend reads a Set
- * through its owner's Library, so without a viewer nothing learned from a Playlist is read at all.
- */
-export const readSetTags = Effect.fn("AutoTags.read")(function* readSetTags(
-  setIds: readonly string[],
-  viewerId?: string
+/** The Sets of each of a Person's own Playlists that holds one of the Sets asked for. */
+const readOwnPlaylists = Effect.fn("AutoTags.readOwnPlaylists")(
+  function* readOwnPlaylists(personId: string, setIds: readonly string[]) {
+    const db = yield* Database;
+
+    // bounded-read: one Person's own Playlists, each capped by MAX_SETS_PER_PLAYLIST.
+    const rows = yield* db
+      .select({
+        playlistId: playlistSets.playlistId,
+        setId: playlistSets.setId,
+      })
+      .from(playlistSets)
+      .innerJoin(playlists, eq(playlists.id, playlistSets.playlistId))
+      .where(eq(playlists.creatorId, personId));
+
+    return Object.values(Arr.groupBy(rows, ({ playlistId }) => playlistId))
+      .map((members) => new Set(members.map(({ setId }) => setId)))
+      .filter((members) => setIds.some((id) => members.has(id)));
+  }
+);
+
+/** The shared tags of each Set, the same for everyone, and the ids its last run named itself. */
+const readShared = Effect.fn("AutoTags.readShared")(function* readShared(
+  setIds: readonly string[]
 ) {
   const db = yield* Database;
 
@@ -213,15 +251,6 @@ export const readSetTags = Effect.fn("AutoTags.read")(function* readSetTags(
     .innerJoin(canonical, eq(canonical.id, autoTagNames.canonicalId))
     .where(oneOf(setAutoTagDecisions.setId, setIds));
 
-  // bounded-read: one measured tempo at most for each Set asked for (primary key).
-  const measured = yield* db
-    .select({ bpm: setAnalysis.medianBpm, setId: setAnalysis.setId })
-    .from(setAnalysis)
-    .where(oneOf(setAnalysis.setId, setIds));
-
-  const personal =
-    viewerId === undefined ? [] : yield* readPersonal(viewerId, setIds);
-
   const [checked] = yield* db
     .select({ subjectId: autoTagFacts.subjectId })
     .from(autoTagFacts)
@@ -233,13 +262,14 @@ export const readSetTags = Effect.fn("AutoTags.read")(function* readSetTags(
 
   const foundBySet = Arr.groupBy(found, ({ setId }) => setId);
   const decidedBySet = Arr.groupBy(decided, ({ setId }) => setId);
-  const personalBySet = Arr.groupBy(personal, ({ setId }) => setId);
-  const bpmBySet = new Map(measured.map(({ bpm, setId }) => [setId, bpm]));
 
   return new Map(
-    setIds.map((setId): [string, SetTags] => {
-      // The best row of a tag comes last, so it is the one kept when an alias joins two.
-      const best = Arr.sort(foundBySet[setId] ?? [], bestLast);
+    setIds.map((setId) => {
+      const rows = foundBySet[setId] ?? [];
+
+      const heard = new Set(
+        rows.flatMap(({ id, proposed }) => (proposed ? [id] : []))
+      );
 
       const decisions = new Map(
         Arr.sort(decidedBySet[setId] ?? [], acceptedLast).map((tag) => [
@@ -248,20 +278,96 @@ export const readSetTags = Effect.fn("AutoTags.read")(function* readSetTags(
         ])
       );
 
-      const tags = placeTags(best, decisions, facts);
+      // The best row of a tag comes last, so it is the one kept when an alias joins two.
+      const tags = placeTags(Arr.sort(rows, bestLast), heard, decisions, facts);
+
+      return [setId, { heard, tags }];
+    })
+  );
+});
+
+/**
+ * The Automatic Tags of each Set. `viewerId` names whose own tags join them: a friend reads a Set
+ * through its owner's Library, so without a viewer nothing learned from a Playlist is read at all.
+ *
+ * What a personal run answered applies only when the shared run named it too, or enough other Sets
+ * of one of that Person's Playlists carry it on shared evidence. A place never does. This is worked
+ * out on each read, so it follows the Playlists, and a new rule needs no new run.
+ */
+export const readSetTags = Effect.fn("AutoTags.read")(function* readSetTags(
+  setIds: readonly string[],
+  viewerId?: string
+) {
+  const db = yield* Database;
+
+  // bounded-read: one measured tempo at most for each Set asked for (primary key).
+  const measured = yield* db
+    .select({ bpm: setAnalysis.medianBpm, setId: setAnalysis.setId })
+    .from(setAnalysis)
+    .where(oneOf(setAnalysis.setId, setIds));
+
+  const personal =
+    viewerId === undefined ? [] : yield* readPersonal(viewerId, setIds);
+
+  const undecided = personal.filter(({ state }) => state === "applied");
+
+  const ownPlaylists =
+    viewerId === undefined || undecided.length === 0
+      ? []
+      : yield* readOwnPlaylists(
+          viewerId,
+          undecided.map(({ setId }) => setId)
+        );
+
+  const shared = yield* readShared(
+    Arr.dedupe([...setIds, ...ownPlaylists.flatMap((members) => [...members])])
+  );
+
+  const carriedIn = ownPlaylists.map((members) => ({
+    counts: countCarriers([...members].map((id) => shared.get(id)?.tags)),
+    members,
+  }));
+
+  /** Whether enough Sets beside this one in a Playlist carry the tag on shared evidence. */
+  const isCarried = (setId: string, id: string) =>
+    carriedIn.some(
+      ({ counts, members }) =>
+        members.has(setId) && (counts.get(id) ?? 0) >= KNOWN_TAG_SETS
+    );
+
+  const personalBySet = Arr.groupBy(personal, ({ setId }) => setId);
+  const bpmBySet = new Map(measured.map(({ bpm, setId }) => [setId, bpm]));
+
+  return new Map(
+    setIds.map((setId): [string, SetTags] => {
+      const { heard, tags: sharedTags } = shared.get(setId) ?? NO_TAGS;
+      const tags = new Map(sharedTags);
 
       for (const row of personalBySet[setId] ?? []) {
         const id = row.sharedId ?? `${PERSONAL_PREFIX}${row.key}`;
-        const shared = tags.get(id);
+        const known = tags.get(id);
+        let { state }: Pick<PlacedTag, "state"> = row;
 
-        if (!shared || shared.state === "suggested") {
+        if (state === "applied") {
+          // A run may use the Group's names only. One stored before that rule stays out of sight.
+          if (row.sharedId === null) {
+            continue;
+          }
+
+          const isAgreed =
+            (sharedTags.has(id) && heard.has(id)) || isCarried(setId, id);
+
+          state = isAgreed && row.place !== true ? "applied" : "suggested";
+        }
+
+        if (!known || (known.state === "suggested" && state !== "suggested")) {
           tags.set(id, {
             facet: row.sharedFacet ?? row.facet,
             id,
             name: row.sharedName ?? row.name,
             origin: "playlists",
             rank: ADDED_RANK + row.rank,
-            state: row.state,
+            state,
           });
         }
       }

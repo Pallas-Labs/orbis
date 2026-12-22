@@ -829,16 +829,18 @@ test("a Person's Playlists go to the separate prompt and never to a log", async 
     await server.dispose();
   }
 
-  expect(
-    model.requests.find(
-      ({ objectName }) => objectName === "personal_tag_proposal"
-    )?.prompt
-  ).toContain(
+  const personalPrompt = model.requests.find(
+    ({ objectName }) => objectName === "personal_tag_proposal"
+  )?.prompt;
+
+  expect(personalPrompt).toContain(
     "Answer with set and tags only; every tag facet must be sound, vibe or scene."
   );
+  expect(personalPrompt).toContain("Use only names from the vocabulary.");
+  expect(personalPrompt).not.toContain("make a new name");
   expect(steps.text()).toMatchInlineSnapshot(`
     "
-    the owner reads the Set  -> sound: Jungle (title); vibe: Heartbreak drives (playlists)
+    the owner reads the Set  -> sound: Jungle (title)
     the personal prompt groups  -> Heartbreak drives (true, 0)
     log events that hold the playlist name  -> 0
     "

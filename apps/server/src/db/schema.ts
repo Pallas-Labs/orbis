@@ -215,7 +215,8 @@ export const autoTagFacts = sqliteTable(
 
 /**
  * What one Person's own Playlists say about a Set. Only that Person reads these rows, and their
- * names never enter `autoTagNames`, which the Group shares.
+ * names never enter `autoTagNames`, which the Group shares. `applied` is what a run answered: each
+ * read decides whether it applies or is only suggested. The other states are the Person's own word.
  */
 export const personAutoTags = sqliteTable(
   "person_auto_tags",

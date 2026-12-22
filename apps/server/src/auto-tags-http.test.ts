@@ -43,6 +43,7 @@ import {
 // - the Set removed while a run is out
 // - two runs of one Set at once
 // - a run lost to a restart
+// - a tag that only one Person's Playlists suggest, applied with nothing else behind it
 // - a Playlist's name reaching another Person, or a friend's reaching the proposer
 // - a dry run that stores something
 
@@ -1586,21 +1587,34 @@ test("what a Person's Playlists teach stays that Person's, through friends, shar
       proposeForPerson: ({ groups, set }) =>
         Effect.succeed({
           set: { id: set.id, title: set.title },
-          tags: groups.map(({ name }) => ({ facet: "vibe", name })),
+          tags: ["Night drive", ...groups.map(({ name }) => name)].map(
+            (name) => ({ facet: "vibe", name })
+          ),
         }),
     },
-    async ({ call, events, read, save, settled }) => {
+    async ({ call, events, read, save, settled, sql }) => {
       const list = await call("host", "POST", "/playlists", { name: secret });
       const playlist = `/playlists/${idIn(list)}`;
       const id = await save("jungle");
       await call("host", "PUT", `${playlist}/sets`, { setIds: [id] });
       await settled(id, "tags:host");
       steps.step("the owner reads the Set", page(await read(id)));
+      steps.step(
+        "stored rows that hold the Playlist's name",
+        String(
+          sql("SELECT 1 FROM person_auto_tags WHERE name = ?", secret).length
+        )
+      );
+
+      await call("host", "PUT", `/sets/${id}/auto-tags`, {
+        decisions: [{ id: "nightdrive", state: "accepted" }],
+      });
+
       const mine = await call("host", "GET", "/auto-tags");
 
       const own = mine
         .json()
-        .autoTags.find(({ name }: { name: string }) => name === secret);
+        .autoTags.find(({ name }: { name: string }) => name === "Night drive");
 
       steps.step("the owner's tag list", `${own.facet}: ${own.name}`);
 
@@ -1638,7 +1652,11 @@ test("what a Person's Playlists teach stays that Person's, through friends, shar
         steps.step(
           `bob: ${route}`,
           `${response.statusCode}, ${
-            JSON.stringify(response.json()).includes(secret) ? "LEAKS" : "clean"
+            [secret, "Night drive"].some((name) =>
+              JSON.stringify(response.json()).includes(name)
+            )
+              ? "LEAKS"
+              : "clean"
           }`
         );
       }
@@ -1672,8 +1690,9 @@ test("what a Person's Playlists teach stays that Person's, through friends, shar
 
   expect(steps.text()).toMatchInlineSnapshot(`
     "
-    the owner reads the Set  -> sound: Jungle (title); vibe: Heartbreak drives (playlists)
-    the owner's tag list  -> vibe: Heartbreak drives
+    the owner reads the Set  -> sound: Jungle (title) | suggested vibe: Night drive (playlists)
+    stored rows that hold the Playlist's name  -> 0
+    the owner's tag list  -> vibe: Night drive
     the owner filters by it  -> 1 Set
     the editor opens the Playlist  -> 200
     tags the editor sees there  -> sound: Jungle (title)
@@ -1683,8 +1702,89 @@ test("what a Person's Playlists teach stays that Person's, through friends, shar
     bob: GET /sets/:id  -> 200, clean
     shared questions that hold the name  -> 0
     bob decides on the owner's tag  -> 403 "Only the Host can do this."
-    the owner rejects it  -> sound: Jungle (title) | rejected vibe: Heartbreak drives (playlists)
+    the owner rejects it  -> sound: Jungle (title) | rejected vibe: Night drive (playlists)
     log events that hold the name  -> 0
+    "
+  `);
+});
+
+test("a personal tag applies when the shared run or two Sets beside it in a Playlist agree", async () => {
+  const steps = transcript();
+
+  await withServer(
+    {
+      propose: ({ set }) => Effect.succeed(answer(set, "vibe: Rave")),
+      proposeForPerson: ({ set }) =>
+        Effect.succeed({
+          set: { id: set.id, title: set.title },
+          tags: tagsIn(
+            "sound: House; vibe: Rave, Dark; scene: London, Former prison"
+          ),
+        }),
+    },
+    async ({ call, read, save, settled, sql }) => {
+      const list = await call("host", "POST", "/playlists", { name: "Mine" });
+      const sets = `/playlists/${idIn(list)}/sets`;
+      const id = await save("jungle");
+      await settled(id, "tags:host");
+      const beside = await save("tape");
+      await settled(beside, "tags:host");
+      const other = await save("basement");
+      await settled(other, "tags:host");
+
+      const show = async (step: string) => {
+        steps.step(step, page(await read(id)));
+      };
+
+      const accept = async (set: string) => {
+        await call("host", "PUT", `/sets/${set}/auto-tags`, {
+          decisions: ["Warehouse", "London"].map((name) => ({
+            facet: name === "London" ? "scene" : "vibe",
+            name,
+            state: "accepted",
+          })),
+        });
+      };
+
+      await show("in no Playlist");
+      // A row from before a personal run kept to the Group's names, and one it could have stored.
+      sql(
+        "INSERT INTO person_auto_tags (person_id, set_id, key, facet, name, rank, state) VALUES ('host', ?, 'farewellset', 'scene', 'Farewell set', 8, 'applied'), ('host', ?, 'warehouse', 'vibe', 'Warehouse', 9, 'applied')",
+        id,
+        id
+      );
+      await call("host", "PUT", sets, { setIds: [id, beside, other] });
+      await accept(beside);
+      await show("one Set beside it is Warehouse, from London");
+      await accept(other);
+      await show("two are");
+      await call("host", "PUT", sets, { setIds: [beside, other] });
+      const library = await call("host", "GET", "/sets");
+      const all: SavedSet[] = library.json().sets;
+      steps.step(
+        "outside the Playlist, read with the Sets in it",
+        page(all.find((set) => set.id === id) ?? {})
+      );
+      await call("host", "PUT", sets, { setIds: [id, beside] });
+      await show("one leaves the Playlist");
+      await call("host", "PUT", `/sets/${id}/auto-tags`, {
+        decisions: [
+          { id: "dark", state: "accepted" },
+          { id: "house", state: "rejected" },
+        ],
+      });
+      await show("the Person decides");
+    }
+  );
+
+  expect(steps.text()).toMatchInlineSnapshot(`
+    "
+    in no Playlist  -> vibe: Rave (playlists) | suggested sound: House (playlists); vibe: Dark (playlists); scene: London (playlists)
+    one Set beside it is Warehouse, from London  -> vibe: Rave (playlists) | suggested sound: House (playlists); vibe: Dark (playlists); vibe: Warehouse (playlists); scene: London (playlists)
+    two are  -> vibe: Rave (playlists); vibe: Warehouse (playlists) | suggested sound: House (playlists); vibe: Dark (playlists); scene: London (playlists)
+    outside the Playlist, read with the Sets in it  -> vibe: Rave (playlists)
+    one leaves the Playlist  -> vibe: Rave (playlists) | suggested sound: House (playlists); vibe: Dark (playlists); vibe: Warehouse (playlists); scene: London (playlists)
+    the Person decides  -> vibe: Rave (playlists); vibe: Dark (playlists, accepted) | suggested vibe: Warehouse (playlists); scene: London (playlists) | rejected sound: House (playlists)
     "
   `);
 });

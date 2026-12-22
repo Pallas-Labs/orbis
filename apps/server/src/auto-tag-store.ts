@@ -187,7 +187,10 @@ export const storeProposal = Effect.fn("AutoTags.store")(
   }
 );
 
-/** Stores what one Person's Playlists say about a Set. That Person's own decisions stay. */
+/**
+ * Stores what one Person's Playlists say about a Set, in names the Group already has. That Person's
+ * own decisions stay.
+ */
 export const storePersonalTags = Effect.fn("AutoTags.storePersonal")(
   function* storePersonalTags(
     tx: typeof Database.Service,
@@ -197,6 +200,8 @@ export const storePersonalTags = Effect.fn("AutoTags.storePersonal")(
       readonly tags: readonly { facet: NamedFacet; name: string }[];
     }
   ) {
+    const names = yield* loadNames(tx);
+
     yield* tx
       .delete(personAutoTags)
       .where(
@@ -207,15 +212,17 @@ export const storePersonalTags = Effect.fn("AutoTags.storePersonal")(
         )
       );
 
-    const rows = acceptTags(input.tags).map(({ facet, name }, rank) => ({
-      facet,
-      key: nameKey(name),
-      name,
-      personId: input.personId,
-      rank,
-      setId: input.setId,
-      state: "applied" as const,
-    }));
+    const rows = acceptTags(input.tags)
+      .filter(({ name }) => names.tag(nameKey(name)) !== undefined)
+      .map(({ facet, name }, rank) => ({
+        facet,
+        key: nameKey(name),
+        name,
+        personId: input.personId,
+        rank,
+        setId: input.setId,
+        state: "applied" as const,
+      }));
 
     for (const batch of insertBatches(personAutoTags, rows)) {
       yield* tx.insert(personAutoTags).values(batch).onConflictDoNothing();
