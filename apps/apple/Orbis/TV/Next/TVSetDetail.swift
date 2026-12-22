@@ -431,9 +431,9 @@ import OrbisKit
         TVLoading()
       case .shared(let set):
         ContentUnavailableView {
-          Label(set.shownName.title, systemImage: SetPresentation.sourceSymbol(set.source))
+          Label(set.title, systemImage: SetPresentation.sourceSymbol(set.source))
         } description: {
-          Text([set.shownName.byline, set.source.label].compactMap { $0 }.joined(separator: " · "))
+          Text([set.creator, set.source.label].compactMap { $0 }.joined(separator: " · "))
         } actions: {
           Button("Save", systemImage: "plus") { Task { await model.saveOpenedLink() } }
             .disabled(model.isWorkingOnSet)
