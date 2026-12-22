@@ -117,6 +117,12 @@ export const SavedSetSchema = Schema.Struct({
   lastListenedAt: Schema.NullOr(Schema.String),
   listenCount: Schema.Number,
   metadataState: Schema.Literals(["pending", "enriched", "failed"]),
+  /**
+   * When `playbackPositionSeconds` was heard, by the service's clock, in Unix milliseconds. Absent
+   * with no place saved, on a place saved before the service kept the time, and from a service that
+   * predates it.
+   */
+  playbackPositionSavedAt: Schema.optionalKey(Schema.Int),
   playbackPositionSeconds: Schema.Number,
   playlistIds: Schema.Array(Schema.String).pipe(Schema.mutable),
   releasedAt: Schema.NullOr(Schema.String),
@@ -485,6 +491,15 @@ export const QueueSetsPayload = Schema.Struct({
 });
 
 export const PositionPayload = Schema.Struct({
+  /**
+   * When the place was heard, by the service's clock, in Unix milliseconds: a client that holds a
+   * place works it out from the service's answers, never from a clock a person can set. The
+   * service saves nothing when it holds a place heard later, and its answer carries that one. A
+   * time ahead of the service's clock, or none, means now.
+   */
+  savedAt: Schema.optionalKey(
+    Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+  ),
   seconds: Schema.Number.check(
     Schema.isGreaterThanOrEqualTo(0),
     Schema.isLessThanOrEqualTo(604_800)
