@@ -77,6 +77,47 @@ final class PlaylistEditingUITests: PlaylistJourney {
     )
   }
 
+  /// At the largest text neither page has room for both buttons on one line, so Shuffle goes under
+  /// Play, and the name wraps between the edges. The name is longer than one line.
+  func testAPlaylistAndACollectionFitAtTheLargestText() throws {
+    let service = try LaneService()
+    let set = try service.saveSet(title: unique("Wide"), url: youtubeURL())
+    let playlist = try service.createPlaylist(named: unique("Long evenings by the harbour"))
+    try service.setMembers(of: playlist.id, to: [set.id])
+    let app = launchOrbis(
+      address: service.address, token: service.token,
+      arguments: [
+        "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+      ])
+    openPlaylist(named: playlist.name, in: app)
+    assertHeroFits(
+      name: app.staticTexts.matching(identifier: playlist.name).firstMatch,
+      play: app.buttons["playlist-play"], shuffle: app.buttons["playlist-shuffle"], in: app)
+    capture("playlist-largest-text")
+
+    app.navigationBars.buttons.firstMatch.tap()
+    let rotation = app.buttons["rotation-folder"]
+    XCTAssertTrue(rotation.waitForExistence(timeout: 15), "\(app.debugDescription)")
+    tapAtCentre(of: rotation, in: app)
+    assertHeroFits(
+      name: app.staticTexts["collection-title"], play: app.buttons["rotation-play"],
+      shuffle: app.buttons["rotation-shuffle"], in: app)
+    capture("collection-largest-text")
+  }
+
+  private func assertHeroFits(
+    name: XCUIElement, play: XCUIElement, shuffle: XCUIElement, in app: XCUIApplication,
+    line: UInt = #line
+  ) {
+    XCTAssertTrue(play.waitForExistence(timeout: 30), "\(app.debugDescription)", line: line)
+    let window = app.windows.firstMatch.frame
+    for element in [name, play, shuffle] {
+      XCTAssertGreaterThanOrEqual(element.frame.minX, window.minX, "\(element)", line: line)
+      XCTAssertLessThanOrEqual(element.frame.maxX, window.maxX, "\(element)", line: line)
+    }
+    XCTAssertGreaterThanOrEqual(shuffle.frame.minY, play.frame.maxY, line: line)
+  }
+
   /// Reordering and removal both rewrite the whole member list, so a one-member playlist cannot
   /// show a wrong order or a wrong Set removed. Three members can.
   func testReordersAndRemovesMembersOfAPlaylist() throws {

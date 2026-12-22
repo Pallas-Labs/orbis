@@ -575,7 +575,9 @@ struct PlaylistDetailView: View {
       }
       .frame(maxWidth: layout.isBeside ? CGFloat.infinity : nil, alignment: .leading)
     }
-    .frame(maxWidth: .infinity, alignment: layout.frameAlignment)
+    // The page's width, not the buttons': with no minimum the frame grows with what it holds, and
+    // the hero would think that both fit on one line.
+    .frame(minWidth: 0, maxWidth: .infinity, alignment: layout.frameAlignment)
     .padding(.vertical, 8)
   }
 
