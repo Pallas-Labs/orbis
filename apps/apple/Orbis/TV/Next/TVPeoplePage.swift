@@ -25,6 +25,7 @@
           content
         }
         .padding(.vertical, 40)
+        .tvNotice(people.notice)
       }
       .scrollClipDisabled()
       .background { TintGlow() }

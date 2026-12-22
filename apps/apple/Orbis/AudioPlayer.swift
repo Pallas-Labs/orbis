@@ -39,7 +39,9 @@ final class AudioPlayer {
   }
 
   @ObservationIgnored var onCommand: ((Command) -> Bool)?
-  @ObservationIgnored var onReloadNeeded: ((String, TimeInterval) -> Void)?
+  /// Asked for a Set whose item can play no more, with the place to start at, or nil to leave the
+  /// place to the service.
+  @ObservationIgnored var onReloadNeeded: ((String, TimeInterval?) -> Void)?
   /// Asked before a paused or interrupted Set plays again, with the Set's id and a test that
   /// answers whether the player still waits for this check. Answers a place to move to first,
   /// when another device saved a newer one, or nil to play from where the player stands. The
@@ -60,6 +62,18 @@ final class AudioPlayer {
       if state == .playing, oldValue != .playing, let currentSetId {
         onStartedPlaying?(currentSetId, settledPosition ?? elapsed)
       }
+    }
+  }
+  /// Whether the play that waits for the service wants sound, or nil when none waits. The model
+  /// sets it.
+  var waitingPlayWantsSound: Bool?
+  /// What a play control shows. A play that waits for the service reads as loading, because the
+  /// person has asked for the sound and a press takes that back.
+  var shownState: PlaybackState {
+    switch waitingPlayWantsSound {
+    case true?: .loading
+    case false?: .paused
+    case nil: state
     }
   }
   private(set) var currentSetId: String?
@@ -86,7 +100,9 @@ final class AudioPlayer {
   private(set) var duration: TimeInterval?
 
   var settledPosition: TimeInterval? {
-    guard pendingSeek == nil, !isSeeking, !isCheckingResume, let engine else { return nil }
+    guard unanswered == nil, pendingSeek == nil, !isSeeking, !isCheckingResume, let engine else {
+      return nil
+    }
     // Nothing says a dead item keeps its time, and a 0 would send every device back to the start.
     let seconds = isItemDead(engine) ? elapsed : engine.currentTime
     guard seconds.isFinite, seconds >= 0 else { return nil }
@@ -124,6 +140,14 @@ final class AudioPlayer {
   private let resumeCheckWait: Duration
   /// The generation of a Set installed by `prepare`, while its play waits for the service.
   @ObservationIgnored private var preparedGeneration: Int?
+  /// What a retry of a play that got no answer needs.
+  private struct Unanswered {
+    /// The place the person chose, or nil to start at the service's.
+    var startAt: TimeInterval?
+  }
+  /// Held while the Set in the player is one whose play got no answer. This device guessed its
+  /// place, so the place is never reported.
+  @ObservationIgnored private var unanswered: Unanswered?
   private var sessionReady = false
   private var itemNeedsReload = false
 
@@ -639,6 +663,15 @@ final class AudioPlayer {
     stop()
   }
 
+  /// Keeps the item `prepare` installed under `generation` as a failed Set, for a play that got no
+  /// answer: Play then asks for the Set again. `startAt` is the place the person chose, if any.
+  func failPrepared(_ generation: Int, startAt: TimeInterval?) {
+    guard preparedGeneration == generation, playbackGeneration == generation else { return }
+    preparedGeneration = nil
+    unanswered = Unanswered(startAt: startAt)
+    failItem(as: .unanswered)
+  }
+
   private func load(
     set: SavedSet, baseURL: URL, token: String, startAt: TimeInterval, autoplay: Bool,
     requestedAt: TimeInterval? = nil
@@ -1014,7 +1047,11 @@ final class AudioPlayer {
 
   private func resumePlayback(checkingPosition: Bool = true) {
     if let currentSetId, itemNeedsReload || engine?.status == .failed {
-      onReloadNeeded?(currentSetId, elapsed)
+      if let unanswered {
+        onReloadNeeded?(currentSetId, unanswered.startAt)
+      } else {
+        onReloadNeeded?(currentSetId, elapsed)
+      }
       return
     }
     guard let engine, engine.status != .failed else {
@@ -1128,6 +1165,7 @@ final class AudioPlayer {
       onSeeking?(currentSetId, settledPosition ?? elapsed, target)
     }
     elapsed = target
+    unanswered?.startAt = target
     timelineSample = nil
     guard engine.status == .ready, !itemNeedsReload else {
       perform(send(.seekHeld))
@@ -1196,6 +1234,7 @@ final class AudioPlayer {
     // Anything the player in hand still has queued belongs to a playback that is over.
     playbackGeneration += 1
     preparedGeneration = nil
+    unanswered = nil
     artworkFetch?.cancel()
     artworkFetch = nil
     source = nil

@@ -173,7 +173,7 @@ import SwiftUI
     /// frame of whichever end it is heading for, and the move animates between the two.
     private func flyingArtwork(_ set: SavedSet) -> some View {
       let player = model.audioPlayer
-      let isPlaying = player.state == .playing || player.state == .loading
+      let isPlaying = player.shownState.wantsSound
       return Artwork(
         url: SetPresentation.pageArtwork(set),
         standIn: SetPresentation.row(set).artwork,

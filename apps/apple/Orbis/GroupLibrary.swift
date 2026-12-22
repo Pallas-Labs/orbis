@@ -82,8 +82,14 @@ final class GroupLibraryModel {
         }
       }
     }
-    guard !Task.isCancelled else { return }
+    guard !Task.isCancelled, app.client?.token == client.token else { return }
     if missing.count == visible.count, let firstFailure {
+      // Nobody's Library could be read: what is shown stays, with the note that says so.
+      if case .loaded(var shown) = state {
+        shown.missing = missing
+        state = .loaded(shown)
+        return
+      }
       state = .failed(.explaining(firstFailure, at: client.address))
       return
     }
