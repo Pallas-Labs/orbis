@@ -60,6 +60,10 @@ public final class ListeningQueueStore {
   @ObservationIgnored private var mutationChain: Task<Void, Never>?
   /// The newest play's request. Only the newest play counts, so the next one cancels it.
   @ObservationIgnored private var playRequest: Task<ListeningQueue, Error>?
+  /// This launch, and how many plays it has made. A cancelled play may still reach the service, and
+  /// after the newer one, so each says which it is.
+  @ObservationIgnored private let playRun = UUID().uuidString
+  @ObservationIgnored private var playNumber = 0
   /// By revision, how to cancel each request that carries the end of a Set.
   @ObservationIgnored private var endCuts: [Int: @Sendable () -> Void] = [:]
 
@@ -196,7 +200,7 @@ public final class ListeningQueueStore {
     await run(
       client: client, currentToken: currentToken, isCurrent: isCurrent, notice: nil, isPlay: true
     ) {
-      try await $0.playSet(id)
+      try await $0.playSet(id, turn: $1)
     }
   }
 
@@ -220,8 +224,8 @@ public final class ListeningQueueStore {
     _ id: String, placement: QueuePlacement, notice: String, client: OrbisClient,
     currentToken: @escaping @MainActor () -> String?
   ) async -> QueueOutcome {
-    await run(client: client, currentToken: currentToken, notice: notice) {
-      try await $0.queueSet(id, placement: placement)
+    await run(client: client, currentToken: currentToken, notice: notice) { client, _ in
+      try await client.queueSet(id, placement: placement)
     }
   }
 
@@ -234,7 +238,7 @@ public final class ListeningQueueStore {
     await run(
       client: client, currentToken: currentToken, isCurrent: isCurrent, notice: nil, isPlay: true
     ) {
-      try await $0.playPlaylist(id, shuffled: shuffled)
+      try await $0.playPlaylist(id, shuffled: shuffled, turn: $1)
     }
   }
 
@@ -247,7 +251,7 @@ public final class ListeningQueueStore {
     await run(
       client: client, currentToken: currentToken, isCurrent: isCurrent, notice: nil, isPlay: true
     ) {
-      try await $0.playCollection(id, shuffled: shuffled)
+      try await $0.playCollection(id, shuffled: shuffled, turn: $1)
     }
   }
 
@@ -260,7 +264,7 @@ public final class ListeningQueueStore {
     await run(
       client: client, currentToken: currentToken, isCurrent: isCurrent, notice: nil, isPlay: true
     ) {
-      try await $0.playSets(ids, shuffled: shuffled)
+      try await $0.playSets(ids, shuffled: shuffled, turn: $1)
     }
   }
 
@@ -273,7 +277,7 @@ public final class ListeningQueueStore {
     await run(
       client: client, currentToken: currentToken, isCurrent: isCurrent, notice: nil, isPlay: true
     ) {
-      try await $0.playHeavyRotation(range, shuffled: shuffled)
+      try await $0.playHeavyRotation(range, shuffled: shuffled, turn: $1)
     }
   }
 
@@ -322,10 +326,10 @@ public final class ListeningQueueStore {
       let outcome = await run(
         client: client.withoutNetworkWait, currentToken: currentToken, isCurrent: isCurrent,
         notice: nil, isEnd: true
-      ) { [lastPlace] in
+      ) { [lastPlace] client, _ in
         try await sendEarlier()
         _ = await lastPlace?.value
-        return try await $0.reportCompletion(id)
+        return try await client.reportCompletion(id)
       }
       guard case .failed(let error) = outcome, Self.mayOutlast(error) else { return outcome }
       let wait: Duration? =
@@ -369,7 +373,8 @@ public final class ListeningQueueStore {
   /// hold. An answer the caller still wants is `.applied`, and is shown when no newer mutation
   /// was asked since; a newer one answers after it and shows its own. A play first cancels the
   /// play before it, and goes out behind the held ends, which no longer count once it lands; it
-  /// waits for them no longer than `endsBeforePlay`.
+  /// waits for them no longer than `endsBeforePlay`. `call` hears which play it is, or nil when it is
+  /// none.
   private func run(
     client: OrbisClient,
     currentToken: @escaping @MainActor () -> String?,
@@ -377,14 +382,19 @@ public final class ListeningQueueStore {
     notice message: String?,
     isPlay: Bool = false,
     isEnd: Bool = false,
-    _ call: @escaping @Sendable (OrbisClient) async throws -> ListeningQueue
+    _ call: @escaping @Sendable (OrbisClient, PlayTurn?) async throws -> ListeningQueue
   ) async -> QueueOutcome {
     notice = nil
-    if isPlay { playRequest?.cancel() }
+    var turn: PlayTurn?
+    if isPlay {
+      playRequest?.cancel()
+      playNumber += 1
+      turn = PlayTurn(run: playRun, number: playNumber)
+    }
     let ends = isPlay ? submitEnds(currentToken: currentToken) : nil
-    let submission = submit(currentToken: currentToken) {
+    let submission = submit(currentToken: currentToken) { [turn] in
       guard isCurrent() else { throw CancellationError() }
-      return try await call(client)
+      return try await call(client, turn)
     }
     if isPlay { playRequest = submission.request }
     if isEnd { endCuts[submission.revision] = { submission.request.cancel() } }

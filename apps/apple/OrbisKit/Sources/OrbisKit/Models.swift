@@ -483,8 +483,21 @@ public enum QueuePlacement: String, Sendable {
   case end
 }
 
+/// Which of this launch's plays a request is. The service leaves its queue as it is for a play with a
+/// lower number than the newest it took from the same run, so a play that a newer one cancelled
+/// changes nothing when it lands late.
+public struct PlayTurn: Encodable, Equatable, Sendable {
+  public let run: String
+  public let number: Int
+}
+
 public struct SetIdRequest: Encodable, Sendable {
   public let setId: String
+}
+
+struct PlaySetRequest: Encodable {
+  let setId: String
+  let play: PlayTurn?
 }
 
 public struct QueueEntryRequest: Encodable, Sendable {
@@ -502,6 +515,7 @@ public enum PlaylistOrder: String, Encodable, Sendable {
 public struct PlaylistQueueRequest: Encodable, Sendable {
   public let playlistId: String
   public let order: PlaylistOrder?
+  public let play: PlayTurn?
 }
 
 /// The ranges Heavy Rotation covers. The service ranks each and weighs recent days by range.
@@ -627,17 +641,20 @@ public struct CollectionRequest: Encodable, Sendable {
 struct SetsQueueRequest: Encodable {
   let setIds: [String]
   let order: String?
+  let play: PlayTurn?
 }
 
 public struct CollectionQueueRequest: Encodable, Sendable {
   public let collectionId: String
   public let order: String?
+  public let play: PlayTurn?
 }
 
 /// `order` left out keeps the service's ranking.
 public struct HeavyRotationQueueRequest: Encodable, Sendable {
   public let range: ListeningRange
   public let order: String?
+  public let play: PlayTurn?
 }
 
 /// A Playback Position in whole seconds. The service bounds it to the Set's own length.

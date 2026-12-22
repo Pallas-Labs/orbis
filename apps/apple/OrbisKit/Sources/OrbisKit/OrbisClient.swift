@@ -726,8 +726,8 @@ public struct OrbisClient: Sendable {
 
   /// Makes a Set the active one, which is what playing it does. The Set keeps its place when it
   /// is already queued, and takes the listening position when it is not.
-  public func playSet(_ id: String) async throws -> ListeningQueue {
-    let body = try Self.encoder.encode(SetIdRequest(setId: id))
+  public func playSet(_ id: String, turn: PlayTurn? = nil) async throws -> ListeningQueue {
+    let body = try Self.encoder.encode(PlaySetRequest(setId: id, play: turn))
     let response = try await send(path: "queue/active", method: "PUT", body: body, timed: .activeQueue)
     return try decodedQueue(response)
   }
@@ -740,9 +740,11 @@ public struct OrbisClient: Sendable {
   }
 
   /// Replaces the whole queue with a Playlist's playable members, in Playlist order or shuffled.
-  public func playPlaylist(_ playlistId: String, shuffled: Bool = false) async throws -> ListeningQueue {
+  public func playPlaylist(
+    _ playlistId: String, shuffled: Bool = false, turn: PlayTurn? = nil
+  ) async throws -> ListeningQueue {
     let body = try Self.encoder.encode(
-      PlaylistQueueRequest(playlistId: playlistId, order: shuffled ? .shuffled : nil))
+      PlaylistQueueRequest(playlistId: playlistId, order: shuffled ? .shuffled : nil, play: turn))
     let response = try await send(path: "queue/playlist", method: "PUT", body: body)
     return try decodedQueue(response)
   }
@@ -751,10 +753,13 @@ public struct OrbisClient: Sendable {
   static let playSetsLimit = 500
 
   /// Replaces the whole queue with the playable Sets among these, in their order or shuffled.
-  public func playSets(_ ids: [String], shuffled: Bool = false) async throws -> ListeningQueue {
+  public func playSets(
+    _ ids: [String], shuffled: Bool = false, turn: PlayTurn? = nil
+  ) async throws -> ListeningQueue {
     let body = try Self.encoder.encode(
       SetsQueueRequest(
-        setIds: Array(ids.prefix(Self.playSetsLimit)), order: shuffled ? "shuffled" : nil))
+        setIds: Array(ids.prefix(Self.playSetsLimit)), order: shuffled ? "shuffled" : nil,
+        play: turn))
     let response = try await send(path: "queue/sets", method: "PUT", body: body)
     return try decodedQueue(response)
   }
@@ -790,20 +795,22 @@ public struct OrbisClient: Sendable {
   }
 
   /// Replaces the whole queue with a Collection's playable Sets, ranked or shuffled.
-  public func playCollection(_ id: String, shuffled: Bool = false) async throws -> ListeningQueue {
+  public func playCollection(
+    _ id: String, shuffled: Bool = false, turn: PlayTurn? = nil
+  ) async throws -> ListeningQueue {
     let body = try Self.encoder.encode(
-      CollectionQueueRequest(collectionId: id, order: shuffled ? "shuffled" : nil))
+      CollectionQueueRequest(collectionId: id, order: shuffled ? "shuffled" : nil, play: turn))
     let response = try await send(path: "queue/collection", method: "PUT", body: body)
     return try decodedQueue(response)
   }
 
   /// Replaces the whole queue with the playable Sets in Heavy Rotation over a range, ranked or
   /// shuffled.
-  public func playHeavyRotation(_ range: ListeningRange, shuffled: Bool = false) async throws
-    -> ListeningQueue
-  {
+  public func playHeavyRotation(
+    _ range: ListeningRange, shuffled: Bool = false, turn: PlayTurn? = nil
+  ) async throws -> ListeningQueue {
     let body = try Self.encoder.encode(
-      HeavyRotationQueueRequest(range: range, order: shuffled ? "shuffled" : nil))
+      HeavyRotationQueueRequest(range: range, order: shuffled ? "shuffled" : nil, play: turn))
     let response = try await send(path: "queue/heavy-rotation", method: "PUT", body: body)
     return try decodedQueue(response)
   }
