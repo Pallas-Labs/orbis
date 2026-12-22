@@ -276,6 +276,32 @@ final class QueueTests: XCTestCase {
     XCTAssertEqual(engine.time, 1200)
   }
 
+  /// The card of a failed play offers the play again, and goes when a play starts.
+  func testAFailedPlayOffersTheRetryAndTheNextPlayClearsTheCard() async throws {
+    let log = RequestLog()
+    let answers = Answers([(503, #"{"message":"Try again."}"#), nextQueue])
+    let model = try model(log: log) { _ in answers.next() }
+    await model.playPlaylist("closing", shuffled: true)
+    XCTAssertNotNil(model.setFailure)
+    let retry = try XCTUnwrap(model.retryFailedPlay, "the card offers no retry")
+
+    await retry()
+
+    XCTAssertNil(model.setFailure, "the card stayed over a play that started")
+    XCTAssertNil(model.retryFailedPlay)
+    XCTAssertEqual(model.audioPlayer.currentSetId, "b")
+    XCTAssertEqual(
+      log.all.filter { $0.hasPrefix("PUT /queue") }, ["PUT /queue/playlist", "PUT /queue/playlist"])
+  }
+
+  /// The same request would be refused again, so the card offers only to close it.
+  func testARefusedPlayOffersNoRetry() async throws {
+    let model = try model { _ in (400, #"{"message":"No."}"#) }
+    await model.playSet("d")
+    XCTAssertNotNil(model.setFailure)
+    XCTAssertNil(model.retryFailedPlay)
+  }
+
   func testPlayNextIsSentAsAnInsertAfterTheActiveSet() async throws {
     let model = try model { request in
       if request.url?.path() == "/queue/entries" {

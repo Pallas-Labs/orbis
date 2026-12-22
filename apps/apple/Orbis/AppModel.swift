@@ -1390,7 +1390,9 @@ final class AppModel {
       Task { await self?.finishedPlaying(setId) }
     }
     audioPlayer.onStartedPlaying = { [weak self] id, position in
-      self?.reportPositionNow(id, at: position)
+      guard let self else { return }
+      self.reportPositionNow(id, at: position)
+      if self.retryFailedPlay != nil { self.setFailure = nil }
     }
     audioPlayer.onSeeking = { [weak self] id, from, to in
       self?.reportPositionNow(id, at: from)
@@ -1493,7 +1495,10 @@ final class AppModel {
   }
 
   /// Records how a play's queue action ended, and answers the queue to play from when it applied.
-  private func acceptedQueue(_ outcome: QueueOutcome, at address: URL) -> ListeningQueue? {
+  /// `retry` is offered beside the failure when asking again may help.
+  private func acceptedQueue(
+    _ outcome: QueueOutcome, at address: URL, retry: (@MainActor () async -> Void)? = nil
+  ) -> ListeningQueue? {
     switch outcome {
     case .applied(let queue):
       recordPendingActivation(.accepted)
@@ -1504,6 +1509,7 @@ final class AppModel {
     case .failed(let error):
       recordPendingActivation(.failed)
       setFailure = error.failure(at: address)
+      if !ListeningQueueStore.isRefusal(error) { retryFailedPlay = retry }
       return nil
     }
   }
@@ -1520,6 +1526,7 @@ final class AppModel {
   /// what is playing.
   func playSet(_ id: String, startAt: TimeInterval? = nil) async {
     guard let client else { return }
+    setFailure = nil
     if pendingActivation?.setId == id {
       pendingActivation?.wantsSound = true
       if let startAt { pendingActivation?.startAt = startAt }
@@ -1566,18 +1573,22 @@ final class AppModel {
     // A newer play, or signing out, owns the player now. Playing this answer would start audio
     // with a key the device may no longer hold.
     guard generation == playGeneration else { return }
+    let chosenStart = pendingActivation?.startAt
     if case .failed(let error) = outcome, !ListeningQueueStore.isRefusal(error), let prepared {
-      audioPlayer.failPrepared(prepared, startAt: pendingActivation?.startAt)
+      audioPlayer.failPrepared(prepared, startAt: chosenStart)
     }
-    guard let loaded = acceptedQueue(outcome, at: client.address) else { return }
+    guard
+      let loaded = acceptedQueue(
+        outcome, at: client.address,
+        retry: { [weak self] in await self?.playSet(id, startAt: chosenStart) })
+    else { return }
     guard let playing = loaded.entries.first(where: { $0.id == id }) else { return }
     let wantsSound = pendingActivation?.wantsSound ?? false
-    let requestedStart = pendingActivation?.startAt
     let requestedAt = pendingActivation?.requestedAt
     pendingActivation = nil
     savedPosition = (playing.id, playing.playbackPositionSeconds)
     let start =
-      requestedStart
+      chosenStart
       ?? AudioPlayer.startPosition(
         playing.resumePosition, duration: playing.durationSeconds.map(TimeInterval.init))
     let adopted = prepared.map {
@@ -1648,6 +1659,7 @@ final class AppModel {
       await playSet(id, startAt: seconds)
       return
     }
+    setFailure = nil
     supersedePendingActivation()
     audioPlayer.resume(at: seconds)
   }
@@ -1853,14 +1865,15 @@ final class AppModel {
     }
   }
 
+  private typealias QueueReplacement = (
+    ListeningQueueStore, OrbisClient, @escaping @MainActor () -> String?,
+    @escaping @MainActor () -> Bool
+  ) async -> QueueOutcome
+
   /// Replaces the queue with what `action` answers and starts its active entry.
-  private func replaceQueue(
-    _ action: (
-      ListeningQueueStore, OrbisClient, @escaping @MainActor () -> String?,
-      @escaping @MainActor () -> Bool
-    ) async -> QueueOutcome
-  ) async {
+  private func replaceQueue(_ action: @escaping QueueReplacement) async {
     guard let client else { return }
+    setFailure = nil
     queueNotice = nil
     recordPendingActivation(.superseded)
     playGeneration += 1
@@ -1880,7 +1893,10 @@ final class AppModel {
     }
     let outcome = await action(queueStore, client, currentToken, isCurrent(generation))
     guard generation == playGeneration else { return }
-    guard let loaded = acceptedQueue(outcome, at: client.address) else { return }
+    guard
+      let loaded = acceptedQueue(
+        outcome, at: client.address, retry: { [weak self] in await self?.replaceQueue(action) })
+    else { return }
     let wantsSound = pendingActivation?.wantsSound ?? false
     let requestedAt = pendingActivation?.requestedAt
     pendingActivation = nil
@@ -2354,7 +2370,12 @@ final class AppModel {
 
   /// What the last change from the page said. The Set stays where it is and the message stays
   /// in front of the person, who can try the same action again.
-  var setFailure: OrbisFailure?
+  var setFailure: OrbisFailure? {
+    didSet { retryFailedPlay = nil }
+  }
+  /// Asks again for the play `setFailure` tells of, or nil when it tells of something else or the
+  /// service refused.
+  private(set) var retryFailedPlay: (@MainActor () async -> Void)?
   var isWorkingOnSet = false
 
   func savedSet(_ id: String) -> SavedSet? {
