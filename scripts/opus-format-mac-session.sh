@@ -11,10 +11,11 @@
 #   ORBIS_FORMAT_TAG            label in every result row (default: platform)
 #   ORBIS_FORMAT_SETS           Sets to download and run (default 8940b962)
 #   ORBIS_FORMAT_VARIANTS       variants for download/probe/full (default A,B,C,D,E,F)
-#   ORBIS_FORMAT_PROBE_BUDGET   seconds (default 180)
+#   ORBIS_FORMAT_PROBE_BUDGET   seconds (default 75)
 #   ORBIS_FORMAT_FLOOR_BUDGET   seconds (default 180)
 #   ORBIS_FORMAT_FULL_BUDGET    seconds (default 1080)
 #   ORBIS_FORMAT_FULL_TIMEOUT   per-run timeout seconds (default 15)
+# The probe is a real gate: if none of its rows is ok, the session stops there.
 set -eu
 
 platform=${ORBIS_FORMAT_PLATFORM:-macos}
@@ -22,7 +23,7 @@ tag=${ORBIS_FORMAT_TAG:-$platform}
 sets=${ORBIS_FORMAT_SETS:-8940b962}
 variants_list=${ORBIS_FORMAT_VARIANTS:-A,B,C,D,E,F}
 floor_order=${ORBIS_FORMAT_FLOOR_ORDER:-C,F,E,B,D,A}
-probe_budget=${ORBIS_FORMAT_PROBE_BUDGET:-180}
+probe_budget=${ORBIS_FORMAT_PROBE_BUDGET:-75}
 floor_budget=${ORBIS_FORMAT_FLOOR_BUDGET:-180}
 full_budget=${ORBIS_FORMAT_FULL_BUDGET:-1080}
 full_timeout=${ORBIS_FORMAT_FULL_TIMEOUT:-15}
@@ -79,6 +80,25 @@ if [ -z "${ORBIS_FORMAT_VARIANTS_DIR:-}" ]; then
   ' _ "$variants" "$base" < "$work/download-list"
 fi
 
+first_set=""
+if [ -f "$work/download-list" ]; then
+  first_set=$(awk 'NR == 1 { print $1 }' "$work/download-list")
+else
+  first_set=$(ls "$variants" 2>/dev/null | head -n 1 || true)
+fi
+
+# Format legend for the variant letters, written beside the rows.
+cat > "$out/formats.json" <<'EOF'
+{
+  "A": "Ogg Opus (today's baseline)",
+  "B": "progressive MP4, moov index at front",
+  "C": "fragmented MP4 6s + global sidx",
+  "D": "CAF Opus (kuki OpusHead + pakt)",
+  "E": "HLS byte ranges over one fMP4, 6s segments",
+  "F": "fragmented MP4 6s, sidx grouped 60s refs"
+}
+EOF
+
 port_file=$work/port
 node scripts/opus-format-server.mjs --root "$variants" --out-dir "$out" --port-file "$port_file" > "$work/server.log" 2>&1 &
 server_pid=$!
@@ -94,6 +114,17 @@ if [ -z "$port" ]; then
   exit 1
 fi
 export ORBIS_FORMAT_SERVER="http://127.0.0.1:$port"
+
+if [ -n "$first_set" ]; then
+  playlist_url="http://127.0.0.1:$port/r/preflight/E/$first_set/hls.m3u8"
+  if curl -fsS --max-time 10 "$playlist_url" -o "$work/preflight-E.m3u8" &&
+    head -n 1 "$work/preflight-E.m3u8" | grep -q '#EXTM3U'; then
+    echo "preflight E playlist ok: $playlist_url ($(wc -c < "$work/preflight-E.m3u8") bytes)"
+    cp "$work/preflight-E.m3u8" "$out/preflight-E.m3u8"
+  else
+    echo "preflight E playlist FAILED: $playlist_url"
+  fi
+fi
 
 cd apps/apple
 xcodegen generate
@@ -159,31 +190,31 @@ run_stage() {
 echo "session: platform=$platform tag=$tag sets=$sets variants=$variants_list out=$out"
 overall=0
 if run_stage probe "${tag}-probe" 1 "$sets" "$variants_list" wifi,lte,poor 0,0.5,0.95 \
-  8 "$probe_budget" stream ""; then
+  5 "$probe_budget" stream ""; then
   :
 else
-  echo "probe xcodebuild failed; continuing to later stages"
+  echo "probe xcodebuild failed; continuing to gate check"
   overall=1
 fi
-if grep -q "\"tag\":\"${tag}-probe\"" "$out/results.jsonl" 2>/dev/null; then
-  :
+if grep "\"tag\":\"${tag}-probe\"" "$out/results.jsonl" 2>/dev/null | grep -q '"status":"ok"'; then
+  echo "probe gate: at least one ok row"
 else
-  echo "probe produced no result rows; continuing to later stages"
-  overall=1
+  echo "probe gate: no ok row; stopping session before the full matrix"
+  exit 2
 fi
 
-if run_stage floor "$tag" 20 "$sets" "$variants_list" wifi 0,0.5,0.95 \
-  8 "$floor_budget" floor "$floor_order"; then
-  :
-else
-  echo "floor stage failed; continuing to full matrix"
-  overall=1
-fi
 if run_stage full "$tag" 20 "$sets" "$variants_list" wifi,lte,poor 0,0.5,0.95 \
   "$full_timeout" "$full_budget" stream ""; then
   :
 else
-  echo "full matrix stage failed"
+  echo "full matrix stage failed; continuing to floor"
+  overall=1
+fi
+if run_stage floor "$tag" 20 "$sets" "$variants_list" wifi 0,0.5,0.95 \
+  8 "$floor_budget" floor "$floor_order"; then
+  :
+else
+  echo "floor stage failed"
   overall=1
 fi
 exit "$overall"

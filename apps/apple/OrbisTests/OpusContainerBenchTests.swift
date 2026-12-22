@@ -28,6 +28,16 @@ private struct BenchVariant {
   let key: String
   let file: String
   let extraFile: String?
+  let formatLabel: String
+}
+
+private struct StreamTask {
+  let profile: String
+  let variant: BenchVariant
+  let set: BenchSet
+  let fraction: Double
+  let firstRun: Int
+  let lastRun: Int
 }
 
 private enum BenchError: Error, CustomStringConvertible {
@@ -172,6 +182,8 @@ private final class BenchPlayback {
     let player = AVPlayer(playerItem: item)
     player.volume = 0
     player.isMuted = true
+    // AVPlayerEngine keeps AVPlayer's default true; set it explicitly so the start matches.
+    player.automaticallyWaitsToMinimizeStalling = true
     self.item = item
     self.player = player
     self.openStart = benchUptime()
@@ -276,12 +288,24 @@ final class OpusContainerBenchTests: XCTestCase {
   ]
 
   private static let allVariants: [BenchVariant] = [
-    BenchVariant(key: "A", file: "A_ogg.ogg", extraFile: nil),
-    BenchVariant(key: "B", file: "B_mp4.mp4", extraFile: nil),
-    BenchVariant(key: "C", file: "C_fmp4_6s.mp4", extraFile: nil),
-    BenchVariant(key: "D", file: "D_caf.caf", extraFile: nil),
-    BenchVariant(key: "E", file: "hls.m3u8", extraFile: "hls.mp4"),
-    BenchVariant(key: "F", file: "F_fmp4_sidx_group10.mp4", extraFile: nil),
+    BenchVariant(
+      key: "A", file: "A_ogg.ogg", extraFile: nil,
+      formatLabel: "Ogg Opus (today's baseline)"),
+    BenchVariant(
+      key: "B", file: "B_mp4.mp4", extraFile: nil,
+      formatLabel: "progressive MP4, moov index at front"),
+    BenchVariant(
+      key: "C", file: "C_fmp4_6s.mp4", extraFile: nil,
+      formatLabel: "fragmented MP4 6s + global sidx"),
+    BenchVariant(
+      key: "D", file: "D_caf.caf", extraFile: nil,
+      formatLabel: "CAF Opus (kuki OpusHead + pakt)"),
+    BenchVariant(
+      key: "E", file: "hls.m3u8", extraFile: "hls.mp4",
+      formatLabel: "HLS byte ranges over one fMP4, 6s segments"),
+    BenchVariant(
+      key: "F", file: "F_fmp4_sidx_group10.mp4", extraFile: nil,
+      formatLabel: "fragmented MP4 6s, sidx grouped 60s refs"),
   ]
 
   private struct Config {
@@ -455,6 +479,7 @@ final class OpusContainerBenchTests: XCTestCase {
       "kind": "stream",
       "platform": ProcessInfo.processInfo.operatingSystemVersionString,
       "variant": spec.variant.key,
+      "variantFormat": spec.variant.formatLabel,
       "set": spec.set.id,
       "profile": spec.profile,
       "position": spec.fraction,
@@ -489,6 +514,7 @@ final class OpusContainerBenchTests: XCTestCase {
       "kind": "floor",
       "platform": ProcessInfo.processInfo.operatingSystemVersionString,
       "variant": spec.variant.key,
+      "variantFormat": spec.variant.formatLabel,
       "set": spec.set.id,
       "profile": "local",
       "position": spec.fraction,
@@ -600,15 +626,21 @@ final class OpusContainerBenchTests: XCTestCase {
     set: BenchSet,
     profile: String,
     fraction: Double,
+    firstRun: Int,
+    lastRun: Int,
     started: Double
   ) throws {
+    guard firstRun <= lastRun else {
+      return
+    }
     func overBudget() -> Bool {
       config.budget > 0 && benchUptime() - started > config.budget
     }
     let firstSpec = makeStreamSpec(
-      config: config, variant: variant, set: set, profile: profile, fraction: fraction, run: 1)
+      config: config, variant: variant, set: set, profile: profile, fraction: fraction,
+      run: firstRun)
     let firstRows = try runBatch(config: config, specs: [firstSpec])
-    guard config.runs > 1 else {
+    guard firstRun < lastRun else {
       return
     }
     let firstRow = firstRows.first ?? [:]
@@ -616,13 +648,13 @@ final class OpusContainerBenchTests: XCTestCase {
     let firstTotal = (firstRow["totalMs"] as? NSNumber)?.doubleValue ?? config.timeout * 1000
     let slow = firstStatus != "ok" || firstTotal > config.parallelThresholdMs
     let batchSize = slow ? config.parallel : 1
-    var next = 2
-    while next <= config.runs {
+    var next = firstRun + 1
+    while next <= lastRun {
       if overBudget() {
         print("BENCH_BUDGET_STOP inside combo")
         return
       }
-      let end = min(config.runs, next + batchSize - 1)
+      let end = min(lastRun, next + batchSize - 1)
       let specs = (next...end).map { run in
         makeStreamSpec(
           config: config, variant: variant, set: set, profile: profile, fraction: fraction,
@@ -635,31 +667,29 @@ final class OpusContainerBenchTests: XCTestCase {
 
   private func downloadLocal(
     server: URL, variant: BenchVariant, set: BenchSet, to directory: URL
-  ) async throws {
-    func download(name: String) async throws {
+  ) throws {
+    func download(name: String) throws {
       let url =
         server
         .appending(path: "local")
         .appending(path: variant.key)
         .appending(path: set.id)
         .appending(path: name)
-      let (temporary, response) = try await URLSession.shared.download(from: url)
-      guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-        throw BenchError.message("download \(url) failed")
-      }
+      let data = try Data(contentsOf: url)
       let destination = directory.appending(path: name)
       try? FileManager.default.removeItem(at: destination)
-      try FileManager.default.moveItem(at: temporary, to: destination)
+      try data.write(to: destination, options: .atomic)
     }
 
-    try await download(name: variant.file)
+    try download(name: variant.file)
     if let extra = variant.extraFile {
-      try await download(name: extra)
+      try download(name: extra)
     }
   }
 
-  func testOpusContainerBench() async throws {
+  func testOpusContainerBench() throws {
     let config = try makeConfig()
+    XCTAssertTrue(Thread.isMainThread, "the bench needs the main run loop to drain AVPlayer state")
     let started = benchUptime()
     let overBudget = { config.budget > 0 && benchUptime() - started > config.budget }
     print(
@@ -667,37 +697,106 @@ final class OpusContainerBenchTests: XCTestCase {
     )
 
     if config.work.contains("stream") {
-      streamLoop: for profile in config.profiles {
+      let priorityVariants = ["A", "F", "C", "D", "E"]
+      let priorityProfiles = ["wifi", "lte"]
+      let wantedPriorityPositions: [Double] = [0, 0.5]
+      let quickRuns = min(5, config.runs)
+      func comboKey(
+        _ profile: String, _ variant: BenchVariant, _ set: BenchSet, _ fraction: Double
+      ) -> String {
+        "\(profile)|\(variant.key)|\(set.id)|\(fraction)"
+      }
+      func matchingPosition(_ wanted: Double) -> Double? {
+        config.positions.first { abs($0 - wanted) < 1e-9 }
+      }
+
+      var priorityCombos: [(String, BenchVariant, BenchSet, Double)] = []
+      for profile in priorityProfiles where config.profiles.contains(profile) {
+        for key in priorityVariants {
+          guard let variant = config.variants.first(where: { $0.key == key }) else {
+            continue
+          }
+          for wantedPosition in wantedPriorityPositions {
+            guard let fraction = matchingPosition(wantedPosition) else {
+              continue
+            }
+            for set in config.sets {
+              priorityCombos.append((profile, variant, set, fraction))
+            }
+          }
+        }
+      }
+
+      var tasks: [StreamTask] = []
+      for (profile, variant, set, fraction) in priorityCombos {
+        tasks.append(
+          StreamTask(
+            profile: profile, variant: variant, set: set, fraction: fraction,
+            firstRun: 1, lastRun: quickRuns))
+      }
+      let priorityKeys = Set(
+        priorityCombos.map { comboKey($0.0, $0.1, $0.2, $0.3) })
+
+      // Breadth second: give every remaining combination its first quickRuns runs.
+      for profile in config.profiles {
         for variant in config.variants {
           for set in config.sets {
             for fraction in config.positions {
-              if overBudget() {
-                print("BENCH_BUDGET_STOP before stream combo")
-                break streamLoop
+              if priorityKeys.contains(comboKey(profile, variant, set, fraction)) {
+                continue
               }
-              do {
-                try runStreamingCombo(
-                  config: config, variant: variant, set: set, profile: profile,
-                  fraction: fraction, started: started)
-              } catch {
-                let row: [String: Any] = [
-                  "tag": config.tag,
-                  "kind": "stream",
-                  "platform": ProcessInfo.processInfo.operatingSystemVersionString,
-                  "variant": variant.key,
-                  "set": set.id,
-                  "profile": profile,
-                  "position": fraction,
-                  "askedSeconds": set.seconds * fraction,
-                  "run": 0,
-                  "status": "harness_error",
-                  "error": "\(error)",
-                ]
-                postResult(config.server, row: row)
-                logLine(row)
+              tasks.append(
+                StreamTask(
+                  profile: profile, variant: variant, set: set, fraction: fraction,
+                  firstRun: 1, lastRun: quickRuns))
+            }
+          }
+        }
+      }
+
+      // Then fill every combination to the requested runs.
+      if quickRuns < config.runs {
+        for profile in config.profiles {
+          for variant in config.variants {
+            for set in config.sets {
+              for fraction in config.positions {
+                tasks.append(
+                  StreamTask(
+                    profile: profile, variant: variant, set: set, fraction: fraction,
+                    firstRun: quickRuns + 1, lastRun: config.runs))
               }
             }
           }
+        }
+      }
+
+      taskLoop: for task in tasks {
+        if overBudget() {
+          print("BENCH_BUDGET_STOP before stream task")
+          break taskLoop
+        }
+        do {
+          try runStreamingCombo(
+            config: config, variant: task.variant, set: task.set, profile: task.profile,
+            fraction: task.fraction, firstRun: task.firstRun, lastRun: task.lastRun,
+            started: started)
+        } catch {
+          let row: [String: Any] = [
+            "tag": config.tag,
+            "kind": "stream",
+            "platform": ProcessInfo.processInfo.operatingSystemVersionString,
+            "variant": task.variant.key,
+            "variantFormat": task.variant.formatLabel,
+            "set": task.set.id,
+            "profile": task.profile,
+            "position": task.fraction,
+            "askedSeconds": task.set.seconds * task.fraction,
+            "run": task.firstRun,
+            "status": "harness_error",
+            "error": "\(error)",
+          ]
+          postResult(config.server, row: row)
+          logLine(row)
         }
       }
     }
@@ -715,7 +814,7 @@ final class OpusContainerBenchTests: XCTestCase {
             try FileManager.default.createDirectory(
               at: directory, withIntermediateDirectories: true)
             do {
-              try await downloadLocal(
+              try downloadLocal(
                 server: config.server, variant: variant, set: set, to: directory)
             } catch {
               let row: [String: Any] = [
@@ -723,6 +822,7 @@ final class OpusContainerBenchTests: XCTestCase {
                 "kind": "floor",
                 "platform": ProcessInfo.processInfo.operatingSystemVersionString,
                 "variant": variant.key,
+                "variantFormat": variant.formatLabel,
                 "set": set.id,
                 "profile": "local",
                 "position": 0,
