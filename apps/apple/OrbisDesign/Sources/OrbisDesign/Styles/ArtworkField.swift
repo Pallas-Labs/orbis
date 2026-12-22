@@ -155,6 +155,11 @@ final class ArtworkFieldCache {
   /// One read per image, shared by every view that asks while it runs. Not cancelled when one of
   /// them goes away, because another may still be waiting on it.
   private var reads: [URL: Task<ArtworkField?, Never>] = [:]
+  private let store: ArtworkStore
+
+  init(store: ArtworkStore = .shared) {
+    self.store = store
+  }
 
   func field(for url: URL) -> ArtworkField? { fields[url] }
 
@@ -165,7 +170,7 @@ final class ArtworkFieldCache {
     let read =
       reads[url]
       ?? Task {
-        let field = await Self.read(url)
+        let field = await Self.read(url, from: store)
         reads[url] = nil
         if let field { fields[url] = field }
         return field
@@ -175,13 +180,8 @@ final class ArtworkFieldCache {
   }
 
   @concurrent
-  private static func read(_ url: URL) async -> ArtworkField? {
-    guard
-      let (data, response) = try? await URLSession.shared.data(
-        for: URLRequest(url: url, timeoutInterval: 15)),
-      let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode)
-    else { return nil }
-    return ArtworkField.from(imageData: data)
+  private static func read(_ url: URL, from store: ArtworkStore) async -> ArtworkField? {
+    try? await store.picture(for: url) { ArtworkField.from(imageData: $0) }
   }
 }
 

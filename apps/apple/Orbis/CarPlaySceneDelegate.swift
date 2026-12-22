@@ -518,8 +518,8 @@ import OrbisKit
     }
   }
 
-  /// Artwork for the car's rows, fetched the way the player fetches its own and drawn once at
-  /// the size the car asks for, so a long list does not hold full-size images.
+  /// Artwork for the car's rows, read from the covers the phone keeps and drawn once at the size
+  /// the car asks for, so a long list does not hold full-size images.
   @MainActor
   final class CarPlayArtwork {
     static let placeholder = UIImage(systemName: "music.note") ?? UIImage()
@@ -549,7 +549,7 @@ import OrbisKit
       waiting[key] = [deliver]
       let scale = scale
       Task {
-        let image = await Self.fetch(url, size: size, scale: scale)
+        let image = await Self.draw(url, size: size, scale: scale)
         let deliveries = waiting.removeValue(forKey: key) ?? []
         guard let image else { return }
         images.setObject(image, forKey: key as NSString)
@@ -558,22 +558,20 @@ import OrbisKit
     }
 
     @concurrent
-    private nonisolated static func fetch(_ url: URL, size: CGSize, scale: CGFloat) async -> UIImage? {
-      guard
-        let (data, response) = try? await URLSession.shared.data(
-          for: URLRequest(url: url, timeoutInterval: 15)),
-        let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-        let source = UIImage(data: data), source.size.width > 0, source.size.height > 0
-      else { return nil }
-      let fill = max(size.width / source.size.width, size.height / source.size.height)
-      let drawn = CGSize(width: source.size.width * fill, height: source.size.height * fill)
-      let format = UIGraphicsImageRendererFormat()
-      format.scale = scale
-      return UIGraphicsImageRenderer(size: size, format: format).image { _ in
-        source.draw(
-          in: CGRect(
-            x: (size.width - drawn.width) / 2, y: (size.height - drawn.height) / 2,
-            width: drawn.width, height: drawn.height))
+    private nonisolated static func draw(_ url: URL, size: CGSize, scale: CGFloat) async -> UIImage? {
+      try? await ArtworkStore.shared.picture(for: url) { data in
+        guard let source = UIImage(data: data), source.size.width > 0, source.size.height > 0
+        else { return nil }
+        let fill = max(size.width / source.size.width, size.height / source.size.height)
+        let drawn = CGSize(width: source.size.width * fill, height: source.size.height * fill)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = scale
+        return UIGraphicsImageRenderer(size: size, format: format).image { _ in
+          source.draw(
+            in: CGRect(
+              x: (size.width - drawn.width) / 2, y: (size.height - drawn.height) / 2,
+              width: drawn.width, height: drawn.height))
+        }
       }
     }
   }
