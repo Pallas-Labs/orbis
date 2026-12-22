@@ -1,15 +1,183 @@
+import OrbisKit
 #if os(tvOS)
   import OrbisDesign
   import SwiftUI
 
-  /// Stands in for the new Search with today's.
+  /// Search: the system's keyboard with suggestions under it, then the Sets found and the tracks
+  /// found inside Tracklists.
   struct TVSearchPage: View {
     @Bindable var model: AppModel
+    /// The last queries that led somewhere, newest first, one per line, as the iPhone keeps them.
+    @AppStorage(AppModel.recentSearchesKey) private var recentSearches = ""
+
+    private static let recentLimit = 6
+    private static let suggestionLimit = 4
+    private static let cueLimit = 8
 
     var body: some View {
-      TVSearch(model: model)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background { TintGlow() }
+      ScrollView {
+        VStack(alignment: .leading, spacing: 32) { content }
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(.vertical, 40)
+      }
+      .scrollClipDisabled()
+      .background { TintGlow() }
+      .searchable(text: $model.searchQuery, prompt: "Title, creator, tag, or source link")
+      .searchSuggestions { suggestions }
+      .onSubmit(of: .search) { remember() }
+      .searchesAsTyped(model)
+      // Again once the Library arrives: Search opened before it would never find a track by name.
+      .task(id: model.totalCount) { await model.loadTracklistsForSearch() }
+      .tvSetDetail(model, in: .search)
+      .accessibilityElement(children: .contain)
+      .accessibilityIdentifier("tv-search")
+    }
+
+    // MARK: Suggestions
+
+    private var recents: [String] { recentSearches.split(separator: "\n").map(String.init) }
+
+    /// Before a letter is typed, the latest searches and the most common creators and Tags. After
+    /// one, those that hold it. The system shows each as the text it fills in, so a Tag has its #.
+    @ViewBuilder private var suggestions: some View {
+      let query = model.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+      let recents = matching(recents, query)
+      ForEach(recents, id: \.self) { recent in
+        Text(recent).searchCompletion(recent)
+      }
+      ForEach(matching(creators, query).filter { !recents.contains($0) }, id: \.self) { creator in
+        Text(creator).searchCompletion(creator)
+      }
+      ForEach(tags(for: query), id: \.self) { tag in
+        Text("#\(tag)").searchCompletion("#\(tag)")
+      }
+    }
+
+    private func matching(_ names: [String], _ query: String) -> [String] {
+      Array(
+        names.filter {
+          query.isEmpty || ($0.localizedCaseInsensitiveContains(query) && $0 != query)
+        }.prefix(Self.suggestionLimit))
+    }
+
+    /// The creators with the most Sets first.
+    private var creators: [String] {
+      guard case .loaded(let sets) = model.library else { return [] }
+      let counts = sets.compactMap(\.creator).filter { !$0.isEmpty }
+        .reduce(into: [String: Int]()) { $0[$1, default: 0] += 1 }
+      return counts.keys.sorted { (counts[$1]!, $0) < (counts[$0]!, $1) }
+    }
+
+    private func tags(for query: String) -> [String] {
+      let named = query.isEmpty ? model.availableTags : SetPresentation.tagsMatching(query, in: model.availableTags)
+      return Array(
+        named.filter { "#\($0)" != query }
+          .sorted { (model.tagCounts[$1, default: 0], $0) < (model.tagCounts[$0, default: 0], $1) }
+          .prefix(Self.suggestionLimit))
+    }
+
+    /// Keeps the query once it has led to a Set, a track or the keyboard's own Search button.
+    private func remember() {
+      let query = model.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+      // A Tag is always suggested as a Tag.
+      guard !query.isEmpty, !SetPresentation.isTagQuery(query) else { return }
+      let kept = recents.filter { $0.caseInsensitiveCompare(query) != .orderedSame }
+      recentSearches = ([query] + kept).prefix(Self.recentLimit).joined(separator: "\n")
+    }
+
+    // MARK: Results
+
+    /// The Sets the service found, then those that carry a Tag the query names. The service finds the
+    /// tags it gave a Set itself, but not the Tags a person typed.
+    private func sets(_ found: [SavedSet]) -> [SavedSet] {
+      guard case .loaded(let library) = model.library else { return found }
+      let tags = Set(SetPresentation.tagsMatching(model.searchResultsFor ?? "", in: model.availableTags))
+      let ids = Set(found.map(\.id))
+      return found + library.filter { !ids.contains($0.id) && !tags.isDisjoint(with: $0.tags) }
+    }
+
+    @ViewBuilder private var content: some View {
+      switch model.search {
+      case .idle:
+        Text(model.totalCount == 1 ? "Search your 1 Set." : "Search your \(model.totalCount) Sets.")
+          .foregroundStyle(.secondary)
+          .frame(maxWidth: .infinity)
+          .accessibilityIdentifier("search-untouched")
+      case .loading:
+        TVPageState { TVLoading() }
+      case .failed(let failure):
+        TVPageState {
+          UnavailableState(failure: failure, context: "searching the library") {
+            Task { await model.runSearch() }
+          }
+        }
+        .accessibilityIdentifier("search-error")
+      case .loaded(let found):
+        results(sets(found), cues: model.cueMatches)
+      }
+    }
+
+    @ViewBuilder private func results(_ sets: [SavedSet], cues: [CueMatch]) -> some View {
+      if sets.isEmpty, cues.isEmpty {
+        TVPageState {
+          NoResultsState(recoverLabel: "Clear search") { model.clearSearch() }
+        }
+        .accessibilityIdentifier("search-no-results")
+      }
+      if !sets.isEmpty {
+        TVGrid {
+          ForEach(sets) { set in
+            TVSetLockup(model: model, set: set) {
+              remember()
+              model.openSet(set.id)
+            }
+            .accessibilityIdentifier("search-result-\(set.id)")
+          }
+        }
+      }
+      if !cues.isEmpty {
+        VStack(alignment: .leading, spacing: 20) {
+          Text("In Tracklists")
+            .font(.headline.bold())
+            .accessibilityAddTraits(.isHeader)
+          ForEach(cues.prefix(Self.cueLimit)) { cueRow($0) }
+        }
+        .padding(.top, sets.isEmpty ? 0 : 40)
+        .focusSection()
+      }
+    }
+
+    /// A track found inside a Tracklist. Pressing it plays its Set from there.
+    private func cueRow(_ match: CueMatch) -> some View {
+      Button {
+        remember()
+        Task { await model.playCue(match.cue, in: match.set.id) }
+      } label: {
+        HStack(spacing: 24) {
+          VStack(alignment: .leading, spacing: 2) {
+            Text(match.cue.title)
+              .font(.body.weight(.semibold))
+            Text("\(match.cue.artist) · in \(match.set.title)")
+              .font(.callout)
+              .foregroundStyle(.secondary)
+          }
+          .lineLimit(1)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          if let start = match.cue.startSeconds {
+            Text(SetPresentation.timestamp(start))
+              .monospacedDigit()
+              .foregroundStyle(.secondary)
+          }
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 12)
+      }
+      .buttonStyle(.card)
+      .disabled(match.cue.startSeconds == nil || !match.set.isPlayable)
+      .accessibilityLabel("\(match.cue.title), \(match.cue.artist), in \(match.set.title)")
+      .accessibilityValue(match.cue.startSeconds.map { "starts at \(SetPresentation.spoken($0))" } ?? "")
+      .accessibilityHint("Plays the Set from this track")
+      .accessibilityIdentifier("search-cue-\(match.id)")
     }
   }
 #endif
