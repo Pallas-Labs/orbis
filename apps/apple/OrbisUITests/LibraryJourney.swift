@@ -34,17 +34,33 @@ class LibraryJourney: XCTestCase {
     return OwnSet(set: set, word: word, title: title, tag: tag)
   }
 
+  /// Tags two Sets as Orbis would. The Library offers its filter sheet, and the row of vibes and own
+  /// Tags, once it holds an Automatic Tag, and the lane's service has no model to make one.
+  func seedVibe() throws {
+    let service = try LaneService()
+    for _ in 0..<2 {
+      let own = try saveOwnSet("Vibe")
+      addTeardownBlock { _ = try? service.removeSet(own.set.id) }
+      try service.seedAutoTags(own.set.id, .init(accepted: ["nightdrive"]))
+    }
+  }
+
   /// Scrolls a row of Tag chips until the chip sits inside the window. The row leads with the
   /// Tags this simulator used last and then the newest, so a chip can start past the edge, where
   /// a tap at its centre lands on nothing.
   func reveal(_ chip: XCUIElement, in app: XCUIApplication) {
     let window = app.windows.firstMatch.frame
     let origin = app.coordinate(withNormalizedOffset: .zero)
-    for _ in 0..<6 where !window.contains(chip.frame) {
+    let longest = window.width * 0.6
+    for _ in 0..<12 where !window.contains(chip.frame) {
       let y = chip.frame.midY
-      let (from, to) = chip.frame.minX < window.minX ? (0.2, 0.8) : (0.8, 0.2)
-      origin.withOffset(CGVector(dx: window.width * from, dy: y))
-        .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: window.width * to, dy: y)))
+      let distance = min(max(window.midX - chip.frame.midX, -longest), longest)
+      let start = window.midX - distance / 2
+      // Held at its end: a flick runs on, and can carry the chip past the other edge every time.
+      origin.withOffset(CGVector(dx: start, dy: y))
+        .press(
+          forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: start + distance, dy: y)),
+          withVelocity: .default, thenHoldForDuration: 0.3)
     }
     XCTAssertTrue(
       window.contains(chip.frame),
