@@ -51,8 +51,8 @@ struct TapeCursor: Equatable {
   private var run = 0
   private var lastMove: (direction: Direction, at: TimeInterval)?
 
-  /// How far one move by time goes. Holding the remote's edge repeats the move, and a long run goes
-  /// further each time, so the end of a six-hour Set is seconds away.
+  /// How far one move by time goes. Moves in quick succession go further each time, so the end of a
+  /// six-hour Set is seconds away.
   static func step(afterRun run: Int) -> TimeInterval {
     switch run {
     case ..<5: 10

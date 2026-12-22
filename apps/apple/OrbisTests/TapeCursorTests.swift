@@ -10,7 +10,7 @@ import Testing
 /// - A track with no start time, or two at the same one, cuts a piece with no length.
 /// - A press with nothing moved seeks back to where the press was, so the Set repeats a second.
 /// - The middle of a long track is out of reach, because left and right only step by track.
-/// - Holding the edge crosses a six-hour Set too slowly, or a press at the end finishes the Set.
+/// - Quick moves cross a six-hour Set too slowly, or a press at the end finishes the Set.
 struct TapeCursorTests {
   private static func cue(_ position: Int, _ start: TimeInterval?) throws -> Cue {
     let start = start.map { "\($0)" } ?? "null"

@@ -116,7 +116,7 @@ import OrbisKit
           .accessibilityIdentifier(cue == nil ? "now-playing-title" : "now-playing-cue")
         Text(cue?.artist ?? set.creator ?? set.source.label)
           .font(.title3)
-          .foregroundStyle(.secondary)
+          .foregroundStyle(.white.opacity(0.7))
           .lineLimit(1)
       }
       .orbisAnimation(.cueChanged, value: cue?.position)
@@ -174,7 +174,7 @@ import OrbisKit
                       .mask {
                         LinearGradient(
                           colors: [.clear, .black],
-                          startPoint: UnitPoint(x: 0.5, y: 0.5), endPoint: UnitPoint(x: 0.5, y: 0.72))
+                          startPoint: UnitPoint(x: 0.5, y: 0.42), endPoint: UnitPoint(x: 0.5, y: 0.62))
                       }
                   }
               }
@@ -190,7 +190,7 @@ import OrbisKit
             stops: [
               .init(color: .black.opacity(0.35), location: 0),
               .init(color: .black.opacity(0.1), location: 0.25),
-              .init(color: .black.opacity(0.75), location: 0.7),
+              .init(color: .black.opacity(0.75), location: 0.6),
               .init(color: .black.opacity(0.85), location: 1),
             ],
             startPoint: .top, endPoint: .bottom)
