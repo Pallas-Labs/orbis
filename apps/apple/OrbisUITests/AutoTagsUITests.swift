@@ -235,6 +235,72 @@ final class AutoTagsUITests: LibraryJourney {
     XCTAssertTrue(vibe.waitForExistence(timeout: 10))
   }
 
+  /// Wherever a person was in the list, a new filter shows its own line and Play, and only a new
+  /// filter moves the list. At the largest text, so the filtered list is still longer than the
+  /// screen.
+  func testANewFilterTakesTheListToItsTop() throws {
+    guard UIDevice.current.userInterfaceIdiom == .phone else {
+      throw XCTSkip("the filter sheet is an iPhone sheet")
+    }
+    let service = try LaneService()
+    let ids = try seedLibrary(service)
+    let app = launchOrbis(
+      address: service.address, token: service.token,
+      arguments: [
+        "-flags", "automatic-tags", "-UIPreferredContentSizeCategoryName",
+        "UICTContentSizeCategoryAccessibilityXXXL",
+      ])
+    openLibrary(in: app)
+    let vibe = app.buttons["library-vibe-nightdrive"]
+    XCTAssertTrue(vibe.waitForExistence(timeout: 60), "\(app.debugDescription)")
+    let choice = app.buttons["library-filter-choice"]
+    let play = app.buttons["library-play-shown"]
+    let hittable = NSPredicate(format: "hittable == true")
+    let count = app.staticTexts.matching(NSPredicate(format: "label MATCHES '[0-9]+ sets?'"))
+      .firstMatch
+    let isAboveTheScreen = { !count.exists || count.frame.maxY < 100 }
+
+    // Down the list, the sheet changes it and it stays where it is; Done shows what was chosen.
+    app.swipeUp()
+    XCTAssertTrue(isAboveTheScreen(), "\(app.debugDescription)")
+    app.buttons["library-filter"].tap()
+    for tag in ["nightdrive", "dark", "euphoric"] {
+      let chip = app.buttons["filter-tag-\(tag)"]
+      XCTAssertTrue(chip.waitForExistence(timeout: 10), "\(app.debugDescription)")
+      chip.tap()
+      XCTAssertTrue(waitUntil(chip, NSPredicate(format: "selected == true"), timeout: 5))
+    }
+    XCTAssertTrue(isAboveTheScreen(), "the list must not move under the open sheet")
+    capture("auto-tags-14-still-under-the-sheet")
+    app.buttons["filter-done"].tap()
+    XCTAssertTrue(waitUntil(choice, hittable, timeout: 5), "\(app.debugDescription)")
+    XCTAssertTrue(waitUntil(play, hittable, timeout: 5), "\(app.debugDescription)")
+    capture("auto-tags-15-top-after-done")
+
+    // A Set opened from further down, and back: the same place.
+    app.swipeUp()
+    let rows = ids.map { app.descendants(matching: .any)["set-row-\($0)"] }
+    let row = try XCTUnwrap(
+      rows.first { $0.exists && (200...600).contains($0.frame.midY) }, "\(app.debugDescription)")
+    let place = row.frame.minY
+    tapAtCentre(of: row, in: app)
+    XCTAssertTrue(app.staticTexts["detail-title"].waitForExistence(timeout: 30))
+    app.navigationBars.buttons.firstMatch.tap()
+    XCTAssertTrue(waitUntil(row, hittable, timeout: 10), "\(app.debugDescription)")
+    XCTAssertEqual(row.frame.minY, place, accuracy: 2, "the list keeps its place")
+
+    // Cleared in the sheet, and with one tap on a vibe and on the cross.
+    app.buttons["library-filter"].tap()
+    XCTAssertTrue(app.buttons["filter-clear"].waitForExistence(timeout: 10))
+    app.buttons["filter-clear"].tap()
+    app.buttons["filter-done"].tap()
+    XCTAssertTrue(waitUntil(vibe, hittable, timeout: 5), "\(app.debugDescription)")
+    vibe.tap()
+    XCTAssertTrue(waitUntil(play, hittable, timeout: 5), "\(app.debugDescription)")
+    app.buttons["library-clear-filters"].tap()
+    XCTAssertTrue(waitUntil(vibe, hittable, timeout: 5), "\(app.debugDescription)")
+  }
+
   /// The filter reads the library this device kept, so a service that has gone quiet holds nothing
   /// up.
   func testTheFilterNeedsNoAnswerFromTheService() throws {

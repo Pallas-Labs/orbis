@@ -53,6 +53,8 @@ struct SetList: View {
   /// Whether a change of Sets is drawn as rows leaving and arriving, for a list in view behind the
   /// filter that changes it.
   var animatesChanges = false
+  /// Each change takes the list to its top, where a filter's own line and Play stand.
+  var topRequests = 0
   /// The Tags a row's long-press menu offers to put on or take off, and what that does. Absent
   /// on a screen that only reads, such as Search.
   var menuTags: [String] = []
@@ -77,6 +79,7 @@ struct SetList: View {
   /// The rows under their headings, built when the Sets change rather than on every render,
   /// because grouping parses each Set's date.
   @State private var groups: [DayGroup] = []
+  @State private var position = ScrollPosition()
 
   var body: some View {
     Group {
@@ -196,6 +199,12 @@ struct SetList: View {
         }
       }
       .padding()
+    }
+    .scrollPosition($position)
+    .onChange(of: topRequests) {
+      withAnimation(OrbisMotion.tagToggled.curve(reduceMotion: reduceMotion).animation) {
+        position.scrollTo(edge: .top)
+      }
     }
     .scrollEdgeEffectStyle(.soft, for: .top)
     .scrollEdgeEffectStyle(.soft, for: .bottom)
