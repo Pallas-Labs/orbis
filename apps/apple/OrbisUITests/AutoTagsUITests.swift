@@ -461,9 +461,11 @@ final class AutoTagsUITests: LibraryJourney {
 
     let app = launchWithFlagsOn(service)
     app.buttons["settings-open"].tap()
+    XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 30))
+    // Not in the tree until it is near: another journey can let people join, which adds rows above.
     let row = app.descendants(matching: .any)["settings-facts"]
-    XCTAssertTrue(row.waitForExistence(timeout: 30), "\(app.debugDescription)")
-    for _ in 0..<4 where !row.isHittable { app.swipeUp() }
+    for _ in 0..<8 where !(row.exists && row.isHittable) { app.swipeUp() }
+    XCTAssertTrue(row.exists, "\(app.debugDescription)")
     row.tap()
     let question = app.staticTexts["facts-question"]
     XCTAssertTrue(question.waitForExistence(timeout: 20), "\(app.debugDescription)")
