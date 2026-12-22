@@ -162,6 +162,8 @@ enum HeavyRotationView {
               .foregroundStyle(Color.orbis.muted)
               .multilineTextAlignment(layout.textAlignment)
           }
+          // The artwork above can shrink, so without this the stack takes a line from the name.
+          .fixedSize(horizontal: false, vertical: true)
           .frame(
             minWidth: 0, idealWidth: 0, maxWidth: .infinity,
             alignment: Alignment(horizontal: layout.alignment, vertical: .center))

@@ -42,7 +42,7 @@ final class PlaylistScreensUITests: PlaylistJourney {
       "only that Set leaves\n\(app.debugDescription)")
   }
 
-  func testTheLargestText() throws {
+  @MainActor func testTheLargestText() throws {
     let seed = try seed()
     let service = try LaneService()
     let app = launchOrbis(
@@ -62,6 +62,11 @@ final class PlaylistScreensUITests: PlaylistJourney {
     }
     settle()
     capture("largest-page")
+    let name =
+      app.staticTexts.matching(NSPredicate(format: "label == %@", seed.full.name))
+      .allElementsBoundByIndex.map { $0.frame.height }.max() ?? 0
+    let count = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '4 sets'")).firstMatch
+    XCTAssertGreaterThan(name, 1.7 * count.frame.height, "a long name wraps rather than being cut")
     app.swipeUp()
     settle()
     capture("largest-rows")
