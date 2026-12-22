@@ -211,7 +211,7 @@ struct GroupLibrarySection: View {
               library.play(entry.set)
             } label: {
               SetCard(
-                title: entry.set.title,
+                title: entry.set.shownName.title,
                 detail: savedLine(entry),
                 artwork: SetPresentation.row(entry.set).artwork
               )
@@ -258,9 +258,7 @@ struct GroupLibraryScreen: View {
     let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
     return library.entries.filter { entry in
       (only == nil || entry.savers.contains { $0.id == only })
-        && (trimmed.isEmpty || entry.set.title.localizedStandardContains(trimmed)
-          || (entry.set.creator?.localizedStandardContains(trimmed) ?? false)
-          || entry.set.tags.contains { $0.localizedStandardContains(trimmed) })
+        && (trimmed.isEmpty || SetPresentation.matches(trimmed, entry.set))
     }
   }
 
@@ -337,7 +335,7 @@ struct GroupLibraryScreen: View {
               library.play(entry.set)
             } label: {
               SetCard(
-                title: entry.set.title, detail: "\(entry.savers.count) saved",
+                title: entry.set.shownName.title, detail: "\(entry.savers.count) saved",
                 artwork: SetPresentation.row(entry.set).artwork
               )
               .overlay(alignment: .topTrailing) {
@@ -409,7 +407,7 @@ private struct GroupSetRow: View {
         HStack(spacing: 12) {
           Artwork(url: SetPresentation.row(set).artwork, seed: set.title, size: .row)
           VStack(alignment: .leading, spacing: 3) {
-            Text(set.title)
+            Text(set.shownName.title)
               .font(.orbis.body.weight(.medium))
               .foregroundStyle(isCurrent ? Color.orbis.tint : Color.primary)
               .lineLimit(1)
@@ -427,7 +425,7 @@ private struct GroupSetRow: View {
       }
       .buttonStyle(.plain)
       .accessibilityElement(children: .ignore)
-      .accessibilityLabel("\(set.title), saved by \(saverNames)")
+      .accessibilityLabel("\(set.shownName.title), saved by \(saverNames)")
       .accessibilityHint(set.downloadState == "ready" ? "Plays this Set" : "Not downloaded yet")
       Button {
         Task { await library.save(set) }
@@ -440,7 +438,7 @@ private struct GroupSetRow: View {
       }
       .buttonStyle(.plain)
       .disabled(inLibrary)
-      .accessibilityLabel(inLibrary ? "In your Library" : "Save \(set.title) to your Library")
+      .accessibilityLabel(inLibrary ? "In your Library" : "Save \(set.shownName.title) to your Library")
       .accessibilityIdentifier("group-save-\(set.id)")
     }
     .padding(.vertical, 6)
@@ -452,7 +450,7 @@ private struct GroupSetRow: View {
 
   private var detail: String {
     var parts: [String] = []
-    if let creator = set.creator, !creator.isEmpty { parts.append(creator) }
+    if let byline = set.shownName.byline, !byline.isEmpty { parts.append(byline) }
     parts.append(entry.savedAt.formatted(.relative(presentation: .named)))
     if set.downloadState != "ready" { parts.append("Not downloaded") }
     return parts.joined(separator: " · ")

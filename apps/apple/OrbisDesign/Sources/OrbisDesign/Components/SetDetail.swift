@@ -19,6 +19,8 @@ public struct SetDetail: View {
   /// How often this Set was started and finished, and when it was last heard. Nil keeps the two
   /// rows off the page entirely, which is what a Set that has never been played shows.
   public let statistics: Statistics?
+  /// The source's own title, said at the foot of a page that is headed by another.
+  public let sourceTitle: String?
 
   /// When the Set was saved and, when the provider named it, when the source released it. The
   /// values are plain and already formatted, because the design system holds no dates of its own.
@@ -79,7 +81,8 @@ public struct SetDetail: View {
     length: String? = nil,
     artwork: URL? = nil, artworkStandIn: URL? = nil,
     failedToName: Bool = false,
-    dates: Dates? = nil, statistics: Statistics? = nil, retryName: @escaping () -> Void = {},
+    dates: Dates? = nil, statistics: Statistics? = nil, sourceTitle: String? = nil,
+    retryName: @escaping () -> Void = {},
     @ViewBuilder transport: () -> some View = { EmptyView() },
     @ViewBuilder tracklist: () -> some View = { EmptyView() },
     @ViewBuilder management: () -> some View
@@ -94,6 +97,7 @@ public struct SetDetail: View {
     self.failedToName = failedToName
     self.dates = dates
     self.statistics = statistics
+    self.sourceTitle = sourceTitle
     self.retryName = retryName
     self.transport = AnyView(transport())
     self.tracklist = AnyView(tracklist())
@@ -116,7 +120,9 @@ public struct SetDetail: View {
   }
 
   /// The facts under the tracklist, one subject per line, so no line breaks inside a phrase.
-  public static func footerLines(dates: Dates?, statistics: Statistics?) -> [String] {
+  public static func footerLines(
+    dates: Dates?, statistics: Statistics?, sourceTitle: String? = nil, source: String = ""
+  ) -> [String] {
     var lines: [String] = []
     var when: [String] = []
     if let released = dates?.released { when.append("Released \(released)") }
@@ -132,6 +138,7 @@ public struct SetDetail: View {
       }
       lines.append(heard.joined(separator: " · "))
     }
+    if let sourceTitle { lines.append("\(source) title: \(sourceTitle)") }
     return lines
   }
 
@@ -227,7 +234,8 @@ public struct SetDetail: View {
   }
 
   @ViewBuilder private var footer: some View {
-    let lines = Self.footerLines(dates: dates, statistics: statistics)
+    let lines = Self.footerLines(
+      dates: dates, statistics: statistics, sourceTitle: sourceTitle, source: source)
     if !lines.isEmpty {
       VStack(alignment: .leading, spacing: 2) {
         ForEach(lines, id: \.self) { Text($0) }

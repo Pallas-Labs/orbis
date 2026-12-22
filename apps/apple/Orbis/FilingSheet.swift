@@ -172,7 +172,7 @@ struct FilingSheet: View {
         Artwork(url: SetPresentation.row(reveal.set).artwork, seed: reveal.set.title, size: .lead)
           .clipShape(.rect(cornerRadius: Radius.button))
         VStack(alignment: .leading, spacing: 4) {
-          Text(reveal.set.title)
+          Text(reveal.set.shownName.title)
             .font(.orbis.rowTitle)
             .lineLimit(3)
           Text(

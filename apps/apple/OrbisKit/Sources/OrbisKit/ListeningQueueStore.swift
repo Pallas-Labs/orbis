@@ -188,6 +188,17 @@ public final class ListeningQueueStore {
     }
   }
 
+  /// Replaces the queue with the playable Sets among these, in their order or shuffled.
+  public func playSets(
+    _ ids: [String], shuffled: Bool = false, client: OrbisClient,
+    currentToken: @escaping @MainActor () -> String?,
+    isCurrent: @escaping @MainActor () -> Bool = { true }
+  ) async -> QueueOutcome {
+    await run(client: client, currentToken: currentToken, isCurrent: isCurrent, notice: nil) {
+      try await $0.playSets(ids, shuffled: shuffled)
+    }
+  }
+
   /// Replaces the queue with the Sets in Heavy Rotation over a range, ranked or shuffled.
   public func playHeavyRotation(
     _ range: ListeningRange, shuffled: Bool = false, client: OrbisClient,

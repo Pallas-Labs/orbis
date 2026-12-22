@@ -575,6 +575,31 @@ public struct OrbisClient: Sendable {
     return try Self.decode(SetPage.self, from: response)
   }
 
+  /// Decides on a Set's Automatic Tags, by tag id. The Host decides on any of them, and another
+  /// Person only on those their own Playlists gave.
+  public func decideAutoTags(_ setId: String, _ decisions: [String: AutoTagDecision]) async throws
+    -> SetPage
+  {
+    let request = DecideAutoTagsRequest(decisions: decisions.map { .init(id: $0, state: $1) })
+    let body = try Self.encoder.encode(request)
+    let response = try await send(path: "sets/\(setId)/auto-tags", method: "PUT", body: body)
+    return try Self.decode(SetPage.self, from: response)
+  }
+
+  /// The facts nobody has checked, those that affect the most Sets first. The Host alone may ask.
+  public func autoTagFacts() async throws -> AutoTagFactList {
+    let response = try await send(path: "auto-tag-facts?limit=500", method: "GET", body: nil)
+    return try Self.decode(AutoTagFactList.self, from: response)
+  }
+
+  /// The Host's word on one fact, which no later run changes. A wrong fact is kept as wrong.
+  public func checkAutoTagFact(_ fact: AutoTagFact, isRight: Bool) async throws {
+    let request = CheckFactRequest(
+      name: fact.name, relation: fact.relation, verdict: isRight ? .right : .wrong)
+    let body = try Self.encoder.encode(request)
+    _ = try await send(path: "auto-tags/\(fact.subject.id)/facts", method: "PUT", body: body)
+  }
+
   public func tracklist(_ id: String) async throws -> Tracklist {
     let response = try await send(path: "sets/\(id)/tracklist", method: "GET", body: nil)
     return try Self.decode(Tracklist.self, from: response)
@@ -719,6 +744,18 @@ public struct OrbisClient: Sendable {
     let body = try Self.encoder.encode(
       PlaylistQueueRequest(playlistId: playlistId, order: shuffled ? .shuffled : nil))
     let response = try await send(path: "queue/playlist", method: "PUT", body: body)
+    return try decodedQueue(response)
+  }
+
+  /// The most Sets one `playSets` may name, as the service caps it.
+  static let playSetsLimit = 500
+
+  /// Replaces the whole queue with the playable Sets among these, in their order or shuffled.
+  public func playSets(_ ids: [String], shuffled: Bool = false) async throws -> ListeningQueue {
+    let body = try Self.encoder.encode(
+      SetsQueueRequest(
+        setIds: Array(ids.prefix(Self.playSetsLimit)), order: shuffled ? "shuffled" : nil))
+    let response = try await send(path: "queue/sets", method: "PUT", body: body)
     return try decodedQueue(response)
   }
 
