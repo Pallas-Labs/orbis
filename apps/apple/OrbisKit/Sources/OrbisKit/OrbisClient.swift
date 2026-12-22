@@ -244,6 +244,8 @@ public struct OrbisClient: Sendable {
   public let session: URLSession
   /// Hears how each timed request went; set through `timing(_:)`.
   var timingObserver: (@Sendable (APITiming) async -> Void)?
+  /// The service's clock, set by its answers to every copy of this client.
+  public let clock = ServiceClock()
 
   public init(address: URL, token: String, session: URLSession = .orbisAPI) {
     self.address = address
@@ -824,9 +826,11 @@ public struct OrbisClient: Sendable {
   }
 
   /// Reports where playback has reached. The answer is the Set, so the stored position comes
-  /// back rather than being assumed.
-  public func reportPosition(_ id: String, seconds: Int) async throws -> SavedSet {
-    let request = PlaybackPositionRequest(seconds: seconds, timeZone: TimeZone.current.identifier)
+  /// back rather than being assumed: it is another one when the service holds a place heard after
+  /// `savedAt`.
+  public func reportPosition(_ id: String, seconds: Int, savedAt: Int? = nil) async throws -> SavedSet {
+    let request = PlaybackPositionRequest(
+      seconds: seconds, savedAt: savedAt, timeZone: TimeZone.current.identifier)
     let body = try Self.encoder.encode(request)
     let response = try await send(path: "sets/\(id)/position", method: "PUT", body: body)
     return try decodedSet(response)
@@ -928,6 +932,15 @@ public struct OrbisClient: Sendable {
     }
   }
 
+  /// The moment an HTTP `Date` header names, such as `Tue, 22 Dec 2026 12:00:00 GMT`.
+  private static func date(_ header: String) -> Date? {
+    let format = DateFormatter()
+    format.locale = Locale(identifier: "en_US_POSIX")
+    format.timeZone = TimeZone(identifier: "GMT")
+    format.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+    return format.date(from: header)
+  }
+
   private static func hasNoNetwork(_ error: any Error) -> Bool {
     switch (error as? URLError)?.code {
     case .notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff, .callIsActive: true
@@ -991,10 +1004,14 @@ public struct OrbisClient: Sendable {
       await report(.httpError, status: nil)
       throw OrbisError.malformed
     }
+    let arrived = ContinuousClock.now
     let head = data.prefix(160)
     let answered = (200..<300).contains(http.statusCode) && head.first != UInt8(ascii: "<")
     await report(
       answered ? .ok : .httpError, status: (100...599).contains(http.statusCode) ? http.statusCode : nil)
+    if answered, let date = http.value(forHTTPHeaderField: "Date").flatMap(Self.date) {
+      await clock.learn(date, at: arrived)
+    }
     // Markup at any status means a web server answered, not Orbis. Reported before the status
     // is judged, because a 403 from a web page is not a refusal by the library.
     if head.first == UInt8(ascii: "<") {
