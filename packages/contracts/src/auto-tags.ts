@@ -135,11 +135,16 @@ export const FactListSchema = Schema.Struct({
 /**
  * The Host's word on one fact, known already or new. `wrong` keeps the fact as wrong, and `instead`
  * names the right one. `facet` is for a tag the Group does not have yet.
+ *
+ * `reach` says which of the subject's Sets get the right tag. `heard` applies it where a run named it
+ * and suggests it on the rest; `all` applies it to every one. Left out, a fact that Orbis already had
+ * is `heard`, and one the Host adds or names in `instead` is `all`. Only `plays` has a reach.
  */
 export const FactCheckPayload = Schema.Struct({
   facet: Schema.optionalKey(DescriptiveFacet),
   instead: Schema.optionalKey(TagName),
   name: TagName,
+  reach: Schema.optionalKey(Schema.Literals(["heard", "all"])),
   relation: FactRelation,
   verdict: Schema.Literals(["right", "wrong"]),
 });

@@ -10,11 +10,15 @@ Two kinds of tag need more than that. A city or a country is a fact about an art
 
 Every tag of every Set is weighed again when evidence changes: a run's answer, a decision, a fact or a tag's names. So the order of the Sets does not matter, and a decision works both ways. Two Sets where the Host accepts a tag can apply it to similar ones, and taking one back makes those suggestions again. What the Host decided on a Set never moves.
 
-**Facts are kept and checked.** `auto_tag_facts` holds what Orbis knows about each artist and series: the tags they are known for, their other spellings, and the namesakes they are not. A fact is `host`, `researched` or `unverified`, with its links and the date it was checked. Only the first two support an applied tag. The Host confirms, corrects or refuses a fact, and no run changes that; a refused fact stays as wrong, so research does not bring it back. A read lays the Host's facts over a Set, so one correction fixes all of that artist's Sets.
+**Facts are kept and checked.** `auto_tag_facts` holds what Orbis knows about each artist and series: the tags they are known for, their other spellings, and the namesakes they are not. A fact is `host`, `researched` or `unverified`, with its links and the date it was checked. Only the first two support an applied tag. The Host confirms, corrects or refuses a fact, and no run changes that; a refused fact stays as wrong, so research does not bring it back.
+
+**A confirmed fact keeps to the Sets where it is heard.** An artist plays more sounds than one Set holds. So when the Host confirms a fact that Orbis had, the tag applies where the run named it and is suggested on the artist's other Sets. A fact the Host adds or corrects applies to all of them, because the model may know only a namesake. The Host can ask for either (`reach`). A read lays the Host's facts over a Set, so one answer reaches every Set of the artist at once.
 
 **The Host's decision on one Set is kept apart.** Runs write `set_auto_tags`, and the Host writes `set_auto_tag_decisions`.
 
 **Playlists stay private.** What a Person's Playlists teach is asked for in a separate call and stored for that Person alone. The proposer may be another company's model, so only the Host's Playlists are read, until each Person can turn it on. Nothing from a Playlist reaches the shared vocabulary, another Person or a log.
+
+That call uses only names the vocabulary has, and its answer needs a second sign too. It applies when the shared run of the Set named the tag as well, or when two other Sets of one of that Person's Playlists carry it on shared evidence. A place never applies this way. Anything else is suggested. Each read works this out, so it follows the Playlists as they change.
 
 **The proposer is one service.** `TagProposer` answers for one Set. Its answer is untrusted: it is held to a schema, must repeat the Set's id and title, and is refused when it names another Set. No proposer is set up yet, so nothing is tagged until one is.
 
