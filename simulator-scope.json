@@ -285,7 +285,8 @@
         "OrbisUITests/PlaybackRecoveryUITests",
         "OrbisUITests/PlaybackUITests",
         "OrbisUITests/SetPageUITests",
-        "OrbisUITests/SetPageV2UITests"
+        "OrbisUITests/SetPageV2UITests",
+        "OrbisUITests/SignInUITests"
       ]
     },
     {

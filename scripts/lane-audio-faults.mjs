@@ -28,6 +28,13 @@ import { decodePlaybackDiagnosticsBatch } from "../packages/contracts/dist/playb
 // the 30 s fixture never started and never stalled; the long file starts as a real Set does.
 // With no trickle, the loader's idle timeout (url -1001) fails the item instead of a stall.
 
+// `<seed>/quiet/<name>` is `/via` for one journey, until it posts to `/silence/<name>`. From then
+// on every request is taken and never answered, as on a weak signal. The app keeps its service
+// address across the launches on each side of that, and no other journey is touched.
+//
+// `<seed>/down` answers every request with a 502 at once, as a proxy in front of a stopped
+// service does.
+
 // Headers that belong to one connection, so the proxy sets its own. Bodies pass through
 // still encoded (`decompress: false`), so `content-encoding` and `content-length` stay true.
 const hopHeaders = new Set(["connection", "keep-alive", "transfer-encoding"]);
@@ -74,6 +81,7 @@ export const makeAudioFaults = ({
 }) => {
   const faults = new Map();
   const diagnostics = [];
+  const silenced = new Set();
 
   const serveFaulted = (fault, setId, request, response) => {
     const bytes = readFileSync(path.join(audioDirectory, `${setId}.m4a`));
@@ -263,6 +271,17 @@ export const makeAudioFaults = ({
   const control = (pathname, request, response) => {
     const url = new URL(request.url, "http://seed");
 
+    const silence = /^\/silence\/(?<name>[a-zA-Z0-9-]+)$/u.exec(
+      pathname
+    )?.groups;
+
+    if (silence && request.method === "POST") {
+      silenced.add(silence.name);
+      response.writeHead(204).end();
+
+      return true;
+    }
+
     const seed =
       /^\/(?<kind>held-body|paused-body)\/(?<setId>[a-zA-Z0-9-]+)$/u.exec(
         pathname
@@ -353,10 +372,27 @@ export const makeAudioFaults = ({
   };
 
   /** Answers a request this module owns; false for one it does not. */
-  const route = async (pathname, request, response) => {
-    if (control(pathname, request, response)) {
+  const route = async (requested, request, response) => {
+    if (control(requested, request, response)) {
       return true;
     }
+
+    if (requested.startsWith("/down/")) {
+      response.writeHead(502).end();
+
+      return true;
+    }
+
+    const quiet = /^\/quiet\/(?<name>[a-zA-Z0-9-]+)(?<rest>\/.*)$/u.exec(
+      requested
+    )?.groups;
+
+    if (quiet && silenced.has(quiet.name)) {
+      // Taken and never answered; the app gives up, or the lane ends.
+      return true;
+    }
+
+    const pathname = quiet ? `/via${quiet.rest}` : requested;
 
     if (pathname !== "/via" && !pathname.startsWith("/via/")) {
       return false;

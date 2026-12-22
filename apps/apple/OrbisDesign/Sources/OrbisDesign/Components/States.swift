@@ -146,17 +146,40 @@ public struct UnavailableState: View {
   public static func showsRetry(for failure: OrbisFailure) -> Bool { failure.isRetryable }
 
   public var body: some View {
-    ContentUnavailableView {
-      Label(failure.title, systemImage: failure.symbol)
-    } description: {
-      Text(failure.message)
-    } actions: {
-      if Self.showsRetry(for: failure) {
-        Button(Self.recoveryLabel, action: retry)
-          .buttonStyle(OrbisPrimaryButtonStyle())
+    // At the largest text sizes the whole state is taller than a phone, which put the way out
+    // of it behind the tab bar. The words scroll then, and the actions stay on screen.
+    ViewThatFits(in: .vertical) {
+      ContentUnavailableView {
+        label
+      } description: {
+        Text(failure.message)
+      } actions: {
+        actions
       }
-      CopyFailureButton(report: FailureReport(failure: failure, context: context))
+      VStack(spacing: 12) {
+        ScrollView {
+          ContentUnavailableView {
+            label
+          } description: {
+            Text(failure.message)
+          }
+        }
+        actions
+      }
+      .padding(.bottom, 12)
     }
+  }
+
+  private var label: some View {
+    Label(failure.title, systemImage: failure.symbol)
+  }
+
+  @ViewBuilder private var actions: some View {
+    if Self.showsRetry(for: failure) {
+      Button(Self.recoveryLabel, action: retry)
+        .buttonStyle(OrbisPrimaryButtonStyle())
+    }
+    CopyFailureButton(report: FailureReport(failure: failure, context: context))
   }
 }
 

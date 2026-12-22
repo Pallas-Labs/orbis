@@ -52,6 +52,9 @@ public final class StubProtocol: URLProtocol {
     /// queue, so holding a response by blocking `startLoading` would stall every other request
     /// on the session instead of overlapping with one.
     var holdResponse: (@Sendable (URLRequest) -> TimeInterval)?
+    /// Where each held answer is kept as it is delivered. The stub stores it itself, because
+    /// Foundation on Linux never stores a `URLProtocol`'s answer.
+    var cache: URLCache?
   }
 
   nonisolated(unsafe) private static var stub = Stub()
@@ -71,12 +74,18 @@ public final class StubProtocol: URLProtocol {
 
   public static func session(
     responder: @Sendable @escaping (URLRequest) -> (Int, String),
-    holding: @Sendable @escaping (URLRequest) -> TimeInterval = { _ in 0 }
+    holding: @Sendable @escaping (URLRequest) -> TimeInterval = { _ in 0 },
+    storesAnswers: Bool = false
   ) -> URLSession {
-    observationLock.withLock { stub = Stub(responder: responder, holdResponse: holding) }
+    let session = makeSession()
+    observationLock.withLock {
+      stub = Stub(
+        responder: responder, holdResponse: holding,
+        cache: storesAnswers ? session.configuration.urlCache : nil)
+    }
     Self.lastRequest = nil
     Self.lastBody = nil
-    return makeSession()
+    return session
   }
 
   public static func session(failure: URLError) -> URLSession {
@@ -122,7 +131,8 @@ public final class StubProtocol: URLProtocol {
     if hold > 0 {
       // The session drives its requests from one queue, so a response that is held must be
       // delivered later from its own thread rather than by blocking here.
-      let delivery = HeldDelivery(sender: self, client: client, response: response, body: data)
+      let delivery = HeldDelivery(
+        sender: self, client: client, response: response, body: data, cache: stub.cache)
       DispatchQueue.global().asyncAfter(deadline: .now() + hold) { delivery.send() }
       return
     }
@@ -131,20 +141,29 @@ public final class StubProtocol: URLProtocol {
     client?.urlProtocolDidFinishLoading(self)
   }
 
-  public override func stopLoading() {}
+  /// Set once the session has let the request go, as it does on a cancel. Nothing may be delivered
+  /// after that.
+  private var isStopped = false
+
+  public override func stopLoading() {
+    StubProtocol.observationLock.withLock { isStopped = true }
+  }
 
   /// The pieces of one held response, carried out of the session's queue so the delivery can
   /// wait there without stalling any other request on the session. Every field is set once
   /// here and never written again, so sending from any thread is safe.
   private final class HeldDelivery: @unchecked Sendable {
-    private let sender: URLProtocol
+    private let sender: StubProtocol
     private let client: (any URLProtocolClient)?
     private let response: HTTPURLResponse
     private let body: Data
+    private let cache: URLCache?
 
     init(
-      sender: URLProtocol, client: (any URLProtocolClient)?, response: HTTPURLResponse, body: Data
+      sender: StubProtocol, client: (any URLProtocolClient)?, response: HTTPURLResponse, body: Data,
+      cache: URLCache?
     ) {
+      self.cache = cache
       self.sender = sender
       self.client = client
       self.response = response
@@ -152,6 +171,10 @@ public final class StubProtocol: URLProtocol {
     }
 
     func send() {
+      guard !StubProtocol.observationLock.withLock({ sender.isStopped }) else { return }
+      if let request = sender.request.url.map({ URLRequest(url: $0) }) {
+        cache?.storeCachedResponse(CachedURLResponse(response: response, data: body), for: request)
+      }
       client?.urlProtocol(sender, didReceive: response, cacheStoragePolicy: .notAllowed)
       client?.urlProtocol(sender, didLoad: body)
       client?.urlProtocolDidFinishLoading(sender)
