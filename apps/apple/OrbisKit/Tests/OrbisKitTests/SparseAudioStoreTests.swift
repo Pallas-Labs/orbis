@@ -241,6 +241,47 @@ struct SparseAudioStoreTests {
     #expect(try await store.cachedKey(setId: "set-b", fingerprint: "dur-60") == nil)
   }
 
+  @Test func writeCarryingAnEpochIsDroppedAfterClear() async throws {
+    let directory = StoreTestFixtures.temporaryDirectory()
+    defer { StoreTestFixtures.cleanup(directory) }
+    let page = StoreTestFixtures.page
+    let key = SparseAudioStore.Key(setId: "set-a", fileSize: Int64(page * 2), fingerprint: "fp")
+    let data = StoreTestFixtures.source(page)
+    let store = try SparseAudioStore(directory: directory)
+    let epoch = await store.epoch(for: "set-a")
+
+    try await store.clear()
+    let stored = try await store.write(page: 0, of: key, data: data, epoch: epoch)
+
+    #expect(!stored)
+    #expect(await store.bytes(for: key) == 0)
+    #expect(try await store.read(key: key, range: 0..<Int64(page)) == nil)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty)
+  }
+
+  @Test func writeCarryingAnEpochIsDroppedAfterRemoveButAnotherSetStillLands() async throws {
+    let directory = StoreTestFixtures.temporaryDirectory()
+    defer { StoreTestFixtures.cleanup(directory) }
+    let page = StoreTestFixtures.page
+    let keyA = SparseAudioStore.Key(setId: "set-a", fileSize: Int64(page), fingerprint: "fp")
+    let keyB = SparseAudioStore.Key(setId: "set-b", fileSize: Int64(page), fingerprint: "fp")
+    let data = StoreTestFixtures.source(page)
+    let store = try SparseAudioStore(directory: directory)
+    let epochA = await store.epoch(for: "set-a")
+    let epochB = await store.epoch(for: "set-b")
+    #expect(try await store.write(page: 0, of: keyA, data: data, epoch: epochA))
+    #expect(try await store.write(page: 0, of: keyB, data: data, epoch: epochB))
+
+    try await store.remove(setId: "set-a")
+    let late = try await store.write(page: 0, of: keyA, data: data, epoch: epochA)
+    #expect(!late)
+    #expect(try await store.read(key: keyA, range: 0..<Int64(page)) == nil)
+    #expect(try await store.write(page: 0, of: keyB, data: data, epoch: epochB))
+
+    #expect(await store.bytes(for: keyA) == 0)
+    #expect(try await store.read(key: keyB, range: 0..<Int64(page)) == data)
+  }
+
   @Test func removeSetIdAndClearDropOnlyTheirEntries() async throws {
     let directory = StoreTestFixtures.temporaryDirectory()
     defer { StoreTestFixtures.cleanup(directory) }

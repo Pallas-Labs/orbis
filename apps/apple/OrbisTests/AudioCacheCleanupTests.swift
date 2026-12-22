@@ -122,22 +122,20 @@ final class AudioCacheCleanupTests: XCTestCase {
   func testSigningOutLeavesNothingFromADownloadStillWriting() async throws {
     let key = cacheKey("1")
     let page = pageData(7)
-    let epoch = await AudioCache.writeEpoch(for: "1")
-    let first = await AudioCache.write(
-      page: 0, of: key, data: page, store: store, epoch: epoch)
+    let epoch = await store.epoch(for: "1")
+    let first = try await store.write(page: 0, of: key, data: page, epoch: epoch)
     XCTAssertTrue(first, "the download wrote its first page")
 
     let model = AppModel(
       client: try client { _ in (200, "{}") }, settings: MemoryClientSettings())
     let cache = store!
     let inFlight = Task {
-      await AudioCache.write(page: 1, of: key, data: page, store: cache, epoch: epoch)
+      try? await cache.write(page: 1, of: key, data: page, epoch: epoch)
     }
     model.signOut()
     _ = await inFlight.value
     await waitForCachedFiles(0, "sign-out clears all cached audio")
-    let afterSignOut = await AudioCache.write(
-      page: 1, of: key, data: page, store: store, epoch: epoch)
+    let afterSignOut = try await store.write(page: 1, of: key, data: page, epoch: epoch)
     XCTAssertFalse(afterSignOut, "a page write from before sign-out must be dropped")
 
     let remaining = await store.totalBytesStored
@@ -153,7 +151,7 @@ final class AudioCacheCleanupTests: XCTestCase {
     let page = pageData(9)
     _ = try await store.write(page: 0, of: a, data: page)
     _ = try await store.write(page: 0, of: b, data: page)
-    let epochB = await AudioCache.writeEpoch(for: "b")
+    let epochB = await store.epoch(for: "b")
     let setA = set(id: "a")
     let setB = set(id: "b")
     let bBody = try json(setB)
@@ -175,11 +173,50 @@ final class AudioCacheCleanupTests: XCTestCase {
     await waitForCachedFiles(1, "the removed Set's cached audio is dropped")
     let dropped = await store.cachedKey(setId: "b", fingerprint: b.fingerprint)
     XCTAssertNil(dropped)
-    let late = await AudioCache.write(
-      page: 0, of: b, data: page, store: store, epoch: epochB)
+    let late = try await store.write(page: 0, of: b, data: page, epoch: epochB)
     XCTAssertFalse(late, "a late write for the removed Set must be dropped")
     let stillThere = try await store.read(key: a, range: 0..<Int64(Self.pageBytes))
     XCTAssertEqual(stillThere, page, "another Set's cached audio stays")
+  }
+
+  /// The service deleted the Set, but the caller stopped caring before its answer landed. Its
+  /// cached audio must still go.
+  func testACancelledDeletionStillDropsItsCachedAudio() async throws {
+    let b = cacheKey("b", pages: 1)
+    let page = pageData(5)
+    _ = try await store.write(page: 0, of: b, data: page)
+    let setB = set(id: "b")
+    let bBody = try json(setB)
+    let requested = expectation(description: "the delete reached the service")
+    let session = StubProtocol.session(
+      responder: { request in
+        switch (request.httpMethod, request.url?.path()) {
+        case ("DELETE", "/sets/b"):
+          requested.fulfill()
+          return (200, bBody)
+        case ("GET", "/queue"):
+          return (200, #"{"queue":{"activeSetId":null,"entries":[]}}"#)
+        default:
+          return (200, "{}")
+        }
+      },
+      holding: { request in
+        request.httpMethod == "DELETE" && request.url?.path() == "/sets/b" ? 0.2 : 0
+      })
+    let client = OrbisClient(
+      address: try XCTUnwrap(URL(string: "https://orbis.example.test")), token: "token",
+      session: session)
+    let model = AppModel(client: client, settings: MemoryClientSettings())
+    model.library = .loaded([setB])
+
+    let remove = Task { await model.remove("b") }
+    await fulfillment(of: [requested], timeout: 3)
+    remove.cancel()
+    await remove.value
+
+    await waitForCachedFiles(0, "the deleted Set's audio is dropped after cancellation")
+    let dropped = await store.cachedKey(setId: "b", fingerprint: b.fingerprint)
+    XCTAssertNil(dropped)
   }
 
   private func playingModel(

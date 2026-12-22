@@ -2658,8 +2658,8 @@ final class AppModel {
     let request = enqueueQueueMutation { try await client.deleteSet(id) }
     do {
       let removed = try await request.value
-      guard self.client?.token == client.token, !Task.isCancelled else { return }
       AudioCache.remove(setId: removed.id)
+      guard self.client?.token == client.token, !Task.isCancelled else { return }
       if case .loaded(let sets) = library {
         libraryEdits += 1
         library = .loaded(sets.filter { $0.id != removed.id })

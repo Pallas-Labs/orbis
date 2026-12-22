@@ -91,7 +91,7 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
   private var nextTick: UInt64 = 1
   private var activeFetchIndex: Int?
   private var warmLookedUp = false
-  private var writeEpoch: AudioCache.WriteEpoch?
+  private var writeEpoch: SparseAudioStore.WriteEpoch?
   private var fileSize: Int64?
   private var key: SparseAudioStore.Key?
   private var resolvedURL: URL?
@@ -252,7 +252,7 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
     let setId = self.setId
     let fingerprint = self.fingerprint
     Task { [weak self] in
-      let epoch = await AudioCache.writeEpoch(for: setId)
+      let epoch = await store.epoch(for: setId)
       let key = await store.cachedKey(setId: setId, fingerprint: fingerprint)
       self?.queue.async { [weak self] in
         self?.writeEpoch = epoch
@@ -562,8 +562,8 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
     if let key, let writeEpoch {
       let store = self.store
       Task { [weak self] in
-        let held = await AudioCache.write(
-          page: index, of: key, data: data, store: store, epoch: writeEpoch)
+        let held =
+          (try? await store.write(page: index, of: key, data: data, epoch: writeEpoch)) ?? false
         self?.queue.async { [weak self] in
           self?.storeWriteFinished(index: index, state: state, held: held)
         }
