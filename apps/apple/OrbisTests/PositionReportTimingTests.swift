@@ -19,6 +19,8 @@ import XCTest
 /// 5. A Set's end reports no last place, so the seconds since the last tick count nothing.
 /// 6. A report made at once lands after a later one, or after the completion, which writes an
 ///    old place over a newer one.
+/// 7. With no network, a Set's last place waits for one inside the queue, so whatever the person
+///    asks for next waits behind it.
 @MainActor
 final class PositionReportTimingTests: XCTestCase {
   /// The position saves and completions a model sent, in order, as `PUT a 42` or `completion a`.
@@ -55,7 +57,7 @@ final class PositionReportTimingTests: XCTestCase {
   private var engines: [FakeEngine] = []
 
   private func model(writes: Writes) throws -> AppModel {
-    let client = OrbisClient(
+    var client = OrbisClient(
       address: try XCTUnwrap(URL(string: "https://orbis.example.test")),
       token: "token",
       session: StubProtocol.session(responder: { request in
@@ -74,6 +76,8 @@ final class PositionReportTimingTests: XCTestCase {
         }
       })
     )
+    // Longer than any test here, so a report that waits for a network shows as one that is held.
+    client.networkWait.interval = .seconds(30)
     let player = AudioPlayer(
       session: OwnSession().session,
       engines: { [unowned self] set in
@@ -137,5 +141,29 @@ final class PositionReportTimingTests: XCTestCase {
     let completion = try XCTUnwrap(writes.all.firstIndex(of: "completion"))
     XCTAssertLessThan(last, completion, "the completion went before the last place")
     player.stop()
+  }
+
+  func testAnEndWithNoNetworkHoldsUpNothing() async throws {
+    let writes = Writes()
+    let model = try model(writes: writes)
+    await model.playSet("a")
+    let engine = try XCTUnwrap(engines.last)
+    engine.time = 600
+    engine.ready(duration: 5400)
+    await waitFor(["PUT a 600"], in: writes)
+
+    // Failure 7: the place and the completion both fail at once, and the queue is free.
+    _ = StubProtocol.session(failure: URLError(.notConnectedToInternet))
+    engine.time = 5400
+    let finishing = Task { await model.finishedPlaying("a") }
+    let deadline = ContinuousClock.now + .seconds(10)
+    while StubProtocol.lastRequest?.url?.path() != "/queue/completion",
+      ContinuousClock.now < deadline
+    { await Task.yield() }
+    XCTAssertEqual(StubProtocol.lastRequest?.url?.path(), "/queue/completion")
+
+    finishing.cancel()
+    await finishing.value
+    model.audioPlayer.stop()
   }
 }

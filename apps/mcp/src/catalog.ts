@@ -174,7 +174,7 @@ const Source = Schema.optionalKey(SavedSetSchema.fields.source);
 const setCapabilities = [
   capability({
     description:
-      "The caller's library, newest first. Every filter is optional: `tag` keeps Sets with all of the tags, `q` matches words in the title or creator, `source`, `creatorId` and `playlistId` match exactly.",
+      "The caller's library, newest first; a search puts the Sets it finds by name before those it finds only by an automatic tag. Every filter is optional: `tag` keeps Sets with all of the tags, `q` matches part of either title, the artists, the creator or the link, or a tag from the start of a word, `source`, `creatorId` and `playlistId` match exactly.",
     input: Schema.Struct({
       creatorId: Words,
       playlistId: Words,

@@ -278,6 +278,103 @@ final class QueueTests: XCTestCase {
     XCTAssertNil(loaded(store))
   }
 
+  /// A store whose completion gets no answer `failures` times, then the next queue. Only the
+  /// length of the waits is shortened, not their number.
+  private func finishingUnanswered(
+    failures: Int, with code: URLError.Code = .timedOut
+  ) throws -> (ListeningQueueStore, OrbisClient) {
+    var client = OrbisClient(
+      address: try XCTUnwrap(URL(string: "https://orbis.example.test")), token: "token",
+      session: StubProtocol.session(
+        failure: URLError(code), times: failures, then: Self.nextQueue.1))
+    client.networkWait.interval = .milliseconds(1)
+    let store = ListeningQueueStore()
+    store.unansweredCompletionWaits = store.unansweredCompletionWaits.map { _ in .milliseconds(1) }
+    return (store, client)
+  }
+
+  func testACompletionWithNoAnswerIsSentUpToEightTimes() async throws {
+    let (store, client) = try finishingUnanswered(failures: 7)
+    let saved = await store.finished("a", client: client, currentToken: signedIn)
+    guard case .applied(let queue) = saved else { return XCTFail("\(saved)") }
+    XCTAssertEqual(queue.activeSetId, "b")
+
+    let (failing, unreachable) = try finishingUnanswered(failures: 8)
+    let lost = await failing.finished("a", client: unreachable, currentToken: signedIn)
+    XCTAssertEqual(lost, .failed(.unreachable))
+  }
+
+  func testATryWithNoNetworkIsNotCountedAndSendsTheLastPlaceAgain() async throws {
+    for (code, failures, places) in [(URLError.Code.notConnectedToInternet, 20, 21), (.timedOut, 7, 1)] {
+      let (store, client) = try finishingUnanswered(failures: failures, with: code)
+      var reported = 0
+      let saved = await store.finished(
+        "a", client: client, currentToken: signedIn,
+        after: {
+          reported += 1
+          return nil
+        })
+      guard case .applied = saved else { return XCTFail("\(code): \(saved)") }
+      XCTAssertEqual(reported, places, "\(code)")
+    }
+  }
+
+  func testTheTriesOfACompletionEndAtOneLimit() async throws {
+    for (code, error) in [
+      (URLError.Code.notConnectedToInternet, OrbisError.offline), (.timedOut, .unreachable),
+    ] {
+      let (store, client) = try finishingUnanswered(failures: .max, with: code)
+      store.unansweredCompletionWaits = [.seconds(30), .seconds(30)]
+      store.completionLimit = .milliseconds(100)
+      let started = ContinuousClock.now
+      let lost = await store.finished("a", client: client, currentToken: signedIn)
+      XCTAssertEqual(lost, .failed(error))
+      XCTAssertGreaterThanOrEqual(ContinuousClock.now - started, .milliseconds(100))
+      XCTAssertLessThan(ContinuousClock.now - started, .seconds(10))
+    }
+  }
+
+  func testACompletionWithNoNetworkDoesNotHoldUpTheNextChange() async throws {
+    var (store, client) = try finishingUnanswered(failures: 1, with: .notConnectedToInternet)
+    client.networkWait.interval = .seconds(30)
+    let finishing = Task { [store, client] in
+      await store.finished("a", client: client, currentToken: signedIn)
+    }
+    while StubProtocol.lastRequest == nil { await Task.yield() }
+
+    let started = ContinuousClock.now
+    let added = await store.addToEnd("b", client: client, currentToken: signedIn)
+    guard case .applied = added else { return XCTFail("\(added)") }
+    XCTAssertLessThan(ContinuousClock.now - started, .seconds(10))
+
+    finishing.cancel()
+    let ended = await finishing.value
+    XCTAssertEqual(ended, .superseded)
+  }
+
+  func testAnotherSetOrASignOutEndsTheTriesOfACompletionWithNoAnswer() async throws {
+    // Each case ends while the first try is out, so a second one would be answered and applied.
+    let (store, client) = try finishingUnanswered(failures: 1)
+    var asked = 0
+    let replaced = await store.finished(
+      "a", client: client, currentToken: signedIn,
+      isCurrent: {
+        asked += 1
+        return asked == 1
+      })
+    XCTAssertEqual(replaced, .superseded)
+
+    let (signedOut, oldClient) = try finishingUnanswered(failures: 1)
+    var isSignedIn = true
+    let ended = await signedOut.finished(
+      "a", client: oldClient, currentToken: { isSignedIn ? "token" : nil },
+      isCurrent: {
+        defer { isSignedIn = false }
+        return true
+      })
+    XCTAssertEqual(ended, .superseded)
+  }
+
   func testACompletionRefusedWith404IsSentOnce() async throws {
     let log = RequestLog()
     let (store, client) = try finishing(

@@ -1973,3 +1973,149 @@ test("a Set is matched to the caller's own Playlists by its tags, and no Playlis
     "
   `);
 });
+
+test("search finds a Set by every name its reader sees, and by none they do not", async () => {
+  const steps = transcript();
+
+  await withServer(undefined, async ({ call, save, sql }) => {
+    const id = await save("tape");
+    await save("tape", "bob");
+    await save("jungle");
+
+    // What a title run and two tag runs leave: the clean title shares no word with "Side B".
+    sql(
+      "UPDATE sets SET clean_title = 'Harbour Sessions 12', artist_line = 'Mira Vale b2b Édith' WHERE id = ?",
+      id
+    );
+    await call("host", "PUT", `/sets/${id}/auto-tags`, {
+      decisions: [{ facet: "vibe", name: "Night drive", state: "accepted" }],
+    });
+    sql(
+      "INSERT INTO set_auto_tags (set_id, name_id, origin, proposed, rank, state) VALUES (?, 'bassline', 'proposed', 1, 0, 'suggested')",
+      id
+    );
+
+    // A Playlist named after a tag gives it to the Sets of that Person alone.
+    const playlist = await call("host", "POST", "/playlists", {
+      name: "Warehouse",
+    });
+
+    await call("host", "PUT", `/playlists/${playlist.json().id}/sets`, {
+      setIds: [id],
+    });
+
+    const find = async (words: string, who: Who = "host") => {
+      const response = await call(
+        who,
+        "GET",
+        `/sets?q=${encodeURIComponent(words)}`
+      );
+
+      const { sets }: { sets: SavedSet[] } = response.json();
+
+      steps.step(
+        `${who}: ${words}`,
+        sets.length === 0
+          ? "nothing"
+          : sets.map(({ title }) => title).join(", ")
+      );
+    };
+
+    await find("harbour");
+    await find("MIRA VALE");
+    await find("édith");
+    await find("side b");
+    await find("night drive");
+    await find("drive");
+    await find("rive");
+    await find("bassline");
+    await find("warehouse");
+    await find("warehouse", "bob");
+    await find("harbour", "bob");
+    await find("tape shop");
+    await call("host", "PATCH", `/sets/${id}/title`, { title: "My evening" });
+    await find("evening");
+    await find("harbour");
+    await find("side b");
+    await find("harbour", "bob");
+  });
+
+  expect(steps.text()).toMatchInlineSnapshot(`
+    "
+    host: harbour  -> Side B
+    host: MIRA VALE  -> Side B
+    host: édith  -> Side B
+    host: side b  -> Side B
+    host: night drive  -> Side B
+    host: drive  -> Side B
+    host: rive  -> nothing
+    host: bassline  -> nothing
+    host: warehouse  -> Side B
+    bob: warehouse  -> nothing
+    bob: harbour  -> Side B
+    host: tape shop  -> 90s Jungle Mix, Side B
+    host: evening  -> My evening
+    host: harbour  -> nothing
+    host: side b  -> nothing
+    bob: harbour  -> Side B
+    "
+  `);
+});
+
+test("search lists Sets by name before Sets by tag, the newest first in each", async () => {
+  const steps = transcript();
+
+  await withServer(undefined, async ({ call, save }) => {
+    // Saved oldest first. Only the oldest has "warehouse" in its title.
+    const named = await save("warehouse");
+    const tagged = await save("tape");
+    const both = await save("jungle");
+    const newest = await save("junglist");
+
+    const tag = async (id: string, facet: string, name: string) => {
+      await call("host", "PUT", `/sets/${id}/auto-tags`, {
+        decisions: [{ facet, name, state: "accepted" }],
+      });
+    };
+
+    await tag(named, "sound", "House");
+    await tag(tagged, "vibe", "Warehouse");
+    await tag(both, "sound", "Deep house");
+    await tag(newest, "vibe", "Warehouse");
+
+    const find = async (words: string) => {
+      const response = await call(
+        "host",
+        "GET",
+        `/sets?q=${encodeURIComponent(words)}`
+      );
+
+      const { sets }: { sets: SavedSet[] } = response.json();
+
+      steps.step(
+        words,
+        sets.length === 0
+          ? "nothing"
+          : sets.map(({ title }) => title).join(", ")
+      );
+    };
+
+    await find("warehouse");
+    await find("house");
+    await find("ware");
+    await find("deep HOUSE");
+    await find("%");
+    await find(" ");
+  });
+
+  expect(steps.text()).toMatchInlineSnapshot(`
+    "
+    warehouse  -> Nova Kay warehouse set, Jungle until sunrise, Side B
+    house  -> Nova Kay warehouse set, 90s Jungle Mix
+    ware  -> Nova Kay warehouse set, Jungle until sunrise, Side B
+    deep HOUSE  -> 90s Jungle Mix
+    %  -> nothing
+       -> Jungle until sunrise, 90s Jungle Mix, Side B, Nova Kay warehouse set
+    "
+  `);
+});
