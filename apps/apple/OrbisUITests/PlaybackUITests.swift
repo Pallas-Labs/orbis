@@ -375,6 +375,40 @@ final class PlaybackUITests: LibraryJourney {
     capture("now-playing-sheet-link")
   }
 
+  @MainActor
+  func testAnEndedSetStaysOnThePageUntilThePlayerCloses() throws {
+    let service = try LaneService()
+    let seeded = try service.saveReadySet(
+      title: "Ending journey", url: "https://www.youtube.com/watch?v=sheetending")
+    try service.seedTracklist(seeded.id)
+    let app = try launch()
+    openLibrary(in: app)
+    let row = app.descendants(matching: .any)["set-row-\(seeded.id)"]
+    XCTAssertTrue(row.waitForExistence(timeout: 60))
+    tapAtCentre(of: row, in: app)
+    let play = app.buttons["detail-play-toggle"]
+    XCTAssertTrue(play.waitForExistence(timeout: 30))
+    play.tap()
+
+    _ = openNowPlaying(seeded.title, in: app)
+    // One picture of the whole page at a time, so the title and the page belong together.
+    let deadline = Date().addingTimeInterval(60)
+    var isOpen = true
+    while isOpen, Date() < deadline {
+      let page = Set(identifiers(in: try app.snapshot()))
+      isOpen = page.contains("now-playing-close")
+      if isOpen {
+        XCTAssertTrue(page.contains("now-playing-title"), "the title must stay until the page is gone")
+      }
+    }
+    XCTAssertFalse(isOpen, "the player must close when its last Set ends")
+  }
+
+  @MainActor
+  private func identifiers(in snapshot: any XCUIElementSnapshot) -> [String] {
+    [snapshot.identifier] + snapshot.children.flatMap { identifiers(in: $0) }
+  }
+
   func testMiniPlayerNowPlayingAndStoredPosition() throws {
     let service = try LaneService()
     let seeded = try service.saveReadySet(

@@ -6,7 +6,7 @@ import SwiftUI
 /// menu, the seek bar and the transport, and a bottom row for the Tracklist, AirPlay and Up Next.
 /// The Tracklist takes the artwork's place the way lyrics do, so the mix can be read and stepped
 /// through without leaving the player. Always dark, on the artwork's colour. The screen follows
-/// the player, and closes when it empties.
+/// the player, and closes when it empties, with the last Set on it until it is gone.
 ///
 /// Given room on both sides, as on an iPad or an unfolded iPhone Duo, the player shares the screen
 /// with a panel that shows the Tracklist or Up Next: stacked when the window stands upright, side
@@ -17,6 +17,8 @@ struct NowPlayingScreen: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.openURL) private var openURL
   @State private var isRenaming = false
+  /// The Set the page showed last, which it keeps while the sheet leaves an emptied player.
+  @State private var lastSet: SavedSet?
   /// What the column showed before Up Next opened as a sheet, which closing the sheet goes back
   /// to.
   @State private var panelBeforeQueue: NowPlayingPanel?
@@ -30,10 +32,11 @@ struct NowPlayingScreen: View {
 
   var body: some View {
     let player = model.audioPlayer
-    let set = model.playingSet
+    let set = model.playingSet ?? lastSet
     Group {
       if let set {
         content(set)
+          .disabled(player.currentSetId == nil)
           .accessibilityElement(children: .contain)
           .accessibilityIdentifier("now-playing")
       } else {
@@ -74,6 +77,9 @@ struct NowPlayingScreen: View {
     // Below the overlays, so the close button is as light as the rest when the phone is not dark.
     .environment(\.colorScheme, .dark)
     .accessibilityAction(.escape) { dismiss() }
+    .onChange(of: model.playingSet, initial: true) { _, set in
+      if let set { lastSet = set }
+    }
     .onChange(of: player.currentSetId) { _, id in
       if id == nil { dismiss() }
     }
@@ -363,10 +369,13 @@ struct NowPlayingBackground: View {
 private struct TrackTitle: View {
   let player: AudioPlayer
   let set: SavedSet
+  /// Stays in the title once the player empties, like the Set on the page.
+  @State private var lastCue: Cue?
 
   var body: some View {
+    let cue = player.currentSetId == nil ? lastCue : player.currentCue
     VStack(alignment: .leading, spacing: 2) {
-      if let cue = player.currentCue {
+      if let cue {
         Text(cue.title)
           .font(.title3.weight(.bold))
           .lineLimit(1)
@@ -389,7 +398,10 @@ private struct TrackTitle: View {
           .lineLimit(1)
       }
     }
-    .orbisAnimation(.cueChanged, value: player.currentCue?.position)
+    .orbisAnimation(.cueChanged, value: cue?.position)
+    .onChange(of: player.currentCue, initial: true) { _, cue in
+      if player.currentSetId != nil { lastCue = cue }
+    }
   }
 }
 

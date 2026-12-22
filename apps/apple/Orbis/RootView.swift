@@ -126,10 +126,12 @@ import SwiftUI
         }
         showsAccessory = model.showsMiniPlayer
       }
-      // The player goes with the last Set, so the next one played starts closed.
+      // The player goes with the last Set, so the next one played starts closed. The panel stays
+      // until then, so the page does not change while its sheet leaves.
       .onChange(of: model.audioPlayer.currentSetId == nil) { _, isEmpty in
         if isEmpty {
           model.isNowPlayingOpen = false
+        } else {
           model.nowPlayingPanel = nil
         }
       }
