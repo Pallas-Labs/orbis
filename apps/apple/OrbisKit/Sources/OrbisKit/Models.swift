@@ -9,6 +9,7 @@ public struct SavedSet: Identifiable, Codable, Hashable, Sendable {
     case metadataState, downloadState, playlistIds, playbackPositionSeconds
     case listenCount, finishCount, lastListenedAt
     case tracklistState
+    case titleEditedByUser, cleanTitle, artistLine, autoTags
   }
 
   public let id: String
@@ -32,6 +33,13 @@ public struct SavedSet: Identifiable, Codable, Hashable, Sendable {
   public let finishCount: Int
   public let lastListenedAt: String?
   public var tracklistState: TracklistState = .none
+  /// Whether the reader wrote `title`, which then always names the Set. Read a Set's name from
+  /// `name(clean:)`.
+  public var titleEditedByUser = false
+  public var cleanTitle: String? = nil
+  public var artistLine: String? = nil
+  /// The Automatic Tags on the Set, the best fit first in each facet.
+  public var autoTags: [AutoTag] = []
 }
 
 extension SavedSet {
@@ -90,6 +98,10 @@ extension SavedSet {
     finishCount = try values.decode(Int.self, forKey: .finishCount)
     lastListenedAt = try values.decodeIfPresent(String.self, forKey: .lastListenedAt)
     tracklistState = try values.decodeIfPresent(TracklistState.self, forKey: .tracklistState) ?? .none
+    titleEditedByUser = try values.decodeIfPresent(Bool.self, forKey: .titleEditedByUser) ?? false
+    cleanTitle = try values.decodeIfPresent(String.self, forKey: .cleanTitle)
+    artistLine = try values.decodeIfPresent(String.self, forKey: .artistLine)
+    autoTags = try values.decodeKnown(AutoTag.self, forKey: .autoTags)
   }
 }
 
@@ -163,16 +175,21 @@ public struct SetAnalysis: Decodable, Equatable, Sendable {
 /// audio node has measured it.
 public struct SetPage: Decodable, Sendable {
   enum CodingKeys: String, CodingKey {
-    case analysis
+    case analysis, suggestedAutoTags, rejectedAutoTags
   }
 
   public let set: SavedSet
   public let analysis: SetAnalysis?
+  /// Tags without enough evidence to apply, which wait for a decision.
+  public let suggestedAutoTags: [AutoTag]
+  public let rejectedAutoTags: [AutoTag]
 
   public init(from decoder: any Decoder) throws {
     set = try SavedSet(from: decoder)
-    analysis = try decoder.container(keyedBy: CodingKeys.self)
-      .decodeIfPresent(SetAnalysis.self, forKey: .analysis)
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    analysis = try values.decodeIfPresent(SetAnalysis.self, forKey: .analysis)
+    suggestedAutoTags = try values.decodeKnown(AutoTag.self, forKey: .suggestedAutoTags)
+    rejectedAutoTags = try values.decodeKnown(AutoTag.self, forKey: .rejectedAutoTags)
   }
 }
 
