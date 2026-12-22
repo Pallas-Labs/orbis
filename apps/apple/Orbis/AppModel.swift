@@ -349,7 +349,10 @@ final class AppModel {
   /// By Set id, the newest place of a Set here that the service has not confirmed. Kept on the
   /// device, so one that a suspension or a restart cut off is not lost.
   @ObservationIgnored private var unsentPlaces: [String: UnsentPlace] = [:] {
-    didSet { if unsentPlaces != oldValue { keep { $0.unsentPlaces = unsentPlaces } } }
+    didSet {
+      guard unsentPlaces != oldValue, let copies, let client else { return }
+      copies.writeUnsentPlaces(unsentPlaces, owner: Self.owner(of: client))
+    }
   }
   /// Position reports not yet answered. The app stays awake for them.
   @ObservationIgnored private var positionWritesLeft = 0 {
@@ -643,9 +646,11 @@ final class AppModel {
 
   /// Puts the kept copy on screen, before the first frame when a launch finds a key.
   private func showKeptCopy() {
-    guard let client, let copy = copies?.read(owner: Self.owner(of: client)) else { return }
+    guard let client, let copies else { return }
+    let owner = Self.owner(of: client)
+    unsentPlaces = copies.readUnsentPlaces(owner: owner)
+    guard let copy = copies.read(owner: owner) else { return }
     kept = copy
-    unsentPlaces = copy.unsentPlaces ?? [:]
     if let sets = copy.heavyRotation {
       heavyRotation = sets
       rotationSets[.month] = .loaded(sets)

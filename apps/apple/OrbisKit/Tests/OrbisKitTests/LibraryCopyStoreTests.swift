@@ -197,6 +197,31 @@ final class LibraryCopyStoreTests: XCTestCase {
     XCTAssertEqual(store.read(owner: "ada")?.sets?.map(\.title), ["Renamed"])
   }
 
+  /// A Set that plays with no network changes its place every 5 s for as long as the drive lasts, so
+  /// a place must not write the whole copy again.
+  func testAnUnsentPlaceLeavesTheCopyAloneAndGoesWithItAtSignOut() throws {
+    let store = LibraryCopyStore(directory: directory)
+    store.write(try copy("Night session"), owner: "ada")
+    _ = store.read(owner: "ada")
+    let marked = try Data(contentsOf: file) + Data(" ".utf8)
+    try marked.write(to: file)
+
+    let places = ["1": UnsentPlace(seconds: 702, fromHere: [600])]
+    store.writeUnsentPlaces(places, owner: "ada")
+    XCTAssertEqual(store.readUnsentPlaces(owner: "ada"), places)
+    XCTAssertEqual(try Data(contentsOf: file), marked)
+    let next = LibraryCopyStore(directory: directory)
+    XCTAssertEqual(next.readUnsentPlaces(owner: "ada"), places, "lost at a relaunch")
+    XCTAssertEqual(next.read(owner: "ada")?.sets?.count, 1)
+
+    next.writeUnsentPlaces([:], owner: "ada")
+    next.erase()
+    XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path()))
+    XCTAssertEqual(next.readUnsentPlaces(owner: "ada"), [:])
+    store.writeUnsentPlaces(places, owner: "ada")
+    XCTAssertEqual(store.readUnsentPlaces(owner: "grace"), [:], "another Person's place")
+  }
+
   func testAFolderThatCannotBeMadeIsNoCopyAndNoCrash() throws {
     try Data("in the way".utf8).write(to: directory)
     let store = LibraryCopyStore(directory: directory)
