@@ -10,7 +10,9 @@ Two kinds of tag need more than that. A city or a country is a fact about an art
 
 Every tag of every Set is weighed again when evidence changes: a run's answer, a decision, a fact or a tag's names. So the order of the Sets does not matter, and a decision works both ways. Two Sets where the Host accepts a tag can apply it to similar ones, and taking one back makes those suggestions again. What the Host decided on a Set never moves.
 
-**Facts are kept and checked.** `auto_tag_facts` holds what Orbis knows about each artist and series: the tags they are known for, their other spellings, and the namesakes they are not. A fact is `host`, `researched` or `unverified`, with its links and the date it was checked. Only the first two support an applied tag. The Host confirms, corrects or refuses a fact, and no run changes that; a refused fact stays as wrong, so research does not bring it back. A read lays the Host's facts over a Set, so one correction fixes all of that artist's Sets.
+**Facts are kept and checked.** `auto_tag_facts` holds what Orbis knows about each artist and series: the tags they are known for, their other spellings, and the namesakes they are not. A fact is `host`, `researched` or `unverified`, with its links and the date it was checked. Only the first two support an applied tag. The Host confirms, corrects or refuses a fact, and no run changes that; a refused fact stays as wrong, so research does not bring it back.
+
+**A confirmed fact keeps to the Sets where it is heard.** An artist plays more sounds than one Set holds. So when the Host confirms a fact that Orbis had, the tag applies where the run named it and is suggested on the artist's other Sets. A fact the Host adds or corrects applies to all of them, because the model may know only a namesake. The Host can ask for either (`reach`). A read lays the Host's facts over a Set, so one answer reaches every Set of the artist at once.
 
 **The Host's decision on one Set is kept apart.** Runs write `set_auto_tags`, and the Host writes `set_auto_tag_decisions`.
 

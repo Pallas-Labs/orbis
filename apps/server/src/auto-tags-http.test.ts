@@ -39,6 +39,7 @@ import {
 // - a model that is slow, down, or wrong
 // - a correction or a decision followed by another run
 // - a fact the Host refused coming back, or an unverified one applied as if it were checked
+// - a sound the Host confirmed for an artist landing on Sets that do not have it
 // - the Set removed while a run is out
 // - two runs of one Set at once
 // - a run lost to a restart
@@ -1019,10 +1020,141 @@ test("facts to check come by how many Sets they affect, and the Host settles eac
     a tag nobody has, with no facet  -> 400 "Say whether a new tag is a sound, a vibe or a scene."
     a fact about a sound  -> 404 "Artist or series not found."
     facts to check now  -> Old Pier (1) plays House: unverified; ATW (0) plays Cheeky: unverified; ATW (0) spelled ATW Records: unverified; ATW (0) spelled All The Wicked: unverified
-    the Set  -> artist: Nova Kay (title); sound: Trance (correction)
-    the Set after another run  -> artist: Nova Kay (title); sound: Trance (correction)
+    the Set  -> artist: Nova Kay (title) | suggested sound: Trance (proposed)
+    the Set after another run  -> artist: Nova Kay (title) | suggested sound: Trance (artist)
     a friend asks  -> 403 "Only the Host can do this."
     a researched fact  -> 3 links, checked 2026-12-21
+    "
+  `);
+});
+
+test("a fact the Host confirms applies where a run heard it, and one the Host adds applies everywhere", async () => {
+  const steps = transcript();
+
+  const heard = new Map<string | null, string>([
+    [VIDEOS.basement.title, "artist: Old Pier; sound: Hardwave"],
+    [VIDEOS.boiler.title, "artist: Nova Kay; sound: Trance"],
+    [VIDEOS.duo.title, "artist: Nova Kay; sound: Trance"],
+    [VIDEOS.tape.title, "kind: mix"],
+    [VIDEOS.warehouse.title, "artist: Nova Kay; sound: Wave"],
+  ]);
+
+  await withServer(
+    {
+      propose: ({ set }) =>
+        Effect.succeed(
+          answer(set, heard.get(set.title) ?? "kind: mix", {
+            "Nova Kay": "sound: Trance",
+          })
+        ),
+    },
+    async ({ call, read, save, settled, sql }) => {
+      const ids = new Map<Video, string>();
+
+      await runInOrder(
+        ["boiler", "duo", "warehouse", "basement", "tape"] as const,
+        async (video) => {
+          const id = await save(video);
+          ids.set(video, id);
+          await settled(id);
+        }
+      );
+
+      const show = async (step: string, ...videos: Video[]) => {
+        await runInOrder(videos, async (video) => {
+          steps.step(
+            `${step}: ${video}`,
+            page(await read(ids.get(video) ?? ""))
+          );
+        });
+      };
+
+      const check = async (payload: RequestPayload) => {
+        const response = await call(
+          "host",
+          "PUT",
+          "/auto-tags/artist:novakay/facts",
+          { relation: "plays", verdict: "right", ...payload }
+        );
+
+        expect(response.statusCode).toBe(200);
+      };
+
+      const decide = async (video: Video, id: string, state: string) => {
+        await call("host", "PUT", `/sets/${ids.get(video)}/auto-tags`, {
+          decisions: [{ id, state }],
+        });
+      };
+
+      // The Host names the artist of a Set whose run did not, and the next run keeps what it plays.
+      await decide("tape", "artist:novakay", "accepted");
+      await call("host", "POST", `/sets/${ids.get("tape")}/auto-tags/run`, {
+        again: true,
+      });
+
+      // A tempo far from Trance's keeps the evidence too low, and the Host's word settles it.
+      sql(
+        "INSERT INTO set_analysis (set_id, analysis, updated_at, median_bpm) VALUES (?, '{}', '', 100)",
+        ids.get("duo") ?? ""
+      );
+
+      const artists = ["boiler", "warehouse", "tape"] as const;
+      await show("before", ...artists);
+      await check({ name: "Trance" });
+      await show("confirm Trance, which a run had", ...artists, "duo");
+      await check({ name: "Wave", reach: "heard" });
+      await show("Wave only where heard, which no fact had", ...artists);
+      await check({ name: "Wave" });
+      await show("confirm Wave again", "boiler");
+      await check({ name: "Trance", reach: "all" });
+      await show("Trance on every Set", ...artists);
+      await check({ name: "Trance", reach: "heard" });
+      await decide("warehouse", "trance", "rejected");
+      await show("back to heard, and refused on one Set", ...artists);
+      await check({ name: "House" });
+      await show("add House, which nobody had", ...artists, "basement");
+      await check({ name: "House", verdict: "wrong" });
+      await check({ name: "Wave", verdict: "wrong" });
+      await show("refuse House and Wave", ...artists);
+      await check({
+        instead: "Hardwave",
+        name: "Trance",
+        reach: "heard",
+        verdict: "wrong",
+      });
+      await show("Hardwave for Trance, where heard", ...artists);
+    }
+  );
+
+  expect(steps.text()).toMatchInlineSnapshot(`
+    "
+    before: boiler  -> artist: Nova Kay (title) | suggested sound: Trance (proposed)
+    before: warehouse  -> artist: Nova Kay (title) | suggested sound: Wave (proposed); sound: Trance (artist)
+    before: tape  -> artist: Nova Kay (correction, accepted) | suggested sound: Trance (artist); kind: mix (proposed)
+    confirm Trance, which a run had: boiler  -> artist: Nova Kay (title); sound: Trance (proposed)
+    confirm Trance, which a run had: warehouse  -> artist: Nova Kay (title) | suggested sound: Wave (proposed); sound: Trance (artist)
+    confirm Trance, which a run had: tape  -> artist: Nova Kay (correction, accepted) | suggested sound: Trance (artist); kind: mix (proposed)
+    confirm Trance, which a run had: duo  -> artist: Nova Kay (title); sound: Trance (artist); tempo: 100–119 BPM (audio)
+    Wave only where heard, which no fact had: boiler  -> artist: Nova Kay (title); sound: Trance (proposed) | suggested sound: Wave (artist)
+    Wave only where heard, which no fact had: warehouse  -> artist: Nova Kay (title); sound: Wave (proposed) | suggested sound: Trance (artist)
+    Wave only where heard, which no fact had: tape  -> artist: Nova Kay (correction, accepted) | suggested sound: Trance (artist); sound: Wave (artist); kind: mix (proposed)
+    confirm Wave again: boiler  -> artist: Nova Kay (title); sound: Trance (proposed) | suggested sound: Wave (artist)
+    Trance on every Set: boiler  -> artist: Nova Kay (title); sound: Trance (correction) | suggested sound: Wave (artist)
+    Trance on every Set: warehouse  -> artist: Nova Kay (title); sound: Trance (correction); sound: Wave (proposed)
+    Trance on every Set: tape  -> artist: Nova Kay (correction, accepted); sound: Trance (correction) | suggested sound: Wave (artist); kind: mix (proposed)
+    back to heard, and refused on one Set: boiler  -> artist: Nova Kay (title); sound: Trance (proposed) | suggested sound: Wave (artist)
+    back to heard, and refused on one Set: warehouse  -> artist: Nova Kay (title); sound: Wave (proposed) | rejected sound: Trance (artist)
+    back to heard, and refused on one Set: tape  -> artist: Nova Kay (correction, accepted) | suggested sound: Trance (artist); sound: Wave (artist); kind: mix (proposed)
+    add House, which nobody had: boiler  -> artist: Nova Kay (title); sound: House (correction); sound: Trance (proposed) | suggested sound: Wave (artist)
+    add House, which nobody had: warehouse  -> artist: Nova Kay (title); sound: House (correction); sound: Wave (proposed) | rejected sound: Trance (artist)
+    add House, which nobody had: tape  -> artist: Nova Kay (correction, accepted); sound: House (correction) | suggested sound: Trance (artist); sound: Wave (artist); kind: mix (proposed)
+    add House, which nobody had: basement  -> artist: Old Pier (title) | suggested sound: Hardwave (proposed)
+    refuse House and Wave: boiler  -> artist: Nova Kay (title); sound: Trance (proposed)
+    refuse House and Wave: warehouse  -> artist: Nova Kay (title) | rejected sound: Trance (artist)
+    refuse House and Wave: tape  -> artist: Nova Kay (correction, accepted) | suggested sound: Trance (artist); kind: mix (proposed)
+    Hardwave for Trance, where heard: boiler  -> artist: Nova Kay (title) | suggested sound: Hardwave (artist)
+    Hardwave for Trance, where heard: warehouse  -> artist: Nova Kay (title) | suggested sound: Hardwave (artist) | rejected sound: Trance (artist)
+    Hardwave for Trance, where heard: tape  -> artist: Nova Kay (correction, accepted) | suggested sound: Hardwave (artist); kind: mix (proposed)
     "
   `);
 });

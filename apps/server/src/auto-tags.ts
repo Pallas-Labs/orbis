@@ -27,6 +27,11 @@ interface PlacedTag extends AutoTag {
   readonly rank: number;
 }
 
+interface FoundTag extends PlacedTag {
+  /** The run named it on this Set, and did not only inherit it from an artist or a series. */
+  readonly proposed: boolean;
+}
+
 /** Places a corrected tag before what a run found, and a tag the Host added by hand after it. */
 const CORRECTED_RANK = -100;
 
@@ -39,11 +44,15 @@ const isGuess = ({ origin, state }: PlacedTag) =>
 
 /** A Set's shared tags: what the last run found, then the Host's corrections, then their decisions. */
 const placeTags = (
-  found: readonly PlacedTag[],
+  found: readonly FoundTag[],
   decisions: ReadonlyMap<string, PlacedTag>,
   facts: Facts | null
 ) => {
-  const placed = new Map(found.map((tag) => [tag.id, tag]));
+  const placed = new Map<string, PlacedTag>(found.map((tag) => [tag.id, tag]));
+
+  const heard = new Set(
+    found.flatMap(({ id, proposed }) => (proposed ? [id] : []))
+  );
 
   for (const [id, decision] of decisions) {
     placed.set(id, {
@@ -76,15 +85,35 @@ const placeTags = (
       }
     }
 
-    for (const [index, { known, tag }] of facts.given(subject.id).entries()) {
-      if (known === "host" && !decisions.has(tag.id)) {
+    for (const [index, fact] of facts.given(subject.id).entries()) {
+      const { known, reach, tag } = fact;
+
+      if (known !== "host" || decisions.has(tag.id)) {
+        continue;
+      }
+
+      if (reach === "all") {
         placed.set(tag.id, {
           ...tag,
           origin: "correction",
           rank: CORRECTED_RANK + index,
           state: "applied",
         });
+
+        continue;
       }
+
+      const here = placed.get(tag.id) ?? {
+        ...tag,
+        origin: "artist",
+        rank: ADDED_RANK + index,
+        state: "suggested",
+      };
+
+      placed.set(
+        tag.id,
+        heard.has(tag.id) ? { ...here, state: "applied" } : here
+      );
     }
   }
 
@@ -159,6 +188,7 @@ export const readSetTags = Effect.fn("AutoTags.read")(function* readSetTags(
       id: canonical.id,
       name: canonical.name,
       origin: setAutoTags.origin,
+      proposed: setAutoTags.proposed,
       rank: setAutoTags.rank,
       setId: setAutoTags.setId,
       state: setAutoTags.state,

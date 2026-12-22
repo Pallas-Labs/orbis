@@ -190,7 +190,10 @@ export const autoTagFacts = sqliteTable(
     known: text("known", {
       enum: ["host", "researched", "unverified"],
     }).notNull(),
-    /** The Set a run read it from, `seed`, or `host`. */
+    /**
+     * The Set a run read it from, or `seed`. A `host` fact has `host` when it reaches all the
+     * subject's Sets, and `host-heard` when it applies only where a run named the tag.
+     */
     learnedFrom: text("learned_from").notNull(),
     rank: integer("rank").notNull(),
     relation: text("relation", {
