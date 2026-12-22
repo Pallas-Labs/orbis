@@ -51,6 +51,14 @@
     },
     {
       "paths": [
+        "apps/apple/OrbisTVUITests/TVSetDetailJourney.swift",
+        "apps/apple/Orbis/TV/Next/TVSetDetail.swift"
+      ],
+      "platform": "tvos",
+      "tests": ["OrbisTVUITests/TVSetDetailJourney"]
+    },
+    {
+      "paths": [
         "apps/apple/OrbisTVUITests/**",
         "apps/apple/Orbis/TV/**",
         "apps/apple/Orbis/Orbis-tvOS.entitlements"
