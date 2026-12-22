@@ -44,6 +44,7 @@ import {
 // - two runs of one Set at once
 // - a run lost to a restart
 // - a tag that only one Person's Playlists suggest, applied with nothing else behind it
+// - a Playlist named after a tag whose tag outlasts it, or beats a refusal
 // - a Playlist's name reaching another Person, or a friend's reaching the proposer
 // - a dry run that stores something
 
@@ -1576,6 +1577,7 @@ test("what a Person's Playlists teach stays that Person's, through friends, shar
   const steps = transcript();
   const vocabularies: string[] = [];
   const secret = "Heartbreak drives";
+  const alias = "2000s revival";
 
   await withServer(
     {
@@ -1629,17 +1631,32 @@ test("what a Person's Playlists teach stays that Person's, through friends, shar
         `${filtered.json().sets.length} Set`
       );
 
+      // This name is an alias of Y2K, so the Playlist alone gives the tag.
+      const named = await call("host", "POST", "/playlists", { name: alias });
+      const namedPlaylist = `/playlists/${idIn(named)}`;
+      await call("host", "PUT", `${namedPlaylist}/sets`, { setIds: [id] });
+      steps.step("a Playlist is named after a tag", page(await read(id)));
       await save("jungle", "bob");
-      await call("host", "PUT", `${playlist}/collaboration`, {
-        collaborative: true,
+
+      await runInOrder([playlist, namedPlaylist], async (url) => {
+        await call("host", "PUT", `${url}/collaboration`, {
+          collaborative: true,
+        });
+        await call("host", "PUT", `${url}/editors`, { editorIds: ["bob"] });
       });
-      await call("host", "PUT", `${playlist}/editors`, { editorIds: ["bob"] });
+
       const editor = await call("bob", "GET", playlist);
       steps.step("the editor opens the Playlist", statusLine(editor));
       steps.step(
         "tags the editor sees there",
         line(editor.json().sets[0].autoTags)
       );
+
+      const decided = await call("host", "PUT", `/sets/${id}/auto-tags`, {
+        decisions: [{ id: "y2k", state: "accepted" }],
+      });
+
+      steps.step("the owner accepts that tag", page(decided.json()));
 
       const views = {
         "GET /auto-tags": await call("bob", "GET", "/auto-tags"),
@@ -1652,7 +1669,7 @@ test("what a Person's Playlists teach stays that Person's, through friends, shar
         steps.step(
           `bob: ${route}`,
           `${response.statusCode}, ${
-            [secret, "Night drive"].some((name) =>
+            [secret, "Night drive", alias, "Y2K"].some((name) =>
               JSON.stringify(response.json()).includes(name)
             )
               ? "LEAKS"
@@ -1681,9 +1698,16 @@ test("what a Person's Playlists teach stays that Person's, through friends, shar
       steps.step(
         "log events that hold the name",
         String(
-          events.filter((event) => JSON.stringify(event).includes(secret))
-            .length
+          events.filter((event) =>
+            [secret, alias, "Y2K"].some((name) =>
+              JSON.stringify(event).includes(name)
+            )
+          ).length
         )
+      );
+      steps.step(
+        "shared decisions stored",
+        String(sql("SELECT 1 FROM set_auto_tag_decisions").length)
       );
     }
   );
@@ -1694,16 +1718,91 @@ test("what a Person's Playlists teach stays that Person's, through friends, shar
     stored rows that hold the Playlist's name  -> 0
     the owner's tag list  -> vibe: Night drive
     the owner filters by it  -> 1 Set
+    a Playlist is named after a tag  -> sound: Jungle (title); vibe: Night drive (playlists, accepted); scene: Y2K (playlists)
     the editor opens the Playlist  -> 200
     tags the editor sees there  -> sound: Jungle (title)
+    the owner accepts that tag  -> sound: Jungle (title); vibe: Night drive (playlists, accepted); scene: Y2K (playlists, accepted)
     bob: GET /auto-tags  -> 200, clean
     bob: GET /people/host/sets  -> 200, clean
     bob: GET /sets  -> 200, clean
     bob: GET /sets/:id  -> 200, clean
     shared questions that hold the name  -> 0
     bob decides on the owner's tag  -> 403 "Only the Host can do this."
-    the owner rejects it  -> sound: Jungle (title) | rejected vibe: Night drive (playlists)
+    the owner rejects it  -> sound: Jungle (title); scene: Y2K (playlists, accepted) | rejected vibe: Night drive (playlists)
     log events that hold the name  -> 0
+    shared decisions stored  -> 0
+    "
+  `);
+});
+
+test("a Playlist named after a tag gives its Sets that tag, for its Person alone and while it lasts", async () => {
+  const steps = transcript();
+
+  await withServer(
+    {
+      propose: ({ set }) => Effect.succeed(answer(set, "sound: Jungle")),
+    },
+    async ({ call, read, save, settled, sql }) => {
+      const id = await save("jungle");
+      await settled(id);
+      await save("jungle", "bob");
+
+      const playlist = async (who: Who, name: string) => {
+        const url = `/playlists/${idIn(await call(who, "POST", "/playlists", { name }))}`;
+        await call(who, "PUT", `${url}/sets`, { setIds: [id] });
+
+        return url;
+      };
+
+      const show = async (step: string, who: Who = "host") => {
+        steps.step(step, page(await read(id, who)));
+      };
+
+      const decide = async (who: Who, tag: string, state: string) => {
+        const response = await call(who, "PUT", `/sets/${id}/auto-tags`, {
+          decisions: [{ id: tag, state }],
+        });
+
+        steps.step(`${who} makes ${tag} ${state}`, page(response.json()));
+      };
+
+      await playlist("host", "Y2K summer");
+      await playlist("host", "Boiler Room");
+      await show("part of a name, and a series");
+      const revival = await playlist("host", "2000s Revival");
+      const london = await playlist("host", "LONDON");
+      await show("an alias, and a place");
+      await playlist("bob", "Night drive");
+      await show("bob, with a Playlist of their own", "bob");
+      await decide("bob", "nightdrive", "rejected");
+      await decide("host", "y2k", "rejected");
+      await call("host", "PATCH", revival, { name: "Dark" });
+      await show("renamed, and the refusal stays");
+      await call("host", "PATCH", revival, { name: "Y2K" });
+      await show("named after the refused tag again");
+      await decide("host", "y2k", "undecided");
+      await call("host", "PUT", `${revival}/sets`, { setIds: [] });
+      await call("host", "DELETE", london);
+      await show("out of one Playlist, and the other removed");
+      steps.step(
+        "shared decisions stored",
+        String(sql("SELECT 1 FROM set_auto_tag_decisions").length)
+      );
+    }
+  );
+
+  expect(steps.text()).toMatchInlineSnapshot(`
+    "
+    part of a name, and a series  -> sound: Jungle (title)
+    an alias, and a place  -> sound: Jungle (title); scene: London (playlists); scene: Y2K (playlists)
+    bob, with a Playlist of their own  -> sound: Jungle (title); vibe: Night drive (playlists)
+    bob makes nightdrive rejected  -> sound: Jungle (title) | rejected vibe: Night drive (playlists)
+    host makes y2k rejected  -> sound: Jungle (title); scene: London (playlists) | rejected scene: Y2K (playlists)
+    renamed, and the refusal stays  -> sound: Jungle (title); vibe: Dark (playlists); scene: London (playlists) | rejected scene: Y2K (playlists)
+    named after the refused tag again  -> sound: Jungle (title); scene: London (playlists) | rejected scene: Y2K (playlists)
+    host makes y2k undecided  -> sound: Jungle (title); scene: London (playlists); scene: Y2K (playlists)
+    out of one Playlist, and the other removed  -> sound: Jungle (title)
+    shared decisions stored  -> 0
     "
   `);
 });

@@ -18,9 +18,9 @@ Every tag of every Set is weighed again when evidence changes: a run's answer, a
 
 **Playlists stay private.** What a Person's Playlists teach is asked for in a separate call and stored for that Person alone. The proposer may be another company's model, so only the Host's Playlists are read, until each Person can turn it on. Nothing from a Playlist reaches the shared vocabulary, another Person or a log.
 
-That call uses only names the vocabulary has, and its answer needs a second sign too. It applies when the shared run of the Set named the tag as well, or when two other Sets of one of that Person's Playlists carry it on shared evidence. A place never applies this way. Anything else is suggested. Each read works this out, so it follows the Playlists as they change.
+That call uses only names the vocabulary has, and its answer needs a second sign too. It applies when the shared run of the Set named the tag as well, or when two other Sets of one of that Person's Playlists carry it on shared evidence. A place never applies this way. Anything else is suggested. A Playlist whose whole name is a sound, a vibe or a scene of the vocabulary is that Person's own word, so its Sets have the tag for them with no second sign, a place too, unless it was refused on the Set. Each read works this out, so it follows the Playlists as they change.
 
-**The proposer is one service.** `TagProposer` answers for one Set. Its answer is untrusted: it is held to a schema, must repeat the Set's id and title, and is refused when it names another Set. No proposer is set up yet, so nothing is tagged until one is.
+**The proposer is one service.** `TagProposer` answers for one Set. Its answer is untrusted: it is held to a schema, must repeat the Set's id and title, and is refused when it names another Set. A model answers when `ORBIS_TAG_MODEL` names one and its key is set; without them nothing is tagged.
 
 A run is a leased job in `set_jobs`. The service tries three times, a read starts a lost run again, and the Host can ask for one at any time.
 
