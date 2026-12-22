@@ -89,7 +89,9 @@
     },
     {
       "paths": [
+        "apps/apple/Orbis/AudioCache.swift",
         "apps/apple/Orbis/AudioPlayer.swift",
+        "apps/apple/Orbis/AudioResourceLoader.swift",
         "apps/apple/Orbis/AVPlayerEngine.swift",
         "apps/apple/Orbis/MusicKitEngine.swift",
         "apps/apple/Orbis/NetworkPath.swift",
@@ -287,7 +289,8 @@
         "OrbisUITests/PlaybackRecoveryUITests",
         "OrbisUITests/PlaybackUITests",
         "OrbisUITests/SetPageUITests",
-        "OrbisUITests/SetPageV2UITests"
+        "OrbisUITests/SetPageV2UITests",
+        "OrbisUITests/SignInUITests"
       ]
     },
     {
@@ -342,7 +345,11 @@
       ]
     },
     {
-      "paths": ["apps/apple/Orbis/AVPlayerEngine.swift"],
+      "paths": [
+        "apps/apple/Orbis/AudioCache.swift",
+        "apps/apple/Orbis/AudioResourceLoader.swift",
+        "apps/apple/Orbis/AVPlayerEngine.swift"
+      ],
       "platform": "ios",
       "tests": [
         "OrbisUITests/PlaybackReportUITests",
@@ -386,7 +393,9 @@
         "apps/apple/Orbis/AppModel.swift",
         "apps/apple/Orbis/AppleMusicAccess.swift",
         "apps/apple/Orbis/Approval.swift",
+        "apps/apple/Orbis/AudioCache.swift",
         "apps/apple/Orbis/AudioPlayer.swift",
+        "apps/apple/Orbis/AudioResourceLoader.swift",
         "apps/apple/Orbis/ClientSettings.swift",
         "apps/apple/Orbis/CollectionViews.swift",
         "apps/apple/Orbis/Flags.swift",

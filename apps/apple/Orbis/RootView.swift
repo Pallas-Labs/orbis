@@ -415,6 +415,7 @@ struct DestinationView: View {
       .macPageSearch(text: $libraryQuery, prompt: "Find in Library")
       .macSearchToolbarBackground(isSearching: librarySearchIsActive)
       .sidebarPageTitle("Library")
+      .staleNotice(model.libraryNotice)
       // Pinned rather than left to the default, so the large title stays large whatever the
       // tab's content state is; the Set page pins its inline counterpart the same way. A Mac
       // has no large title to pin.
@@ -513,6 +514,9 @@ struct DestinationView: View {
           rails
         }
       }
+      // Full width even with nothing in it. An empty column narrows the page to its padding,
+      // which squeezes the state laid over it and draws the glow as a strip down the middle.
+      .frame(maxWidth: .infinity, alignment: .leading)
       .padding(.horizontal)
       .padding(.top, 8)
       .padding(.bottom, 32)
@@ -547,6 +551,7 @@ struct DestinationView: View {
       }
     }
     .sidebarPageTitle("Home")
+    .staleNotice(model.libraryNotice)
     .largeTitleOnIOS()
     .toolbar {
       ToolbarItem {
@@ -815,9 +820,6 @@ struct HomeRails: View {
         playlistGrid
       }
     }
-    // Full width even with nothing in it. A new Person's Home is empty, and an empty column
-    // narrowed the page to its padding, which drew the glow as a strip down the middle.
-    .frame(maxWidth: .infinity, alignment: .leading)
     // A Set's page opens with its Tracklist in place, rather than pushing its facts down once
     // the Tracklist arrives mid-zoom.
     .task(id: shown.map(\.id)) { await model.loadTracklists(shown) }

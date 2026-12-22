@@ -2,7 +2,7 @@ import Foundation
 
 /// Mirrors the server contract. Only the fields the Library needs are decoded, so a
 /// server that adds a field does not break this client.
-public struct SavedSet: Identifiable, Decodable, Hashable, Sendable {
+public struct SavedSet: Identifiable, Codable, Hashable, Sendable {
   enum CodingKeys: String, CodingKey {
     case id, url, title, source, tags, createdAt, releasedAt, creator, creatorId, artworkUrl, durationSeconds
     case artworkLargeUrl
@@ -93,7 +93,7 @@ extension SavedSet {
   }
 }
 
-public enum TracklistState: String, Decodable, Hashable, Sendable {
+public enum TracklistState: String, Codable, Hashable, Sendable {
   case pending
   case ready
   case none
@@ -176,7 +176,7 @@ public struct SetPage: Decodable, Sendable {
   }
 }
 
-public enum SetSource: Hashable, Decodable, Sendable {
+public enum SetSource: Hashable, Codable, Sendable {
   case youtube
   case soundcloud
   /// An Apple Music album, which plays through Apple Music and is never downloaded (ADR 0021).
@@ -231,6 +231,17 @@ extension SetSource {
     case "soundcloud": self = .soundcloud
     case "apple-music": self = .appleMusic
     case let name: self = .unknown(name)
+    }
+  }
+
+  /// Writes the service's own name back, so a copy kept on the device reads as the answer did.
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.singleValueContainer()
+    switch self {
+    case .youtube: try container.encode("youtube")
+    case .soundcloud: try container.encode("soundcloud")
+    case .appleMusic: try container.encode("apple-music")
+    case .unknown(let name): try container.encode(name)
     }
   }
 }
@@ -291,7 +302,7 @@ public struct AudioState: Decodable, Equatable, Sendable {
 
 /// Mirrors the server contract. The count comes from the server so a sidebar does not ask once
 /// per playlist, and the creation date is left out because nothing shows it.
-public struct Playlist: Identifiable, Decodable, Hashable, Sendable {
+public struct Playlist: Identifiable, Codable, Hashable, Sendable {
   public let id: String
   public let name: String
   public let setCount: Int
@@ -381,7 +392,7 @@ public struct ImportedPlaylist: Equatable, Sendable {
 
 /// The one Listening Queue, in play order. `activeSetId` is the Set playing now, and at most one
 /// entry ever matches it.
-public struct ListeningQueue: Decodable, Equatable, Sendable {
+public struct ListeningQueue: Codable, Equatable, Sendable {
   public let activeSetId: String?
   public let entries: [SavedSet]
 
@@ -539,7 +550,7 @@ public struct CollectionFilter: Equatable, Sendable {
 }
 
 /// One Person's saved filter over their listening, ranked as Heavy Rotation is.
-public struct ListeningCollection: Identifiable, Decodable, Hashable, Sendable {
+public struct ListeningCollection: Identifiable, Codable, Hashable, Sendable {
   public let id: String
   public let name: String
   public let range: ListeningRange

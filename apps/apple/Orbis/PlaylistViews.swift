@@ -404,6 +404,8 @@ struct PlaylistDetailView: View {
     // Kept for the Back button of a Set opened from here; the bar shows it only once the hero's
     // own title has gone, as Apple Music does, so the name is never on screen twice.
     .navigationTitle(playlist.name)
+    // The hero says it under its own title, until that title is in the bar.
+    .staleNotice(isTitleInBar || members.isEmpty ? model.playlistNotice : nil)
     .toolbarTitleDisplayMode(.inline)
     .background {
       ArtworkGlow(url: members.first.map { SetPresentation.row($0).artwork } ?? nil, reach: 0.6)
@@ -563,6 +565,11 @@ struct PlaylistDetailView: View {
           Text(seconds > 0 ? "\(count) · \(SetPresentation.length(seconds))" : count)
             .font(.subheadline)
             .foregroundStyle(.secondary)
+          if let notice = model.playlistNotice {
+            Text(notice)
+              .font(.subheadline)
+              .foregroundStyle(.secondary)
+          }
         }
         playButtons
       }

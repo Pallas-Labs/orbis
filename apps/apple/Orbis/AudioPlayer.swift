@@ -294,6 +294,10 @@ final class AudioPlayer {
     record(.api(.init(timing)))
   }
 
+  func recordAppOpened(_ event: PlaybackDiagnostics.AppOpenedEvent) {
+    record(.appOpened(event))
+  }
+
   func recordDownload(_ event: PlaybackDiagnostics.DownloadEvent) {
     record(.download(event))
   }
