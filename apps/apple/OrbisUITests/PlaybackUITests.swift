@@ -501,14 +501,13 @@ final class PlaybackUITests: LibraryJourney {
   /// goes and the page stays where it is (PAL-4387).
   func testAPageNearItsEndStaysPutWhenTheLastSetEnds() throws {
     let service = try LaneService()
+    // A title of several lines makes the page longer than the screen.
+    let title = "Page end journey" + String(repeating: ", with a name as long as many have", count: 4)
     let seeded = try service.saveReadySet(
-      title: "Page end journey", url: "https://www.youtube.com/watch?v=pageendmini")
+      title: title, url: "https://www.youtube.com/watch?v=pageendmini")
     try service.seedTracklist(seeded.id)
     try service.setPosition(of: seeded.id, to: 12)
-    // Large text makes the short lane page longer than the screen.
-    let app = launchOrbis(
-      address: service.address, token: service.token,
-      arguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"])
+    let app = try launch()
     openLibrary(in: app)
     let row = app.descendants(matching: .any)["set-row-\(seeded.id)"]
     XCTAssertTrue(row.waitForExistence(timeout: 60))
