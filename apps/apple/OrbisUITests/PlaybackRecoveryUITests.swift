@@ -104,6 +104,61 @@ final class PlaybackRecoveryUITests: LibraryJourney {
     capture("stall-keeps-trying")
   }
 
+  /// A service that stops answering: the mini player shows the wait, then the reason, and keeps the
+  /// tapped Set. The card on Home can be closed, and its Try Again plays the Set again.
+  func testTheMiniPlayerShowsAPlayThatWaitsAndWhyItFailed() throws {
+    let service = try LaneService()
+    let seeded = try service.saveReadySet(
+      title: "Unanswered play", url: "https://www.youtube.com/watch?v=unanswered1")
+    let name = "mini-player-failure"
+    let app = launchOrbis(address: try LaneService.quietableAddress(name), token: service.token)
+    openLibrary(in: app)
+    let row = app.descendants(matching: .any)["set-row-\(seeded.id)"]
+    XCTAssertTrue(row.waitForExistence(timeout: 30))
+    tapAtCentre(of: row, in: app)
+    let play = app.buttons["detail-play-toggle"]
+    XCTAssertTrue(play.waitForExistence(timeout: 30))
+    try service.silence(name)
+    play.tap()
+
+    selectTab("Home", in: app, sidebarIdentifier: "sidebar-home")
+    // The mini player's identifier covers the ones of its buttons.
+    let toggle = app.buttons.matching(
+      NSPredicate(format: "identifier == %@ AND label IN %@", "mini-player", ["Play", "Pause"])
+    ).firstMatch
+    XCTAssertTrue(toggle.waitForExistence(timeout: 5), "the tapped Set must be in the mini player")
+    XCTAssertEqual(toggle.label, "Pause")
+    XCTAssertEqual(toggle.value as? String, "Loading audio")
+    capture("mini-player-loading")
+
+    let mini = app.buttons.matching(
+      NSPredicate(
+        format: "identifier == %@ AND label == %@", "mini-player", "Now playing, \(seeded.title)")
+    ).firstMatch
+    XCTAssertTrue(
+      waitUntil(
+        mini, NSPredicate(format: "value == %@", "Orbis did not answer."),
+        timeout: 30), "the mini player must say why\n\(app.debugDescription)")
+    XCTAssertEqual(toggle.label, "Play")
+    // Now Playing, folded behind the mini player, holds the same card, disabled.
+    let onScreen = { (query: XCUIElementQuery, id: String) in
+      query.matching(NSPredicate(format: "identifier == %@ AND enabled == true", id)).firstMatch
+    }
+    let card = onScreen(app.staticTexts, "detail-error")
+    XCTAssertTrue(card.exists)
+    capture("mini-player-failed-with-card")
+    onScreen(app.buttons, "detail-error-retry").tap()
+    XCTAssertTrue(
+      waitUntil(toggle, NSPredicate(format: "value == %@", "Loading audio"), timeout: 5),
+      "Try Again must play the Set again")
+    XCTAssertFalse(card.exists, "the card must go when a play starts")
+
+    XCTAssertTrue(card.waitForExistence(timeout: 30))
+    onScreen(app.buttons, "detail-error-close").tap()
+    XCTAssertTrue(card.waitForNonExistence(timeout: 5))
+    capture("mini-player-failed")
+  }
+
   /// Opens the Set's detail and presses Play once, then opens Now Playing, whose seek bar shows
   /// the position; the journey taps nothing else. `onPage` looks at the detail between the two.
   private func startPlaying(
