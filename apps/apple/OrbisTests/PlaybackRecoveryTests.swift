@@ -8,7 +8,7 @@ import XCTest
 
 /// `AudioPlayer` with a stub engine whose clock can stand still while it says it plays, as an
 /// iPhone's did for 44 s and 11 s (PAL-4331). Each test calls `look()` itself, once for each second
-/// that passes.
+/// that passes, and moves the time only where the time matters.
 ///
 /// Ways this could go wrong:
 /// - "Playing" stays on the screen over silence.
@@ -19,7 +19,8 @@ import XCTest
 /// - A long Set recovers from its first bad stretch of network and gives up on the second.
 /// - A stream that breaks after it started waits for the person, though the network is back.
 /// - The player spends its one reload while there is no network to load from.
-/// - Sound starts by itself long after the person gave up.
+/// - Sound starts by itself long after the person gave up, above all in an app that iOS suspended and
+///   the person opens hours later.
 /// - A media reset stops the music in the car until the person presses Play, or the system's second
 ///   notice of the same reset uses up the one reload. An iPhone logged the item's failure, then a
 ///   notice 0.52 s later and another 13 ms after that.
@@ -40,6 +41,7 @@ final class PlaybackRecoveryTests: XCTestCase {
 
   private var engines: [FakeEngine] = []
   private var online = true
+  private var now = ContinuousClock.now
   private let lost = PlaybackDiagnostics.NormalizedError(
     domain: NSURLErrorDomain, code: NSURLErrorNetworkConnectionLost)
 
@@ -52,7 +54,7 @@ final class PlaybackRecoveryTests: XCTestCase {
         self.engines.append(engine)
         return engine
       },
-      isOnline: { [unowned self] in online })
+      device: .init(isOnline: { [unowned self] in online }, now: { [unowned self] in now }))
     let set = Fixtures.savedSet(title: "Night session", tags: [], downloadState: "ready")
     player.play(
       set: try JSONDecoder().decode(SavedSet.self, from: Data(set.utf8)),
@@ -182,11 +184,74 @@ final class PlaybackRecoveryTests: XCTestCase {
     defer { other.stop() }
     online = false
     engines.last?.send(.failed(lost))
-    for _ in 0..<PlaybackWatch.offlineLooks { other.look() }
+    for _ in 0..<290 {
+      now += .seconds(1)
+      other.look()
+    }
+    XCTAssertEqual(other.state, .loading)
+    now += PlaybackWatch.longestSilence
+    other.look()
     XCTAssertEqual(other.state, .failed("The audio stopped loading."))
     online = true
     for _ in 0..<30 { other.look() }
     XCTAssertEqual(engines.count, 1, "the Set came back long after")
+  }
+
+  /// The network goes, iOS suspends the app, and the person opens it ten hours later with the
+  /// network back. Whatever speaks first then, the watch or the engine, the Set stays quiet.
+  func testASuspendedAppDoesNotStartTheSetHoursLater() async throws {
+    let ways: [(name: String, silence: (FakeEngine) -> Void)] = [
+      (
+        "a stall",
+        {
+          $0.waiting = true
+          $0.send(.timeControlChanged)
+          $0.send(.stalled)
+        }
+      ),
+      (
+        "a wait for data",
+        {
+          $0.waiting = true
+          $0.send(.timeControlChanged)
+        }
+      ),
+      ("a broken stream", { [self] in $0.send(.failed(lost)) }),
+    ]
+    for way in ways {
+      for engineSpeaksFirst in [false, true] {
+        online = true
+        let player = try await playing()
+        defer { player.stop() }
+        let engine = try XCTUnwrap(engines.last)
+        sound(player, engine, seconds: 5)
+        online = false
+        way.silence(engine)
+        for _ in 0..<10 {
+          now += .seconds(1)
+          player.look()
+        }
+        XCTAssertEqual(player.state, .loading, way.name)
+
+        now += .seconds(10 * 3600)
+        online = true
+        if engineSpeaksFirst {
+          engine.waiting = false
+          engine.time += 1
+          engine.send(.timeControlChanged)
+          XCTAssertEqual(
+            player.state, .failed("The audio stopped loading."), "\(way.name) came back by itself")
+          engine.send(.tick)
+        }
+        for _ in 0..<40 {
+          now += .seconds(1)
+          player.look()
+        }
+        XCTAssertEqual(player.state, .failed("The audio stopped loading."), way.name)
+        XCTAssertEqual(engines.count, 1, "\(way.name) loaded the Set hours later")
+        XCTAssertFalse(engine.playing, "\(way.name) left the engine playing")
+      }
+    }
   }
 
   #if !os(macOS)

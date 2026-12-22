@@ -5,74 +5,107 @@ import Testing
 /// The player drives `PlaybackWatch` once a second. `PlaybackRecoveryTests` in the app checks
 /// the two together; these name the counts.
 struct PlaybackWatchTests {
+  /// A watch and the time it is told, one second further at each look.
+  private struct Looks {
+    var now = ContinuousClock.now
+    var watch: PlaybackWatch
+    init() { watch = PlaybackWatch(at: now) }
+    mutating func look(clock: Double, playing: Bool, online: Bool) -> PlaybackWatch.Verdict? {
+      now += .seconds(1)
+      return watch.look(clock: clock, playing: playing, online: online, at: now)
+    }
+  }
+
   @Test func aClockThatStandsStillIsFoundOnTheThirdSecond() {
-    var watch = PlaybackWatch()
-    let verdicts = (0..<4).map { _ in watch.look(clock: 30, playing: true, online: true) }
+    var looks = Looks()
+    let verdicts = (0..<4).map { _ in looks.look(clock: 30, playing: true, online: true) }
     #expect(verdicts == [nil, nil, nil, .clockStopped])
-    #expect(!watch.canPlay(at: 30))
-    #expect(watch.canPlay(at: 30.5))
+    #expect(!looks.watch.canPlay(at: 30))
+    #expect(looks.watch.canPlay(at: 30.5))
   }
 
   @Test func aClockThatMovesIsNeverFound() {
-    var watch = PlaybackWatch()
+    var looks = Looks()
     for second in 0..<100 {
-      #expect(watch.look(clock: Double(second), playing: true, online: true) != .clockStopped)
+      #expect(looks.look(clock: Double(second), playing: true, online: true) != .clockStopped)
     }
   }
 
   @Test func anUnknownClockDoesNotCountAsMoving() {
-    var watch = PlaybackWatch()
-    let verdicts = (0..<4).map { _ in watch.look(clock: .nan, playing: true, online: true) }
+    var looks = Looks()
+    let verdicts = (0..<4).map { _ in looks.look(clock: .nan, playing: true, online: true) }
     #expect(verdicts.last == .clockStopped)
-    #expect(!watch.canPlay(at: .nan))
-    #expect(watch.canPlay(at: 0))
+    #expect(!looks.watch.canPlay(at: .nan))
+    #expect(looks.watch.canPlay(at: 0))
   }
 
   @Test func aSeekStartsTheCountAgain() {
-    var watch = PlaybackWatch()
-    for _ in 0..<3 { _ = watch.look(clock: 30, playing: true, online: true) }
-    watch.clockMoves()
-    #expect(watch.look(clock: 30, playing: true, online: true) == nil)
-    #expect(watch.canPlay(at: 30))
+    var looks = Looks()
+    for _ in 0..<3 { _ = looks.look(clock: 30, playing: true, online: true) }
+    looks.watch.clockMoves()
+    #expect(looks.look(clock: 30, playing: true, online: true) == nil)
+    #expect(looks.watch.canPlay(at: 30))
   }
 
   @Test func aStallEndsItsWindowOnceAndSoundEndsTheStall() {
-    var watch = PlaybackWatch()
-    #expect((0..<60).allSatisfy { _ in watch.look(clock: 30, playing: false, online: true) == nil })
-    watch.stallBegan()
-    let verdicts = (0..<40).map { _ in watch.look(clock: 30, playing: false, online: true) }
+    var looks = Looks()
+    #expect((0..<60).allSatisfy { _ in looks.look(clock: 30, playing: false, online: true) == nil })
+    looks.watch.stallBegan()
+    let verdicts = (0..<40).map { _ in looks.look(clock: 30, playing: false, online: true) }
     #expect(verdicts.firstIndex(of: .windowEnded) == PlaybackWatch.windowLooks - 1)
     #expect(verdicts.filter { $0 != nil }.count == 1)
 
-    watch.stallBegan()
-    watch.played()
-    #expect((0..<40).allSatisfy { _ in watch.look(clock: 30, playing: false, online: true) == nil })
+    looks.watch.stallBegan()
+    looks.watch.played()
+    #expect((0..<40).allSatisfy { _ in looks.look(clock: 30, playing: false, online: true) == nil })
   }
 
   @Test func aStallAndAReloadWaitForTheNetwork() {
-    var watch = PlaybackWatch()
-    watch.stallBegan()
-    #expect((0..<100).allSatisfy { _ in watch.look(clock: 30, playing: false, online: false) == nil })
-    #expect((0..<19).allSatisfy { _ in watch.look(clock: 30, playing: false, online: true) == nil })
-    #expect(watch.look(clock: 30, playing: false, online: true) == .windowEnded)
+    var looks = Looks()
+    looks.watch.stallBegan()
+    #expect((0..<100).allSatisfy { _ in looks.look(clock: 30, playing: false, online: false) == nil })
+    #expect((0..<19).allSatisfy { _ in looks.look(clock: 30, playing: false, online: true) == nil })
+    #expect(looks.look(clock: 30, playing: false, online: true) == .windowEnded)
 
-    watch.reloadSoon()
-    #expect((0..<100).allSatisfy { _ in watch.look(clock: 30, playing: false, online: false) == nil })
-    #expect(watch.look(clock: 30, playing: false, online: true) == nil)
-    #expect(watch.look(clock: 30, playing: false, online: true) == .reload)
+    looks.watch.reloadSoon()
+    #expect((0..<100).allSatisfy { _ in looks.look(clock: 30, playing: false, online: false) == nil })
+    #expect(looks.look(clock: 30, playing: false, online: true) == nil)
+    #expect(looks.look(clock: 30, playing: false, online: true) == .reload)
   }
 
-  @Test func theWaitForTheNetworkEnds() {
-    var watch = PlaybackWatch()
-    watch.reloadSoon()
-    let verdicts = (0..<400).map { _ in watch.look(clock: 30, playing: false, online: false) }
-    #expect(verdicts.firstIndex(of: .networkGone) == PlaybackWatch.offlineLooks - 1)
-    #expect(verdicts.filter { $0 != nil }.count == 1)
+  @Test func aSilenceEndsAfterFiveMinutes() {
+    for online in [true, false] {
+      var looks = Looks()
+      _ = looks.look(clock: 30, playing: true, online: true)
+      let verdicts = (0..<400).map { _ in looks.look(clock: 30, playing: false, online: online) }
+      #expect(verdicts.firstIndex(of: .gaveUp) == 299)
+    }
+  }
+
+  @Test func aSuspendedAppGivesUpAtItsFirstLook() {
+    for start in [{ $0.stallBegan() }, { $0.reloadSoon() }] as [(inout PlaybackWatch) -> Void] {
+      for looksBefore in [0, 1, 10] {
+        var looks = Looks()
+        _ = looks.look(clock: 30, playing: true, online: true)
+        start(&looks.watch)
+        for _ in 0..<looksBefore { _ = looks.look(clock: 30, playing: false, online: false) }
+        looks.now += .seconds(10 * 3600)
+        #expect(looks.watch.hasGivenUp(at: looks.now))
+        #expect(looks.look(clock: 30, playing: false, online: true) == .gaveUp)
+      }
+    }
+  }
+
+  @Test func soundStartsTheFiveMinutesAgain() {
+    var looks = Looks()
+    for _ in 0..<200 { _ = looks.look(clock: 30, playing: false, online: false) }
+    for second in 0..<3 { _ = looks.look(clock: Double(30 + second), playing: true, online: true) }
+    #expect((0..<299).allSatisfy { _ in looks.look(clock: 32, playing: false, online: false) == nil })
   }
 
   @Test func soundThatHoldsIsSteadyOnce() {
-    var watch = PlaybackWatch()
-    let verdicts = (0..<100).map { watch.look(clock: Double($0), playing: true, online: true) }
+    var looks = Looks()
+    let verdicts = (0..<100).map { looks.look(clock: Double($0), playing: true, online: true) }
     #expect(verdicts.firstIndex(of: .steady) == PlaybackWatch.steadyLooks)
     #expect(verdicts.filter { $0 != nil }.count == 1)
   }

@@ -1,6 +1,6 @@
 /// Judges wanted sound once a second: whether it really sounds, and when a stall has lasted long
-/// enough for the player to act on its own. It counts looks and reads no clock of its own, so a
-/// test can drive it through any order of events and a suspended app adds nothing to a count.
+/// enough for the player to act on its own. It is told the time and reads no clock of its own, so a
+/// test can drive it through any order of events.
 public struct PlaybackWatch: Equatable, Sendable {
   public enum Verdict: Equatable, Sendable {
     /// The player says it plays, and its media clock has not moved for `stillLooks`.
@@ -9,8 +9,8 @@ public struct PlaybackWatch: Equatable, Sendable {
     case windowEnded
     /// The wait that `reloadSoon()` began is over.
     case reload
-    /// The network has been gone for `offlineLooks` while a stall or a reload waited for it.
-    case networkGone
+    /// Wanted sound has been silent for `longestSilence`.
+    case gaveUp
     /// Sound has played for `steadyLooks`, so what went wrong before it is over.
     case steady
   }
@@ -20,9 +20,10 @@ public struct PlaybackWatch: Equatable, Sendable {
   public static let stillLooks = 3
   /// How many looks a stall, or its reload, may last.
   public static let windowLooks = 20
-  /// How many looks a Set waits for the network. Past it the person has gone on to something else,
-  /// and sound that starts by itself would surprise them.
-  public static let offlineLooks = 300
+  /// How long wanted sound may be silent. Past it the person has gone on to something else, and
+  /// sound that starts by itself would surprise them. Real time, not looks: a suspended app makes no
+  /// looks, and may wake hours later with the network back.
+  public static let longestSilence: Duration = .seconds(300)
   public static let steadyLooks = 30
   /// How many looks with a network a reload waits. A network that has just come back often refuses
   /// the first request, and the system can tell of one media reset twice.
@@ -33,10 +34,13 @@ public struct PlaybackWatch: Equatable, Sendable {
   private var stoppedAt: Double?
   private var windowLeft: Int?
   private var reloadIn: Int?
-  private var offline = 0
   private var moved = 0
+  private var lastLook: ContinuousClock.Instant
+  /// When sound was last known before this silence.
+  private var silentSince: ContinuousClock.Instant?
 
-  public init() {}
+  /// Sound is wanted from `start`.
+  public init(at start: ContinuousClock.Instant) { lastLook = start }
 
   /// A stall began, or its reload did: the window counts from here.
   public mutating func stallBegan() { windowLeft = Self.windowLooks }
@@ -68,14 +72,23 @@ public struct PlaybackWatch: Equatable, Sendable {
     windowLeft = nil
   }
 
+  /// Whether silent sound has waited so long that nothing may start it by itself.
+  public func hasGivenUp(at now: ContinuousClock.Instant) -> Bool {
+    now - (silentSince ?? lastLook) >= Self.longestSilence
+  }
+
   /// One look. `playing` says the player shows playing and nothing of its own, such as a seek,
   /// holds the clock. Without a network a stall cannot end, so its window waits.
-  public mutating func look(clock: Double, playing: Bool, online: Bool) -> Verdict? {
+  public mutating func look(
+    clock: Double, playing: Bool, online: Bool, at now: ContinuousClock.Instant
+  ) -> Verdict? {
+    defer { lastLook = now }
     if playing {
       // An unknown time is a clock that does not move.
       let place = clock.isFinite ? clock : -1
       if let lastClock, place != lastClock {
         windowLeft = nil
+        silentSince = nil
         moved += 1
       }
       still = place == lastClock ? still + 1 : 0
@@ -89,9 +102,9 @@ public struct PlaybackWatch: Equatable, Sendable {
     lastClock = nil
     still = 0
     moved = 0
-    guard windowLeft != nil || reloadIn != nil else { return nil }
-    offline = online ? 0 : offline + 1
-    guard online else { return offline == Self.offlineLooks ? .networkGone : nil }
+    silentSince = silentSince ?? lastLook
+    guard !hasGivenUp(at: now) else { return .gaveUp }
+    guard online else { return nil }
     if let left = reloadIn {
       reloadIn = left > 1 ? left - 1 : nil
       return left > 1 ? nil : .reload

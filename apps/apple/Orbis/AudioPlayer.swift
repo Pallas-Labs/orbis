@@ -134,7 +134,7 @@ final class AudioPlayer {
   @ObservationIgnored private var reloadedReset = false
   /// Finds sound that stopped while the engine says it plays, and ends a stall, or a stall's
   /// reload, that lasts too long.
-  @ObservationIgnored private var watch = PlaybackWatch()
+  @ObservationIgnored private var watch = PlaybackWatch(at: .now)
   /// Looks once a second while sound is wanted.
   @ObservationIgnored private var stallWatchdog: Task<Void, Never>?
 
@@ -208,8 +208,17 @@ final class AudioPlayer {
 
   private let session: Session
 
-  /// Whether the device has a network. The system's answer in the app; a test gives its own.
-  private let isOnline: @MainActor () -> Bool
+  /// What the player asks of the device. The system's answers in the app; a test gives its own.
+  struct Device {
+    /// Whether it has a network.
+    var isOnline: @MainActor () -> Bool
+    /// The time, which goes on while the app is suspended.
+    var now: @MainActor () -> ContinuousClock.Instant
+
+    static let system = Device(isOnline: NetworkPath.shared.isOnline, now: { .now })
+  }
+
+  private let device: Device
 
   /// Makes the engine for a Set. The app's chooses by the Set's source; a test passes its own.
   private let makeEngine: @MainActor (SavedSet) -> any PlaybackEngine
@@ -230,10 +239,10 @@ final class AudioPlayer {
     session: Session = .system,
     engines: @escaping @MainActor (SavedSet) -> any PlaybackEngine = AudioPlayer.engine(for:),
     resumeCheckWait: Duration = .milliseconds(300),
-    isOnline: @escaping @MainActor () -> Bool = NetworkPath.shared.isOnline
+    device: Device = .system
   ) {
     self.session = session
-    self.isOnline = isOnline
+    self.device = device
     makeEngine = engines
     self.resumeCheckWait = resumeCheckWait
     answerRemoteCommands()
@@ -664,11 +673,15 @@ final class AudioPlayer {
     logger.notice("Reloading on its own from \(clock(position), privacy: .public)")
     let keptCues = cues
     let keptArtwork = currentArtwork
+    let keptWatch = watch
     load(
       set: source.set, baseURL: source.baseURL, token: source.token, startAt: position,
       autoplay: true)
     cues = keptCues
     currentArtwork = keptArtwork
+    // The silence goes on until the new item sounds, so its limit does too.
+    watch = keptWatch
+    watch.clockMoves()
     publishNowPlaying(isPlaying: false)
   }
 
@@ -676,7 +689,7 @@ final class AudioPlayer {
   private func watchWantedSound() {
     stallWatchdog?.cancel()
     stallWatchdog = nil
-    watch = PlaybackWatch()
+    watch = PlaybackWatch(at: device.now())
     guard wantsSound else { return }
     stallWatchdog = Task { [weak self] in
       while true {
@@ -691,9 +704,11 @@ final class AudioPlayer {
   /// stands still, with no stall notice, so the clock decides. Internal so a test need not wait
   /// out the seconds.
   func look() {
-    guard wantsSound, let engine else { return }
-    let playing = state == .playing && !isSeeking && pendingSeek == nil && !completionReported
-    switch watch.look(clock: engine.currentTime, playing: playing, online: isOnline()) {
+    guard wantsSound, !completionReported, let engine else { return }
+    let playing = state == .playing && !isSeeking && pendingSeek == nil
+    switch watch.look(
+      clock: engine.currentTime, playing: playing, online: device.isOnline(), at: device.now())
+    {
     case .clockStopped:
       stalled(engine)
       send(.engineStalled)
@@ -702,8 +717,8 @@ final class AudioPlayer {
     case .reload:
       reloadAutomatically(from: elapsed)
       watch.stallBegan()
-    case .networkGone:
-      logger.error("No network came back at \(clock(self.elapsed), privacy: .public)")
+    case .gaveUp:
+      logger.error("Silent for too long at \(clock(self.elapsed), privacy: .public)")
       failItem(as: .stopped)
     case .steady:
       retriedFailure = false
@@ -730,7 +745,7 @@ final class AudioPlayer {
     record(.item(.init(phase: .failed, error: error)))
     capturePosition()
     if error?.isMediaServicesReset == true, reloadAfterReset() { return }
-    if wantsSound, !isOnline() {
+    if wantsSound, !device.isOnline() {
       retriedFailure = false
       waitToReload()
     } else if wantsSound, !retriedFailure, error?.domain == .url {
@@ -1346,6 +1361,11 @@ final class AudioPlayer {
   /// that is no longer current.
   private func engineEvent(_ event: PlaybackEngineEvent) {
     guard let engine else { return }
+    // An app that was suspended can hear from its engine before its next look.
+    if state == .loading, !completionReported, watch.hasGivenUp(at: device.now()) {
+      look()
+      return
+    }
     switch event {
     case .statusChanged:
       itemStatusChanged(engine)
