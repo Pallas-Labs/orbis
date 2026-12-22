@@ -5,6 +5,10 @@ import SwiftUI
 struct OrbisApp: App {
   @State private var model = OrbisSession.model
 
+  init() {
+    AudioCache.prepare()
+  }
+
   var body: some Scene {
     #if os(macOS)
       WindowGroup {

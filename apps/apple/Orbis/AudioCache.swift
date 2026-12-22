@@ -37,17 +37,67 @@ enum AudioCache {
   #if DEBUG
     nonisolated(unsafe) static var debugOverrideEnabled: Bool?
     nonisolated(unsafe) static var debugStore: SparseAudioStore?
+    nonisolated(unsafe) static var debugDirectory: URL?
   #endif
 
-  /// Drops the whole cache, for sign-out.
-  static func clear() {
-    guard isEnabled, let store else { return }
-    Task { try? await store.clear() }
+  private static var cacheDirectory: URL {
+    #if DEBUG
+      if let debugDirectory { return debugDirectory }
+    #endif
+    return SparseAudioStore.defaultDirectory()
   }
 
-  /// Drops one Set's cached audio, for Set deletion or retained-audio removal.
+  /// Removes a cache folder left by a build where the flag was on. Runs at launch before any
+  /// playback, and only while the flag is off.
+  static func prepare() {
+    guard !isEnabled else { return }
+    let directory = cacheDirectory
+    Task.detached(priority: .utility) {
+      if FileManager.default.fileExists(atPath: directory.path) {
+        try? FileManager.default.removeItem(at: directory)
+      }
+    }
+  }
+
+  /// Drops the whole cache, for sign-out. Works even while the flag is off.
+  static func clear() {
+    #if DEBUG
+      if let debugStore {
+        Task { try? await debugStore.clear() }
+        return
+      }
+    #endif
+    if let defaultStore {
+      Task { try? await defaultStore.clear() }
+      return
+    }
+    let directory = cacheDirectory
+    Task.detached(priority: .utility) {
+      if FileManager.default.fileExists(atPath: directory.path) {
+        try? FileManager.default.removeItem(at: directory)
+      }
+    }
+  }
+
+  /// Drops one Set's cached audio, for Set deletion or retained-audio removal. Works even while
+  /// the flag is off.
   static func remove(setId: String) {
-    guard isEnabled, let store else { return }
-    Task { try? await store.remove(setId: setId) }
+    #if DEBUG
+      if let debugStore {
+        Task { try? await debugStore.remove(setId: setId) }
+        return
+      }
+    #endif
+    if let defaultStore {
+      Task { try? await defaultStore.remove(setId: setId) }
+      return
+    }
+    let directory = cacheDirectory
+    Task.detached(priority: .utility) {
+      guard FileManager.default.fileExists(atPath: directory.path),
+        let store = try? SparseAudioStore(directory: directory)
+      else { return }
+      try? await store.remove(setId: setId)
+    }
   }
 }

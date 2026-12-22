@@ -77,14 +77,20 @@ final class AudioCacheProofTests: XCTestCase {
     return try JSONDecoder().decode(Stats.self, from: data)
   }
 
-  private func makeSet(id: String, duration: Int) throws -> SavedSet {
+  private func makeSet(id: String, duration: Int?) throws -> SavedSet {
+    let durationText = duration.map(String.init) ?? "null"
     let json = """
       {"id":"\(id)","url":"https://www.youtube.com/watch?v=proof-\(id)","title":"Proof \(id)",
       "source":"youtube","tags":[],"createdAt":"2026-01-01T00:00:00.000Z",
       "metadataState":"enriched","downloadState":"ready","playlistIds":[],
-      "playbackPositionSeconds":0,"listenCount":0,"finishCount":0,"durationSeconds":\(duration)}
+      "playbackPositionSeconds":0,"listenCount":0,"finishCount":0,"durationSeconds":\(durationText)}
       """
     return try JSONDecoder().decode(SavedSet.self, from: Data(json.utf8))
+  }
+
+  private func setOffline(_ base: URL, _ offline: Bool) async throws {
+    _ = try await control(
+      base, "offline", query: [URLQueryItem(name: "on", value: offline ? "1" : "0")])
   }
 
   private func uptime() -> Double { ProcessInfo.processInfo.systemUptime }
@@ -208,39 +214,153 @@ final class AudioCacheProofTests: XCTestCase {
     return sorted[middle]
   }
 
+  private func waitPlaying(
+    _ player: AudioPlayer, startAt: Double = 0, timeout: Double = 20
+  ) async -> String? {
+    let started = uptime()
+    while uptime() - started < timeout {
+      if case .failed(let message) = player.state { return message }
+      if player.state == .playing, let av = player.player, av.timeControlStatus == .playing {
+        let media = av.currentTime().seconds
+        if media.isFinite, media >= max(0, startAt - 1), media <= startAt + 5 { return nil }
+      }
+      await pause(ms: 10)
+    }
+    return "timeout state=\(player.state) time=\(player.player?.currentTime().seconds ?? .nan)"
+  }
+
+  private func watchPlayback(
+    _ player: AudioPlayer,
+    wallSeconds: Double,
+    expectedRate: Double,
+    toleranceLag: Double,
+    sampleMs: Double = 100,
+    tick: (@MainActor (Double) async throws -> Bool)? = nil
+  ) async throws -> [String: Any] {
+    let initialItem = player.player?.currentItem.map { ObjectIdentifier($0) }
+    let startedWall = uptime()
+    let startedMedia = player.player?.currentTime().seconds ?? .nan
+    let firstMedia = startedMedia.isFinite ? startedMedia : 0
+    var lastMedia = firstMedia
+    var lastAdvanceWall = startedWall
+    var maxStalled = 0.0
+    var maxLag = -Double.infinity
+    var failure: String?
+    var stoppedEarly = false
+    while uptime() - startedWall < wallSeconds {
+      let wall = uptime()
+      let elapsed = wall - startedWall
+      if case .failed(let message) = player.state {
+        failure = message
+        break
+      }
+      if let av = player.player {
+        let media = av.currentTime().seconds
+        if media.isFinite {
+          if media > lastMedia + 0.001 {
+            lastMedia = media
+            lastAdvanceWall = wall
+          }
+          maxStalled = max(maxStalled, wall - lastAdvanceWall)
+          maxLag = max(maxLag, (firstMedia + elapsed * expectedRate) - media)
+        }
+      }
+      if let tick, try await tick(elapsed) {
+        stoppedEarly = true
+        break
+      }
+      await pause(ms: sampleMs)
+    }
+    let currentItem = player.player?.currentItem.map { ObjectIdentifier($0) }
+    return [
+      "failure": failure ?? "",
+      "maxLag": maxLag.isFinite ? maxLag : 0,
+      "maxStalled": maxStalled,
+      "toleranceLag": toleranceLag,
+      "itemChanged": currentItem != initialItem,
+      "finalMedia": lastMedia,
+      "elapsed": uptime() - startedWall,
+      "finalState": String(describing: player.state),
+      "finalTimeControl": player.player?.timeControlStatus == .playing,
+      "stoppedEarly": stoppedEarly,
+    ]
+  }
+
+  private func runDisabledCleanup() async throws -> [String: Any] {
+    let directory = FileManager.default.temporaryDirectory.appending(
+      path: "orbis-audio-cache-cleanup-\(UUID().uuidString)", directoryHint: .isDirectory)
+    defer {
+      AudioCache.debugDirectory = nil
+      AudioCache.debugStore = nil
+      try? FileManager.default.removeItem(at: directory)
+    }
+    AudioCache.debugDirectory = directory
+    AudioCache.debugOverrideEnabled = false
+    AudioCache.debugStore = nil
+    let marker = directory.appending(path: "marker")
+    func createMarker() throws {
+      try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+      try Data("x".utf8).write(to: marker)
+    }
+    func waitGone(_ condition: () async -> Bool) async -> Bool {
+      let deadline = uptime() + 3
+      while uptime() < deadline {
+        if await condition() { return true }
+        await pause(ms: 20)
+      }
+      return await condition()
+    }
+    try createMarker()
+    AudioCache.prepare()
+    let prepareRemoved = await waitGone {
+      !FileManager.default.fileExists(atPath: directory.path)
+    }
+    try createMarker()
+    AudioCache.clear()
+    let clearRemoved = await waitGone {
+      !FileManager.default.fileExists(atPath: directory.path)
+    }
+
+    let page = Int(SparseAudioStore.pageBytes)
+    let set = try makeSet(id: "cleanup-set", duration: 60)
+    let store = try makeStore(directory)
+    let key = SparseAudioStore.Key(
+      setId: set.id, fileSize: Int64(page * 2),
+      fingerprint: AudioResourceLoader.fingerprint(for: set))
+    let wrote = try await store.write(page: 0, of: key, data: Data(repeating: 7, count: page))
+    AudioCache.debugStore = nil
+    AudioCache.remove(setId: set.id)
+    let removeRemoved = await waitGone {
+      guard let checker = try? SparseAudioStore(directory: directory) else { return false }
+      return (try? await checker.read(key: key, range: 0..<Int64(page))) == nil
+    }
+    return [
+      "prepareRemoved": prepareRemoved,
+      "clearRemoved": clearRemoved,
+      "wrote": wrote,
+      "removeRemoved": removeRemoved,
+    ]
+  }
+
   private func makeStore(_ directory: URL) throws -> SparseAudioStore {
     try SparseAudioStore(directory: directory)
   }
 
-  private func warmUp(
-    store: SparseAudioStore, set: SavedSet, base: URL, token: String, startAt: Double,
-    threshold: Int
+  private func prefillWarmCache(
+    directory: URL, path: String, pages: [Int], set: SavedSet
   ) async throws {
-    AudioCache.debugOverrideEnabled = true
-    AudioCache.debugStore = store
-    let player = AudioPlayer()
-    player.player?.volume = 0
-    player.player?.isMuted = true
-    player.play(set: set, baseURL: base, token: token, startAt: startAt, autoplay: true)
-    let deadline = uptime() + 15
-    while uptime() < deadline {
-      if case .failed = player.state { break }
-      if player.state == .playing, let av = player.player {
-        let media = av.currentTime().seconds
-        if media.isFinite, media >= max(0, startAt - 1), media <= startAt + 5 { break }
-      }
-      await pause(ms: 10)
+    let store = try makeStore(directory)
+    let url = URL(fileURLWithPath: path)
+    let data = try Data(contentsOf: url, options: .mappedIfSafe)
+    let pageBytes = Int(SparseAudioStore.pageBytes)
+    let key = SparseAudioStore.Key(
+      setId: set.id, fileSize: Int64(data.count),
+      fingerprint: AudioResourceLoader.fingerprint(for: set))
+    for page in pages {
+      let start = page * pageBytes
+      let count = min(pageBytes, data.count - start)
+      _ = try await store.write(page: page, of: key, data: data.subdata(in: start..<(start + count)))
     }
-    // Let the 60 s page window finish, then let its asynchronous store writes land.
-    let storedDeadline = uptime() + 8
-    while uptime() < storedDeadline {
-      let stored = await store.totalBytesStored
-      if stored >= threshold { break }
-      await pause(ms: 20)
-    }
-    await pause(ms: 350)
-    player.stop()
-    await pause(ms: 100)
   }
 
   private func measureHoldback60(
@@ -354,7 +474,7 @@ final class AudioCacheProofTests: XCTestCase {
     AudioCache.debugOverrideEnabled = true
     AudioCache.debugStore = store
     if !midPlayback {
-      _ = try await control(controlBase, "fail-next-page")
+      _ = try await control(controlBase, "bad-range")
     }
     let player = AudioPlayer()
     player.player?.volume = 0
@@ -374,7 +494,7 @@ final class AudioCacheProofTests: XCTestCase {
           let media = av.currentTime().seconds
           if media.isFinite, media > 0.25 {
             positionBeforeFailure = media
-            _ = try await control(controlBase, "fail-next-page")
+            _ = try await control(controlBase, "bad-range")
             break
           }
         }
@@ -430,6 +550,300 @@ final class AudioCacheProofTests: XCTestCase {
     ]
   }
 
+  private func runNetworkAway(
+    set: SavedSet, apiBase: URL, controlBase: URL, token: String,
+    profile: String = "wifi", beforeOffline: Double, offlineSeconds: Double,
+    afterReturn: Double
+  ) async throws -> [String: Any] {
+    let storeDirectory = FileManager.default.temporaryDirectory.appending(
+      path: "orbis-audio-cache-network-\(UUID().uuidString)", directoryHint: .isDirectory)
+    defer { try? FileManager.default.removeItem(at: storeDirectory) }
+    let store = try makeStore(storeDirectory)
+    try await reset(controlBase)
+    try await setProfile(controlBase, profile)
+    AudioCache.debugOverrideEnabled = true
+    AudioCache.debugStore = store
+    let player = AudioPlayer()
+    player.player?.volume = 0
+    player.player?.isMuted = true
+    player.play(set: set, baseURL: apiBase, token: token, startAt: 0, autoplay: true)
+    if let failure = await waitPlaying(player) {
+      player.stop()
+      return ["failure": "never played: \(failure)"]
+    }
+    var offline = false
+    var backOnline = false
+    var resumed = false
+    var offlineAt: Double?
+    var onlineAt: Double?
+    var resumedAt: Double?
+    var requestsAtOffline = 0
+    var bytesBeforeOffline = 0
+    var nextResumeCheck = 0.0
+    let totalBudget = beforeOffline + offlineSeconds + afterReturn + 60
+    let watch = try await watchPlayback(
+      player, wallSeconds: totalBudget, expectedRate: 1, toleranceLag: 1.0
+    ) { elapsed in
+      if !offline, !backOnline, elapsed >= beforeOffline {
+        try await self.setOffline(controlBase, true)
+        offline = true
+        offlineAt = elapsed
+        let snapshot = try await self.stats(controlBase)
+        requestsAtOffline = snapshot.requests
+        bytesBeforeOffline = snapshot.bytesSent
+      } else if offline, !backOnline, elapsed >= beforeOffline + offlineSeconds {
+        try await self.setOffline(controlBase, false)
+        backOnline = true
+        onlineAt = elapsed
+        nextResumeCheck = elapsed
+      }
+      if backOnline, !resumed, elapsed >= nextResumeCheck {
+        nextResumeCheck = elapsed + 0.5
+        let snapshot = try await self.stats(controlBase)
+        if snapshot.requests > requestsAtOffline {
+          resumed = true
+          resumedAt = elapsed
+        }
+      }
+      if let resumedAt, elapsed >= resumedAt + afterReturn { return true }
+      return false
+    }
+    let finalStats = try await stats(controlBase)
+    player.stop()
+    await pause(ms: 50)
+    var result = watch
+    result["offlineTriggered"] = offline
+    result["backOnline"] = backOnline
+    result["resumed"] = resumed
+    result["offlineAt"] = offlineAt ?? -1
+    result["onlineAt"] = onlineAt ?? -1
+    result["resumedAt"] = resumedAt ?? -1
+    result["requestsAtOffline"] = requestsAtOffline
+    result["bytesBeforeOffline"] = bytesBeforeOffline
+    result["finalRequests"] = finalStats.requests
+    result["failedRequests"] = finalStats.failed
+    return result
+  }
+
+  private func runSignalDrops(
+    set: SavedSet, apiBase: URL, controlBase: URL, token: String,
+    dropInterval: Double = 30, dropSeconds: Double = 5, drops: Int = 9,
+    wallSeconds: Double = 300, checkBytesPerSecond: String = "signal"
+  ) async throws -> [String: Any] {
+    let storeDirectory = FileManager.default.temporaryDirectory.appending(
+      path: "orbis-audio-cache-signal-\(UUID().uuidString)", directoryHint: .isDirectory)
+    defer { try? FileManager.default.removeItem(at: storeDirectory) }
+    let store = try makeStore(storeDirectory)
+    try await reset(controlBase)
+    try await setProfile(controlBase, checkBytesPerSecond)
+    AudioCache.debugOverrideEnabled = true
+    AudioCache.debugStore = store
+    let player = AudioPlayer()
+    player.player?.volume = 0
+    player.player?.isMuted = true
+    player.play(set: set, baseURL: apiBase, token: token, startAt: 0, autoplay: true)
+    if let failure = await waitPlaying(player) {
+      player.stop()
+      return ["failure": "never played: \(failure)"]
+    }
+    var offline = false
+    var dropsStarted = 0
+    let watch = try await watchPlayback(
+      player, wallSeconds: wallSeconds + 30, expectedRate: 1, toleranceLag: 1.0
+    ) { elapsed in
+      let desired = (1...max(1, drops)).contains { index in
+        let start = Double(index) * dropInterval
+        return index <= drops && elapsed >= start && elapsed < start + dropSeconds
+      }
+      if desired != offline {
+        try await self.setOffline(controlBase, desired)
+        offline = desired
+        if desired { dropsStarted += 1 }
+      }
+      return elapsed >= wallSeconds
+    }
+    if offline { try await setOffline(controlBase, false) }
+    let finalStats = try await stats(controlBase)
+    player.stop()
+    await pause(ms: 50)
+    var result = watch
+    result["dropsStarted"] = dropsStarted
+    result["failedRequests"] = finalStats.failed
+    result["requests"] = finalStats.requests
+    result["bytesSent"] = finalStats.bytesSent
+    return result
+  }
+
+  private func runSkips(
+    set: SavedSet, apiBase: URL, controlBase: URL, token: String,
+    cycles: Int = 5, playbackSeconds: Double = 180, rate: Float = 4
+  ) async throws -> [String: Any] {
+    let storeDirectory = FileManager.default.temporaryDirectory.appending(
+      path: "orbis-audio-cache-skips-\(UUID().uuidString)", directoryHint: .isDirectory)
+    defer { try? FileManager.default.removeItem(at: storeDirectory) }
+    let store = try makeStore(storeDirectory)
+    try await reset(controlBase)
+    try await setProfile(controlBase, "wifi")
+    AudioCache.debugOverrideEnabled = true
+    AudioCache.debugStore = store
+    let player = AudioPlayer()
+    player.player?.volume = 0
+    player.player?.isMuted = true
+    player.play(set: set, baseURL: apiBase, token: token, startAt: 0, autoplay: true)
+    if let failure = await waitPlaying(player) {
+      player.stop()
+      return ["failure": "never played: \(failure)"]
+    }
+    await pause(ms: 300)
+    var target = player.player?.currentTime().seconds ?? 0
+    var seekFailure: String?
+    for _ in 0..<cycles {
+      for delta in [15.0, 30.0, -15.0, 15.0] {
+        target += delta
+        player.seek(to: target)
+        await pause(ms: 80)
+        if case .failed(let message) = player.state {
+          seekFailure = message
+          break
+        }
+      }
+      if seekFailure != nil { break }
+    }
+    if let seekFailure {
+      player.stop()
+      return ["failure": "seek failed: \(seekFailure)"]
+    }
+    if let failure = await waitPlaying(player, startAt: target, timeout: 10) {
+      player.stop()
+      return ["failure": "after skips: \(failure)"]
+    }
+    player.player?.rate = rate
+    let mediaAtStart = player.player?.currentTime().seconds ?? .nan
+    let wallBudget = playbackSeconds / Double(rate) + 30
+    let watch = try await watchPlayback(
+      player, wallSeconds: wallBudget, expectedRate: Double(rate),
+      toleranceLag: max(2.0, Double(rate) * 0.5), sampleMs: 50
+    ) { _ in
+      let media = player.player?.currentTime().seconds ?? .nan
+      return media.isFinite && media >= mediaAtStart + playbackSeconds
+    }
+    let mediaAtEnd = player.player?.currentTime().seconds ?? .nan
+    player.stop()
+    await pause(ms: 50)
+    var result = watch
+    result["targetAfterSkips"] = target
+    result["mediaAtStart"] = mediaAtStart
+    result["mediaAtEnd"] = mediaAtEnd
+    result["playbackRate"] = Double(rate)
+    result["mediaSeconds"] = mediaAtEnd - mediaAtStart
+    return result
+  }
+
+  private func runNoDuration(
+    apiBase: URL, controlBase: URL, token: String,
+    mediaSeconds: Double = 300, rate: Float = 4
+  ) async throws -> [String: Any] {
+    let set = try makeSet(id: "large", duration: nil)
+    let storeDirectory = FileManager.default.temporaryDirectory.appending(
+      path: "orbis-audio-cache-noduration-\(UUID().uuidString)", directoryHint: .isDirectory)
+    defer { try? FileManager.default.removeItem(at: storeDirectory) }
+    let store = try makeStore(storeDirectory)
+    try await reset(controlBase)
+    try await setProfile(controlBase, "wifi")
+    AudioCache.debugOverrideEnabled = true
+    AudioCache.debugStore = store
+    let player = AudioPlayer()
+    player.player?.volume = 0
+    player.player?.isMuted = true
+    player.play(set: set, baseURL: apiBase, token: token, startAt: 0, autoplay: true)
+    if let failure = await waitPlaying(player) {
+      player.stop()
+      return ["failure": "never played: \(failure)"]
+    }
+    player.player?.rate = rate
+    let mediaAtStart = player.player?.currentTime().seconds ?? .nan
+    let wallBudget = mediaSeconds / Double(rate) + 30
+    let watch = try await watchPlayback(
+      player, wallSeconds: wallBudget, expectedRate: Double(rate),
+      toleranceLag: max(2.0, Double(rate) * 0.5), sampleMs: 50
+    ) { _ in
+      let media = player.player?.currentTime().seconds ?? .nan
+      return media.isFinite && media >= mediaAtStart + mediaSeconds
+    }
+    let mediaAtEnd = player.player?.currentTime().seconds ?? .nan
+    let finalStats = try await stats(controlBase)
+    player.stop()
+    await pause(ms: 50)
+    var result = watch
+    result["mediaAtStart"] = mediaAtStart
+    result["mediaAtEnd"] = mediaAtEnd
+    result["mediaSeconds"] = mediaAtEnd - mediaAtStart
+    result["playbackRate"] = Double(rate)
+    result["requests"] = finalStats.requests
+    result["bytesSent"] = finalStats.bytesSent
+    return result
+  }
+
+  private func runMp3(
+    set: SavedSet, apiBase: URL, controlBase: URL, token: String
+  ) async throws -> [String: Any] {
+    let storeDirectory = FileManager.default.temporaryDirectory.appending(
+      path: "orbis-audio-cache-mp3-\(UUID().uuidString)", directoryHint: .isDirectory)
+    defer { try? FileManager.default.removeItem(at: storeDirectory) }
+    let store = try makeStore(storeDirectory)
+    try await reset(controlBase)
+    try await setProfile(controlBase, "wifi")
+    AudioCache.debugOverrideEnabled = true
+    AudioCache.debugStore = store
+    let player = AudioPlayer()
+    player.player?.volume = 0
+    player.player?.isMuted = true
+    let started = uptime()
+    player.play(set: set, baseURL: apiBase, token: token, startAt: 0, autoplay: true)
+    var sawLoader = false
+    var scheme = ""
+    var landed: Double?
+    var failure: String?
+    while uptime() - started < 15 {
+      if case .failed(let message) = player.state {
+        failure = message
+        break
+      }
+      if let asset = player.player?.currentItem?.asset as? AVURLAsset {
+        let current = asset.url.scheme ?? ""
+        if current == "orbis-audio-cache" { sawLoader = true }
+        scheme = current
+      }
+      if scheme == "http", player.state == .playing, let av = player.player {
+        let media = av.currentTime().seconds
+        if media.isFinite, media > 0.05 {
+          landed = media
+          break
+        }
+      }
+      await pause(ms: 10)
+    }
+    if landed == nil, failure == nil {
+      failure = "mp3 did not play via direct URL; scheme=\(scheme) state=\(player.state)"
+    }
+    await pause(ms: 400)
+    let stillPlaying = player.state == .playing
+    let finalMedia = player.player?.currentTime().seconds ?? .nan
+    let finalStats = try await stats(controlBase)
+    player.stop()
+    await pause(ms: 50)
+    return [
+      "sawLoader": sawLoader,
+      "scheme": scheme,
+      "landed": landed ?? -1,
+      "finalMedia": finalMedia,
+      "stillPlaying": stillPlaying,
+      "failure": failure ?? "",
+      "ranges": finalStats.ranges,
+      "requests": finalStats.requests,
+    ]
+  }
+
   func testAudioCacheProof() async throws {
     let environment = ProcessInfo.processInfo.environment
     guard environment["ORBIS_PROOF_BASE_URL"] != nil,
@@ -437,9 +851,10 @@ final class AudioCacheProofTests: XCTestCase {
       let base = URL(string: baseString),
       let smallPath = environment["ORBIS_PROOF_SMALL_PATH"],
       let largePath = environment["ORBIS_PROOF_LARGE_PATH"],
+      environment["ORBIS_PROOF_MP3_PATH"] != nil,
       let outPath = environment["ORBIS_PROOF_OUT"]
     else {
-      throw XCTSkip("Run with ORBIS_PROOF_BASE_URL, ORBIS_PROOF_SMALL_PATH, ORBIS_PROOF_LARGE_PATH and ORBIS_PROOF_OUT")
+      throw XCTSkip("Run with ORBIS_PROOF_BASE_URL, the three fixtures and ORBIS_PROOF_OUT")
     }
     let apiBase = base.appending(path: "api")
     let token = "proof-token"
@@ -488,17 +903,20 @@ final class AudioCacheProofTests: XCTestCase {
           let warmCacheable = fixture.set.id != "small"
           var warmStore: SparseAudioStore?
           if warmCacheable {
-            let firstThreshold = 786_432
-            let totalThreshold = fraction == 0 ? 786_432 : 1_572_864
-            let seedStore = try makeStore(warmDirectory)
-            try await warmUp(
-              store: seedStore, set: fixture.set, base: apiBase, token: token, startAt: 0,
-              threshold: firstThreshold)
+            let pageBytes = Int(SparseAudioStore.pageBytes)
+            let fileSize = Int64(
+              (try FileManager.default.attributesOfItem(atPath: fixture.path)[.size] as? NSNumber)?.int64Value
+                ?? 0)
+            let ahead = Int64(
+              (AudioResourceLoader.readAheadSeconds * Double(fileSize) / fixture.duration).rounded(.up))
+            let windowPages = Int((ahead + Int64(pageBytes) - 1) / Int64(pageBytes))
+            var pages = Array(0..<windowPages)
             if fraction != 0 {
-              try await warmUp(
-                store: seedStore, set: fixture.set, base: apiBase, token: token, startAt: startAt,
-                threshold: totalThreshold)
+              let startPage = 61_341_696 / pageBytes
+              pages += Array(startPage..<(startPage + windowPages))
             }
+            try await prefillWarmCache(
+              directory: warmDirectory, path: fixture.path, pages: pages, set: fixture.set)
             warmStore = try makeStore(warmDirectory)
           }
 
@@ -627,6 +1045,80 @@ final class AudioCacheProofTests: XCTestCase {
       && ((fallbackEarly["landed"] as? Double) ?? -1) > 0
     if !fallbackEarlyPassed { failures.append("fallbackEarly: \(fallbackEarly)") }
 
+    // Cache folder cleanup while the flag is off.
+    let cleanup = try await runDisabledCleanup()
+    let cleanupPassed =
+      (cleanup["prepareRemoved"] as? Bool == true)
+      && (cleanup["clearRemoved"] as? Bool == true)
+      && (cleanup["wrote"] as? Bool == true)
+      && (cleanup["removeRemoved"] as? Bool == true)
+    if !cleanupPassed { failures.append("disabledCleanup: \(cleanup)") }
+
+    // Network away for a long interval, then back; no gap and no item reload.
+    let networkAway = try await runNetworkAway(
+      set: large, apiBase: apiBase, controlBase: base, token: token,
+      beforeOffline: 120, offlineSeconds: 600, afterReturn: 15)
+    let networkAwayPassed =
+      (networkAway["failure"] as? String == "")
+      && (networkAway["itemChanged"] as? Bool == false)
+      && (networkAway["offlineTriggered"] as? Bool == true)
+      && (networkAway["backOnline"] as? Bool == true)
+      && (networkAway["resumed"] as? Bool == true)
+      && ((networkAway["maxLag"] as? Double) ?? 99) <= 1.0
+      && ((networkAway["maxStalled"] as? Double) ?? 99) <= 1.0
+      && (networkAway["finalState"] as? String == "playing")
+    if !networkAwayPassed { failures.append("networkAway: \(networkAway)") }
+
+    // Signal drops 5 s in every 30 s for 5 min at 200 KB/s.
+    let signalDrops = try await runSignalDrops(
+      set: large, apiBase: apiBase, controlBase: base, token: token)
+    let signalDropsPassed =
+      (signalDrops["failure"] as? String == "")
+      && (signalDrops["itemChanged"] as? Bool == false)
+      && ((signalDrops["dropsStarted"] as? Int) ?? 0) == 9
+      && ((signalDrops["failedRequests"] as? Int) ?? 0) > 0
+      && ((signalDrops["maxLag"] as? Double) ?? 99) <= 1.0
+      && ((signalDrops["maxStalled"] as? Double) ?? 99) <= 1.0
+      && (signalDrops["finalState"] as? String == "playing")
+    if !signalDropsPassed { failures.append("signalDrops: \(signalDrops)") }
+
+    // Quick skips inside the buffer, then 3 min of media at 4x.
+    let skips = try await runSkips(
+      set: large, apiBase: apiBase, controlBase: base, token: token,
+      cycles: 5, playbackSeconds: 180, rate: 4)
+    let skipsPassed =
+      (skips["failure"] as? String == "")
+      && (skips["itemChanged"] as? Bool == false)
+      && (skips["stoppedEarly"] as? Bool == true)
+      && ((skips["mediaSeconds"] as? Double) ?? 0) >= 180
+      && ((skips["maxStalled"] as? Double) ?? 99) <= 1.0
+      && (skips["finalState"] as? String == "playing")
+    if !skipsPassed { failures.append("skips: \(skips)") }
+
+    // A Set with no duration plays 5 min of media at 4x.
+    let noDuration = try await runNoDuration(
+      apiBase: apiBase, controlBase: base, token: token, mediaSeconds: 300, rate: 4)
+    let noDurationPassed =
+      (noDuration["failure"] as? String == "")
+      && (noDuration["itemChanged"] as? Bool == false)
+      && (noDuration["stoppedEarly"] as? Bool == true)
+      && ((noDuration["mediaSeconds"] as? Double) ?? 0) >= 300
+      && ((noDuration["maxStalled"] as? Double) ?? 99) <= 1.0
+      && (noDuration["finalState"] as? String == "playing")
+    if !noDurationPassed { failures.append("noDuration: \(noDuration)") }
+
+    // mp3 response content type sends the loader to the direct URL.
+    let mp3Set = try makeSet(id: "mp3", duration: 60)
+    let mp3 = try await runMp3(
+      set: mp3Set, apiBase: apiBase, controlBase: base, token: token)
+    let mp3Passed =
+      (mp3["failure"] as? String == "")
+      && (mp3["sawLoader"] as? Bool == true)
+      && (mp3["scheme"] as? String == "http")
+      && ((mp3["landed"] as? Double) ?? -1) > 0
+      && (mp3["stillPlaying"] as? Bool == true)
+    if !mp3Passed { failures.append("mp3: \(mp3)") }
+
     // Summaries and the two timing gates.
     func medianFor(_ mode: String, _ set: String, _ profile: String, _ startAt: Double) -> Double? {
       let values = measurements.filter {
@@ -717,6 +1209,12 @@ final class AudioCacheProofTests: XCTestCase {
       "seekDuringLoading": seek,
       "fallbackMidPlayback": fallbackMid,
       "fallbackEarly": fallbackEarly,
+      "disabledCleanup": cleanup,
+      "networkAway": networkAway,
+      "signalDrops": signalDrops,
+      "skips": skips,
+      "noDuration": noDuration,
+      "mp3": mp3,
       "failures": failures,
       "passed": failures.isEmpty,
     ]
@@ -726,6 +1224,8 @@ final class AudioCacheProofTests: XCTestCase {
       "passed": failures.isEmpty, "failures": failures, "gates": gates,
       "holdback60s": holdback, "seekDuringLoading": seek,
       "fallbackMidPlayback": fallbackMid, "fallbackEarly": fallbackEarly,
+      "disabledCleanup": cleanup, "networkAway": networkAway, "signalDrops": signalDrops,
+      "skips": skips, "noDuration": noDuration, "mp3": mp3,
       "out": outPath,
     ]
     let summaryData = try JSONSerialization.data(withJSONObject: summary, options: [.sortedKeys])

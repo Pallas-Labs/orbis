@@ -244,16 +244,13 @@ final class AVPlayerEngine: PlaybackEngine {
   /// stream, so a tapped track started inside the one before it, the bar did not show the
   /// position asked for, and Next track found the same track again.
   func seek(to seconds: TimeInterval, completion: @escaping @MainActor (Bool) -> Void) {
-    resourceLoader?.didSeek(to: seconds)
+    resourceLoader?.updatePlayhead(seconds)
     player?.seek(
       to: CMTime(seconds: seconds, preferredTimescale: 600),
       toleranceBefore: .zero,
       toleranceAfter: .zero
-    ) { [weak self] finished in
-      Task { @MainActor in
-        self?.resourceLoader?.didFinishSeek(to: seconds, finished: finished)
-        completion(finished)
-      }
+    ) { finished in
+      Task { @MainActor in completion(finished) }
     }
   }
 
