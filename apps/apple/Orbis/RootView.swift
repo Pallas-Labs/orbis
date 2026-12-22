@@ -394,7 +394,7 @@ struct DestinationView: View {
         retry: { await model.loadLibrary() },
         select: { set in model.openSet(set.id) },
         currentSetId: model.audioPlayer.currentSetId,
-        isPlaying: model.audioPlayer.state == .playing,
+        isPlaying: model.currentSetWantsSound,
         togglePlayback: { set in model.togglePlayback(set.id) },
         groupsByDay: model.librarySort == .newest,
         menuTags: model.availableTags,
@@ -864,7 +864,7 @@ struct HomeRails: View {
     let isCurrent = model.audioPlayer.currentSetId == set.id
     if let playback = SetPresentation.playback(
       of: set, currentSetId: model.audioPlayer.currentSetId,
-      isPlaying: isCurrent && model.audioPlayer.state == .playing)
+      isPlaying: model.playbackWantsSound(for: set.id))
     {
       Button(playback.label, systemImage: playback.symbol) { model.togglePlayback(set.id) }
       if !isCurrent {
@@ -1069,8 +1069,8 @@ private struct HomeHero: View {
   /// The artwork spans a phone's width; beside the words in a wide window it is a cover's size.
   private var maxArtworkWidth: CGFloat { hero.isBeside ? 440 : 560 }
 
-  private var isCurrent: Bool { model.audioPlayer.currentSetId == set.id }
-  private var isPlaying: Bool { isCurrent && model.audioPlayer.state == .playing }
+  private var isPlaying: Bool { model.playbackWantsSound(for: self.set.id) }
+  private var isLoading: Bool { model.isPlaybackLoading(for: self.set.id) }
   private var canPlay: Bool { self.set.downloadState == "ready" }
 
   private var playLabel: String {
@@ -1122,16 +1122,18 @@ private struct HomeHero: View {
         Button {
           model.togglePlayback(set.id)
         } label: {
-          Label(playLabel, systemImage: isPlaying ? "pause.fill" : "play.fill")
+          PlayLabel(word: playLabel, isPlaying: isPlaying, isLoading: isLoading)
+            // The button's own tint would hide the spinner.
+            .tint(.white)
             .font(.headline)
             .monospacedDigit()
-            .orbisSymbolReplace()
             .padding(.horizontal, 6)
         }
         .buttonStyle(.glassProminent)
         .tint(Color.orbis.tint)
         .controlSize(.large)
         .sensoryFeedback(.impact(weight: .medium), trigger: isPlaying)
+        .accessibilityValue(isLoading ? "Loading audio" : "")
         .accessibilityIdentifier("home-hero-play")
         if model.canPlayFromBeginning(set) {
           Button {
@@ -1408,7 +1410,7 @@ struct SearchDestination: View {
       // A result is something to open, which is the whole reason to search.
       select: { set in model.openSet(set.id) },
       currentSetId: model.audioPlayer.currentSetId,
-      isPlaying: model.audioPlayer.state == .playing,
+      isPlaying: model.currentSetWantsSound,
       togglePlayback: { set in model.togglePlayback(set.id) },
       backdrop: backdrop
     )
@@ -1642,7 +1644,8 @@ private struct TopResult: View {
 
   var body: some View {
     let isCurrent = model.audioPlayer.currentSetId == set.id
-    let isPlaying = isCurrent && model.audioPlayer.state == .playing
+    let isPlaying = model.playbackWantsSound(for: set.id)
+    let isLoading = model.isPlaybackLoading(for: set.id)
     VStack(alignment: .leading, spacing: 12) {
       Button {
         model.openSet(set.id)
@@ -1676,16 +1679,18 @@ private struct TopResult: View {
           Button {
             model.togglePlayback(set.id)
           } label: {
-            Label(
-              isPlaying ? "Pause" : SetPresentation.timeLeft(set) ?? "Play",
-              systemImage: isPlaying ? "pause.fill" : "play.fill"
+            PlayLabel(
+              word: isPlaying ? "Pause" : SetPresentation.timeLeft(set) ?? "Play",
+              isPlaying: isPlaying, isLoading: isLoading
             )
+            .tint(.white)
             .font(.headline)
             .monospacedDigit()
             .frame(maxWidth: .infinity)
           }
           .buttonStyle(.glassProminent)
           .tint(Color.orbis.tint)
+          .accessibilityValue(isLoading ? "Loading audio" : "")
           Button {
             Task { await model.playNext(set.id) }
           } label: {

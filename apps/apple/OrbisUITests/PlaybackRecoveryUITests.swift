@@ -129,7 +129,15 @@ final class PlaybackRecoveryUITests: LibraryJourney {
     XCTAssertTrue(toggle.waitForExistence(timeout: 5), "the tapped Set must be in the mini player")
     XCTAssertEqual(toggle.label, "Pause")
     XCTAssertEqual(toggle.value as? String, "Loading audio")
+    // Home leads with the same Set, and its button shows the wait and takes the sound back too.
+    let lead = app.buttons["home-hero-play"]
+    XCTAssertEqual(lead.label, "Pause")
+    XCTAssertEqual(lead.value as? String, "Loading audio")
     capture("mini-player-loading")
+    lead.tap()
+    XCTAssertTrue(waitUntil(toggle, NSPredicate(format: "label == %@", "Play"), timeout: 5))
+    lead.tap()
+    XCTAssertTrue(waitUntil(toggle, NSPredicate(format: "label == %@", "Pause"), timeout: 5))
 
     let mini = app.buttons.matching(
       NSPredicate(

@@ -274,3 +274,22 @@ extension View {
     }
   }
 }
+
+/// The words of a wide play button, with a spinner for its glyph while the audio loads.
+struct PlayLabel: View {
+  let word: String
+  let isPlaying: Bool
+  let isLoading: Bool
+
+  var body: some View {
+    if isLoading {
+      HStack(spacing: 8) {
+        ProgressView().controlSize(.small)
+        Text(word)
+      }
+    } else {
+      Label(word, systemImage: isPlaying ? "pause.fill" : "play.fill")
+        .orbisSymbolReplace()
+    }
+  }
+}

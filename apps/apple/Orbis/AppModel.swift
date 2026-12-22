@@ -1523,6 +1523,15 @@ final class AppModel {
     return audioPlayer.state == .playing || audioPlayer.state == .loading
   }
 
+  /// `playbackWantsSound(for:)` for the Set in the player.
+  var currentSetWantsSound: Bool { audioPlayer.currentSetId.map(playbackWantsSound) ?? false }
+
+  /// Whether a Set's sound is wanted and has not started. True from the tap: the Set may not be in
+  /// the player until the service has answered.
+  func isPlaybackLoading(for id: String) -> Bool {
+    playbackWantsSound(for: id) && !(audioPlayer.currentSetId == id && audioPlayer.state == .playing)
+  }
+
   /// Plays a Set from where it left off, and makes it the active entry so both devices agree on
   /// what is playing.
   func playSet(_ id: String, startAt: TimeInterval? = nil) async {

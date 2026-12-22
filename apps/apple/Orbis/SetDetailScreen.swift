@@ -226,8 +226,7 @@ struct SetDetailScreen: View {
   /// pauses it when it is the one playing.
   private func playButton(_ set: SavedSet, isCurrent: Bool) -> some View {
     let isPlaying = model.playbackWantsSound(for: set.id)
-    // From the tap: the Set is not in the player until the service has answered.
-    let isLoading = isPlaying && !(isCurrent && model.audioPlayer.state == .playing)
+    let isLoading = model.isPlaybackLoading(for: set.id)
     let resumes = !isCurrent && set.playbackPositionSeconds > 0
     let word = isPlaying ? "Pause" : resumes ? "Resume" : "Play"
     let left = resumes ? SetPresentation.timeLeft(set) : nil
@@ -256,13 +255,7 @@ struct SetDetailScreen: View {
     _ word: String, isPlaying: Bool, isLoading: Bool, left: String?
   ) -> some View {
     HStack(spacing: 8) {
-      if isLoading {
-        ProgressView().controlSize(.small)
-        Text(word)
-      } else {
-        Label(word, systemImage: isPlaying ? "pause.fill" : "play.fill")
-          .orbisSymbolReplace()
-      }
+      PlayLabel(word: word, isPlaying: isPlaying, isLoading: isLoading)
       if let left {
         Text(left)
           .font(.footnote.weight(.medium))
