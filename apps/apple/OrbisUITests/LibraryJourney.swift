@@ -34,6 +34,17 @@ class LibraryJourney: XCTestCase {
     return OwnSet(set: set, word: word, title: title, tag: tag)
   }
 
+  /// Tags two Sets as Orbis would. The Library offers its filter sheet, and the row of vibes and own
+  /// Tags, once it holds an Automatic Tag, and the lane's service has no model to make one.
+  func seedVibe() throws {
+    let service = try LaneService()
+    for _ in 0..<2 {
+      let own = try saveOwnSet("Vibe")
+      addTeardownBlock { _ = try? service.removeSet(own.set.id) }
+      try service.seedAutoTags(own.set.id, .init(accepted: ["nightdrive"]))
+    }
+  }
+
   /// Scrolls a row of Tag chips until the chip sits inside the window. The row leads with the
   /// Tags this simulator used last and then the newest, so a chip can start past the edge, where
   /// a tap at its centre lands on nothing.
