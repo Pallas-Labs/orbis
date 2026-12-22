@@ -26,9 +26,9 @@
       "issue": "PAL-4292",
       "owner": "Parth",
       "purpose": "The Apple TV app's new design: five labelled tabs, one tile and one shelf on every screen, and a Now Playing tape.",
-      "state": "off",
-      "onAt": null,
-      "removeBy": null
+      "state": "on",
+      "onAt": "2026-12-22",
+      "removeBy": "2026-12-29"
     },
     {
       "key": "automatic-tags",

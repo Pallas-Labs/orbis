@@ -15,7 +15,7 @@ export const anonymous: FlagViewer = { internal: false };
 export const declared: Readonly<Record<FlagKey, FlagState>> = {
   "web-paste-tracklist": "on",
   "audio-cache": "off",
-  "tv-redesign": "off",
+  "tv-redesign": "on",
   "automatic-tags": "off",
 };
 
