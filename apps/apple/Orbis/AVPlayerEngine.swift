@@ -13,14 +13,24 @@ final class AVPlayerEngine: PlaybackEngine {
   private(set) var player: AVPlayer?
   private var onEvent: (@MainActor (PlaybackEngineEvent) -> Void)?
   private var timeObserver: Any?
-  private var observations: [NSKeyValueObservation] = []
+  private var playerObservations: [NSKeyValueObservation] = []
+  private var itemObservations: [NSKeyValueObservation] = []
+
+  /// The cache loader and its custom-scheme asset. `AVAssetResourceLoader` holds its delegate
+  /// weakly, so this engine owns the loader and clears the delegate before dropping it.
+  private var resourceLoader: AudioResourceLoader?
+  private var cacheAsset: AVURLAsset?
+  private var loadSource: (set: SavedSet, baseURL: URL, token: String)?
+  private var wantsPlay = false
+  private var didFallBackFromCache = false
+  private var fallbackResume: (position: TimeInterval, play: Bool)?
 
   /// The item notifications this engine registered, held nonisolated so `deinit`, which cannot
   /// hop actors, takes them back.
   ///
   /// `nonisolated(unsafe)` is sound only while this holds: every read and write outside `deinit`
-  /// happens on the main actor (in `load` and `invalidate`), and `deinit` runs when no other
-  /// reference is left, so it has the array to itself.
+  /// happens on the main actor (in `load`, `observeItem`, and `invalidate`), and `deinit` runs
+  /// when no other reference is left, so it has the array to itself.
   nonisolated(unsafe) private var observers: [NSObjectProtocol] = []
 
   var isSystemMusicPlayer: Bool { false }
@@ -36,26 +46,36 @@ final class AVPlayerEngine: PlaybackEngine {
     onEvent: @escaping @MainActor (PlaybackEngineEvent) -> Void
   ) {
     self.onEvent = onEvent
+    loadSource = (set, baseURL, token)
+    didFallBackFromCache = false
+    fallbackResume = nil
     // The asset is the Set's own audio file, not the service root: loading the
     // root answers 404 and the player fails without ever asking for audio.
-    let item = AVPlayerItem(
-      asset: AudioPlayer.asset(
-        url: AudioPlayer.fileURL(setID: set.id, baseURL: baseURL), token: token)
-    )
+    let item: AVPlayerItem
+    if AudioCache.isEnabled, let store = AudioCache.store {
+      let loader = AudioResourceLoader(
+        set: set, baseURL: baseURL, token: token, store: store
+      ) { [weak self] in
+        Task { @MainActor in self?.audioCacheFailed() }
+      }
+      resourceLoader = loader
+      let asset = AVURLAsset(url: AudioResourceLoader.assetURL(setID: set.id))
+      cacheAsset = asset
+      asset.resourceLoader.setDelegate(loader, queue: loader.queue)
+      item = AVPlayerItem(asset: asset)
+    } else {
+      item = AVPlayerItem(
+        asset: AudioPlayer.asset(
+          url: AudioPlayer.fileURL(setID: set.id, baseURL: baseURL), token: token))
+    }
     let player = AVPlayer(playerItem: item)
     self.player = player
-    observations = [
-      item.observe(\.status, options: [.new]) { [weak self] _, _ in
-        Task { @MainActor in self?.report(.statusChanged) }
-      },
-      // The item can learn its length after it is ready, or revise it once more of a stream has
-      // arrived.
-      item.observe(\.duration, options: [.new]) { [weak self] _, _ in
-        Task { @MainActor in self?.report(.durationChanged) }
-      },
-      item.observe(\.loadedTimeRanges, options: [.new]) { [weak self] _, _ in
-        Task { @MainActor in self?.report(.bufferChanged) }
-      },
+    observePlayer(player)
+    observeItem(item)
+  }
+
+  private func observePlayer(_ player: AVPlayer) {
+    playerObservations = [
       player.observe(\.rate, options: [.new]) { [weak self] _, _ in
         Task { @MainActor in self?.report(.rateChanged) }
       },
@@ -66,12 +86,97 @@ final class AVPlayerEngine: PlaybackEngine {
     timeObserver = player.addPeriodicTimeObserver(
       forInterval: CMTime(seconds: 0.5, preferredTimescale: 600),
       queue: .main
-    ) { [weak self] _ in
+    ) { [weak self] time in
       // Registered on the main queue, so this closure is already on the main actor; assuming it
       // avoids a task on every tick.
-      MainActor.assumeIsolated { self?.report(.tick) }
+      MainActor.assumeIsolated {
+        guard let self else { return }
+        self.resourceLoader?.updatePlayhead(time.seconds)
+        self.report(.tick)
+      }
     }
+  }
+
+  private func observeItem(_ item: AVPlayerItem) {
+    for observation in itemObservations { observation.invalidate() }
+    itemObservations = [
+      item.observe(\.status, options: [.new]) { [weak self] _, _ in
+        Task { @MainActor in self?.itemStatusChanged() }
+      },
+      // The item can learn its length after it is ready, or revise it once more of a stream has
+      // arrived.
+      item.observe(\.duration, options: [.new]) { [weak self] _, _ in
+        Task { @MainActor in self?.report(.durationChanged) }
+      },
+      item.observe(\.loadedTimeRanges, options: [.new]) { [weak self] _, _ in
+        Task { @MainActor in self?.report(.bufferChanged) }
+      },
+    ]
     observe(item)
+  }
+
+  private func itemStatusChanged() {
+    if fallbackResume != nil {
+      switch player?.currentItem?.status {
+      case .some(.readyToPlay):
+        resumeFallbackIfReady()
+        return
+      case .some(.failed):
+        fallbackResume = nil
+        report(.statusChanged)
+        return
+      default:
+        return
+      }
+    }
+    report(.statusChanged)
+  }
+
+  /// A loader fault falls back to today's direct URL once, at the same position and with the
+  /// same play intent.
+  private func audioCacheFailed() {
+    guard let loader = resourceLoader, !didFallBackFromCache, let source = loadSource,
+      let player
+    else { return }
+    didFallBackFromCache = true
+    cacheAsset?.resourceLoader.setDelegate(nil, queue: nil)
+    loader.invalidate()
+    resourceLoader = nil
+    cacheAsset = nil
+    let current = player.currentTime().seconds
+    let position = current.isFinite && current > 0 ? current : 0
+    let shouldPlay = wantsPlay
+    if position > 0.01 || shouldPlay {
+      fallbackResume = (position, shouldPlay)
+    }
+    let direct = AudioPlayer.asset(
+      url: AudioPlayer.fileURL(setID: source.set.id, baseURL: source.baseURL),
+      token: source.token)
+    let item = AVPlayerItem(asset: direct)
+    player.replaceCurrentItem(with: item)
+    observeItem(item)
+  }
+
+  private func resumeFallbackIfReady() {
+    guard let resume = fallbackResume, let item = player?.currentItem,
+      item.status == .readyToPlay
+    else { return }
+    fallbackResume = nil
+    let finish: @MainActor () -> Void = { [weak self] in
+      guard let self else { return }
+      if resume.play { self.play() }
+      self.report(.statusChanged)
+    }
+    if resume.position > 0.01 {
+      player?.seek(
+        to: CMTime(seconds: resume.position, preferredTimescale: 600),
+        toleranceBefore: .zero, toleranceAfter: .zero
+      ) { _ in
+        Task { @MainActor in finish() }
+      }
+    } else {
+      finish()
+    }
   }
 
   private func report(_ event: PlaybackEngineEvent) {
@@ -83,6 +188,9 @@ final class AVPlayerEngine: PlaybackEngine {
   /// notice is the only word of it.
   private func observe(_ item: AVPlayerItem) {
     let center = NotificationCenter.default
+    for observer in observers {
+      center.removeObserver(observer)
+    }
     // Registered on the main queue, so each block is already on the main actor. Notification is
     // not Sendable, so plain values are read first.
     observers = [
@@ -123,10 +231,12 @@ final class AVPlayerEngine: PlaybackEngine {
   }
 
   func play() {
+    wantsPlay = true
     player?.play()
   }
 
   func pause() {
+    wantsPlay = false
     player?.pause()
   }
 
@@ -134,23 +244,35 @@ final class AVPlayerEngine: PlaybackEngine {
   /// stream, so a tapped track started inside the one before it, the bar did not show the
   /// position asked for, and Next track found the same track again.
   func seek(to seconds: TimeInterval, completion: @escaping @MainActor (Bool) -> Void) {
+    resourceLoader?.didSeek(to: seconds)
     player?.seek(
       to: CMTime(seconds: seconds, preferredTimescale: 600),
       toleranceBefore: .zero,
       toleranceAfter: .zero
-    ) { finished in
-      Task { @MainActor in completion(finished) }
+    ) { [weak self] finished in
+      Task { @MainActor in
+        self?.resourceLoader?.didFinishSeek(to: seconds, finished: finished)
+        completion(finished)
+      }
     }
   }
 
   func invalidate() {
     onEvent = nil
+    wantsPlay = false
+    fallbackResume = nil
+    cacheAsset?.resourceLoader.setDelegate(nil, queue: nil)
+    resourceLoader?.invalidate()
+    resourceLoader = nil
+    cacheAsset = nil
     if let timeObserver {
       player?.removeTimeObserver(timeObserver)
       self.timeObserver = nil
     }
-    for observation in observations { observation.invalidate() }
-    observations = []
+    for observation in playerObservations { observation.invalidate() }
+    playerObservations = []
+    for observation in itemObservations { observation.invalidate() }
+    itemObservations = []
     for observer in observers {
       NotificationCenter.default.removeObserver(observer)
     }

@@ -228,6 +228,19 @@ struct SparseAudioStoreTests {
     #expect(await third.totalBytesStored == page)
   }
 
+  @Test func cachedKeyFindsOnlySetAndFingerprintWithPages() async throws {
+    let directory = StoreTestFixtures.temporaryDirectory()
+    defer { StoreTestFixtures.cleanup(directory) }
+    let page = StoreTestFixtures.page
+    let store = try SparseAudioStore(directory: directory)
+    let key = SparseAudioStore.Key(setId: "set-a", fileSize: Int64(page * 8), fingerprint: "dur-60")
+    #expect(try await store.cachedKey(setId: "set-a", fingerprint: "dur-60") == nil)
+    #expect(try await store.write(page: 0, of: key, data: StoreTestFixtures.source(page)))
+    #expect(try await store.cachedKey(setId: "set-a", fingerprint: "dur-60") == key)
+    #expect(try await store.cachedKey(setId: "set-a", fingerprint: "dur-61") == nil)
+    #expect(try await store.cachedKey(setId: "set-b", fingerprint: "dur-60") == nil)
+  }
+
   @Test func removeSetIdAndClearDropOnlyTheirEntries() async throws {
     let directory = StoreTestFixtures.temporaryDirectory()
     defer { StoreTestFixtures.cleanup(directory) }

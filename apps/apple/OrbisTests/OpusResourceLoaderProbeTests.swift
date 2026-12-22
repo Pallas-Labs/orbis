@@ -216,8 +216,11 @@ final class OpusResourceLoaderProbeTests: XCTestCase {
 
   func testResourceLoaderPlaysOggAtZeroAndHalf() throws {
     let environment = ProcessInfo.processInfo.environment
-    let smallPath = try XCTUnwrap(environment["ORBIS_PROBE_AUDIO_PATH"])
-    let largePath = try XCTUnwrap(environment["ORBIS_PROBE_LARGE_AUDIO_PATH"])
+    guard let smallPath = environment["ORBIS_PROBE_AUDIO_PATH"],
+      let largePath = environment["ORBIS_PROBE_LARGE_AUDIO_PATH"]
+    else {
+      throw XCTSkip("Run with ORBIS_PROBE_AUDIO_PATH and ORBIS_PROBE_LARGE_AUDIO_PATH")
+    }
     let fixtures = [
       (name: "small", path: smallPath, duration: 19.0135, timeout: 8.0),
       (name: "large", path: largePath, duration: 9492.6735, timeout: 20.0),

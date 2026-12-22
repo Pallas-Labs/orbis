@@ -72,6 +72,15 @@ public actor SparseAudioStore {
   public var totalBytesStored: Int { state.totalBytes }
   public func bytes(for key: Key) -> Int { Self.bytes(in: state, for: key) }
 
+  /// The cached Key for a Set and fingerprint, if any pages are held; nil when cold.
+  public func cachedKey(setId: String, fingerprint: String) -> Key? {
+    var best: (Key, UInt64)?
+    for (key, pages) in state.pages where key.setId == setId && key.fingerprint == fingerprint {
+      let tick = pages.values.map(\.tick).max() ?? 0
+      if best == nil || tick > best!.1 { best = (key, tick) }
+    }
+    return best?.0
+  }
   public func read(key: Key, range: Range<Int64>) throws -> Data? {
     guard key.fileSize >= 0, key.fileSize <= Int64(Int.max) else { throw StoreError.invalidKey }
     guard range.lowerBound >= 0, range.upperBound <= key.fileSize, range.lowerBound <= range.upperBound
