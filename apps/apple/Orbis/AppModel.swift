@@ -590,7 +590,10 @@ final class AppModel {
   private func showKeptCopy() {
     guard let client, let copy = copies?.read(owner: Self.owner(of: client)) else { return }
     kept = copy
-    if let sets = copy.heavyRotation { heavyRotation = sets }
+    if let sets = copy.heavyRotation {
+      heavyRotation = sets
+      rotationSets[.month] = .loaded(sets)
+    }
     if let items = copy.playlists { playlists = .loaded(items) }
     if let items = copy.collections { collections = .loaded(items) }
     if let queue = copy.queue { queueStore.showSaved(queue) }
@@ -632,20 +635,50 @@ final class AppModel {
   /// One line for a library on screen that the service has not confirmed, or nil.
   var libraryNotice: String? {
     guard case .loaded = library else { return nil }
-    switch libraryRefreshError {
-    case .none: return !hasReadLibrary && network?.path == .offline ? "Offline" : nil
-    case .unreachable: return "Offline"
-    case .some(let error): return error.failure().title
+    if let libraryRefreshError { return Self.notice(for: libraryRefreshError) }
+    return !hasReadLibrary && network?.path == .offline ? "Offline" : nil
+  }
+
+  /// The same line for the opened Playlist, whose own read can fail while the library's works.
+  var playlistNotice: String? {
+    guard case .loaded = playlistMembers else { return nil }
+    return playlistRefreshError.map(Self.notice) ?? libraryNotice
+  }
+
+  private static func notice(for error: OrbisError) -> String {
+    error == .unreachable ? "Offline" : error.failure().title
+  }
+
+  /// What a read with nothing to show yet puts on screen while it waits. A request made with no
+  /// network waits for one, up to a minute, so the screen says why at once.
+  private func waiting<Value>(for client: OrbisClient) -> Loadable<Value> {
+    network?.path == .offline
+      ? .failed(OrbisError.unreachable.failure(at: client.address)) : .loading
+  }
+
+  /// The network went away, or was never there, with first reads out. They stay out, and an answer
+  /// that still comes replaces the failure.
+  private func showOfflineWhileWaiting() {
+    guard let client else { return }
+    if case .loading = playlists { playlists = waiting(for: client) }
+    if case .loading = collections { collections = waiting(for: client) }
+    if case .loading = playlistMembers { playlistMembers = waiting(for: client) }
+    if case .loading = library {
+      library = waiting(for: client)
+      libraryOpened(from: .absent)
     }
   }
 
-  /// The system named the network, or it changed. A library whose read failed is read again once
-  /// there is a network to read it over.
+  /// The system named the network, or it changed. With none, a screen still waiting for its first
+  /// answer says so. A library whose read failed is read again once there is a network to read it
+  /// over.
   func networkChanged(to network: PlaybackDiagnostics.NetworkState) async {
     self.network = network
     PlaybackDiagnostics.network = network
     recordOpenings()
-    if network.path != .offline, libraryRefreshError != nil { await readFirstScreens() }
+    if network.path == .offline { return showOfflineWhileWaiting() }
+    let hasFailed = if case .failed = library { true } else { false }
+    if hasFailed || libraryRefreshError != nil { await readFirstScreens() }
   }
 
   /// The app came back from the background, to whatever library it still holds.
@@ -796,7 +829,7 @@ final class AppModel {
     guard let client else { return }
     libraryGeneration += 1
     let generation = libraryGeneration
-    library = .loading
+    library = waiting(for: client)
     do {
       let sets = try await client.library(playlistId: selectedPlaylistId)
       guard generation == libraryGeneration, !Task.isCancelled else { return }
@@ -2086,7 +2119,7 @@ final class AppModel {
 
   func loadCollections() async {
     guard let client else { return }
-    if case .loaded = collections {} else { collections = .loading }
+    if case .loaded = collections {} else { collections = waiting(for: client) }
     let edits = collectionEdits
     do {
       let items = try await client.collections()
@@ -2644,7 +2677,7 @@ final class AppModel {
     // Playlists already on screen stay while they reload after an edit, so an open Playlist's
     // page is not torn down and rebuilt, and a failed reload leaves them as they were.
     let isShowing = if case .loaded = playlists { true } else { false }
-    if !isShowing { playlists = .loading }
+    if !isShowing { playlists = waiting(for: client) }
     do {
       let items = try await client.playlists()
       // Forget clears the sidebar too, so an answer already out cannot put the old service's
@@ -2692,11 +2725,13 @@ final class AppModel {
   /// Whether the service has answered with the opened Playlist's members since it was opened.
   /// Until then the members on screen, if any, are the last ones known.
   @ObservationIgnored private var hasReadPlaylistMembers = false
+  /// Why the last read of the opened Playlist failed while older members stayed on screen.
+  private var playlistRefreshError: OrbisError?
   /// Counts the member changes the service took, so a read that left before one never undoes it.
   @ObservationIgnored private var playlistMemberEdits = 0
 
   /// The members a Playlist last had, in this run or in the copy this device kept.
-  private func lastMembers(_ id: String) -> [SavedSet]? {
+  func lastMembers(_ id: String) -> [SavedSet]? {
     lastPlaylistMembers[id] ?? kept.members(ofPlaylist: id)
   }
 
@@ -2722,6 +2757,7 @@ final class AppModel {
     playlistPlace = place
     openedPlaylistId = id
     hasReadPlaylistMembers = false
+    playlistRefreshError = nil
     playlistMembers = lastMembers(id).map(Loadable.loaded) ?? .idle
   }
 
@@ -2749,44 +2785,40 @@ final class AppModel {
   func closePlaylist() {
     playlistFailure = nil
     openedPlaylistId = nil
+    playlistRefreshError = nil
     playlistMembers = .idle
   }
 
   /// Reads the opened Playlist's members. Those already on screen stay until the answer arrives,
   /// and stay when the read fails.
   func loadPlaylistMembers(_ id: String) async {
-    _ = await readPlaylistMembers(id)
-  }
-
-  /// Answers why the read failed, or nil when it did not.
-  private func readPlaylistMembers(_ id: String) async -> OrbisFailure? {
-    guard let client else { return nil }
-    if case .loaded = playlistMembers {} else { playlistMembers = .loading }
+    guard let client else { return }
+    if case .loaded = playlistMembers {} else { playlistMembers = waiting(for: client) }
     let edits = playlistMemberEdits
     do {
       let sets = try await client.library(playlistId: id)
-      guard openedPlaylistId == id, !Task.isCancelled, edits == playlistMemberEdits else {
-        return nil
-      }
+      guard openedPlaylistId == id, !Task.isCancelled, edits == playlistMemberEdits else { return }
       hasReadPlaylistMembers = true
+      playlistRefreshError = nil
       playlistMembers = .loaded(sets)
-      return nil
     } catch OrbisError.cancelled {
-      return nil
+      return
     } catch {
-      let failure = (error as? OrbisError ?? .unreachable).failure(at: client.address)
-      guard openedPlaylistId == id else { return nil }
-      if case .loaded = playlistMembers {} else { playlistMembers = .failed(failure) }
-      return failure
+      guard openedPlaylistId == id else { return }
+      let error = error as? OrbisError ?? .unreachable
+      if case .loaded = playlistMembers {
+        playlistRefreshError = error
+      } else {
+        playlistMembers = .failed(error.failure(at: client.address))
+      }
     }
   }
 
   /// A Playlist's members, in Playlist order, read without touching `playlistMembers`, so the car
-  /// can open a Playlist while the phone shows another. With no network, or a read that fails, it
-  /// is the members last known.
+  /// can open a Playlist while the phone shows another. When the read fails, it is the members last
+  /// known.
   func playlistSets(_ id: String) async -> Loadable<[SavedSet]> {
     guard let client else { return .idle }
-    if network?.path == .offline, let sets = lastMembers(id) { return .loaded(sets) }
     do {
       let sets = try await client.library(playlistId: id)
       guard self.client?.token == client.token else { return .idle }
@@ -2884,13 +2916,12 @@ final class AppModel {
     var setIds = chosen
     if copies != nil, !hasReadPlaylistMembers {
       playlistFailure = nil
-      if let failure = await readPlaylistMembers(playlistId) {
-        playlistFailure = failure
+      await loadPlaylistMembers(playlistId)
+      guard openedPlaylistId == playlistId else { return }
+      guard hasReadPlaylistMembers, case .loaded(let read) = playlistMembers else {
+        playlistFailure = playlistRefreshError?.failure(at: serviceAddress)
         return
       }
-      guard hasReadPlaylistMembers, openedPlaylistId == playlistId,
-        case .loaded(let read) = playlistMembers
-      else { return }
       let current = read.map(\.id)
       // The person's order, without what another device removed and with what it added.
       setIds =
@@ -2903,6 +2934,7 @@ final class AppModel {
       playlistMemberEdits += 1
       guard openedPlaylistId == playlistId else { return }
       hasReadPlaylistMembers = true
+      playlistRefreshError = nil
       playlistMembers = .loaded(sets)
       await loadPlaylists()
       await refreshLibraryAfterPlaylistChange(playlistId: playlistId, sets: sets)

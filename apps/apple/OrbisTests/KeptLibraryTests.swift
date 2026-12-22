@@ -204,6 +204,80 @@ final class KeptLibraryTests: XCTestCase {
     XCTAssertNil(model.libraryNotice)
   }
 
+  private func isWaiting<Value>(_ loadable: Loadable<Value>) -> Bool {
+    if case .loading = loadable { true } else { false }
+  }
+
+  private func hasFailed<Value>(_ loadable: Loadable<Value>) -> Bool {
+    if case .failed = loadable { true } else { false }
+  }
+
+  /// With nothing kept and no network, the requests wait for a connection. The screens say so at
+  /// once, and an answer that still comes replaces what they say.
+  func testNoCopyAndNoNetworkSaysSoWhileTheReadsStillWait() async {
+    let service = Service()
+    let started = expectation(description: "every read is out")
+    started.expectedFulfillmentCount = 5
+    let model = AppModel(
+      settings: settings(),
+      session: StubProtocol.session(
+        responder: { request in
+          defer { started.fulfill() }
+          return service.answer(request)
+        }, holding: { _ in 0.5 }), copies: store)
+    async let opened: Void = model.readFirstScreens()
+    await fulfillment(of: [started], timeout: 10)
+    XCTAssertTrue(isWaiting(model.library))
+
+    await model.networkChanged(to: Self.offline)
+
+    XCTAssertTrue(hasFailed(model.library))
+    XCTAssertTrue(hasFailed(model.playlists))
+    XCTAssertTrue(hasFailed(model.collections))
+    XCTAssertEqual(
+      CarPlayCatalog(model: model).library,
+      .failed(OrbisError.unreachable.failure(at: model.serviceAddress)))
+
+    await opened
+    XCTAssertEqual(titles(model), ["Night session"], "the read that waited still answers")
+    XCTAssertEqual(model.playlistItems.count, 1)
+    XCTAssertEqual(model.collectionItems.count, 1)
+  }
+
+  func testTryingAgainWithNoNetworkNeverGoesBackToASpinner() async {
+    let service = Service()
+    let readIsOut = expectation(description: "the read is out")
+    let model = AppModel(
+      settings: settings(),
+      session: StubProtocol.session(
+        responder: { request in
+          defer { if Service.path(request) == "/sets" { readIsOut.fulfill() } }
+          return service.answer(request)
+        }, holding: { _ in 0.5 }), copies: store)
+    await model.networkChanged(to: Self.offline)
+
+    async let retried: Void = model.loadLibrary()
+    await fulfillment(of: [readIsOut], timeout: 10)
+
+    XCTAssertTrue(hasFailed(model.library))
+    await retried
+    XCTAssertEqual(titles(model), ["Night session"])
+  }
+
+  /// The waiting read gave up before the network came back.
+  func testANetworkThatComesBackReadsALibraryThatNeverLoaded() async {
+    let service = Service()
+    service.fail(with: 503)
+    let model = launch(service)
+    await model.readFirstScreens()
+    XCTAssertTrue(hasFailed(model.library))
+    service.recover()
+
+    await model.networkChanged(to: Self.wifi)
+
+    XCTAssertEqual(titles(model), ["Night session"])
+  }
+
   func testADamagedCopyIsNoCopy() async throws {
     await openOnce()
     XCTAssertNotNil(titles(launch(Service())), "the copy is on the disk")
@@ -413,6 +487,69 @@ final class KeptLibraryTests: XCTestCase {
     XCTAssertEqual(memberIds(inTheCar), ["2", "1"])
     model.openPlaylist("p2")
     XCTAssertEqual(model.playlistMembers, .idle, "a Playlist never read has no members to show")
+  }
+
+  /// A weak signal: the system says there is a network, the service takes each request, and no
+  /// answer comes. Nothing this device kept may wait for one.
+  func testAServiceThatNeverAnswersHoldsUpNothingThatWasKept() async throws {
+    let first = Service()
+    let once = launch(first)
+    await once.readFirstScreens()
+    once.openPlaylist("p1")
+    await once.loadPlaylistMembers("p1")
+
+    let service = Service()
+    let started = expectation(description: "every read is out")
+    started.expectedFulfillmentCount = 6
+    let session = StubProtocol.session(
+      responder: { request in
+        defer { started.fulfill() }
+        return service.answer(request)
+      }, holding: { _ in 3600 })
+    let model = AppModel(settings: settings(), session: session, copies: store)
+    await model.networkChanged(to: Self.wifi)
+    async let opened: Void = model.readFirstScreens()
+    model.openPlaylist("p1")
+    async let refreshed: Void = model.loadPlaylistMembers("p1")
+    await fulfillment(of: [started], timeout: 10)
+
+    XCTAssertFalse(model.hasReadLibrary)
+    XCTAssertEqual(titles(model), ["Night session"])
+    XCTAssertEqual(memberIds(model.playlistMembers), ["1"])
+    model.showTag("techno")
+    XCTAssertEqual(memberIds(model.visibleSets), ["1"])
+    model.showTag("ambient")
+    XCTAssertEqual(memberIds(model.visibleSets), [])
+    // The car's tabs, and what its lists open on.
+    let car = CarPlayCatalog(model: model)
+    XCTAssertEqual(car.library, .ready)
+    XCTAssertEqual(car.playlistsStatus, .ready)
+    XCTAssertEqual(car.sets.map(\.id), ["1"])
+    XCTAssertEqual(model.lastMembers("p1")?.map(\.id), ["1"])
+    XCTAssertEqual(memberIds(model.rotationSets[.month] ?? .idle), ["1"])
+
+    // Ends the reads that would otherwise wait out the test.
+    model.signOut()
+    _ = await (opened, refreshed)
+  }
+
+  /// The library's read works and the Playlist's does not, so only the Playlist's page says so.
+  func testAPlaylistWhoseRefreshFailedSaysSoOnItsOwnPage() async {
+    await openPlaylistOnce()
+    let service = PlaylistService(members: ["2", "1"])
+    let model = launch(service)
+    await model.readFirstScreens()
+    model.openPlaylist("p1")
+    XCTAssertNil(model.playlistNotice)
+    service.goDown()
+
+    await model.loadPlaylistMembers("p1")
+
+    XCTAssertEqual(
+      model.playlistNotice, OrbisError.server(status: 503, message: "").failure().title)
+    XCTAssertNil(model.libraryNotice)
+    model.openPlaylist("p1")
+    XCTAssertNil(model.playlistNotice, "a page opened again has not failed yet")
   }
 
   /// A Playlist change sends every member. Built on the copy, it would take back what another

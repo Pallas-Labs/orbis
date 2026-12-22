@@ -344,13 +344,13 @@ extension View {
     #endif
   }
 
-  /// Says under the page's title, in a word or two, that the library on screen may be old. A TV has
-  /// no subtitle.
-  func libraryNotice(_ model: AppModel) -> some View {
+  /// Says under the page's title, in a word or two, that what is on screen may be old. A TV has no
+  /// subtitle.
+  func staleNotice(_ notice: String?) -> some View {
     #if os(tvOS)
       self
     #else
-      navigationSubtitle(model.libraryNotice ?? "")
+      navigationSubtitle(notice ?? "")
     #endif
   }
 

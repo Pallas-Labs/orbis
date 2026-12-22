@@ -358,7 +358,8 @@ import OrbisKit
         case .openCollection(let collection):
           await showCollection(
             title: collection.name, empty: "Nothing fits yet.",
-            play: .playCollection(collection.id)
+            play: .playCollection(collection.id),
+            known: model.members(of: .saved(collection.id))
           ) {
             await model.loadCollectionSets(collection.id)
             return model.members(of: .saved(collection.id))
@@ -374,57 +375,50 @@ import OrbisKit
 
     /// A Playlist's own list: Play All, then its playable Sets in Playlist order.
     private func openPlaylist(_ playlist: Playlist) async {
-      let template = CPListTemplate(title: playlist.name, sections: [])
-      template.showsSpinnerWhileEmpty = true
-      interfaceController?.pushTemplate(template, animated: true, completion: nil)
-      switch await model.playlistSets(playlist.id) {
-      case .loaded(let sets):
-        template.showsSpinnerWhileEmpty = false
-        let playable = sets.filter(CarPlayCatalog.isPlayable)
-        guard !playable.isEmpty else {
-          template.emptyViewTitleVariants = ["Nothing in this playlist is ready to play yet."]
-          return
-        }
-        let playAll = CPListItem(
-          text: "Play All", detailText: nil, image: UIImage(systemName: "play.fill"))
-        playAll.handler = handler(.playPlaylist(playlist.id))
-        let rows = setItems(playable, catalog: catalog)
-        template.updateSections(
-          Self.fit([CPListSection(items: [playAll]), CPListSection(items: rows)]))
-      case .failed(let failure):
-        template.showsSpinnerWhileEmpty = false
-        template.emptyViewTitleVariants = [failure.title]
-        template.emptyViewSubtitleVariants = [failure.message]
-      case .idle, .loading:
-        template.showsSpinnerWhileEmpty = false
+      await showCollection(
+        title: playlist.name, empty: "Nothing in this playlist is ready to play yet.",
+        play: .playPlaylist(playlist.id),
+        known: model.lastMembers(playlist.id).map(Loadable.loaded) ?? .idle
+      ) {
+        await model.playlistSets(playlist.id)
       }
     }
 
     /// Heavy Rotation over one range: Play All, then its playable Sets in rank order.
     private func openRotation(_ range: ListeningRange) async {
       await showCollection(
-        title: range.title, empty: "Not enough listening yet.", play: .playRotation(range)
+        title: range.title, empty: "Not enough listening yet.", play: .playRotation(range),
+        known: model.rotationSets[range] ?? .idle
       ) {
         await model.loadRotation(range)
         return model.rotationSets[range] ?? .idle
       }
     }
 
-    /// A collection's own list: Play All, then its playable Sets in rank order.
+    /// A list of Sets: Play All, then the playable ones in their own order. The Sets already
+    /// `known` show at once, so a weak signal never holds up a list the car has shown before.
     private func showCollection(
-      title: String, empty: String, play: Action,
+      title: String, empty: String, play: Action, known: Loadable<[SavedSet]>,
       load: () async -> Loadable<[SavedSet]>
     ) async {
       let template = CPListTemplate(title: title, sections: [])
       template.showsSpinnerWhileEmpty = true
+      if case .loaded = known { show(known, in: template, empty: empty, play: play) }
       interfaceController?.pushTemplate(template, animated: true, completion: nil)
-      let state = await load()
+      let read = await load()
+      if read != known { show(read, in: template, empty: empty, play: play) }
+    }
+
+    private func show(
+      _ state: Loadable<[SavedSet]>, in template: CPListTemplate, empty: String, play: Action
+    ) {
       template.showsSpinnerWhileEmpty = false
       switch state {
       case .loaded(let sets):
         let playable = sets.filter(CarPlayCatalog.isPlayable)
         guard !playable.isEmpty else {
           template.emptyViewTitleVariants = [empty]
+          template.updateSections([])
           return
         }
         let playAll = CPListItem(
