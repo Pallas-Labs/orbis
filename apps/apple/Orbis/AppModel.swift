@@ -821,6 +821,7 @@ final class AppModel {
     isHost = nil
     settings.store(deviceToken: nil)
     forgetKeptCopy()
+    AudioCache.clear()
     client = nil
     signInFailure = nil
     refusedCode = nil
@@ -2002,8 +2003,7 @@ final class AppModel {
     // The Set's end is its last place. It goes out before the completion, so the seconds since
     // the last tick count and the completion's reset to the start lands after it.
     let lastPlace =
-      audioPlayer.currentSetId == id
-      ? reportPositionNow(id, at: audioPlayer.settledPosition ?? audioPlayer.elapsed) : nil
+      audioPlayer.currentSetId == id ? audioPlayer.settledPosition ?? audioPlayer.elapsed : nil
     playGeneration += 1
     let generation = playGeneration
     pendingActivation = PendingActivation(
@@ -2014,7 +2014,7 @@ final class AppModel {
     }
     let outcome = await queueStore.finished(
       id, client: client, currentToken: currentToken, isCurrent: isCurrent(generation),
-      after: lastPlace)
+      after: { lastPlace.map { reportPositionNow(id, at: $0) } })
     guard generation == playGeneration else { return }
     guard let loaded = acceptedQueue(outcome, at: client.address) else { return }
     let wantsSound = pendingActivation?.wantsSound ?? false
@@ -2098,12 +2098,13 @@ final class AppModel {
   /// seconds would redraw the screen for a bar nobody is watching. A report that settles — a pause
   /// or a stop — is published, because that is the value the row and the other device should show.
   /// Answers false when the report got no answer and may get one if sent again: the request failed,
-  /// or it landed and its answer was lost, which this device cannot tell apart.
+  /// or it landed and its answer was lost, which this device cannot tell apart. With no network it
+  /// fails at once: the next report carries a newer place, and a Set's end waits for this one.
   private func reportPosition(_ id: String, seconds: Int, settled: Bool) async -> Bool {
     guard let client else { return true }
     let updated: SavedSet
     do {
-      updated = try await client.reportPosition(id, seconds: seconds)
+      updated = try await client.withoutNetworkWait.reportPosition(id, seconds: seconds)
     } catch let error as OrbisError {
       return !ListeningQueueStore.mayOutlast(error)
     } catch {
@@ -2735,6 +2736,7 @@ final class AppModel {
     let request = enqueueQueueMutation { try await client.deleteSet(id) }
     do {
       let removed = try await request.value
+      AudioCache.remove(setId: removed.id)
       guard self.client?.token == client.token, !Task.isCancelled else { return }
       if case .loaded(let sets) = library {
         libraryEdits += 1

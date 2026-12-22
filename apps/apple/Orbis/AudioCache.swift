@@ -4,10 +4,9 @@ import OrbisKit
 /// The app's one on-device audio page cache. The flag is read here so the off path never
 /// creates a store or touches the cache directory.
 ///
-/// `AppModel` clears it on sign-out and when a Set is deleted or its retained audio is removed
-/// (PAL-4295 follow-up; those hooks are not wired in this slice):
-/// - `signOut()`, after `audioPlayer.stop()`: `AudioCache.clear()`
-/// - `remove(_:)`, after `deleteSet` succeeds: `AudioCache.remove(setId: removed.id)`
+/// `AppModel` clears it on sign-out and when a Set is deleted:
+/// - `signOut()`: `AudioCache.clear()`
+/// - `remove(_:)`, after `deleteSet` succeeds: `AudioCache.remove(setId:)`
 /// Playback faults inside the loader fall back to the direct URL once; store faults are treated
 /// as cache misses.
 enum AudioCache {
@@ -61,14 +60,8 @@ enum AudioCache {
 
   /// Drops the whole cache, for sign-out. Works even while the flag is off.
   static func clear() {
-    #if DEBUG
-      if let debugStore {
-        Task { try? await debugStore.clear() }
-        return
-      }
-    #endif
-    if let defaultStore {
-      Task { try? await defaultStore.clear() }
+    if let store {
+      Task { try? await store.clear() }
       return
     }
     let directory = cacheDirectory
@@ -79,17 +72,10 @@ enum AudioCache {
     }
   }
 
-  /// Drops one Set's cached audio, for Set deletion or retained-audio removal. Works even while
-  /// the flag is off.
+  /// Drops one Set's cached audio, for Set deletion. Works even while the flag is off.
   static func remove(setId: String) {
-    #if DEBUG
-      if let debugStore {
-        Task { try? await debugStore.remove(setId: setId) }
-        return
-      }
-    #endif
-    if let defaultStore {
-      Task { try? await defaultStore.remove(setId: setId) }
+    if let store {
+      Task { try? await store.remove(setId: setId) }
       return
     }
     let directory = cacheDirectory

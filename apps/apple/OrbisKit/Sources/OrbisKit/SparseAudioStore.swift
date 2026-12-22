@@ -36,6 +36,12 @@ public actor SparseAudioStore {
       self.pinnedHeadPages = pinnedHeadPages
     }
   }
+  /// The cache and Set epochs a page write carries. `clear` moves the cache epoch on and
+  /// `remove(setId:)` moves that Set's epoch on, so a write that outlived either is dropped.
+  public struct WriteEpoch: Sendable, Equatable {
+    fileprivate let cache: UInt64
+    fileprivate let set: UInt64
+  }
   public enum StoreError: Error, Equatable, Sendable {
     case invalidLimits, invalidKey, invalidRange, dataCountMismatch
     case io(String)
@@ -50,6 +56,8 @@ public actor SparseAudioStore {
   private let directory: URL
   private let limits: Limits
   private var state: State
+  private var cacheEpoch: UInt64 = 0
+  private var setEpochs: [String: UInt64] = [:]
 
   public nonisolated static func defaultDirectory() -> URL {
     let base =
@@ -95,8 +103,22 @@ public actor SparseAudioStore {
     guard offset >= 0, offset <= upper, upper <= key.fileSize else { throw StoreError.invalidRange }
     return collect(key, offset, upper, requireAll: false) ?? Data()
   }
+  /// The epoch a page write for `setId` must carry to be stored.
+  public func epoch(for setId: String) -> WriteEpoch {
+    WriteEpoch(cache: cacheEpoch, set: setEpochs[setId] ?? 0)
+  }
+  @discardableResult
+  public func write(page index: Int, of key: Key, data: Data, epoch: WriteEpoch) throws -> Bool {
+    guard epoch.cache == cacheEpoch, epoch.set == (setEpochs[key.setId] ?? 0) else {
+      return false
+    }
+    return try writePage(page: index, of: key, data: data)
+  }
   @discardableResult
   public func write(page index: Int, of key: Key, data: Data) throws -> Bool {
+    try write(page: index, of: key, data: data, epoch: epoch(for: key.setId))
+  }
+  private func writePage(page index: Int, of key: Key, data: Data) throws -> Bool {
     guard key.fileSize >= 0, key.fileSize <= Int64(Int.max) else { throw StoreError.invalidKey }
     guard index >= 0, index < Self.pageCount(key.fileSize) else { throw StoreError.invalidRange }
     let expected = Self.pageLength(index, key.fileSize)
@@ -118,6 +140,7 @@ public actor SparseAudioStore {
     return state.pages[key]?[index] != nil
   }
   public func remove(setId: String) throws {
+    setEpochs[setId, default: 0] &+= 1
     for key in Array(state.pages.keys) where key.setId == setId {
       state.totalBytes -= Self.bytes(in: state, for: key)
       state.pages.removeValue(forKey: key)
@@ -126,6 +149,7 @@ public actor SparseAudioStore {
     }
   }
   public func clear() throws {
+    cacheEpoch &+= 1
     state = State()
     try? FileManager.default.removeItem(at: directory)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

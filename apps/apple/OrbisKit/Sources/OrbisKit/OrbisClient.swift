@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 #if canImport(FoundationNetworking)
   import FoundationNetworking
@@ -17,6 +18,9 @@ import Foundation
 /// recovery action is decided in one place rather than in every view.
 public enum OrbisError: Error, Equatable, Sendable {
   case unreachable
+  /// The device has no network, so the request never left it. Only a client from
+  /// `withoutNetworkWait` answers this; any other waits first, then answers `unreachable`.
+  case offline
   case notSignedIn
   case duplicate
   /// The view that started the request went away before it finished. Not a failure, and never
@@ -31,7 +35,7 @@ public enum OrbisError: Error, Equatable, Sendable {
 
   public var message: String {
     switch self {
-    case .unreachable:
+    case .unreachable, .offline:
       "Cannot reach your library. Check your internet connection and try again."
     case .notSignedIn:
       "This device is not signed in to your library. Sign out in Settings and sign in again."
@@ -256,9 +260,11 @@ public struct OrbisClient: Sendable {
 
   /// Empties the session's cache for a device that is letting this key go. Reads still out with
   /// the key are cancelled first, so no late answer is stored after it. Writes are left to land:
-  /// their answers are never cached, and cancelling one would lose the change. Another key's
+  /// their answers are never cached, and cancelling one would lose the change. A request waiting for
+  /// a network, read or write, has not left the device and is not sent. Another key's
   /// requests are left alone, because a sign-in can start before the session lists its tasks.
   public func forgetAnswers() {
+    isKeyForgotten.value.withLock { $0 = true }
     let cache = session.configuration.urlCache
     cache?.removeAllCachedResponses()
     let authorization = "Bearer \(token)"
@@ -874,6 +880,54 @@ public struct OrbisClient: Sendable {
     "\(method) \(url.host() ?? "") \(url.path())"
   }
 
+  /// Whether this device let the key go, told to every copy of this client.
+  private let isKeyForgotten = SharedFlag()
+
+  private final class SharedFlag: Sendable {
+    let value = Mutex(false)
+  }
+
+  /// How long a request made with no network waits for one, and how often it looks. A test
+  /// shortens both.
+  var networkWait = (limit: Duration.seconds(60), interval: Duration.seconds(1))
+
+  /// Whether a request made with no network waits for one.
+  private var waitsForNetwork = true
+
+  /// This client, answering `.offline` at once when the device has no network, for a caller that
+  /// tries again by itself. The caller's own copy still waits.
+  public var withoutNetworkWait: OrbisClient {
+    var copy = self
+    copy.waitsForNetwork = false
+    return copy
+  }
+
+  /// Sends `request`, waiting up to a minute for a network when the device has none. Such a try
+  /// fails at once and never leaves the device, so sending it again repeats nothing. Any other
+  /// failure is the answer: `waitsForConnectivity` would also hold back a refused connection, and
+  /// stops the request's own limit from ending a silent one.
+  private func answer(to request: URLRequest) async throws -> (Data, URLResponse) {
+    let deadline = ContinuousClock.now + networkWait.limit
+    while true {
+      do {
+        return try await session.data(for: request)
+      } catch
+        where waitsForNetwork && Self.hasNoNetwork(error) && ContinuousClock.now < deadline
+      {
+        try await Task.sleep(for: networkWait.interval)
+        // No session task stands for this wait, so `forgetAnswers` cannot cancel it.
+        if isKeyForgotten.value.withLock({ $0 }) { throw CancellationError() }
+      }
+    }
+  }
+
+  private static func hasNoNetwork(_ error: any Error) -> Bool {
+    switch (error as? URLError)?.code {
+    case .notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff, .callIsActive: true
+    default: false
+    }
+  }
+
   private func send(
     path: String, method: String, body: Data?, timeout: TimeInterval = 15,
     timed route: APITiming.Route? = nil
@@ -909,8 +963,8 @@ public struct OrbisClient: Sendable {
     let data: Data
     let response: URLResponse
     do {
-      (data, response) = try await session.data(for: request)
-    } catch let error as URLError where error.code == .cancelled {
+      (data, response) = try await answer(to: request)
+    } catch let error where APITiming.outcome(of: error) == .cancelled {
       await report(.cancelled, status: nil)
       throw OrbisError.cancelled
     } catch {
@@ -924,7 +978,7 @@ public struct OrbisClient: Sendable {
         let line = "Orbis transport failure \(Self.redacted(method: method, url: url)): URLError \(code)\n"
         FileHandle.standardError.write(Data(line.utf8))
       #endif
-      throw OrbisError.unreachable
+      throw !waitsForNetwork && Self.hasNoNetwork(error) ? OrbisError.offline : .unreachable
     }
     guard let http = response as? HTTPURLResponse else {
       await report(.httpError, status: nil)
@@ -976,13 +1030,9 @@ private struct ServerMessage: Decodable {
 }
 
 extension URLSession {
-  /// Requests to the service. One made while the device has no connection waits for one rather
-  /// than failing at once, and gives up after a minute in all.
+  /// Requests to the service. Each ends within its own limit, and within a minute in all.
   public static let orbisAPI: URLSession = {
     let configuration = URLSessionConfiguration.default
-    #if !canImport(FoundationNetworking)
-      configuration.waitsForConnectivity = true
-    #endif
     configuration.timeoutIntervalForResource = 60
     return URLSession(configuration: configuration)
   }()
