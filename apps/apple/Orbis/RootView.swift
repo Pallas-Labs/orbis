@@ -40,8 +40,6 @@ import SwiftUI
           }
         })
     }
-    /// Where the mini player sits in the window, which Now Playing grows out of.
-    @State private var miniPlayerFrame: CGRect = .zero
     /// The mini player, following `showsMiniPlayer` once a page has finished zooming in or out:
     /// the bar leaving or arriving mid-zoom moves the tab bar under the page as it lands.
     @State private var showsAccessory = false
@@ -49,6 +47,8 @@ import SwiftUI
     /// True when the window is wide and lies on its side, where a grid of cards takes an even
     /// count of columns so the middle gap, not a card, meets the fold.
     @State private var prefersEvenColumns = false
+    /// The shell's size, which Now Playing's sheet asks for where the window is wide.
+    @State private var windowSize = CGSize.zero
     @Environment(\.horizontalSizeClass) private var sizeClass
     /// About as long as the zoom into a Set's page.
     private static let pageZoom: Duration = .milliseconds(450)
@@ -91,17 +91,22 @@ import SwiftUI
       // accessory, and the only way round it there is to rebuild the tab view.
       .tabViewBottomAccessory(isEnabled: showsAccessory) {
         NowPlayingBar(model: model) { model.isNowPlayingOpen = true }
-          .onGeometryChange(for: CGRect.self) {
-            $0.frame(in: .global)
-          } action: {
-            miniPlayerFrame = $0
-          }
       }
-      // VoiceOver reads only the player while it is open; the bar and tabs sit outside it.
-      .accessibilityHidden(model.isNowPlayingOpen)
-      .nowPlayingExpansion(
-        model: model, isPresented: $model.isNowPlayingOpen, from: miniPlayerFrame
-      )
+      // The system's sheet, so a drag down follows the finger, can be caught, and closes at the
+      // speed it was let go. A zoom out of the bottom accessory falls back to a slide on iOS 26
+      // and stalls halfway on iOS 27.
+      .sheet(isPresented: $model.isNowPlayingOpen) {
+        NowPlayingScreen(model: model)
+          .presentationDetents([.large])
+          .presentationSizing(WindowSizing(window: windowSize))
+          // Dark like the page, whatever the phone is set to, so its menus match it.
+          .preferredColorScheme(.dark)
+      }
+      .onGeometryChange(for: CGSize.self) {
+        $0.size
+      } action: {
+        windowSize = $0
+      }
       .onGeometryChange(for: Bool.self) { proxy in
         proxy.size.width > proxy.size.height
       } action: { isLandscape in
@@ -121,13 +126,25 @@ import SwiftUI
         }
         showsAccessory = model.showsMiniPlayer
       }
-      // The player goes with the last Set, so the next one played starts folded in the bar.
+      // The player goes with the last Set, so the next one played starts closed.
       .onChange(of: model.audioPlayer.currentSetId == nil) { _, isEmpty in
         if isEmpty {
           model.isNowPlayingOpen = false
           model.nowPlayingPanel = nil
         }
       }
+    }
+  }
+
+  /// A sheet as large as the window allows, so Now Playing has room for its panel on an iPad or an
+  /// unfolded iPhone Duo. A narrow window sizes its sheets by detent instead.
+  private struct WindowSizing: PresentationSizing {
+    let window: CGSize
+
+    func proposedSize(
+      for root: PresentationSizingRoot, context: PresentationSizingContext
+    ) -> ProposedViewSize {
+      ProposedViewSize(window)
     }
   }
 
@@ -226,7 +243,6 @@ struct CardGrid<Content: View>: View {
       if case .failed = model.playlists { return true }
       return !model.playlistItems.isEmpty
     }
-    @Namespace private var nowPlaying
 
     var body: some View {
       NavigationSplitView(columnVisibility: .constant(.all)) {
@@ -279,7 +295,7 @@ struct CardGrid<Content: View>: View {
         .id(model.destination)
         .safeAreaBar(edge: .bottom) {
           if model.showsMiniPlayer {
-            NowPlayingBar(model: model, surface: .floating, transition: nowPlaying) {
+            NowPlayingBar(model: model, surface: .floating) {
               model.isNowPlayingOpen = true
             }
             .frame(maxWidth: 560)

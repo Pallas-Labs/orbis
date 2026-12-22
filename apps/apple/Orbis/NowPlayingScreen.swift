@@ -27,20 +27,6 @@ struct NowPlayingScreen: View {
   /// The player column's width, which the artwork takes three quarters of in the split.
   @State private var playerWidth: CGFloat = 0
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-  /// Closes the screen when something other than a sheet presents it, such as the player that
-  /// grows out of the mini player. Nil dismisses the sheet.
-  var close: (() -> Void)?
-  /// Marks the artwork's frame, for a copy that flies in from the mini player's thumb.
-  var artworkAnchor: Namespace.ID?
-  /// True while that copy is in flight, so the picture shows once.
-  var hidesArtwork = false
-  /// False when the view that presents the screen draws `NowPlayingBackground` itself, so it can
-  /// grow the background separately from the page.
-  var drawsBackground = true
-
-  private func closeScreen() {
-    if let close { close() } else { dismiss() }
-  }
 
   var body: some View {
     let player = model.audioPlayer
@@ -60,9 +46,7 @@ struct NowPlayingScreen: View {
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .background {
-      if drawsBackground { NowPlayingBackground(set: set) }
-    }
+    .background { NowPlayingBackground(set: set) }
     #if os(iOS)
       .onGeometryChange(for: CGSize.self) {
         $0.size
@@ -76,8 +60,8 @@ struct NowPlayingScreen: View {
       QueueScreen(model: model).preferredColorScheme(.dark)
     }
     #if os(iOS)
-      // The swipe down is invisible and VoiceOver cannot make it, so the chevron where the
-      // grabber sat is the way out anyone can see.
+      // The swipe down is invisible, so the chevron where a grabber would sit is the way out
+      // anyone can see.
       // Side by side, the middle of the window is the fold, so the chevron tops the player.
       .overlay(alignment: isSideBySide ? .topLeading : .top) {
         closeButton(systemImage: "chevron.down").padding(.leading, isSideBySide ? 24 : 0)
@@ -89,9 +73,9 @@ struct NowPlayingScreen: View {
     #endif
     // Below the overlays, so the close button is as light as the rest when the phone is not dark.
     .environment(\.colorScheme, .dark)
-    .accessibilityAction(.escape) { closeScreen() }
+    .accessibilityAction(.escape) { dismiss() }
     .onChange(of: player.currentSetId) { _, id in
-      if id == nil { closeScreen() }
+      if id == nil { dismiss() }
     }
   }
 
@@ -112,12 +96,11 @@ struct NowPlayingScreen: View {
 
   private var isStacked: Bool { isSplit && !isSideBySide }
 
-  /// Up Next is a sheet only in the column; in the split the panel shows it. The player stays built
-  /// while closed, so the sheet also waits for Now Playing to be open: a fold after the player
-  /// closes on Up Next must not open the sheet over the shell.
+  /// Up Next is a sheet only in the column; in the split the panel shows it. The sheet waits for
+  /// the first layout, which tells the two apart.
   private var isShowingQueue: Binding<Bool> {
     Binding(
-      get: { model.isNowPlayingOpen && !isSplit && model.nowPlayingPanel == .upNext },
+      get: { playerWidth > 0 && !isSplit && model.nowPlayingPanel == .upNext },
       set: { isShown in
         guard !isShown, !isSplit, model.nowPlayingPanel == .upNext else { return }
         model.nowPlayingPanel = panelBeforeQueue
@@ -145,7 +128,7 @@ struct NowPlayingScreen: View {
   }
 
   private func closeButton(systemImage: String) -> some View {
-    Button("Close", systemImage: systemImage, action: closeScreen)
+    Button("Close", systemImage: systemImage) { dismiss() }
       .labelStyle(.iconOnly)
       .buttonStyle(.orbisIcon)
       .font(.title3)
@@ -286,8 +269,6 @@ struct NowPlayingScreen: View {
         // Apple Music's does: the state of the player, read from across the room.
         Artwork(url: SetPresentation.pageArtwork(set), seed: set.title, size: .header)
           .frame(maxWidth: artworkWidth)
-          .nowPlayingArtworkAnchor(artworkAnchor)
-          .opacity(hidesArtwork ? 0 : 1)
           // One radius: a blur that changes size is redrawn every frame of the step.
           .shadow(color: .black.opacity(0.45), radius: 20, y: 12)
           .scaleEffect(isPlaying ? 1 : 0.86)
@@ -361,16 +342,6 @@ struct NowPlayingScreen: View {
     .buttonStyle(.orbisIcon)
     .font(.title3)
     .padding(.horizontal, 12)
-  }
-}
-
-extension View {
-  @ViewBuilder fileprivate func nowPlayingArtworkAnchor(_ namespace: Namespace.ID?) -> some View {
-    if let namespace {
-      matchedGeometryEffect(id: MiniPlayer.transitionID, in: namespace)
-    } else {
-      self
-    }
   }
 }
 

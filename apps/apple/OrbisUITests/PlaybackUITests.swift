@@ -304,6 +304,75 @@ final class PlaybackUITests: LibraryJourney {
       finishes, 1, "Starting at 26 seconds must finish the 30-second Set within 12 seconds")
   }
 
+  /// Now Playing is the system's sheet (PAL-4365): a short pull springs back, a drag along the seek
+  /// bar seeks, and a pull closes it, from the artwork or from the top of the Tracklist. A link
+  /// closes it too, so the page it opens is not left under the player.
+  func testNowPlayingClosesAsASheet() throws {
+    let service = try LaneService()
+    let seeded = try service.saveReadySet(
+      title: "Sheet journey", url: "https://www.youtube.com/watch?v=sheetclose1")
+    try service.seedTracklist(seeded.id)
+    let app = try launch()
+    openLibrary(in: app)
+    let row = app.descendants(matching: .any)["set-row-\(seeded.id)"]
+    XCTAssertTrue(row.waitForExistence(timeout: 60))
+    tapAtCentre(of: row, in: app)
+    let play = app.buttons["detail-play-toggle"]
+    XCTAssertTrue(play.waitForExistence(timeout: 30))
+    play.tap()
+
+    let seek = openNowPlaying(seeded.title, in: app)
+    let close = app.buttons["now-playing-close"]
+    let artwork = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+    let resting = close.frame
+    artwork.press(
+      forDuration: 0.05, thenDragTo: artwork.withOffset(CGVector(dx: 0, dy: 90)),
+      withVelocity: .slow, thenHoldForDuration: 0.3)
+    XCTAssertTrue(
+      waitUntil(close, NSPredicate { _, _ in close.exists && close.frame == resting }, timeout: 5),
+      "a short pull must spring back")
+
+    seek.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).press(
+      forDuration: 0.05,
+      thenDragTo: seek.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)))
+    XCTAssertTrue(close.exists, "a drag along the seek bar must not close the player")
+    capture("now-playing-sheet")
+
+    artwork.press(
+      forDuration: 0.05, thenDragTo: artwork.withOffset(CGVector(dx: 0, dy: 420)),
+      withVelocity: .fast, thenHoldForDuration: 0)
+    XCTAssertTrue(close.waitForNonExistence(timeout: 5), "a pull must close the player")
+
+    let miniPlayer = app.buttons.matching(
+      NSPredicate(
+        format: "identifier == %@ AND label == %@", "mini-player", "Now playing, \(seeded.title)")
+    ).firstMatch
+    miniPlayer.tap()
+    let tracklist = app.buttons["now-playing-tracklist"]
+    XCTAssertTrue(tracklist.waitForExistence(timeout: 10))
+    tracklist.tap()
+    let cue = app.buttons["now-playing-cue-0"]
+    XCTAssertTrue(cue.waitForExistence(timeout: 5))
+    capture("now-playing-sheet-tracklist")
+    cue.press(
+      forDuration: 0.05, thenDragTo: artwork.withOffset(CGVector(dx: 0, dy: 480)),
+      withVelocity: .fast, thenHoldForDuration: 0)
+    XCTAssertTrue(
+      close.waitForNonExistence(timeout: 5), "a pull from the top of the Tracklist must close it")
+
+    miniPlayer.tap()
+    XCTAssertTrue(close.waitForExistence(timeout: 10))
+    // `app.open` relaunches the app. The system opens the link in the running one.
+    XCUIDevice.shared.system.open(
+      try XCTUnwrap(URL(string: "orbis://s/\(seeded.id)")))
+    let prompt = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Open"]
+    if prompt.waitForExistence(timeout: 5) { prompt.tap() }
+    XCTAssertTrue(
+      close.waitForNonExistence(timeout: 10), "a link must close the player over its page")
+    XCTAssertTrue(app.staticTexts["detail-title"].waitForExistence(timeout: 10))
+    capture("now-playing-sheet-link")
+  }
+
   func testMiniPlayerNowPlayingAndStoredPosition() throws {
     let service = try LaneService()
     let seeded = try service.saveReadySet(
