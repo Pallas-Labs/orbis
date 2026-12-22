@@ -162,6 +162,28 @@ final class KeptLibraryTests: XCTestCase {
     XCTAssertEqual(titles(model), ["Night session"])
   }
 
+  /// The window becomes active while the launch's reads are out. The shelf has no place to show a
+  /// failure, so a read that fails then has to be tried again, or Home goes without it.
+  func testAShelfThatFailedIsReadAgainForTheWindowThatAskedMeanwhile() async {
+    let service = Service()
+    let model = AppModel(
+      settings: settings(),
+      session: StubProtocol.session(
+        responder: { request in
+          let answer = service.answer(request)
+          guard Service.path(request) == "/heavy-rotation" else { return answer }
+          let reads = service.log.filter { $0 == "GET /heavy-rotation" }.count
+          return reads == 1 ? (503, "{}") : answer
+        }, holding: { _ in 0.5 }))
+
+    async let opened: Void = model.readFirstScreens()
+    while service.log.isEmpty { await Task.yield() }
+    await model.readFirstScreens()
+    await opened
+
+    XCTAssertEqual(model.heavyRotation.map(\.title), ["Night session"])
+  }
+
   func testAFailedReadKeepsTheCopyAndSaysSoQuietly() async {
     await openOnce()
     let service = Service()

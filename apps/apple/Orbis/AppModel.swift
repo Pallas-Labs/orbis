@@ -353,6 +353,10 @@ final class AppModel {
   private var network: PlaybackDiagnostics.NetworkState?
   /// The key whose first screens are being read, so the window and the car share one read.
   @ObservationIgnored private var readingFor: String?
+  /// Whether the first screens were asked for again while they were being read.
+  @ObservationIgnored private var isAskedAgain = false
+  /// Whether the last read of the Heavy Rotation shelf failed, which no screen says.
+  @ObservationIgnored private var hasRotationFailed = false
 
   /// When this launch reached the model, which is the first of the app's own code to run.
   @ObservationIgnored private let launchedAt = ContinuousClock.now
@@ -615,17 +619,30 @@ final class AppModel {
 
   /// Reads the library, Heavy Rotation, the Playlists, the queue and the Collections, all at once.
   /// What is on screen stays there until its own answer arrives. The window and the car both ask as
-  /// they open, and share the reads.
+  /// they open, and share the reads. If the library or the shelf then fails, whoever asked second
+  /// gets a read of their own.
   func readFirstScreens() async {
-    guard let client, readingFor != client.token else { return }
+    guard let client else { return }
+    guard readingFor != client.token else {
+      isAskedAgain = true
+      return
+    }
     readingFor = client.token
     defer { if readingFor == client.token { readingFor = nil } }
-    async let library: Void = readLibraryForScreens()
-    async let playlists: Void = loadPlaylists()
-    async let queue: Void = loadQueue()
-    async let collections: Void = loadCollections()
-    _ = await (library, playlists, queue, collections)
+    repeat {
+      isAskedAgain = false
+      async let library: Void = readLibraryForScreens()
+      async let playlists: Void = loadPlaylists()
+      async let queue: Void = loadQueue()
+      async let collections: Void = loadCollections()
+      _ = await (library, playlists, queue, collections)
+    } while isAskedAgain && (hasLibraryFailed || hasRotationFailed) && !Task.isCancelled
+      && self.client?.token == client.token
     await readOpenedLink()
+  }
+
+  private var hasLibraryFailed: Bool {
+    if case .failed = library { true } else { libraryRefreshError != nil }
   }
 
   private func readLibraryForScreens() async {
@@ -677,8 +694,7 @@ final class AppModel {
     PlaybackDiagnostics.network = network
     recordOpenings()
     if network.path == .offline { return showOfflineWhileWaiting() }
-    let hasFailed = if case .failed = library { true } else { false }
-    if hasFailed || libraryRefreshError != nil { await readFirstScreens() }
+    if hasLibraryFailed { await readFirstScreens() }
   }
 
   /// The app came back from the background, to whatever library it still holds.
@@ -2243,7 +2259,10 @@ final class AppModel {
   /// place to show an error for one shelf, and the next refresh tries again. An answer from a
   /// session that has since signed out is dropped, so it cannot fill another Person's Home.
   func loadHeavyRotation() async {
-    guard let client, let sets = try? await client.heavyRotation() else { return }
+    guard let client else { return }
+    let read = try? await client.heavyRotation()
+    hasRotationFailed = read == nil
+    guard let sets = read else { return }
     guard self.client?.token == client.token, !Task.isCancelled, sets != heavyRotation else {
       return
     }
