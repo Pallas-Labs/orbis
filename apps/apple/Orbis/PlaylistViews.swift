@@ -40,21 +40,22 @@ struct PlaylistsDestination: View {
     .toolbar {
       if inlinePlaylist == nil {
         ToolbarItem {
-          Button("Import Playlist", systemImage: "square.and.arrow.down") { isImporting = true }
-            .help("Import Playlist")
-            .accessibilityIdentifier("playlist-import")
-        }
-        ToolbarItem {
-          Button("New collection", systemImage: "rectangle.stack.badge.plus") {
-            isCreatingCollection = true
-          }
-          .help("New collection")
-          .accessibilityIdentifier("collection-create")
-        }
-        ToolbarItem {
           Button("New playlist", systemImage: "plus") { beginCreate() }
             .tint(Color.orbis.tint)
             .accessibilityIdentifier("playlist-create")
+        }
+        ToolbarItem {
+          Menu {
+            Button("New collection", systemImage: "rectangle.stack.badge.plus") {
+              isCreatingCollection = true
+            }
+            .accessibilityIdentifier("collection-create")
+            Button("Import Playlist", systemImage: "square.and.arrow.down") { isImporting = true }
+              .accessibilityIdentifier("playlist-import")
+          } label: {
+            Label("More", systemImage: "ellipsis.circle")
+          }
+          .accessibilityIdentifier("playlists-more")
         }
       }
     }
@@ -185,9 +186,9 @@ struct PlaylistsDestination: View {
                 count: playlist.setCount,
                 covers: model.covers(ofPlaylist: playlist.id),
                 category: SetPresentation.category(for: playlist.name),
-                detail: progress
+                detail: progress,
+                detailIdentifier: "playlist-import-progress"
               )
-              .accessibilityIdentifier(progress == nil ? "" : "playlist-import-progress")
               .playlistZoomSource(playlist.id, in: zoom)
             }
             .buttonStyle(.orbisPressable)
@@ -255,7 +256,7 @@ struct PlaylistsDestination: View {
       .toolbarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
-          Button("Cancel", role: .cancel) { isCreating = false }
+          Button("Close", systemImage: "xmark", role: .close) { isCreating = false }
         }
         ToolbarItem(placement: .confirmationAction) {
           Button("Create") {
@@ -273,7 +274,7 @@ struct PlaylistsDestination: View {
         }
       }
     }
-    .presentationDetents([.medium])
+    .presentationDetents([.medium, .large])
     .interactiveDismissDisabled(model.isWorkingOnPlaylist)
   }
 

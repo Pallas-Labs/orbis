@@ -95,12 +95,11 @@ struct FilingSheet: View {
         state: model.playlistImport.fieldState
           ?? SetPresentation.linkState(isFiling: model.isFiling, failure: model.fileFailure),
         action: linkKind == .playlist ? "Import" : "File it",
-        focusRequest: $focusLink
+        isFormRow: true, focusRequest: $focusLink
       ) {
         Task { await model.fileLink() }
       }
       .disabled(model.playlistImport.isImporting)
-      .listRowBackground(Color.clear)
       .listRowInsets(EdgeInsets())
     } footer: {
       VStack(alignment: .leading, spacing: 10) {

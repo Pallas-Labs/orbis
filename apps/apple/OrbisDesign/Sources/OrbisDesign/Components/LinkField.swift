@@ -41,6 +41,9 @@ public struct LinkField: View {
   @Binding public var link: String
   public let state: LinkFieldState
   public let action: LocalizedStringKey
+  /// In a grouped form the row is the field's well, so the field draws none of its own and looks
+  /// like the form's other text fields.
+  public let isFormRow: Bool
   /// A caller that wants the field focused sets this. The field clears it once focus is taken,
   /// so asking again is another change rather than a no-op.
   @Binding public var focusRequest: Bool
@@ -56,12 +59,14 @@ public struct LinkField: View {
 
   public init(
     link: Binding<String>, state: LinkFieldState = .idle,
-    action: LocalizedStringKey = "File it", focusRequest: Binding<Bool> = .constant(false),
+    action: LocalizedStringKey = "File it", isFormRow: Bool = false,
+    focusRequest: Binding<Bool> = .constant(false),
     submit: @escaping () -> Void
   ) {
     _link = link
     self.state = state
     self.action = action
+    self.isFormRow = isFormRow
     _focusRequest = focusRequest
     self.submit = submit
   }
@@ -104,6 +109,8 @@ public struct LinkField: View {
     }
   }
 
+  private var well: Color { isFormRow ? .clear : Color.orbis.field }
+
   private var submitButton: some View {
     Button(action, action: submit)
       .buttonStyle(.orbisPrimary)
@@ -135,8 +142,10 @@ public struct LinkField: View {
           field
             .padding(.horizontal)
             .padding(.vertical, 6)
-            .background(Color.orbis.field, in: .rect(cornerRadius: Radius.field))
-          submitButton.frame(maxWidth: .infinity, alignment: .trailing)
+            .background(well, in: .rect(cornerRadius: Radius.field))
+          submitButton
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(isFormRow ? 8 : 0)
         }
       } else {
         HStack {
@@ -144,14 +153,15 @@ public struct LinkField: View {
           submitButton
         }
         .padding(.leading)
-        .padding(.vertical, 6)
-        .padding(.trailing, 6)
-        .background(Color.orbis.field, in: .rect(cornerRadius: Radius.field))
+        .padding(.vertical, isFormRow ? 8 : 6)
+        .padding(.trailing, isFormRow ? 8 : 6)
+        .background(well, in: .rect(cornerRadius: Radius.field))
       }
       if let message = state.message {
         Label(message, systemImage: state.symbol)
           .font(.orbis.detail)
           .foregroundStyle(.secondary)
+          .padding(isFormRow ? [.horizontal, .bottom] : [])
       }
     }
     .onChange(of: state) { _, state in

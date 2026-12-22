@@ -300,15 +300,18 @@ public struct PlaylistSleeve: View {
   let height: CGFloat
   /// The line under the name in place of the count, for a folder whose Sets are not counted.
   let detail: String?
+  let detailIdentifier: String
   @Environment(\.dynamicTypeSize) private var typeSize
 
   public init(
     name: String, count: Int, covers: [Cover], category: OrbisColor.Category,
-    fanWidth: CGFloat = 112, height: CGFloat = 150, detail: String? = nil
+    fanWidth: CGFloat = 112, height: CGFloat = 150, detail: String? = nil,
+    detailIdentifier: String = ""
   ) {
     self.name = name
     self.count = count
     self.detail = detail
+    self.detailIdentifier = detailIdentifier
     self.covers = Array(covers.prefix(3))
     self.category = category
     self.fanWidth = fanWidth
@@ -378,14 +381,15 @@ public struct PlaylistSleeve: View {
             .monospacedDigit()
             // On a page lit by artwork the system's secondary grey falls under 4.5:1.
             .foregroundStyle(Color.orbis.muted)
+            .accessibilityIdentifier(detail == nil ? "" : detailIdentifier)
         }
         .font(.subheadline)
         .multilineTextAlignment(.leading)
         .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
       }
+      // The button round the card reads the two lines as one; merged here, the detail's own
+      // identifier would be lost in it.
       .frame(maxWidth: .infinity, alignment: .leading)
-      .accessibilityElement(children: .ignore)
-      .accessibilityLabel("\(name), \(caption)")
     }
   #endif
 }

@@ -390,7 +390,7 @@ enum HeavyRotationView {
         .toolbarTitleDisplayMode(.inline)
         .toolbar {
           ToolbarItem(placement: .cancellationAction) {
-            Button("Cancel", role: .cancel) { dismiss() }
+            Button("Close", systemImage: "xmark", role: .close) { dismiss() }
           }
           ToolbarItem(placement: .confirmationAction) {
             Button(editing == nil ? "Create" : "Save") {
