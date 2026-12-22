@@ -71,34 +71,23 @@ struct SettingsView: View {
 
   private var form: some View {
     Form {
-      switch settings.isOpening ? .loading : settings.me {
-      case .idle, .loading:
-        Section { ProgressView() }
-      case .failed(let failure):
-        Section {
-          FailureRows(failure: failure, context: "loading settings", identifier: "settings-load-error")
-          Button("Try Again") { Task { await settings.load() } }
-        }
-      case .loaded(let person):
-        account(person)
-        devices
-        group(person)
-        if person.host {
-          HostSections(settings: settings, hostId: person.id)
-        }
-        downloads(person)
+      let person = shownPerson
+      account(person)
+      devices
+      group(person)
+      if person.host {
+        HostSections(settings: settings, hostId: person.id)
       }
-      if !settings.isOpening {
-        playbackSection
-        Section {
-          Button("Sign Out", role: .destructive) { isConfirmingSignOut = true }
-            .accessibilityIdentifier("settings-sign-out")
-        } footer: {
-          Text("Orbis \(FailureReport.appVersion)")
-            .frame(maxWidth: .infinity)
-            .padding(.top, 12)
-            .accessibilityIdentifier("settings-version")
-        }
+      downloads(person)
+      playbackSection
+      Section {
+        Button("Sign Out", role: .destructive) { isConfirmingSignOut = true }
+          .accessibilityIdentifier("settings-sign-out")
+      } footer: {
+        Text("Orbis \(FailureReport.appVersion)")
+          .frame(maxWidth: .infinity)
+          .padding(.top, 12)
+          .accessibilityIdentifier("settings-version")
       }
     }
     .settingsPage()
@@ -111,6 +100,13 @@ struct SettingsView: View {
     } message: {
       Text("To sign in again, you need a Sign-in Code from another device or from your Host.")
     }
+  }
+
+  /// The Person, or a stand-in whose redacted rows hold every place until the service answers.
+  private var shownPerson: Me {
+    if case .loaded(let person) = settings.me { return person }
+    return Me(
+      autoDownload: false, host: settings.layout.isHost, id: "", social: false, username: "Username")
   }
 
   private var playbackSection: some View {
@@ -131,24 +127,44 @@ struct SettingsView: View {
   /// Who is signed in, as a card that opens the page for changing the name.
   private func account(_ person: Me) -> some View {
     Section {
-      NavigationLink {
-        NameEditor(settings: settings, person: person)
-      } label: {
-        HStack(spacing: 14) {
-          PersonAvatar(person.username, diameter: 56)
-          VStack(alignment: .leading, spacing: 2) {
-            Text(person.username)
-              .font(.title3.weight(.semibold))
-            Text(role(person))
-              .font(.orbis.detail)
-              .foregroundStyle(.secondary)
+      if case .failed(let failure) = settings.me {
+        // In the card's place and as tall, so Sign Out does not move under a finger.
+        VStack(alignment: .leading, spacing: 0) {
+          Text(failure.message)
+            .font(.orbis.detail)
+            .foregroundStyle(OrbisColor.destructive)
+            .accessibilityIdentifier("settings-load-error")
+          HStack(spacing: 20) {
+            Button("Try Again") { Task { await settings.load() } }
+            CopyFailureButton(report: FailureReport(failure: failure, context: "loading settings"))
           }
+          .buttonStyle(.borderless)
+          .frame(minHeight: 32)
         }
-        .padding(.vertical, 4)
+        .frame(minHeight: Self.cardHeight)
+      } else {
+        NavigationLink {
+          NameEditor(settings: settings, person: person)
+        } label: {
+          HStack(spacing: 14) {
+            PersonAvatar(person.username, diameter: 56)
+            VStack(alignment: .leading, spacing: 2) {
+              Text(person.username)
+                .font(.title3.weight(.semibold))
+              Text(role(person))
+                .font(.orbis.detail)
+                .foregroundStyle(.secondary)
+            }
+          }
+          .frame(minHeight: Self.cardHeight)
+        }
+        .held(until: settings.me.isLoaded)
+        .accessibilityIdentifier("settings-account")
       }
-      .accessibilityIdentifier("settings-account")
     }
   }
+
+  private static let cardHeight: CGFloat = 64
 
   private func role(_ person: Me) -> String {
     guard person.host else { return "Member of the Group" }
@@ -163,6 +179,7 @@ struct SettingsView: View {
         isOn: setting(person.social, failure: \.groupFailure) { MeUpdate(social: $0) }
       )
       .disabled(settings.isSaving)
+      .held(until: settings.me.isLoaded)
       .accessibilityIdentifier("settings-social")
       FailureRows(failure: settings.groupFailure, context: "changing settings", identifier: "settings-error")
     } header: {
@@ -179,6 +196,7 @@ struct SettingsView: View {
         isOn: setting(person.autoDownload, failure: \.downloadsFailure) { MeUpdate(autoDownload: $0) }
       )
       .disabled(settings.isSaving)
+      .held(until: settings.me.isLoaded)
       .accessibilityIdentifier("auto-download")
       LabeledContent("Audio kept", value: keptCount == 1 ? "1 set" : "\(keptCount) sets")
       FailureRows(
@@ -207,7 +225,13 @@ struct SettingsView: View {
       .accessibilityIdentifier("settings-add-device")
       switch settings.devices {
       case .idle, .loading:
-        ProgressView()
+        ForEach(0..<settings.layout.devices, id: \.self) { _ in
+          VStack(alignment: .leading, spacing: 2) {
+            Text("Device name")
+            Text("Used 2 days ago").font(.orbis.detail)
+          }
+          .held(until: false)
+        }
       case .failed(let failure):
         FailureRows(failure: failure, context: "loading devices", identifier: "settings-devices-error")
         Button("Try Again") { Task { await settings.loadDevices() } }
@@ -406,8 +430,9 @@ private struct HostSections: View {
     Section {
       Toggle("Allow Joining", isOn: joining)
         .disabled(settings.isSaving)
+        .held(until: settings.isPasscodeRead)
         .accessibilityIdentifier("settings-joining")
-      if let passcode = settings.passcode {
+      if let passcode = shownPasscode {
         // Separate elements, not one LabeledContent, so VoiceOver and the journey reach the
         // passcode and its Copy button each on their own.
         HStack {
@@ -421,6 +446,7 @@ private struct HostSections: View {
             title: "Copy Group Passcode", text: passcode, identifier: "settings-passcode-copy")
         }
         .accessibilityElement(children: .contain)
+        .held(until: settings.isPasscodeRead)
         // The link is the item, so the share sheet builds its card from the /join page's
         // preview tags, and the text with both steps travels with it.
         ShareLink(
@@ -429,16 +455,18 @@ private struct HostSections: View {
         ) {
           Label("Invite a Friend", systemImage: "square.and.arrow.up")
         }
+        .held(until: settings.isPasscodeRead)
         .accessibilityIdentifier("settings-invite")
         Button("New Passcode") { isConfirmingNewPasscode = true }
           .disabled(settings.isSaving)
+          .held(until: settings.isPasscodeRead)
           .accessibilityIdentifier("settings-passcode-new")
       }
       FailureRows(
         failure: settings.hostFailure, context: "managing the Group", identifier: "settings-host-error")
     } footer: {
       Group {
-        if settings.passcode == nil {
+        if shownPasscode == nil {
           Text("Joining is closed. Turn on Allow Joining and Orbis makes a Group Passcode to share with friends.")
         } else {
           Text("Orbis made this passcode. A new passcode stops the old one working; people who joined stay signed in.")
@@ -469,7 +497,13 @@ private struct HostSections: View {
     Section("People") {
       switch settings.people {
       case .idle, .loading:
-        ProgressView()
+        ForEach(0..<settings.layout.people, id: \.self) { _ in
+          HStack(spacing: 12) {
+            PersonAvatar("Username", diameter: 32)
+            Text("Username")
+          }
+          .held(until: false)
+        }
       case .failed(let failure):
         FailureRows(failure: failure, context: "loading People", identifier: "settings-people-error")
         Button("Try Again") { Task { await settings.loadPeople() } }
@@ -487,6 +521,11 @@ private struct HostSections: View {
         }
       }
     }
+  }
+
+  /// The Group Passcode, or a stand-in for the one this device last knew of.
+  private var shownPasscode: String? {
+    settings.isPasscodeRead ? settings.passcode : settings.layout.isJoiningOpen ? "00000000" : nil
   }
 
   /// On makes a new passcode; off closes joining at once.
@@ -548,6 +587,13 @@ private struct PersonView: View {
 }
 
 extension View {
+  /// Holds a row's place, drawn as a blank and doing nothing, until the service has answered.
+  fileprivate func held(until isRead: Bool) -> some View {
+    redacted(reason: isRead ? [] : .placeholder)
+      .disabled(!isRead)
+      .accessibilityHidden(!isRead)
+  }
+
   /// Every Settings page draws the same way: a grouped form over the tint glow, so the glass bar
   /// above it has colour to bend on every pushed page too.
   fileprivate func settingsPage() -> some View {

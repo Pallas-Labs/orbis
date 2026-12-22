@@ -3,6 +3,16 @@ import Observation
 import OrbisDesign
 import OrbisKit
 
+/// The rows Settings had when it was last read, so a page the service has not answered yet draws
+/// them in their places.
+struct SettingsLayout: Codable, Equatable {
+  var isHost = false
+  var devices = 1
+  var isJoiningOpen = false
+  /// The People besides the Host.
+  var people = 0
+}
+
 /// What Settings shows and the requests that change it (ADR 0020).
 @MainActor
 @Observable
@@ -32,10 +42,9 @@ final class SettingsModel {
   /// Where Allow Joining was switched to while the service has not answered yet.
   private var joiningRequested: Bool?
   private var loadedToken: String?
-  /// Whether the page still waits to bring its sections in together, so none pushes another down.
-  /// It waits for `longestOpening` at most, because Sign Out needs no service.
-  private(set) var isOpening = true
-  private static let longestOpening: Duration = .seconds(1)
+  private(set) var layout: SettingsLayout
+  /// Whether `passcode` is the service's answer, so nil means joining is closed.
+  private(set) var isPasscodeRead = false
   /// What the last refresh of each part failed with, while the part shows what it had.
   private var stale: [PartialKeyPath<SettingsModel>: String] = [:]
 
@@ -44,6 +53,7 @@ final class SettingsModel {
 
   init(app: AppModel) {
     self.app = app
+    layout = app.settingsLayout ?? SettingsLayout()
   }
 
   func load() async {
@@ -53,12 +63,8 @@ final class SettingsModel {
       forgetPerson()
     }
     guard app.isConfigured else { return }
-    app.keptSettings = self
     code = nil
     forgetFailures()
-    // Cancelled when this load ends.
-    async let _: Void = endOpeningAtLimit(for: token)
-    defer { endOpening(for: token) }
     guard let person = await read(\.me, { try await $0.me() }) else { return }
     username = person.username
     guard person.host else {
@@ -71,14 +77,16 @@ final class SettingsModel {
     _ = await (devicesLoad, passcodeLoad, peopleLoad)
   }
 
-  private func endOpeningAtLimit(for token: String?) async {
-    try? await Task.sleep(for: Self.longestOpening)
-    endOpening(for: token)
-  }
-
-  /// A load that was cancelled, or that began for another Person, ends nothing.
-  private func endOpening(for token: String?) {
-    if !Task.isCancelled, loadedToken == token { isOpening = false }
+  /// Keeps the page for the next opening, and its rows for the next launch. A part that did not
+  /// answer keeps its rows from before.
+  private func keepLayout() {
+    guard case .loaded(let person) = me, app.client?.token == loadedToken else { return }
+    layout.isHost = person.host
+    if case .loaded(let list) = devices { layout.devices = list.count }
+    if isPasscodeRead { layout.isJoiningOpen = passcode != nil }
+    if case .loaded(let list) = people { layout.people = list.count { $0.id != person.id } }
+    app.settingsLayout = layout
+    app.keptSettings = self
   }
 
   /// Reads one part of the page. A refresh that fails keeps what the part showed, and `notice` says
@@ -95,6 +103,7 @@ final class SettingsModel {
       guard app.client?.token == client.token else { return nil }
       self[keyPath: part] = .loaded(value)
       stale[part] = nil
+      keepLayout()
       return value
     } catch OrbisError.cancelled {
       return nil
@@ -110,7 +119,8 @@ final class SettingsModel {
   }
 
   private func forgetPerson() {
-    isOpening = true
+    layout = app.settingsLayout ?? SettingsLayout()
+    isPasscodeRead = false
     stale = [:]
     me = .idle
     passcode = nil
@@ -134,6 +144,8 @@ final class SettingsModel {
   func loadPasscode() async {
     if let current = await settingsRequest(app, { self.hostFailure = $0 }, { try await $0.passcode() }) {
       passcode = current
+      isPasscodeRead = true
+      keepLayout()
     }
   }
 
@@ -195,7 +207,11 @@ final class SettingsModel {
     let stored = await settingsRequest(
       app, { self.hostFailure = $0 },
       { open ? try await $0.newPasscode() : try await $0.closeJoining() })
-    if let stored { passcode = stored }
+    if let stored {
+      passcode = stored
+      isPasscodeRead = true
+      keepLayout()
+    }
   }
 
   func makeCode(for personId: String) async {

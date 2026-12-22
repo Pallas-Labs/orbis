@@ -1,76 +1,63 @@
 import Foundation
-import Observation
 import OrbisKitTesting
 import XCTest
 
 @testable import Orbis
 @testable import OrbisKit
 
-/// Settings brings its sections in together, but never waits long for the service (PAL-4366).
+/// Settings opens in its final layout, whatever the service does (PAL-4366).
 @MainActor
 final class SettingsModelTests: XCTestCase {
-  nonisolated private static func answer(_ request: URLRequest) -> (Int, String) {
+  nonisolated private static func answer(_ request: URLRequest, asHost: Bool = false) -> (Int, String) {
     let path = request.url?.path() ?? ""
     if path.hasSuffix("/me") {
-      return (200, #"{"autoDownload":false,"host":false,"id":"p1","social":false,"username":"ada"}"#)
+      return (200, #"{"autoDownload":false,"host":\#(asHost),"id":"p1","social":false,"username":"ada"}"#)
     }
     if path.hasSuffix("/me/devices") {
-      return (
-        200,
-        #"{"devices":[{"id":"d1","label":"Phone","addedAt":"2026-01-01T00:00:00.000Z","lastUsedAt":null,"current":true}]}"#
-      )
+      let devices = (asHost ? ["d1", "d2"] : ["d1"]).map {
+        #"{"id":"\#($0)","label":"Phone","addedAt":"2026-01-01T00:00:00.000Z","lastUsedAt":null,"current":true}"#
+      }
+      return (200, #"{"devices":[\#(devices.joined(separator: ","))]}"#)
+    }
+    if path.hasSuffix("/admin/passcode") { return (200, #"{"passcode":"code"}"#) }
+    if path.hasSuffix("/admin/people") {
+      return (200, #"{"people":[{"id":"p1","username":"ada"},{"id":"p2","username":"bo"}]}"#)
     }
     return (500, "{}")
   }
 
-  /// Signed in, with each answer held for as many seconds as `holding` says.
-  private func signedInApp(holding: @Sendable @escaping (URLRequest) -> TimeInterval = { _ in 0 }) -> AppModel {
+  private func signedInApp(remembering store: UserDefaults? = nil, asHost: Bool = false) -> AppModel {
     let settings = MemoryClientSettings()
     settings.store(deviceToken: "token")
     return AppModel(
-      settings: settings, session: StubProtocol.session(responder: { Self.answer($0) }, holding: holding))
+      settings: settings,
+      session: StubProtocol.session(responder: { Self.answer($0, asHost: asHost) }), recentStore: store)
   }
 
   private func fail() { StubProtocol.responder = { _ in (503, "{}") } }
 
-  /// Returns once the page draws its sections, waking when that changes. The test's own time limit
-  /// ends a wait that never does.
-  private func whenOpened(_ settings: SettingsModel) async {
-    while settings.isOpening {
-      await withCheckedContinuation { continuation in
-        withObservationTracking {
-          _ = settings.isOpening
-        } onChange: {
-          continuation.resume()
-        }
-      }
-    }
-  }
+  /// A page the service has not answered yet draws the rows it had, so none moves Sign Out.
+  func testTheNextLaunchLaysSettingsOutAsTheyWereUntilTheSignOut() async throws {
+    let name = "orbis.settings-layout"
+    let store = try XCTUnwrap(UserDefaults(suiteName: name))
+    store.removePersistentDomain(forName: name)
+    defer { store.removePersistentDomain(forName: name) }
+    XCTAssertEqual(SettingsModel(app: signedInApp(remembering: store)).layout.devices, 1)
 
-  func testTheSectionsComeInTogether() async {
-    let settings = SettingsModel(
-      app: signedInApp(holding: { $0.url?.path().hasSuffix("/me/devices") == true ? 0.3 : 0 }))
-    let load = Task { await settings.load() }
+    await SettingsModel(app: signedInApp(remembering: store, asHost: true)).load()
 
-    await whenOpened(settings)
+    let app = signedInApp(remembering: store)
+    fail()
+    let settings = SettingsModel(app: app)
+    await settings.load()
+    XCTAssertFalse(settings.me.isLoaded)
+    XCTAssertEqual(
+      settings.layout, SettingsLayout(isHost: true, devices: 2, isJoiningOpen: true, people: 1))
 
-    XCTAssertTrue(settings.me.isLoaded)
-    XCTAssertTrue(settings.devices.isLoaded, "the devices must show with the account above them")
-    await load.value
-  }
-
-  func testAServiceThatDoesNotAnswerHoldsThePageForASecondAtMost() async {
-    let settings = SettingsModel(app: signedInApp(holding: { _ in 30 }))
-    let clock = ContinuousClock()
-    let began = clock.now
-    let load = Task { await settings.load() }
-
-    await whenOpened(settings)
-
-    XCTAssertLessThan(began.duration(to: clock.now), .seconds(3), "Sign Out needs no service")
-    XCTAssertEqual(settings.me, .loading)
-    load.cancel()
-    await load.value
+    app.signOut()
+    XCTAssertEqual(
+      SettingsModel(app: signedInApp(remembering: store)).layout, SettingsLayout(),
+      "the next Person's page holds nothing of this one's")
   }
 
   func testAFailedRefreshKeepsSettingsAndSaysSoUntilOneWorks() async {
