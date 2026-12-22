@@ -68,7 +68,8 @@ struct SetManagementSection: View {
       // A stack, not a bare `if`, so the toolbar and the sheets stay on the page when the
       // Set has no Tags to show.
       VStack(spacing: 0) {
-        if !set.tags.isEmpty {
+        // The tags under the controls hold these too, once Orbis has tagged the Set.
+        if !set.tags.isEmpty, !SetTagLine.isShown(for: set) {
           SetPageTags(
             SetManagement(
               tags: set.tags,
@@ -79,9 +80,11 @@ struct SetManagementSection: View {
         }
       }
       .toolbar {
-        ToolbarItem(placement: .primaryAction) {
-          Button("Tags", systemImage: "tag") { isEditingTags = true }
-            .accessibilityIdentifier("detail-tags-button")
+        if !SetTagLine.isShown(for: set) {
+          ToolbarItem(placement: .primaryAction) {
+            Button("Tags", systemImage: "tag") { isEditingTags = true }
+              .accessibilityIdentifier("detail-tags-button")
+          }
         }
         ToolbarItem(placement: .primaryAction) { actions }
       }

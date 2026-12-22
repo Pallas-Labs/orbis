@@ -9,7 +9,7 @@ public struct SavedSet: Identifiable, Codable, Hashable, Sendable {
     case metadataState, downloadState, playlistIds, playbackPositionSeconds
     case listenCount, finishCount, lastListenedAt
     case tracklistState
-    case titleEditedByUser, cleanTitle, artistLine, autoTags
+    case titleEditedByUser, cleanTitle, artistLine, autoTags, bpm
   }
 
   public let id: String
@@ -40,6 +40,8 @@ public struct SavedSet: Identifiable, Codable, Hashable, Sendable {
   public var artistLine: String? = nil
   /// The Automatic Tags on the Set, the best fit first in each facet.
   public var autoTags: [AutoTag] = []
+  /// The measured median tempo, which the tempo tag stands for.
+  public var bpm: Double? = nil
 }
 
 extension SavedSet {
@@ -102,6 +104,7 @@ extension SavedSet {
     cleanTitle = try values.decodeIfPresent(String.self, forKey: .cleanTitle)
     artistLine = try values.decodeIfPresent(String.self, forKey: .artistLine)
     autoTags = try values.decodeKnown(AutoTag.self, forKey: .autoTags)
+    bpm = try values.decodeIfPresent(Double.self, forKey: .bpm)
   }
 }
 

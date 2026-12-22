@@ -5,9 +5,14 @@ import OrbisKit
 /// filter row. A value, so the rules hold without a model, a client, or a store: `AppModel`
 /// keeps one, writes the recent ones to the device, and shows what `derive(from:)` returns.
 struct LibraryFilter: Equatable {
-  /// The Tags the Library is filtered by, in the order they were chosen. A Set must carry every
-  /// one of them, so each Tag added narrows the list.
-  var activeTags: [String] = []
+  /// The Tags the Library is filtered by, typed and automatic, and which Sets they admit.
+  private(set) var tags = TagFilter()
+
+  /// The Tags a Person typed that the Library is filtered by, in the order they were chosen.
+  var activeTags: [String] {
+    get { tags.tags }
+    set { tags.tags = newValue }
+  }
 
   /// The creator the Library is filtered by, set from a Set's page. It matches on the provider's
   /// creator id when both sides have one, because names change and collide, and on the name
@@ -28,7 +33,7 @@ struct LibraryFilter: Equatable {
     self.recentTagFilters = recentTagFilters
   }
 
-  var isFiltering: Bool { !activeTags.isEmpty || activeCreator != nil }
+  var isFiltering: Bool { !tags.isEmpty || activeCreator != nil }
 
   /// Adds a Tag to the filter, or takes it out when the filter already holds it.
   mutating func toggle(_ tag: String) {
@@ -42,13 +47,29 @@ struct LibraryFilter: Equatable {
 
   /// Filters by every one of these Tags and no creator, as a Tag or a recent filter asks.
   mutating func show(tags: [String]) {
-    activeTags = tags
+    self.tags = TagFilter(tags: tags)
     rememberFilter(tags)
     activeCreator = nil
   }
 
+  /// Filters by these Automatic Tags and nothing else, as a tag on a Set's page asks.
+  mutating func show(_ choices: [TagFilter.Choice]) {
+    tags = TagFilter(choices: choices)
+    activeCreator = nil
+  }
+
+  /// The chosen Tags in words: "house and live · Night drive · UK garage or Breakbeat".
+  var summary: String {
+    let typed = activeTags.isEmpty ? [] : [activeTags.formatted(.list(type: .and))]
+    let automatic = AutoTagFacet.allCases.compactMap { facet -> String? in
+      let names = tags.choices.filter { $0.facet == facet }.map(\.name)
+      return names.isEmpty ? nil : names.formatted(.list(type: .or))
+    }
+    return (typed + automatic).joined(separator: " · ")
+  }
+
   mutating func clear() {
-    activeTags = []
+    tags = TagFilter()
     activeCreator = nil
   }
 
@@ -95,7 +116,7 @@ struct LibraryFilter: Equatable {
       tagCounts: SetPresentation.tagCounts(sets),
       visibleSets: .loaded(
         sets.filter { set in
-          activeTags.allSatisfy(set.tags.contains) && (activeCreator?.admits(set) ?? true)
+          tags.admits(set) && (activeCreator?.admits(set) ?? true)
         }))
   }
 }
@@ -128,5 +149,20 @@ struct CreatorFilter: Hashable {
   func admits(_ set: SavedSet) -> Bool {
     if let id, let setId = set.creatorId { return id == setId }
     return set.creator == name
+  }
+}
+
+extension AutoTagFacet {
+  /// The facet as a heading and as VoiceOver names it.
+  var title: String {
+    switch self {
+    case .vibe: "Vibe"
+    case .sound: "Sound"
+    case .scene: "Scene"
+    case .artist: "Artist"
+    case .series: "Series"
+    case .kind: "Kind"
+    case .tempo: "Tempo"
+    }
   }
 }

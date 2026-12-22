@@ -11,6 +11,7 @@ import {
 import { createServer } from "node:http";
 import path from "node:path";
 import { Readable } from "node:stream";
+import { json } from "node:stream/consumers";
 
 import {
   decodePlaybackDiagnosticsBatch,
@@ -555,6 +556,92 @@ const seedTracklist = (action, setId) => {
   return true;
 };
 
+/**
+ * Leaves a Set as a tag run and a title run do (ADR 0025, ADR 0026), and the Host's decisions on
+ * it: the lane has no model to run either. `accepted` and `suggested` are ids of the seeded
+ * vocabulary, or of the `names` this adds to it. `artist` becomes an artist nobody checked, known for the tags in `plays`.
+ */
+const seedAutoTags = (
+  setId,
+  {
+    accepted = [],
+    artist,
+    episode,
+    names = [],
+    performers = ["Mira Vale", "Odd Tide"],
+    suggested = [],
+    title,
+  }
+) => {
+  db.transaction(() => {
+    const decide = db.query(
+      "INSERT OR REPLACE INTO set_auto_tag_decisions (set_id, name_id, origin, state) VALUES (?, ?, 'title', 'accepted')"
+    );
+
+    for (const { facet, id, name } of names) {
+      db.query(
+        "INSERT OR IGNORE INTO auto_tag_names (id, canonical_id, facet, name) VALUES (?, ?, ?, ?)"
+      ).run(id, id, facet, name);
+    }
+
+    for (const id of accepted) {
+      decide.run(setId, id);
+    }
+
+    const suggest = db.query(
+      "INSERT OR REPLACE INTO set_auto_tags (set_id, name_id, origin, proposed, rank, state) VALUES (?, ?, 'proposed', 1, ?, 'suggested')"
+    );
+
+    for (const [rank, id] of suggested.entries()) {
+      suggest.run(setId, id, rank);
+    }
+
+    if (artist !== undefined) {
+      const id = `artist:${artist.name.toLowerCase().replaceAll(" ", "")}`;
+      db.query(
+        "INSERT OR IGNORE INTO auto_tag_names (id, canonical_id, facet, name) VALUES (?, ?, 'artist', ?)"
+      ).run(id, id, artist.name);
+      decide.run(setId, id);
+
+      const learn = db.query(
+        "INSERT OR REPLACE INTO auto_tag_facts (subject_id, relation, value, rank, known, wrong, learned_from, sources) VALUES (?, 'plays', ?, ?, 'unverified', 0, ?, '[]')"
+      );
+
+      for (const [rank, tag] of artist.plays.entries()) {
+        learn.run(id, tag, rank, setId);
+      }
+    }
+
+    if (episode !== undefined) {
+      const facts = {
+        event: null,
+        mixName: null,
+        month: null,
+        numbers: [{ kind: null, value: episode }],
+        performers: performers.map((name, index) => ({
+          connector: index === 0 ? null : "b2b",
+          name,
+        })),
+        series: "Harbour Sessions",
+        year: null,
+      };
+
+      db.query(
+        "UPDATE sets SET title = ?, title_edited_by_user = 0, title_facts = ?, clean_title = ?, artist_line = ? WHERE id = ?"
+      ).run(
+        title,
+        JSON.stringify(facts),
+        `Harbour Sessions ${episode}`,
+        performers.join(" b2b "),
+        setId
+      );
+      db.query(
+        "UPDATE library_entries SET title_override = NULL WHERE set_id = ?"
+      ).run(setId);
+    }
+  })();
+};
+
 // The sections of a real 2 hr Set the node measured (PAL-2232), so About This Set reads as it
 // does on a real Set. Each 30 s window holds its section's tempo, and its loudness rises and
 // falls a little around -13.5 LUFS.
@@ -634,7 +721,7 @@ const handle = async (request, response) => {
   }
 
   const match =
-    /^\/(?<action>ready-audio|unavailable-audio|slow-download|slow-audio|finish-download|tracklist|late-tracklist|running-tracklist|no-tracklist|analysis)\/(?<setId>[a-zA-Z0-9-]+)$/u.exec(
+    /^\/(?<action>ready-audio|unavailable-audio|slow-download|slow-audio|finish-download|tracklist|late-tracklist|running-tracklist|no-tracklist|analysis|auto-tags)\/(?<setId>[a-zA-Z0-9-]+)$/u.exec(
       route
     );
 
@@ -704,6 +791,11 @@ const handle = async (request, response) => {
 
     case "analysis": {
       seedAnalysis(setId);
+      break;
+    }
+
+    case "auto-tags": {
+      seedAutoTags(setId, await json(request));
       break;
     }
 

@@ -24,6 +24,7 @@ public struct SetPage: View {
   /// Opens About This Set. Nil leaves the source line as text that opens nothing.
   public let showAbout: (() -> Void)?
   private let controls: AnyView
+  private let underControls: AnyView
   private let tracklist: AnyView
   private let moreFromCreator: AnyView
   private let tags: AnyView
@@ -36,6 +37,7 @@ public struct SetPage: View {
     retryName: @escaping () -> Void = {},
     bpm: Int? = nil, showAbout: (() -> Void)? = nil,
     @ViewBuilder controls: () -> some View,
+    @ViewBuilder underControls: () -> some View = { EmptyView() },
     @ViewBuilder tracklist: () -> some View = { EmptyView() },
     @ViewBuilder moreFromCreator: () -> some View = { EmptyView() },
     @ViewBuilder tags: () -> some View = { EmptyView() }
@@ -55,6 +57,7 @@ public struct SetPage: View {
     self.bpm = bpm
     self.showAbout = showAbout
     self.controls = AnyView(controls())
+    self.underControls = AnyView(underControls())
     self.tracklist = AnyView(tracklist())
     self.moreFromCreator = AnyView(moreFromCreator())
     self.tags = AnyView(tags())
@@ -150,6 +153,7 @@ public struct SetPage: View {
       header
       controls
         .padding(.top, 20)
+      underControls
     }
     .padding(.horizontal)
     .background(alignment: .top) {

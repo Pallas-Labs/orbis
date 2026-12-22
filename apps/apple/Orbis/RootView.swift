@@ -673,9 +673,7 @@ struct DestinationView: View {
       return total == 1 ? "1 set" : "\(total) sets"
     }
     var parts = [model.visibleCount == 1 ? "1 set" : "\(model.visibleCount) sets"]
-    if !model.activeTags.isEmpty {
-      parts.append("tagged \(model.activeTags.formatted(.list(type: .and)))")
-    }
+    if !model.libraryFilter.tags.isEmpty { parts.append("tagged \(model.libraryFilter.summary)") }
     if let creator = model.activeCreator { parts.append("by \(creator.name)") }
     return parts.joined(separator: " ")
   }

@@ -42,6 +42,7 @@ struct SetPageV2<Controls: View>: View {
       bpm: bpm,
       showAbout: bpm == nil ? nil : { isShowingAbout = true },
       controls: controls,
+      underControls: { SetTagLine(model: model, set: set) },
       tracklist: {
         TracklistSection(model: model, set: set, hidesNone: true)
           .orbisAnimation(.tracklistArrived, value: model.tracklists[set.id]?.cues.count)
@@ -53,7 +54,7 @@ struct SetPageV2<Controls: View>: View {
     .scrollEdgeEffectHidden(true, for: .top)
     .scrollEdgeEffectStyle(.soft, for: .bottom)
     .toolbarTitleDisplayMode(.inline)
-    .task(id: set.id) { await model.loadAnalysis(set.id) }
+    .task(id: set.id) { await model.loadSetPage(set.id) }
     #if os(iOS)
       .sheet(isPresented: $isShowingAbout) {
         if let analysis {

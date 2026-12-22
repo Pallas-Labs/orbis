@@ -6,7 +6,8 @@ import Testing
 /// The filter's rules on the value alone, with no model, client, or store.
 struct LibraryFilterRulesTests {
   private func set(
-    id: String, tags: [String] = [], creator: String? = nil, creatorId: String? = nil,
+    id: String, tags: [String] = [], autoTags: [AutoTag] = [], artwork: String? = nil,
+    creator: String? = nil, creatorId: String? = nil,
     createdAt: String = "2026-01-01T00:00:00.000Z"
   ) -> SavedSet {
     SavedSet(
@@ -19,7 +20,7 @@ struct LibraryFilterRulesTests {
       releasedAt: nil,
       creator: creator,
       creatorId: creatorId,
-      artworkUrl: nil,
+      artworkUrl: artwork,
       artworkLargeUrl: nil,
       durationSeconds: nil,
       metadataState: "enriched",
@@ -28,13 +29,39 @@ struct LibraryFilterRulesTests {
       playbackPositionSeconds: 0,
       listenCount: 0,
       finishCount: 0,
-      lastListenedAt: nil
+      lastListenedAt: nil,
+      autoTags: autoTags
     )
   }
 
-  private func visibleIds(_ derived: LibraryFilter.Derived) -> [String]? {
-    guard case .loaded(let sets) = derived.visibleSets else { return nil }
-    return sets.map(\.id)
+  private func tag(_ facet: AutoTagFacet, _ name: String) -> AutoTag {
+    AutoTag(id: name, facet: facet, name: name, state: .applied, origin: .init(rawValue: "title"))
+  }
+
+  @Test func automaticTagsReplaceTheFilterAndClearWithIt() {
+    let garage = tag(.sound, "UK garage")
+    let library: Loadable<[SavedSet]> = .loaded([
+      set(id: "1", tags: ["live"], autoTags: [garage]), set(id: "2", tags: ["live"]),
+    ])
+    var filter = LibraryFilter()
+    filter.toggle("live")
+    filter.show([garage, tag(.sound, "Bassline"), tag(.vibe, "Dark")].map(TagFilter.Choice.init))
+    #expect(filter.summary == "Dark · UK garage or Bassline")
+    #expect(filter.isFiltering)
+    #expect(visibleIds(filter.derive(from: library)) == [])
+    filter.show([TagFilter.Choice(garage)])
+    #expect(visibleIds(filter.derive(from: library)) == ["1"])
+    filter.clear()
+    #expect(!filter.isFiltering)
+  }
+
+  @Test func aSetPageAsksAboutTheBestSuggestionOfEachFacetFirst() {
+    let suggested = [
+      tag(.sound, "House"), tag(.sound, "Techno"), tag(.vibe, "Dark"), tag(.vibe, "Rave"),
+      tag(.vibe, "Euphoric"),
+    ]
+    #expect(SetTagLine.firstAsked(suggested).map(\.name) == ["Dark", "House", "Rave"])
+    #expect(SetTagLine.firstAsked(Array(suggested.prefix(1))).map(\.name) == ["House"])
   }
 
   @Test func aLibraryNotLoadedDerivesNothing() {

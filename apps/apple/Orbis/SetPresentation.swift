@@ -311,6 +311,12 @@ enum SetPresentation {
     set.shownName.title == set.title ? nil : set.title
   }
 
+  /// An Automatic Tag as one Set's page says it: a tempo by its own number, not its band.
+  static func tagLabel(_ tag: AutoTag, on set: SavedSet) -> String {
+    guard tag.facet == .tempo, let bpm = set.bpm else { return tag.name }
+    return "\(Int(bpm.rounded())) BPM"
+  }
+
   /// The line under a Set's title: who made it and how long it runs. Only the parts the
   /// service filled in, so a Set no provider could name shows nothing here.
   @MainActor

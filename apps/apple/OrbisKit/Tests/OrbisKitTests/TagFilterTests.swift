@@ -114,31 +114,31 @@ struct TagFilterTests {
     }
   }
 
-  @Test func aTagOnNearlyEverySetComesLastInItsFacet() {
+  @Test func aTagOnFourSetsInTenOrMoreComesLastInItsFacet() {
     let library = (0..<10).map { id in
       Self.set(
         id,
-        autoTags: [Self.tag(.sound, 1)] + (id < 8 ? [Self.tag(.sound, 0)] : [])
-          + (id < 7 ? [Self.tag(.sound, 2)] : []) + (id < 3 ? [Self.tag(.sound, 3)] : []))
+        autoTags: [Self.tag(.sound, 1)] + (id < 4 ? [Self.tag(.sound, 0)] : [])
+          + (id < 3 ? [Self.tag(.sound, 2)] : []) + (id < 2 ? [Self.tag(.sound, 3)] : []))
     }
     let offered = TagFilter().options(in: library).offered
     #expect(offered.map(\.id) == ["sound-2", "sound-3", "sound-1", "sound-0"])
     #expect(offered.map(\.isCommon) == [false, false, true, true])
   }
 
-  @Test func startsWithFifteenTagsFromEveryDescriptiveFacet() {
-    // Ten tags in each facet, on two to eleven of 20 Sets, and one tag on every Set.
-    let library = (0..<20).map { id in
+  @Test func startsWithTheMostUsedVibesThenSounds() {
+    // Ten tags in each facet, on two to eleven of 40 Sets, and one vibe on every Set.
+    let library = (0..<40).map { id in
       Self.set(
         id,
         autoTags: AutoTagFacet.allCases.flatMap { facet in
           (0..<10).filter { id < $0 + 2 }.map { Self.tag(facet, $0) }
-        } + [Self.tag(.kind, 99)])
+        } + [Self.tag(.vibe, 99)])
     }
     let starters = TagFilter().options(in: library).starters
-    let facets = Dictionary(grouping: starters, by: \.choice.facet).mapValues(\.count)
-    #expect(facets == [.sound: 5, .vibe: 4, .scene: 2, .series: 2, .artist: 2])
-    #expect(starters.first?.id == "sound-9")
+    #expect(
+      starters.map(\.id)
+        == (5..<10).reversed().map { "vibe-\($0)" } + (5..<10).reversed().map { "sound-\($0)" })
 
     let soundsOnly = library.map { set in
       Self.set(Int(set.id)!, autoTags: set.autoTags.filter { $0.facet == .sound })

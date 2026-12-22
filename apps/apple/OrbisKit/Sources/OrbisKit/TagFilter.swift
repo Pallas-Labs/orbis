@@ -12,6 +12,8 @@ public struct TagFilter: Equatable, Sendable {
     public let facet: AutoTagFacet
     public let name: String
 
+    public init(_ tag: AutoTag) { self.init(id: tag.id, facet: tag.facet, name: tag.name) }
+
     public init(id: String, facet: AutoTagFacet, name: String) {
       self.id = id
       self.facet = facet
@@ -24,7 +26,10 @@ public struct TagFilter: Equatable, Sendable {
   /// The Automatic Tags, in the order they were chosen.
   public private(set) var choices: [Choice] = []
 
-  public init(tags: [String] = []) { self.tags = tags }
+  public init(tags: [String] = [], choices: [Choice] = []) {
+    self.tags = tags
+    self.choices = choices
+  }
 
   public var isEmpty: Bool { tags.isEmpty && choices.isEmpty }
 
@@ -51,7 +56,7 @@ public struct TagFilter: Equatable, Sendable {
     /// The Sets that carry it among those the other groups leave: what this tag shows by itself in
     /// its facet.
     public let matchCount: Int
-    /// Whether nearly every Set carries it, so choosing it says little.
+    /// Whether so many Sets carry it that choosing it says little.
     public let isCommon: Bool
 
     public var id: String { choice.id }
@@ -96,8 +101,8 @@ public struct TagFilter: Equatable, Sendable {
     return Options(offered: offered.sorted { $0.rank < $1.rank }, tagCounts: tagCounts)
   }
 
-  /// The share of the Library from which a tag counts as common.
-  static let commonShare = 0.8
+  /// The share of the Library from which a tag counts as common: near half the Sets carry it.
+  static let commonShare = 0.4
 
   /// How near a Set is to the list: on it, one facet away, or further.
   private enum Reach: Equatable {
@@ -128,13 +133,11 @@ extension TagFilter.Option {
 }
 
 extension TagFilter.Options {
-  /// How many tags of each facet the first view shows. Kind and tempo wait in their own lists.
-  static let starterShares: [AutoTagFacet: Int] = [
-    .sound: 5, .vibe: 4, .scene: 2, .series: 2, .artist: 2,
-  ]
+  /// How many tags of each facet the first view shows. The others wait in their own lists.
+  static let starterShares: [AutoTagFacet: Int] = [.vibe: 5, .sound: 5]
 
-  /// The few tags to start with: the most used of each facet, never a common one. A facet with too
-  /// few leaves its places to the next tags in order.
+  /// The few tags to start with: the most used vibes and sounds, never a common one. A facet with
+  /// too few leaves its places to the next tags in order.
   public var starters: [TagFilter.Option] {
     let useful = offered.filter { !$0.isCommon }
     var left = Self.starterShares

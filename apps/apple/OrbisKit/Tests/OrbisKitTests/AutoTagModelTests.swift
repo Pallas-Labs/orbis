@@ -47,6 +47,7 @@ final class AutoTagModelTests: XCTestCase {
     XCTAssertEqual(tags.map(\.name), ["UK garage", "Dark"])
     XCTAssertEqual(tags.map(\.origin.rawValue), ["title", "lyrics"])
     XCTAssertEqual(try set("").autoTags, [])
+    XCTAssertEqual(try set(#","bpm":133.6"#).bpm, 133.6)
   }
 
   func testADecisionAnswersWithTheSetsPage() async throws {

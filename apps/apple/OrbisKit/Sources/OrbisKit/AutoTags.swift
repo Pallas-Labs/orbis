@@ -1,8 +1,9 @@
 import Foundation
 
-/// What an Automatic Tag says about a Set (ADR 0025), in the order the app lists facets.
+/// What an Automatic Tag says about a Set (ADR 0025), in the order the app lists facets:
+/// how a Set feels comes before what it is.
 public enum AutoTagFacet: String, Codable, CaseIterable, Hashable, Sendable {
-  case sound, vibe, scene, series, artist, kind, tempo
+  case vibe, sound, scene, artist, series, kind, tempo
 }
 
 /// A label Orbis gives a Set by itself. Mirrors `AutoTag` in packages/contracts.
