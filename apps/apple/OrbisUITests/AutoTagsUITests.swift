@@ -235,6 +235,49 @@ final class AutoTagsUITests: LibraryJourney {
     XCTAssertTrue(vibe.waitForExistence(timeout: 10))
   }
 
+  /// A Person's own Tag stands in the same row as the vibes, one tap away, and leads the way to
+  /// every other tag in the sheet.
+  func testTheirOwnTagIsOneTapInTheLibrary() throws {
+    guard UIDevice.current.userInterfaceIdiom == .phone else {
+      throw XCTSkip("the filter sheet is an iPhone sheet")
+    }
+    let service = try LaneService()
+    _ = try seedLibrary(service)
+    let own = try saveOwnSet("Own")
+    addTeardownBlock { _ = try? service.removeSet(own.set.id) }
+    let app = launchOrbis(
+      address: service.address, token: service.token, arguments: ["-flags", "automatic-tags"])
+    openLibrary(in: app)
+    let vibe = app.buttons["library-vibe-nightdrive"]
+    XCTAssertTrue(vibe.waitForExistence(timeout: 60), "\(app.debugDescription)")
+    let tag = app.buttons["library-tag-\(own.tag)"]
+    XCTAssertTrue(tag.waitForExistence(timeout: 10), "\(app.debugDescription)")
+    XCTAssertLessThan(vibe.frame.maxX, tag.frame.minX, "the vibes come first")
+    reveal(tag, in: app)
+    capture("auto-tags-16-own-tag-in-the-row")
+    tag.tap()
+    let choice = app.buttons["library-filter-choice"]
+    XCTAssertTrue(choice.waitForExistence(timeout: 10), "\(app.debugDescription)")
+    XCTAssertTrue(choice.label.contains(own.tag), choice.label)
+    XCTAssertTrue(app.descendants(matching: .any)["set-row-\(own.set.id)"].exists)
+    app.buttons["library-clear-filters"].tap()
+
+    app.buttons["library-filter"].tap()
+    let yours = app.buttons["filter-page-Yours"]
+    XCTAssertTrue(yours.waitForExistence(timeout: 10), "\(app.debugDescription)")
+    XCTAssertLessThan(yours.frame.maxX, app.buttons["filter-page-All Vibes"].frame.minX)
+    capture("auto-tags-17-yours-first")
+    yours.tap()
+    let row = app.buttons["filter-row-own-\(own.tag)"]
+    XCTAssertTrue(row.waitForExistence(timeout: 10), "\(app.debugDescription)")
+    row.tap()
+    XCTAssertTrue(waitUntil(row, NSPredicate(format: "selected == true"), timeout: 5))
+    XCTAssertEqual(count(in: app), 1)
+    app.buttons["filter-done"].tap()
+    XCTAssertTrue(choice.waitForExistence(timeout: 10), "\(app.debugDescription)")
+    XCTAssertTrue(choice.label.contains(own.tag), choice.label)
+  }
+
   /// The whole element is in view. A tap also reaches one that is half under the toolbar.
   private func assertInView(
     _ element: XCUIElement, in app: XCUIApplication, line: UInt = #line
