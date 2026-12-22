@@ -89,6 +89,23 @@ final class LibraryCopyStoreTests: XCTestCase {
     XCTAssertEqual(relaunched(after: store, owner: "ada"), copy)
   }
 
+  /// The Library filters, and the car lists, from the kept Sets alone.
+  func testAKeptSetKeepsItsTagsAndItsCleanName() throws {
+    let json =
+      Fixtures.savedSet(title: "FULL SET #12", tags: ["live"]).dropLast()
+      + #","cleanTitle":"Night Session 12","artistLine":"Ada","bpm":134,"autoTags":[{"id":"dark","#
+      + #""facet":"vibe","name":"Dark","origin":"title","state":"accepted"}]}"#
+    let set = try JSONDecoder().decode(SavedSet.self, from: Data(json.utf8))
+    var kept = LibraryCopy()
+    kept.sets = [set]
+    let store = LibraryCopyStore(directory: directory)
+    store.write(kept, owner: "ada")
+    let back = try XCTUnwrap(relaunched(after: store, owner: "ada")?.sets?.first)
+    XCTAssertEqual(back, set)
+    XCTAssertEqual(back.autoTags.map(\.name), ["Dark"])
+    XCTAssertEqual(back.name(clean: true), SetName(title: "Night Session 12", byline: "Ada"))
+  }
+
   func testAnEmptyLibraryIsACopyAndAnUnansweredOneIsNot() throws {
     let store = LibraryCopyStore(directory: directory)
     XCTAssertNil(store.read(owner: "ada"), "nothing was kept yet")

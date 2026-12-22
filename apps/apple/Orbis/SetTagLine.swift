@@ -238,6 +238,7 @@ private struct AllSetTags: View {
     }
     .setChangeStatus(model)
     .presentationDetents([.medium, .large])
+    .presentationBackground(Color.orbis.paperRaised)
   }
 
   private func list(_ set: SavedSet) -> some View {
@@ -245,7 +246,9 @@ private struct AllSetTags: View {
       // First, because these wait for an answer.
       if let suggested = model.suggestedTags[set.id], !suggested.isEmpty {
         Section("Suggested") {
-          ForEach(suggested) { tag in suggestion(tag, on: set) }
+          ForEach(AutoTagFacet.allCases, id: \.self) { facet in
+            ForEach(suggested.filter { $0.facet == facet }) { tag in suggestion(tag, on: set) }
+          }
         }
       }
       ForEach(AutoTagFacet.allCases, id: \.self) { facet in

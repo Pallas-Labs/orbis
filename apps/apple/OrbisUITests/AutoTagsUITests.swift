@@ -188,6 +188,41 @@ final class AutoTagsUITests: LibraryJourney {
     XCTAssertTrue(vibe.waitForExistence(timeout: 10))
   }
 
+  /// The filter reads the library this device kept, so a service that has gone quiet holds nothing
+  /// up.
+  func testTheFilterNeedsNoAnswerFromTheService() throws {
+    guard UIDevice.current.userInterfaceIdiom == .phone else {
+      throw XCTSkip("the filter sheet is an iPhone sheet")
+    }
+    let service = try LaneService()
+    _ = try seedLibrary(service)
+    let name = String((0..<8).map { _ in "abcdefghijklmnopqrstuvwxyz".randomElement() ?? "a" })
+    let address = try LaneService.quietableAddress(name)
+    let flags = ["-flags", "all-on"]
+    let app = launchOrbis(
+      address: address, token: service.token, keychain: true, arguments: flags)
+    addTeardownBlock { app.terminate() }
+    openLibrary(in: app)
+    let vibe = app.buttons["library-vibe-nightdrive"]
+    XCTAssertTrue(vibe.waitForExistence(timeout: 60), "\(app.debugDescription)")
+
+    app.terminate()
+    try service.silence(name)
+    app.launchArguments = ["-orbisServiceAddress", address] + flags
+    app.launch()
+    openLibrary(in: app)
+    XCTAssertTrue(vibe.waitForExistence(timeout: 10), "\(app.debugDescription)")
+    vibe.tap()
+    let play = app.buttons["library-play-shown"]
+    XCTAssertTrue(play.waitForExistence(timeout: 5), "\(app.debugDescription)")
+    app.buttons["library-filter-choice"].tap()
+    let garage = app.buttons["filter-tag-ukgarage"]
+    XCTAssertTrue(garage.waitForExistence(timeout: 5), "\(app.debugDescription)")
+    garage.tap()
+    XCTAssertTrue(waitUntil(garage, NSPredicate(format: "selected == true"), timeout: 5))
+    capture("auto-tags-11-no-answer")
+  }
+
   /// How light the screen is, from 0 to 1.
   @MainActor private func brightness() throws -> Double {
     let screen = try XCTUnwrap(XCUIScreen.main.screenshot().image.cgImage)
@@ -281,6 +316,8 @@ final class AutoTagsUITests: LibraryJourney {
       XCTAssertTrue(clear.waitForExistence(timeout: 10), "\(app.debugDescription)")
       XCTAssertLessThanOrEqual(clear.frame.maxX, window.maxX)
       capture("auto-tags-\(name)-filtered")
+      clear.tap()
+      XCTAssertTrue(app.buttons["library-vibe-nightdrive"].waitForExistence(timeout: 10))
       app.terminate()
     }
   }
