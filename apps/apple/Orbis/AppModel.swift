@@ -176,6 +176,12 @@ final class AppModel {
   var collectionItems: [ListeningCollection] {
     if case .loaded(let items) = collections { items } else { [] }
   }
+  /// Whether this device had the Playlists before the service sent them.
+  private var hadKeptPlaylists = false
+  /// Whether the Playlists wait for the Collections drawn before them, which would push every
+  /// Playlist along. Playlists this device kept never wait.
+  var isWaitingForCollections: Bool { !hadKeptPlaylists && collections == .loading }
+
   /// Each saved Collection's Sets, read when its page shows it.
   private(set) var collectionMembers: [String: Loadable<[SavedSet]>] = [:]
   /// What the last Collection change refused, kept where the change was asked for.
@@ -651,7 +657,10 @@ final class AppModel {
       heavyRotation = sets
       rotationSets[.month] = .loaded(sets)
     }
-    if let items = copy.playlists { playlists = .loaded(items) }
+    if let items = copy.playlists {
+      playlists = .loaded(items)
+      hadKeptPlaylists = true
+    }
     if let items = copy.collections { collections = .loaded(items) }
     if let queue = copy.queue { queueStore.showSaved(queue) }
     if let sets = copy.sets {
@@ -664,6 +673,7 @@ final class AppModel {
   /// Call it while `client` still holds the key being let go, so that key's reads are cancelled.
   private func forgetKeptCopy() {
     kept = LibraryCopy()
+    hadKeptPlaylists = false
     hasReadLibrary = false
     libraryRefreshError = nil
     copies?.erase()

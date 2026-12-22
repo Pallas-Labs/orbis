@@ -90,11 +90,12 @@ struct PlaylistsDestination: View {
       Text("The Sets stay in your Library. Only this playlist and its order are removed.")
     }
     .task {
-      if model.playlists == .idle {
-        await model.loadPlaylists()
-      }
+      // First, because they are drawn first.
       if model.collections == .idle {
         await model.loadCollections()
+      }
+      if model.playlists == .idle {
+        await model.loadPlaylists()
       }
       // The folders show their Sets' artwork, which the Library holds.
       if case .idle = model.library {
@@ -107,6 +108,8 @@ struct PlaylistsDestination: View {
     Group {
       switch model.playlists {
       case .idle, .loading:
+        loadingGrid
+      case .loaded where model.isWaitingForCollections:
         loadingGrid
       case .failed(let failure):
         UnavailableState(failure: failure, context: "loading playlists") {
@@ -399,9 +402,6 @@ struct PlaylistDetailView: View {
   @Environment(\.setZoom) private var zoom
   /// True once the hero's title has scrolled under the bar, which then names the Playlist.
   @State private var isTitleInBar = false
-  /// The hero's width, and its buttons' width on one line, which decide how the hero lays out.
-  @State private var heroWidth: CGFloat = 0
-  @State private var buttonsWidth: CGFloat = 0
 
   private var heroLayout: HeroLayout { HeroLayout(sizeClass) }
   /// The width of the hero's artwork, stacked over the name and beside it.
@@ -525,6 +525,21 @@ struct PlaylistDetailView: View {
     }
   }
 
+  /// How long the Playlist's Sets are together, from the Library until they arrive, or nil when no
+  /// length is known.
+  private var length: String? {
+    let sets: [SavedSet] =
+      if case .loaded(let members) = model.playlistMembers {
+        members
+      } else if case .loaded(let library) = model.library {
+        library.filter { $0.playlistIds.contains(playlist.id) }
+      } else {
+        []
+      }
+    let seconds = sets.compactMap(\.durationSeconds).reduce(0, +)
+    return seconds > 0 ? SetPresentation.length(seconds) : nil
+  }
+
   private var isConfirmingPlayBinding: Binding<Bool> {
     Binding(get: { pendingPlay != nil }, set: { if !$0 { pendingPlay = nil } })
   }
@@ -545,41 +560,24 @@ struct PlaylistDetailView: View {
   /// The Playlist, large: its Sets' artwork, its name and length, and the two ways to play it.
   /// It stands from the first frame and in an empty Playlist too, so the page always says which
   /// Playlist it is and nothing moves when the Sets arrive.
-  private var hero: some View {
-    heroContent(layout: fitsBeside ? heroLayout : HeroLayout(.compact))
-      .onGeometryChange(for: CGFloat.self) {
-        $0.size.width
-      } action: {
-        heroWidth = $0
+  @ViewBuilder private var hero: some View {
+    if heroLayout.isBeside {
+      // In a wide window the artwork sits beside the name and the buttons, as Home's hero does. A
+      // regular-width column can still be too narrow for the artwork and both buttons on one line,
+      // as beside an unfolded iPhone Duo's sidebar; there the hero stacks, as on a phone.
+      ViewThatFits(in: .horizontal) {
+        heroContent(layout: heroLayout)
+        heroContent(layout: HeroLayout(.compact))
       }
-      // The buttons on one line at their own width, measured unseen.
-      .background {
-        HStack(spacing: 10) {
-          playButton
-          shuffleButton
-        }
-        .controlSize(.large)
-        .fixedSize()
-        .hidden()
-        .accessibilityHidden(true)
-        .onGeometryChange(for: CGFloat.self) {
-          $0.size.width
-        } action: {
-          buttonsWidth = $0
-        }
-      }
-  }
-
-  /// In a wide window the artwork sits beside the name and the buttons, as Home's hero does. A
-  /// regular-width column can still be too narrow for the artwork and both buttons on one line, as
-  /// beside an unfolded iPhone Duo's sidebar; there the hero stacks, as on a phone.
-  private var fitsBeside: Bool {
-    heroLayout.isBeside && heroWidth >= Self.besideArtwork + 36 + buttonsWidth
+    } else {
+      heroContent(layout: heroLayout)
+    }
   }
 
   private func heroContent(layout: HeroLayout) -> some View {
-    let seconds = members.compactMap(\.durationSeconds).reduce(0, +)
     let sets = count == 1 ? "1 set" : "\(count) sets"
+    // A notice takes the length's place: a line of its own would push the page down.
+    let detail = model.playlistNotice ?? length
     let stack = layout.stack(spacing: 14)
     return stack {
       SleeveStack(artwork: artwork, count: count, peek: 10)
@@ -591,15 +589,13 @@ struct PlaylistDetailView: View {
             .multilineTextAlignment(layout.textAlignment)
             .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
             .accessibilityAddTraits(.isHeader)
-          Text(seconds > 0 ? "\(sets) · \(SetPresentation.length(seconds))" : sets)
+          Text(detail.map { "\(sets) · \($0)" } ?? sets)
             .font(.subheadline)
             .foregroundStyle(.secondary)
-          if let notice = model.playlistNotice {
-            Text(notice)
-              .font(.subheadline)
-              .foregroundStyle(.secondary)
-          }
         }
+        .frame(
+          minWidth: 0, idealWidth: 0, maxWidth: .infinity,
+          alignment: Alignment(horizontal: layout.alignment, vertical: .center))
         // An empty Playlist has nothing to play; its one action is Add Sets.
         if count > 0 {
           playButtons
@@ -608,21 +604,22 @@ struct PlaylistDetailView: View {
       }
       .frame(maxWidth: layout.isBeside ? CGFloat.infinity : nil, alignment: .leading)
     }
-    // The page's width, not the buttons': with no minimum the frame grows with what it holds, and
-    // the hero would think that both fit on one line.
-    .frame(minWidth: 0, maxWidth: .infinity, alignment: layout.frameAlignment)
+    .frame(maxWidth: .infinity, alignment: layout.frameAlignment)
     .padding(.vertical, 8)
   }
 
   /// Play and Shuffle side by side, or one over the other when a large text size leaves no room,
   /// so neither label wraps.
   private var playButtons: some View {
-    let layout =
-      buttonsWidth > heroWidth
-      ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
-    return layout {
-      playButton
-      shuffleButton
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: 10) {
+        playButton
+        shuffleButton
+      }
+      VStack(spacing: 10) {
+        playButton
+        shuffleButton
+      }
     }
     .controlSize(.large)
   }

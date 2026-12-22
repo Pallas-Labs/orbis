@@ -37,9 +37,6 @@ enum HeavyRotationView {
     @State private var isConfirmingDelete = false
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.setZoom) private var zoom
-    /// The hero's width, and its buttons' width on one line, which decide how the hero lays out.
-    @State private var heroWidth: CGFloat = 0
-    @State private var buttonsWidth: CGFloat = 0
 
     /// The place the page's rows open Sets from, apart from Home's shelf showing the same Sets.
     static let place = "rotation-row"
@@ -130,36 +127,18 @@ enum HeavyRotationView {
 
     /// The collection, large: its top Sets' artwork, its name, what it holds, and the
     /// two ways to play it.
-    private var hero: some View {
-      heroContent(layout: fitsBeside ? heroLayout : HeroLayout(.compact))
-        .onGeometryChange(for: CGFloat.self) {
-          $0.size.width
-        } action: {
-          heroWidth = $0
+    @ViewBuilder private var hero: some View {
+      if heroLayout.isBeside {
+        // In a wide window the artwork sits beside the name and the buttons, as Home's hero does. A
+        // regular-width column can still be too narrow for the artwork and both buttons on one line,
+        // as beside an unfolded iPhone Duo's sidebar; there the hero stacks, as on a phone.
+        ViewThatFits(in: .horizontal) {
+          heroContent(layout: heroLayout)
+          heroContent(layout: HeroLayout(.compact))
         }
-        // The buttons on one line at their own width, measured unseen.
-        .background {
-          HStack(spacing: 10) {
-            playButton
-            shuffleButton
-          }
-          .controlSize(.large)
-          .fixedSize()
-          .hidden()
-          .accessibilityHidden(true)
-          .onGeometryChange(for: CGFloat.self) {
-            $0.size.width
-          } action: {
-            buttonsWidth = $0
-          }
-        }
-    }
-
-    /// In a wide window the artwork sits beside the name and the buttons, as Home's hero does. A
-    /// regular-width column can still be too narrow for the artwork and both buttons on one line, as
-    /// beside an unfolded iPhone Duo's sidebar; there the hero stacks, as on a phone.
-    private var fitsBeside: Bool {
-      heroLayout.isBeside && heroWidth >= 260 + 36 + buttonsWidth
+      } else {
+        heroContent(layout: heroLayout)
+      }
     }
 
     private func heroContent(layout: HeroLayout) -> some View {
@@ -183,6 +162,9 @@ enum HeavyRotationView {
               .foregroundStyle(.secondary)
               .multilineTextAlignment(layout.textAlignment)
           }
+          .frame(
+            minWidth: 0, idealWidth: 0, maxWidth: .infinity,
+            alignment: Alignment(horizontal: layout.alignment, vertical: .center))
           if kind == .heavyRotation {
             Picker("Range", selection: $model.rotationRange) {
               ForEach(ListeningRange.allCases) { range in
@@ -197,21 +179,22 @@ enum HeavyRotationView {
         }
         .frame(maxWidth: layout.isBeside ? CGFloat.infinity : nil, alignment: .leading)
       }
-      // The page's width, not the buttons': with no minimum the frame grows with what it holds, and
-      // the hero would think that both fit on one line.
-      .frame(minWidth: 0, maxWidth: .infinity, alignment: layout.frameAlignment)
+      .frame(maxWidth: .infinity, alignment: layout.frameAlignment)
       .padding(.vertical, 8)
     }
 
     /// Play and Shuffle side by side, or one over the other when a large text size leaves no room,
     /// so neither label wraps.
     private var playButtons: some View {
-      let layout =
-        buttonsWidth > heroWidth
-        ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
-      return layout {
-        playButton
-        shuffleButton
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: 10) {
+          playButton
+          shuffleButton
+        }
+        VStack(spacing: 10) {
+          playButton
+          shuffleButton
+        }
       }
       .controlSize(.large)
       .disabled(sets.isEmpty)

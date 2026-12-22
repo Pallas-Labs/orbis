@@ -215,6 +215,25 @@ final class KeptLibraryTests: XCTestCase {
     XCTAssertEqual(model.libraryNotice, "Offline")
   }
 
+  /// The Collections are drawn before the Playlists, so late ones would push every Playlist along.
+  func testPlaylistsWaitForTheCollectionsOnlyWhenNoneWereKept() async {
+    let holding: @Sendable (URLRequest) -> TimeInterval = {
+      Service.path($0) == "/collections" ? 0.5 : 0
+    }
+    let first = launch(Service(), holding: holding)
+    async let collections: Void = first.loadCollections()
+    await first.loadPlaylists()
+    XCTAssertTrue(first.isWaitingForCollections)
+    await collections
+    XCTAssertFalse(first.isWaitingForCollections)
+
+    let second = launch(Service(), holding: holding)
+    async let refreshed: Void = second.readFirstScreens()
+    XCTAssertFalse(second.isWaitingForCollections, "kept Playlists show at once")
+    await refreshed
+    XCTAssertFalse(second.isWaitingForCollections)
+  }
+
   func testADeviceWithNoCopyStillShowsTheFailure() async {
     let service = Service()
     service.fail(with: 503)
