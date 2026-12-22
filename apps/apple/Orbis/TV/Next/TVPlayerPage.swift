@@ -33,6 +33,7 @@ import OrbisKit
           .accessibilityIdentifier("now-playing-rest-play")
         }
       }
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
       .background { TintGlow() }
       .accessibilityElement(children: .contain)
       .accessibilityIdentifier("now-playing-rest")

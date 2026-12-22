@@ -78,7 +78,12 @@ import OrbisKit
         ForEach(TVRootTab.allCases) { tab in
           // Search takes no `.search` role, which would let the system draw it as a bare icon.
           Tab(value: tab) {
-            NavigationStack { page(tab) }
+            NavigationStack {
+              page(tab)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // Behind whatever a page leaves bare, where the system shows its own grey.
+                .background { Color.orbis.paper.ignoresSafeArea() }
+            }
           } label: {
             Text(tab.rawValue)
           }

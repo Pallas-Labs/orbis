@@ -33,6 +33,8 @@ import OrbisKit
         // The picture and the words stay separate views of the label: the borderless style lifts
         // the first and moves the second.
         picture
+          // A lazy row offers later tiles the first one's height, which would shrink the picture.
+          .fixedSize(horizontal: false, vertical: true)
           .containerRelativeFrame(.horizontal, count: TVColumns.count, spacing: TVColumns.gap)
           .hoverEffect(.highlight)
           .accessibilityHidden(true)

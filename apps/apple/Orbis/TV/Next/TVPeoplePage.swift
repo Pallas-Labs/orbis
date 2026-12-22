@@ -8,14 +8,15 @@
     @State private var isShowingAccount = false
 
     var body: some View {
-      VStack(spacing: 0) {
-        Button("Settings", systemImage: "gearshape") { isShowingAccount = true }
-          .accessibilityIdentifier("people-settings")
-          .frame(maxWidth: .infinity, alignment: .trailing)
-          .focusSection()
-        TVPeople(model: model, people: people)
-      }
-      .navigationDestination(isPresented: $isShowingAccount) { TVAccountPage(model: model) }
+      TVPeople(model: model, people: people)
+        // An inset rather than a row above, so the page's background runs up behind it.
+        .safeAreaInset(edge: .top, spacing: 0) {
+          Button("Settings", systemImage: "gearshape") { isShowingAccount = true }
+            .accessibilityIdentifier("people-settings")
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .focusSection()
+        }
+        .navigationDestination(isPresented: $isShowingAccount) { TVAccountPage(model: model) }
     }
   }
 #endif

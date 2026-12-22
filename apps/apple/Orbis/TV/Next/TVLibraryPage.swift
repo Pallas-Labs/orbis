@@ -11,7 +11,15 @@ import OrbisKit
     @Binding var place: Destination
 
     var body: some View {
-      VStack(alignment: .leading, spacing: 0) {
+      Group {
+        if place == .playlists {
+          TVPlaylists(model: model)
+        } else {
+          sets
+        }
+      }
+      // An inset rather than a row above, so the page's background runs up behind it.
+      .safeAreaInset(edge: .top, spacing: 0) {
         Picker("Show", selection: $place) {
           Text("Sets").tag(Destination.library)
           Text("Playlists").tag(Destination.playlists)
@@ -21,11 +29,6 @@ import OrbisKit
         .accessibilityIdentifier("library-place")
         .frame(maxWidth: .infinity, alignment: .leading)
         .focusSection()
-        if place == .playlists {
-          TVPlaylists(model: model)
-        } else {
-          sets
-        }
       }
     }
 
