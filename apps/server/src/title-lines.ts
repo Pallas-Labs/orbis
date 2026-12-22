@@ -198,6 +198,14 @@ const linesOf = (
   spell: Speller,
   detailed: boolean
 ): CleanTitle | null => {
+  // Two names can be one act: "Samba Boys" is a spelling of who is in it.
+  const performers = facts.performers
+    .map(({ connector, name }) => ({ connector, name: spell("artist", name) }))
+    .filter(
+      ({ name }, index, all) =>
+        !all.slice(index + 1).some((other) => other.name === name)
+    );
+
   const names = facts.performers.map(({ name }) => name);
 
   // A title that only repeats its performer says nothing.
@@ -208,8 +216,21 @@ const linesOf = (
       ? []
       : [spell("series", name)];
 
+  const numbered = (lead: string) =>
+    facts.numbers.flatMap((number) =>
+      (number.kind === "side" && !detailed) ||
+      holdsName(lead, spellingsOf(number))
+        ? []
+        : spellingsOf(number).slice(0, 1)
+    );
+
+  // A number belongs to the series, unless its name ends in one: "carRADIO 194", "BOXED 96".
+  const series = named(facts.series).map((name) =>
+    /\p{N}$/u.test(name) ? name : [name, ...numbered(name)].join(" ")
+  );
+
   const place = [
-    ...named(facts.series),
+    ...series,
     ...named(
       facts.event === null ? null : withoutSeries(facts.event, facts.series)
     ),
@@ -223,25 +244,18 @@ const linesOf = (
     return null;
   }
 
-  const numbers = facts.numbers.flatMap((number) =>
-    (number.kind === "side" && !detailed) ||
-    holdsName(lead, spellingsOf(number))
-      ? []
-      : spellingsOf(number).slice(0, 1)
-  );
-
   const dates = [detailed ? facts.month : null, facts.year].flatMap((date) =>
     date === null || holdsName(lead, [date]) ? [] : [date]
   );
 
   return {
-    artist: facts.performers
+    artist: performers
       .map(
         ({ connector, name }, index) =>
-          `${index === 0 ? "" : connected(connector)}${spell("artist", name)}`
+          `${index === 0 ? "" : connected(connector)}${name}`
       )
       .join(""),
-    title: [lead, ...numbers, ...dates].join(" "),
+    title: [lead, ...numbered(lead), ...dates].join(" "),
   };
 };
 

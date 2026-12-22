@@ -14,7 +14,7 @@ import { Miniflare } from "miniflare";
 // workerd (PAL-3527):
 // - the Worker that forwards requests loads only a small entry module
 // - the Group loads its code inside its start gate and answers
-// - a Group with no title model never loads the model packages
+// - a Group with no model set never loads the model packages
 
 const API_MAIN = path.resolve(import.meta.dir, "../../api/src/index.ts");
 
@@ -92,14 +92,14 @@ test("the deployed API splits the Group from the Worker entry and starts in work
     expect(module.contents).not.toMatch(/bun:sqlite|node:fs|yt-dlp|cobalt/u);
   }
 
-  const model = modules.find((module) =>
-    module.path.startsWith("title-reviser-model")
-  );
-
-  expect(model).toBeDefined();
   const group = modules.find((module) => module.path.startsWith("group-core"));
   expect(group).toBeDefined();
-  expect(loads(group?.path ?? "").has(model?.path ?? "")).toBe(false);
+
+  for (const name of ["tag-proposer-model", "title-reviser-model"]) {
+    const model = modules.find((module) => module.path.startsWith(name));
+    expect(model).toBeDefined();
+    expect(loads(group?.path ?? "").has(model?.path ?? "")).toBe(false);
+  }
 
   const storage = await mkdtemp(path.join(tmpdir(), "orbis-api-bundle-"));
 

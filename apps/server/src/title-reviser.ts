@@ -41,7 +41,7 @@ export class TitleReviser extends Context.Service<
   TitleReviserService
 >()("@orbis/TitleReviser") {
   /**
-   * Revision backed by any `LanguageModel`. `layer` uses this with OpenRouter;
+   * Revision backed by any `LanguageModel`. `layer` uses this with Anthropic;
    * tests supply a stub instead of reaching the network.
    */
   static layerWithModel<R>(
@@ -92,7 +92,7 @@ export class TitleReviser extends Context.Service<
     }
 
     return TitleReviser.withModel((loaded) =>
-      loaded.openRouterLayer(Redacted.make(apiKey), model)
+      loaded.anthropicLayer(Redacted.make(apiKey), model)
     );
   }
 
@@ -112,7 +112,7 @@ export class TitleReviser extends Context.Service<
         const settings = yield* Effect.gen(function* readSettings() {
           return {
             apiKey: yield* Config.option(
-              Config.Redacted("ORBIS_OPENROUTER_API_KEY")
+              Config.Redacted("ORBIS_ANTHROPIC_API_KEY")
             ),
             model: yield* Config.option(Config.String("ORBIS_TITLE_MODEL")),
           };
@@ -131,7 +131,7 @@ export class TitleReviser extends Context.Service<
         );
 
         if (Option.isNone(settings.apiKey)) {
-          return yield* missingVariable("ORBIS_OPENROUTER_API_KEY");
+          return yield* missingVariable("ORBIS_ANTHROPIC_API_KEY");
         }
 
         if (Option.isNone(settings.model)) {
@@ -142,7 +142,7 @@ export class TitleReviser extends Context.Service<
         const model = settings.model.value.trim();
 
         return TitleReviser.withModel((loaded) =>
-          loaded.openRouterLayer(apiKey, model)
+          loaded.anthropicLayer(apiKey, model)
         );
       })
     );

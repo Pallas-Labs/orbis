@@ -26,11 +26,19 @@ const providerResult = () => Effect.succeed(PROVIDER_RESULT);
 
 // The stub answers generateObject through the text parts, the same path the
 // default LanguageModel.make uses when the provider answers with JSON text.
-const modelAnswering = (content: string) =>
+const modelAnswering = (content: string, reason: "length" | "stop" = "stop") =>
   Layer.effect(
     LanguageModel.LanguageModel,
     LanguageModel.make({
-      generateText: () => Effect.succeed([{ text: content, type: "text" }]),
+      generateText: () =>
+        Effect.succeed([
+          { text: content, type: "text" },
+          {
+            reason,
+            type: "finish",
+            usage: { inputTokens: { total: 0 }, outputTokens: { total: 0 } },
+          },
+        ]),
       streamText: () => Stream.empty,
     })
   );
@@ -211,7 +219,7 @@ test("the model layer returns the facts it was given", async () => {
   expect(facts).toEqual(factsOf({ mixName: "Analytical Engine" }));
 });
 
-test("the model layer reports an answer outside the schema as unavailable", async () => {
+test("the model layer reports an answer outside the schema as unexpected", async () => {
   const reviser = await loadReviser(
     TitleReviser.layerWithModel(
       modelAnswering('{"title": "Analytical Engine"}')
@@ -228,7 +236,30 @@ test("the model layer reports an answer outside the schema as unavailable", asyn
       .pipe(Effect.flip)
   );
 
-  expect(error.reason).toBe("model-unavailable");
+  expect(error.reason).toBe("unexpected-response");
+});
+
+test("the model layer reports a length finish as unexpected", async () => {
+  const reviser = await loadReviser(
+    TitleReviser.layerWithModel(
+      modelAnswering(
+        JSON.stringify(factsOf({ mixName: "Analytical Engine" })),
+        "length"
+      )
+    )
+  );
+
+  const error = await Effect.runPromise(
+    reviser
+      .readTitle({
+        creator: null,
+        source: "youtube",
+        title: "Analytical Engine live",
+      })
+      .pipe(Effect.flip)
+  );
+
+  expect(error.reason).toBe("unexpected-response");
 });
 
 test("the model layer reports a model failure as unavailable", async () => {
@@ -269,7 +300,7 @@ test("the config layer needs both the key and the model", async () => {
       Layer.provide(
         ConfigProvider.layer(
           ConfigProvider.fromUnknown({
-            ORBIS_OPENROUTER_API_KEY: "test-key",
+            ORBIS_ANTHROPIC_API_KEY: "test-key",
           })
         )
       )

@@ -33,6 +33,7 @@ const KNOWN = new Map(
       ["artist", "Main Phase"],
       ["artist", "Aestral"],
       ["artist", "Chris Stassy", "Chris Stussy"],
+      ["artist", "Tommy Holohan", "Samba Boys"],
       ["series", "Boiler Room"],
       ["series", "Arcadia Online", "ARCADIA ONLINE 2"],
       ["scene", "Y2K game DnB", "Low Poly Breaks"],
@@ -113,6 +114,23 @@ const CASES: readonly (Parameters<typeof factsOf>[0] & {
       "INTERPLANETARY CRIMINAL x MAIN PHASE | Sub Club Debut for acrosstheboard (Interactive VR 360 DJ Set)",
   },
   {
+    creator: "KETTAMA",
+    event: "ADE",
+    performers: [by("Samba Boys"), by("KETTAMA"), by("Tommy Holohan", "&")],
+    series: "Intercell",
+    title:
+      "Samba Boys (KETTAMA & Tommy Holohan) at Intercell x Charlie Sparks & Parfait Invite | ADE 2023",
+    year: "2023",
+  },
+  {
+    creator: "heds",
+    mixName: "Trance Dance Music in a Car",
+    numbers: [{ kind: null, value: "194" }],
+    performers: [by("DJ HEARTSTRING")],
+    series: "carRADIO",
+    title: "DJ HEARTSTRING | Trance Dance Music in a Car | carRADIO 194",
+  },
+  {
     ...LOW_POLY,
     numbers: [{ kind: "disc", value: "1" }],
     title:
@@ -178,6 +196,8 @@ test("real titles keep their series, their connector and one spelling of each na
     SKELER X YTHO - ARCADIA ONLINE 2 (Wave/Phonk/DnB ID Live Mix…  -> Skeler x Ytho / ARCADIA ONLINE 2
     skeler - NightDrive PART II  -> Skeler / NightDrive Part II
     INTERPLANETARY CRIMINAL x MAIN PHASE | Sub Club Debut for ac…  -> Interplanetary Criminal x Main Phase / Sub Club
+    Samba Boys (KETTAMA & Tommy Holohan) at Intercell x Charlie …  -> KETTAMA & Tommy Holohan / Intercell: ADE 2023
+    DJ HEARTSTRING | Trance Dance Music in a Car | carRADIO 194  -> DJ Heartstring / carRADIO 194, Trance Dance Music in a Car
     VIDEO GAME DNB & JUNGLE MIX 🕹️ Low Poly Breaks [DISC. 1] //…  -> Pizza Hotline / Low Poly Breaks Disc 1
     Intelligent Video Game D&B 💾 Low Poly Breaks [DISC. 2] – Dr…  -> Pizza Hotline / Low Poly Breaks Disc 2
     ÆSTRAL - CONCRETE FOREST PT. II 艾斯崔爾 [Wave/Phonk Mix]  -> Aestral / CONCRETE FOREST Part II

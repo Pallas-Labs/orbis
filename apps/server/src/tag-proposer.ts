@@ -1,6 +1,6 @@
 import type { SetSource } from "@orbis/contracts";
 import { DescriptiveFacet, NamedFacet } from "@orbis/contracts/http-api";
-import { Context, Effect, Layer, Schema } from "effect";
+import { Context, Effect, Layer, Redacted, Schema } from "effect";
 import type { Duration } from "effect";
 
 import { TagProposerError } from "./tag-proposer-error.js";
@@ -120,7 +120,19 @@ export interface TagProposerService {
   readonly timeout: Duration.Input;
 }
 
+export interface TagProposerOptions {
+  readonly apiKey?: string | undefined;
+  readonly model?: string | undefined;
+}
+
 const DEFAULT_TIMEOUT: Duration.Input = "3 minutes";
+
+/** The model packages, loaded on first use. */
+const loadTagProposerModel = async () => {
+  const model = await import("./tag-proposer-model.js");
+
+  return model;
+};
 
 /**
  * "Propose tags for this Set", whoever answers: a model the Group calls, or the audio node, which
@@ -130,6 +142,35 @@ export class TagProposer extends Context.Service<
   TagProposer,
   TagProposerService
 >()("@orbis/TagProposer") {
+  /** Proposals from the named model. Without both settings, no run starts. */
+  static layer(options: TagProposerOptions): Layer.Layer<TagProposer> {
+    const apiKey = options.apiKey?.trim() ?? "";
+    const model = options.model?.trim() ?? "";
+
+    if (apiKey === "" || model === "") {
+      return TagProposer.unconfigured();
+    }
+
+    return Layer.unwrap(
+      Effect.tryPromise({
+        catch: () => new TagProposerError({ reason: "not-configured" }),
+        try: loadTagProposerModel,
+      }).pipe(
+        Effect.map((loaded) =>
+          loaded.anthropicLayer(Redacted.make(apiKey), model)
+        ),
+        Effect.catchTag("TagProposerError", ({ reason }) =>
+          Effect.logWarning(
+            "the tag model could not load, so automatic tagging is unavailable."
+          ).pipe(
+            Effect.annotateLogs({ reason }),
+            Effect.as(TagProposer.unconfigured())
+          )
+        )
+      )
+    );
+  }
+
   static unconfigured(): Layer.Layer<TagProposer> {
     return Layer.succeed(TagProposer, {
       configured: false,

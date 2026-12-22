@@ -37,7 +37,7 @@ const SECRETS = [
   "APPLE_MUSIC_PRIVATE_KEY",
   "APPLE_MUSIC_TEAM_ID",
   "IMPORT_NODE_KEY_DIGEST",
-  "OPENROUTER_API_KEY",
+  "ANTHROPIC_API_KEY",
   "STREAM_GRANT_SECRET",
   "SIGNOZ_OTLP_ACCESS_CLIENT_ID",
   "SIGNOZ_OTLP_ACCESS_CLIENT_SECRET",
@@ -87,6 +87,12 @@ export default Alchemy.Stack(
         AUDIO_NODE_URL: audioNodeUrl,
         GROUP: Cloudflare.DurableObject("Group", { className: "Group" }),
         ORBIS_COMMIT: commit,
+        ORBIS_TAG_MODEL: Config.String("ORBIS_TAG_MODEL").pipe(
+          Config.withDefault("")
+        ),
+        ORBIS_TITLE_MODEL: Config.String("ORBIS_TITLE_MODEL").pipe(
+          Config.withDefault("")
+        ),
         SIGNOZ_OTLP_URL: Config.String("SIGNOZ_OTLP_URL").pipe(
           Config.withDefault("https://otlp.parthm.me/v1/logs")
         ),
