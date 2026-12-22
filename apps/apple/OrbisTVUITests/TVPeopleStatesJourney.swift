@@ -101,10 +101,20 @@ final class TVPeopleStatesJourney: XCTestCase {
     remote.press(.menu)
     XCTAssertTrue(waitUntil { circle.exists && circle.hasFocus }, "Menu must return to the friend")
 
+    // Coming back to the tab reads People again. What it shows stays, and it says that it may be old.
+    var bar = app.tabBars.buttons
+    XCTAssertTrue(moveFocus(to: bar["People"], pressing: .menu, limit: 1), app.debugDescription)
+    XCTAssertTrue(moveFocus(to: bar["Library"], pressing: .left, limit: 1), app.debugDescription)
+    XCTAssertTrue(moveFocus(to: bar["People"], pressing: .right, limit: 1), app.debugDescription)
+    let notice = screen["tv-people"].firstMatch.descendants(matching: .any)["library-notice"].firstMatch
+    XCTAssertTrue(notice.waitForExistence(timeout: 120), app.debugDescription)
+    XCTAssertTrue(circle.exists, "The friends must stay")
+    capture("people-offline")
+
     app.terminate()
     app = launchOrbis(address: address, token: viewer.service.token, arguments: ["-flags", "all-on"])
     self.app = app
-    let bar = app.tabBars.buttons
+    bar = app.tabBars.buttons
     XCTAssertTrue(screen["home-loading"].waitForExistence(timeout: 15), app.debugDescription)
     XCTAssertTrue(moveFocus(to: bar["People"], pressing: .right, limit: 3), app.debugDescription)
     XCTAssertTrue(screen["people-loading"].waitForExistence(timeout: 5), app.debugDescription)
