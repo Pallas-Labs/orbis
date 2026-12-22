@@ -76,7 +76,7 @@ import OrbisKit
         HStack(spacing: 28) {
           Group {
             if isActive {
-              EqualizerBars(isPlaying: model.audioPlayer.state == .playing)
+              EqualizerBars(isPlaying: model.playbackWantsSound(for: set.id))
                 .frame(height: 28)
             } else {
               Text(position, format: .number)
