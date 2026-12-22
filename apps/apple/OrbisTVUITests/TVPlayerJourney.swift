@@ -128,9 +128,10 @@ final class TVPlayerJourney: XCTestCase {
   private func play(_ set: LaneService.Set, in app: XCUIApplication) {
     let tile = app.buttons["home-recent-\(set.id)"]
     XCTAssertTrue(tile.waitForExistence(timeout: 30), app.debugDescription)
+    let recentTiles = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'home-recent-'"))
     XCTAssertTrue(
       pressUntil(.down, limit: 4) {
-        app.buttons.matching(Self.recentTiles).allElementsBoundByIndex.contains { $0.hasFocus }
+        recentTiles.allElementsBoundByIndex.contains { $0.hasFocus }
       })
     XCTAssertTrue(moveFocus(to: tile, pressing: .right, limit: 8), app.debugDescription)
     XCUIRemote.shared.press(.select)
@@ -143,8 +144,6 @@ final class TVPlayerJourney: XCTestCase {
     XCTAssertTrue(waitUntil { play.label != "Pause" }, "The remote's button must pause")
     XCTAssertTrue(pressUntil(.menu, limit: 3) { app.tabBars.buttons["Home"].hasFocus })
   }
-
-  private static let recentTiles = NSPredicate(format: "identifier BEGINSWITH 'home-recent-'")
 
   private func openNowPlaying(in app: XCUIApplication) {
     let tab = app.tabBars.buttons["Now Playing"]
