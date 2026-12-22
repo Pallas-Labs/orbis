@@ -45,6 +45,8 @@ public final class ListeningQueueStore {
   @ObservationIgnored public var endedSets: [String] = []
   /// Sends the ends of `endedSets` and answers the service's queue after them.
   @ObservationIgnored public var sendEnds: (@MainActor () async throws -> ListeningQueue?)?
+  /// Hears that a play landed, so the ends still held no longer count.
+  @ObservationIgnored public var onEndsVoid: (@MainActor () -> Void)?
   /// How long a play waits for the ends before it. A person's tap comes before a count. A test
   /// shortens it.
   @ObservationIgnored public var endsBeforePlay = Duration.seconds(3)
@@ -395,6 +397,11 @@ public final class ListeningQueueStore {
         submission.request.cancel()
       }
       guard !Task.isCancelled, isCurrent() else { return .superseded }
+      // Before the answer is shown: it may start with a Set that ended and is played again.
+      if isPlay, !endedSets.isEmpty {
+        endedSets = []
+        onEndsVoid?()
+      }
       if publish(loaded, revision: submission.revision) { notice = message }
       return .applied(loaded)
     } catch is CancellationError {

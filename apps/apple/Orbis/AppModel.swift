@@ -1465,6 +1465,8 @@ final class AppModel {
   private func wirePlayerToQueue() {
     queueStore.onLoaded = { [weak self] queue in self?.keep { $0.queue = queue } }
     queueStore.sendEnds = { [weak self] in try await self?.landEnds() }
+    // An end that did not go out before the play would now end the wrong Listen.
+    queueStore.onEndsVoid = { [weak self] in self?.unsentEnds = [] }
     audioPlayer.onFinished = { [weak self] setId in
       Task { await self?.finishedPlaying(setId) }
     }
@@ -1581,8 +1583,6 @@ final class AppModel {
     switch outcome {
     case .applied(let queue):
       recordPendingActivation(.accepted)
-      // An end that did not go out before the play would now end the wrong Listen.
-      unsentEnds = []
       return queue
     case .superseded:
       recordPendingActivation(.cancelled)

@@ -550,6 +550,25 @@ final class QueueTests: XCTestCase {
       log.all, ["PUT /queue/active", "POST /queue/completion", "PUT /queue/active"])
   }
 
+  /// The Set that ended is played again while its end is held: the end is void, and the answer to the
+  /// play is shown as it came.
+  func testAPlayOfTheSetWhoseEndIsHeldShowsThatSet() async throws {
+    let client = try client { _ in
+      (200, Self.queueBody(active: "a", entries: ["a", "b"].map { Self.set(id: $0) }))
+    }
+    let store = ListeningQueueStore()
+    store.endedSets = ["a"]
+    store.sendEnds = { throw OrbisError.unreachable }
+    var voided = 0
+    store.onEndsVoid = { voided += 1 }
+
+    _ = await store.play("a", client: client, currentToken: signedIn)
+    XCTAssertEqual(loaded(store)?.activeSetId, "a")
+    XCTAssertEqual(loaded(store)?.entries.map(\.id), ["a", "b"])
+    XCTAssertEqual(store.endedSets, [])
+    XCTAssertEqual(voided, 1)
+  }
+
   /// A person's tap comes before a count, also when the end was already on its way.
   func testAPlayDoesNotWaitLongForAnEndWithNoAnswer() async throws {
     for isOnItsWay in [true, false] {

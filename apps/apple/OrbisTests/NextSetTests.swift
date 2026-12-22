@@ -21,6 +21,8 @@ import XCTest
 /// 8. The next Set starts at the old place this device knows, though the service has a newer one.
 /// 9. A person taps a Set while the service is silent, and waits for the held end first.
 /// 10. The queue is read while an end is held, and the screens mark the Set that ended.
+/// 11. A person plays the Set again whose end is held, and the queue on screen lacks it, or the old
+///     end stops it.
 @MainActor
 final class NextSetTests: XCTestCase {
   /// The service as the stub plays it, with its own rule for an end: only the active Set's counts.
@@ -310,6 +312,26 @@ final class NextSetTests: XCTestCase {
     service.recover()
     await model.readFirstScreens()
     XCTAssertEqual(service.activeId, "x", "the old end came after the play")
+  }
+
+  func testASetPlayedAgainWhileItsEndIsHeldIsShownAndGoesOn() async throws {
+    let model = try await launchPlaying()
+    service.refuseEnds()
+    try await end(model, then: "b")
+    try await sound("b", in: model)
+
+    // Failure 11.
+    await model.playSet("a")
+    XCTAssertEqual(model.audioPlayer.currentSetId, "a")
+    guard case .loaded(let queue) = model.queueStore.state else { return XCTFail("no queue") }
+    XCTAssertEqual(queue.activeSetId, "a")
+    XCTAssertEqual(queue.entries.map(\.id), ["a", "b", "c"])
+
+    service.recover()
+    await model.readFirstScreens()
+    XCTAssertEqual(service.ends, [])
+    XCTAssertEqual(service.activeId, "a", "the old end stopped the new play")
+    model.audioPlayer.stop()
   }
 
   func testARefreshWithAHeldEndKeepsTheMarkOnTheSetThatPlays() async throws {
