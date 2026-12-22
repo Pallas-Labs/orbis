@@ -72,6 +72,16 @@
     },
     {
       "paths": [
+        "apps/apple/OrbisTVUITests/TVPeopleJourney.swift",
+        "apps/apple/Orbis/TV/Next/TVPeoplePage.swift",
+        "apps/apple/Orbis/TV/Next/TVPersonDetail.swift",
+        "apps/apple/Orbis/TV/Next/TVAccountPage.swift"
+      ],
+      "platform": "tvos",
+      "tests": ["OrbisTVUITests/TVPeopleJourney"]
+    },
+    {
+      "paths": [
         "apps/apple/OrbisTVUITests/TVSetDetailJourney.swift",
         "apps/apple/Orbis/TV/Next/TVSetDetail.swift"
       ],
