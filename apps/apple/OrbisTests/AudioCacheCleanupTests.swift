@@ -146,8 +146,8 @@ final class AudioCacheCleanupTests: XCTestCase {
   }
 
   func testDeletingASetDropsOnlyItsCachedAudio() async throws {
-    let a = cacheKey("a", pages: 1)
-    let b = cacheKey("b", pages: 1)
+    let a = cacheKey("a")
+    let b = cacheKey("b")
     let page = pageData(9)
     _ = try await store.write(page: 0, of: a, data: page)
     _ = try await store.write(page: 0, of: b, data: page)
@@ -182,7 +182,7 @@ final class AudioCacheCleanupTests: XCTestCase {
   /// The service deleted the Set, but the caller stopped caring before its answer landed. Its
   /// cached audio must still go.
   func testACancelledDeletionStillDropsItsCachedAudio() async throws {
-    let b = cacheKey("b", pages: 1)
+    let b = cacheKey("b")
     let page = pageData(5)
     _ = try await store.write(page: 0, of: b, data: page)
     let setB = set(id: "b")
@@ -274,8 +274,8 @@ final class AudioCacheCleanupTests: XCTestCase {
 
   /// Deleting a Set while another is playing leaves that sound and its cached audio untouched.
   func testDeletingASetWhileAnotherPlaysLeavesTheSoundAndItsCache() async throws {
-    let a = cacheKey("a", pages: 1)
-    let b = cacheKey("b", pages: 1)
+    let a = cacheKey("a")
+    let b = cacheKey("b")
     let page = pageData(4)
     _ = try await store.write(page: 0, of: a, data: page)
     _ = try await store.write(page: 0, of: b, data: page)
@@ -300,8 +300,8 @@ final class AudioCacheCleanupTests: XCTestCase {
   /// Deleting the Set that is playing stops it cleanly and drops its audio without touching
   /// another Set's cache.
   func testDeletingThePlayingSetStopsItAndDropsItsCache() async throws {
-    let a = cacheKey("a", pages: 1)
-    let b = cacheKey("b", pages: 1)
+    let a = cacheKey("a")
+    let b = cacheKey("b")
     let page = pageData(6)
     _ = try await store.write(page: 0, of: a, data: page)
     _ = try await store.write(page: 0, of: b, data: page)

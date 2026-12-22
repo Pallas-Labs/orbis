@@ -263,8 +263,8 @@ struct SparseAudioStoreTests {
     let directory = StoreTestFixtures.temporaryDirectory()
     defer { StoreTestFixtures.cleanup(directory) }
     let page = StoreTestFixtures.page
-    let keyA = SparseAudioStore.Key(setId: "set-a", fileSize: Int64(page), fingerprint: "fp")
-    let keyB = SparseAudioStore.Key(setId: "set-b", fileSize: Int64(page), fingerprint: "fp")
+    let keyA = SparseAudioStore.Key(setId: "set-a", fileSize: Int64(page * 2), fingerprint: "fp")
+    let keyB = SparseAudioStore.Key(setId: "set-b", fileSize: Int64(page * 2), fingerprint: "fp")
     let data = StoreTestFixtures.source(page)
     let store = try SparseAudioStore(directory: directory)
     let epochA = await store.epoch(for: "set-a")
