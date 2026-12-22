@@ -3,6 +3,8 @@ import XCTest
 /// Creating, reordering, and removing Playlist members.
 final class PlaylistEditingUITests: PlaylistJourney {
   func testCreatesAddsRemovesAndPreservesTheSet() throws {
+    // A Set of its own: another journey may remove any other while this one adds it.
+    let set = try LaneService().saveSet(title: unique("Evening"), url: youtubeURL())
     let app = try launch()
 
     openPlaylists(in: app)
@@ -27,17 +29,11 @@ final class PlaylistEditingUITests: PlaylistJourney {
       "a new playlist must open for membership\n\(app.debugDescription)"
     )
     app.buttons["playlist-add-sets"].tap()
-    // playlist-add-sets is the toolbar button that opened this sheet. The row that adds one
-    // Set is playlist-add-<id>, and firstMatch would otherwise press the toolbar again.
-    let add = app.buttons.matching(
-      NSPredicate(
-        format: "identifier BEGINSWITH %@ AND identifier != %@", "playlist-add-", "playlist-add-sets")
-    ).firstMatch
+    let add = app.buttons["playlist-add-\(set.id)"]
     XCTAssertTrue(
       add.waitForExistence(timeout: 30),
       "the library must offer Sets to add\n\(app.debugDescription)"
     )
-    let title = add.label
     add.tap()
 
     let member = app.descendants(matching: .any)
@@ -75,7 +71,7 @@ final class PlaylistEditingUITests: PlaylistJourney {
     }
     XCTAssertTrue(
       app.descendants(matching: .any)
-        .matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
+        .matching(NSPredicate(format: "label CONTAINS %@", set.title)).firstMatch
         .waitForExistence(timeout: 30),
       "the Set must remain in the Library after playlist removal\n\(app.debugDescription)"
     )

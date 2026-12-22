@@ -39,6 +39,15 @@ final class SetPresentationTests: XCTestCase {
     value.map { "\"\($0)\"" } ?? "null"
   }
 
+  /// A page headed by the clean title still says what the source calls the Set.
+  func testTheFootOfASetPageNamesTheSourcesTitle() {
+    XCTAssertEqual(
+      SetDetail.footerLines(
+        dates: nil, statistics: nil, sourceTitle: "FULL SET #12 [4K]", source: "YouTube"),
+      ["YouTube title: FULL SET #12 [4K]"])
+    XCTAssertEqual(SetDetail.footerLines(dates: nil, statistics: nil), [])
+  }
+
   func testTagCountsCountEachSetOncePerTag() throws {
     let counts = SetPresentation.tagCounts([
       try makeSet(id: "a", tags: #"["techno","house"]"#),

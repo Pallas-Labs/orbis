@@ -7,7 +7,7 @@ import OrbisKit
 @MainActor
 @Observable
 final class SettingsModel {
-  private let app: AppModel
+  let app: AppModel
   var me: Loadable<Me> = .idle
   /// The Group Passcode, nil while joining is closed. Host only.
   var passcode: String?

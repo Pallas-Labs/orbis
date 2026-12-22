@@ -515,7 +515,7 @@ test("the served OpenAPI document accepts the Swift response samples", async () 
       }
     }
 
-    expect(checked).toBe(74);
+    expect(checked).toBe(75);
     expect(
       special.flatMap(([id, declared]) => (declared === undefined ? [id] : []))
     ).toEqual([]);

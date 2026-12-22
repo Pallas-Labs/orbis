@@ -90,7 +90,7 @@ struct AddToPlaylistSheet: View {
         Button("Create") { createAndAdd() }
         Button("Cancel", role: .cancel) {}
       } message: {
-        Text("\(set.title) goes in first.")
+        Text("\(set.shownName.title) goes in first.")
       }
     }
     .presentationDetents([.large])
