@@ -35,7 +35,7 @@ struct FilingSheet: View {
         if let reveal = model.reveal {
           ArtworkBackdrop(url: SetPresentation.pageArtwork(reveal.set))
         } else {
-          Color.orbis.paper.ignoresSafeArea()
+          Color.orbis.paperRaised.ignoresSafeArea()
         }
       }
       .navigationTitle(title)
