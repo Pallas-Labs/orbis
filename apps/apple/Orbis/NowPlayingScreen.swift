@@ -70,7 +70,6 @@ struct NowPlayingScreen: View {
         resize(to: $0)
       }
     #endif
-    .environment(\.colorScheme, .dark)
     .setChangeStatus(model)
     .sheet(isPresented: isShowingQueue) {
       // Dark like the player it opens over, not the light of the app behind.
@@ -88,6 +87,8 @@ struct NowPlayingScreen: View {
       // and from Escape.
       .overlay(alignment: .topLeading) { closeButton(systemImage: "xmark").padding(12) }
     #endif
+    // Below the overlays, so the close button is as light as the rest when the phone is not dark.
+    .environment(\.colorScheme, .dark)
     .accessibilityAction(.escape) { closeScreen() }
     .onChange(of: player.currentSetId) { _, id in
       if id == nil { closeScreen() }
@@ -148,6 +149,10 @@ struct NowPlayingScreen: View {
       .labelStyle(.iconOnly)
       .buttonStyle(.orbisIcon)
       .font(.title3)
+      // Its own frame, not the page's: a reader's focus and a UI test's tap go to the middle of
+      // the frame it reports.
+      .frame(width: Self.closeClearance, height: Self.closeClearance)
+      .contentShape([.interaction, .accessibility], .rect)
       .keyboardShortcut(.cancelAction)
       .accessibilityIdentifier("now-playing-close")
   }

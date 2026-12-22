@@ -153,7 +153,7 @@ targets:
         # under Contents/MacOS, so the SDK condition supplies the right one.
         TEST_HOST[sdk=macosx*]: "$(BUILT_PRODUCTS_DIR)/Orbis.app/Contents/MacOS/Orbis"
         BUNDLE_LOADER[sdk=macosx*]: "$(TEST_HOST)"
-        "EXCLUDED_SOURCE_FILE_NAMES[sdk=appletv*]": AddToPlaylistTests.swift ClipboardLinkTests.swift
+        "EXCLUDED_SOURCE_FILE_NAMES[sdk=appletv*]": AddToPlaylistTests.swift ClipboardLinkTests.swift ScreenDrawingTests.swift
   OrbisUITests:
     type: bundle.ui-testing
     # iOS only. The macOS UI test runner is killed before bootstrap on the host that runs
