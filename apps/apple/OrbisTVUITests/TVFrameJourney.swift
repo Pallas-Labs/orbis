@@ -157,8 +157,10 @@ final class TVFrameJourney: XCTestCase {
       waitUntil(timeout: 90) { screen["now-playing-rest"].exists }, "The Set must end and Now Playing rest")
     XCTAssertTrue(waitUntilSettled(screen["now-playing-rest"]))
     capture("frame-now-playing-ended")
-    XCTAssertTrue(bar["Now Playing"].isSelected, "The person stays on Now Playing\n\(app.debugDescription)")
     XCTAssertFalse(screen["tv-home"].exists, "Home must not come up")
+    // A tab says nothing of being selected on tvOS, so Menu shows which one the page belongs to.
+    remote.press(.menu)
+    XCTAssertTrue(waitUntil { bar["Now Playing"].hasFocus }, "The person stays on Now Playing\n\(app.debugDescription)")
     XCTAssertEqual(bar.allElementsBoundByIndex.map { $0.label }, Self.tabs)
   }
 
