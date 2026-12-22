@@ -148,8 +148,7 @@ import OrbisKit
     }
 
     private func nowPlaying(_ set: SavedSet) -> some View {
-      let isPlaying = model.playbackWantsSound(for: set.id)
-      return VStack(alignment: .leading, spacing: 24) {
+      VStack(alignment: .leading, spacing: 24) {
         VStack(alignment: .leading, spacing: 4) {
           Text("Listening now")
             .font(.caption)
@@ -160,7 +159,7 @@ import OrbisKit
         }
         HStack(spacing: 24) {
           if set.downloadState == "ready" {
-            Button(isPlaying ? "Pause" : "Play Here", systemImage: isPlaying ? "pause.fill" : "play.fill") {
+            TVPlayButton(model: model, setId: set.id, word: "Play Here") {
               model.togglePlayback(set)
             }
             .focused($focus, equals: .play)
@@ -323,9 +322,7 @@ import OrbisKit
     private var isReady: Bool { self.set.downloadState == "ready" }
 
     private var status: TVLockup.Status? {
-      if model.audioPlayer.currentSetId == set.id {
-        return model.audioPlayer.state == .playing ? .playing : .paused
-      }
+      if let status = TVLockup.Status(playing: set.id, in: model) { return status }
       return isReady ? nil : .unavailable("Not downloaded")
     }
 

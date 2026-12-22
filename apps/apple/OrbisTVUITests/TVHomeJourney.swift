@@ -73,6 +73,48 @@ final class TVHomeJourney: XCTestCase {
     XCTAssertTrue(play.hasFocus)
   }
 
+  func testAPlayThatWaitsShowsAsLoadingAndAPressTakesItBack() throws {
+    let service = try LaneService.settingsPerson()
+    let set = try service.saveReadySet(
+      title: "Unanswered play", url: "https://www.youtube.com/watch?v=tvhomepag12")
+    addTeardownBlock { _ = try? service.removeSet(set.id) }
+    try service.setPosition(of: set.id, to: 12)
+    let name = "tv-play-waits"
+    let app = launchOrbis(
+      address: try LaneService.quietableAddress(name), token: service.token, arguments: ["-flags", "all-on"])
+    self.app = app
+    let remote = XCUIRemote.shared
+    let lead = app.buttons["home-lead-play"]
+    XCTAssertTrue(waitUntil(timeout: 30) { lead.exists && lead.hasFocus }, app.debugDescription)
+    XCTAssertEqual(lead.label, "Resume")
+    XCTAssertTrue(waitUntilSettled(lead))
+    let size = lead.frame.height
+    try service.silence(name)
+
+    // The app waits 15 s for an answer, so each look comes soon after the press.
+    remote.press(.select)
+    XCTAssertTrue(waitUntil(timeout: 5) { lead.label == "Pause" }, "The press must show at once")
+    XCTAssertEqual(lead.value as? String, "Loading audio")
+    XCTAssertEqual(lead.frame.height, size, accuracy: 1, "The spinner must not change the button's size")
+    capture("home-play-waits")
+    remote.press(.select)
+    XCTAssertTrue(waitUntil(timeout: 5) { lead.label == "Resume" }, "A press must take the play back")
+    remote.press(.select)
+    XCTAssertTrue(waitUntil(timeout: 5) { lead.label == "Pause" })
+
+    // The Set's page shows the same wait, and why it ended.
+    XCTAssertTrue(moveFocus(to: app.buttons["home-lead-open"], pressing: .right, limit: 1))
+    remote.press(.select)
+    let play = app.buttons["detail-play-toggle"]
+    XCTAssertTrue(play.waitForExistence(timeout: 5), app.debugDescription)
+    XCTAssertEqual(play.label, "Pause")
+    XCTAssertEqual(play.value as? String, "Loading audio")
+    capture("set-page-play-waits")
+    XCTAssertTrue(app.staticTexts["detail-error"].waitForExistence(timeout: 40), app.debugDescription)
+    XCTAssertNotEqual(play.label, "Pause", "Play must be offered again")
+    capture("set-page-play-failed")
+  }
+
   func testATypedTagNamedLikeAnAutomaticOneHasNoShelfOfItsOwn() throws {
     let service = try LaneService.settingsPerson()
     // A tag that near half the Library carries has no shelf, so most Sets have none.

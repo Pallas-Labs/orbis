@@ -71,7 +71,7 @@ import OrbisKit
                 .font(.orbis.largeTitle)
                 .lineLimit(2)
             }
-            Button(home.isResume ? "Resume" : "Play", systemImage: "play.fill") {
+            TVPlayButton(model: model, setId: lead.id, word: home.isResume ? "Resume" : "Play") {
               model.togglePlayback(lead.id)
             }
             .buttonBorderShape(.capsule)
@@ -130,7 +130,7 @@ import OrbisKit
 
     var body: some View {
       Group {
-        if case .failed(let reason) = player.state {
+        if case .failed(let reason) = player.shownState {
           Label(reason, systemImage: "exclamationmark.triangle.fill")
             .accessibilityIdentifier("now-playing-failure")
         } else {

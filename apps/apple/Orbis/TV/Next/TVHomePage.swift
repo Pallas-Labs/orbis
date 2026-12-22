@@ -176,7 +176,6 @@ import OrbisKit
     let onFocus: () -> Void
     @FocusState private var focus: Focus?
 
-    private var isPlaying: Bool { model.playbackWantsSound(for: self.set.id) }
     private var offersPlay: Bool {
       self.set.isPlayable && (self.set.source != .appleMusic || model.appleMusicAccess.offersPlay)
     }
@@ -203,12 +202,8 @@ import OrbisKit
         .frame(maxWidth: 1200, alignment: .leading)
         HStack(spacing: 24) {
           if offersPlay {
-            Button {
+            TVPlayButton(model: model, setId: self.set.id, word: isResume ? "Resume" : "Play") {
               model.togglePlayback(self.set.id)
-            } label: {
-              Label(
-                isPlaying ? "Pause" : isResume ? "Resume" : "Play",
-                systemImage: isPlaying ? "pause.fill" : "play.fill")
             }
             .focused($focus, equals: .play)
             .accessibilityIdentifier("home-lead-play")

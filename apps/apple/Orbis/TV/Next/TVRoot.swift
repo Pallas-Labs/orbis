@@ -89,6 +89,7 @@ import OrbisKit
           Tab(value: tab) {
             NavigationStack {
               page(tab)
+                .tint(Color.orbis.tint)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 // Behind whatever a page leaves bare, where the system shows its own grey.
                 .background { Color.orbis.paper.ignoresSafeArea() }
@@ -98,6 +99,8 @@ import OrbisKit
           }
         }
       }
+      // The bar draws its chosen tab in the accent at times, such as after signing in.
+      .tint(.white)
       .preferredColorScheme(.dark)
       .onChange(of: model.destination) { _, destination in follow(destination) }
       .fullScreenCover(isPresented: $isShowingQueue) { TVUpNext(model: model) }
