@@ -74,14 +74,14 @@ final class TVFrameJourney: XCTestCase {
     remote.press(.menu)
     XCTAssertTrue(waitUntil { bar["Library"].hasFocus }, "Menu must return to the bar")
 
-    // Settings lives inside People.
+    // Settings lives in You, inside People.
     XCTAssertTrue(pressUntil(.right, limit: 2) { bar["People"].hasFocus })
-    XCTAssertTrue(moveFocus(to: app.buttons["people-settings"], pressing: .down, limit: 3))
+    XCTAssertTrue(moveFocus(to: app.buttons["people-you"], pressing: .down, limit: 3))
     remote.press(.select)
     XCTAssertTrue(app.staticTexts["settings-version"].waitForExistence(timeout: 15))
     capture("frame-settings")
     remote.press(.menu)
-    XCTAssertTrue(waitUntil { app.buttons["people-settings"].hasFocus }, "Menu must return to People")
+    XCTAssertTrue(waitUntil { app.buttons["people-you"].hasFocus }, "Menu must return to People")
     remote.press(.menu)
     XCTAssertTrue(waitUntil { bar["People"].hasFocus })
 
