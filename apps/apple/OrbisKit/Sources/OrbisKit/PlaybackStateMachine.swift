@@ -29,6 +29,8 @@ public enum PlaybackFailure: Equatable, Sendable {
   case seek
   /// The system reset its media services, which took the engine with it.
   case reset
+  /// The service did not answer the play that put the Set in the player.
+  case unanswered
 
   public var message: String {
     switch self {
@@ -37,6 +39,7 @@ public enum PlaybackFailure: Equatable, Sendable {
     case .unplayable: "This audio would not play."
     case .seek: "The audio could not move to that position."
     case .reset: "Audio was reset on this device. Press Play to resume."
+    case .unanswered: "Orbis did not answer."
     }
   }
 }

@@ -286,6 +286,15 @@ public final class ListeningQueueStore {
     }
   }
 
+  /// Whether the service itself said no, so the same request would get the same answer.
+  public static func isRefusal(_ error: OrbisError) -> Bool {
+    switch error {
+    case .notSignedIn: true
+    case .server: !mayOutlast(error)
+    default: false
+    }
+  }
+
   /// Sends `call` behind the mutations already asked for, while the key and `isCurrent` still
   /// hold. An answer the caller still wants is `.applied`, and is shown when no newer mutation
   /// was asked since; a newer one answers after it and shows its own. A play first cancels the

@@ -1556,7 +1556,7 @@ final class AppModel {
     defer {
       if generation == playGeneration {
         pendingActivation = nil
-        // A Set the service did not accept leaves the player, so nothing can resume it.
+        // A Set the service refused leaves the player, so nothing can resume it.
         audioPlayer.discardPrepared()
         if positionReporter == nil, let id = audioPlayer.currentSetId { startReportingPosition(id) }
       }
@@ -1566,6 +1566,9 @@ final class AppModel {
     // A newer play, or signing out, owns the player now. Playing this answer would start audio
     // with a key the device may no longer hold.
     guard generation == playGeneration else { return }
+    if case .failed(let error) = outcome, !ListeningQueueStore.isRefusal(error), let prepared {
+      audioPlayer.failPrepared(prepared, startAt: pendingActivation?.startAt)
+    }
     guard let loaded = acceptedQueue(outcome, at: client.address) else { return }
     guard let playing = loaded.entries.first(where: { $0.id == id }) else { return }
     let wantsSound = pendingActivation?.wantsSound ?? false
@@ -1591,11 +1594,11 @@ final class AppModel {
   }
 
   /// Installs the Set's item from the copy this device holds, quiet, so its audio loads while
-  /// `PUT /queue/active` is out; the answer then names the place and allows the sound. Only a Set
-  /// with Retained Audio: loading an Apple Music Set replaces the system player's queue. Any
-  /// other play empties the player of an item no play took, so the one quiet item in the player
-  /// is always the pending play's. Answers the item's generation, or nil when nothing was
-  /// installed.
+  /// `PUT /queue/active` is out; the answer then names the place and allows the sound. With no
+  /// answer the item stays as a failed Set, and Play asks again. Only a Set with Retained Audio:
+  /// loading an Apple Music Set replaces the system player's queue. Any other play empties the
+  /// player of an item no play took, so the one quiet item in the player is always the pending
+  /// play's. Answers the item's generation, or nil when nothing was installed.
   private func prepare(_ id: String, startAt: TimeInterval?, from client: OrbisClient) -> Int? {
     guard let set = savedSet(id) ?? visitedSets[id], set.source != .appleMusic,
       set.downloadState == "ready"

@@ -236,6 +236,46 @@ final class QueueTests: XCTestCase {
     XCTAssertNotNil(model.setFailure)
   }
 
+  /// A play the service never answered keeps the tapped Set, failed, and reports no place for it.
+  /// Play asks again and starts at the service's place.
+  func testAFirstPlayWithNoAnswerKeepsTheSetAndPlayAsksAgain() async throws {
+    let answers = Answers([(503, #"{"message":"Try again."}"#), Self.answerAt900])
+    let (model, made) = try preloadingModel { answers.next() }
+    defer { model.signOut() }
+    let player = model.audioPlayer
+    let play = try await startPlay(model)
+    try XCTUnwrap(made().last).ready(duration: 5400)
+    await play.value
+
+    _ = try XCTUnwrap(player.currentSetId, "the failed play emptied the player")
+    XCTAssertEqual(player.state, .failed(PlaybackFailure.unanswered.message))
+    XCTAssertNil(player.settledPosition, "a place the service never confirmed would be reported")
+
+    model.togglePlayback()
+    await whenObserved { player.state == .paused }
+    let engine = try XCTUnwrap(made().last)
+    engine.ready(duration: 5400)
+    await whenObserved { player.state == .playing }
+    XCTAssertEqual(engine.time, 900)
+    XCTAssertTrue(engine.playing)
+  }
+
+  /// The retry of a play that named a place starts there, not at the service's place.
+  func testTheRetryOfAnUnansweredPlayKeepsTheChosenPlace() async throws {
+    let answers = Answers([(503, #"{"message":"Try again."}"#), Self.answerAt900])
+    let (model, made) = try preloadingModel { answers.next() }
+    defer { model.signOut() }
+    await model.playSet("a", startAt: 1200)
+    _ = try XCTUnwrap(model.audioPlayer.currentSetId, "the failed play emptied the player")
+
+    model.togglePlayback()
+    await whenObserved { model.audioPlayer.state == .paused }
+    let engine = try XCTUnwrap(made().last)
+    engine.ready(duration: 5400)
+    await whenObserved { model.audioPlayer.state == .playing }
+    XCTAssertEqual(engine.time, 1200)
+  }
+
   func testPlayNextIsSentAsAnInsertAfterTheActiveSet() async throws {
     let model = try model { request in
       if request.url?.path() == "/queue/entries" {
