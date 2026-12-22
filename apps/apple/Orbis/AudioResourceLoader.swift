@@ -82,6 +82,7 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
     var stored = false
     var writePending = false
     var authRetried = false
+    var earlyEndRetries = 0
     var lastUsed: UInt64 = 0
   }
   private var requests: [ObjectIdentifier: LoadingRequest] = [:]
@@ -201,7 +202,7 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
   }
   private func scheduleRetry() {
     guard !invalidated, !failed, retryWorkItem == nil, activeFetchIndex == nil else { return }
-    let delay = min(30, pow(2, Double(retryAttempt)))
+    let delay = AudioRetryPolicy.backoffDelay(attempt: retryAttempt)
     retryAttempt += 1
     let item = DispatchWorkItem { [weak self] in
       guard let self else { return }
@@ -226,17 +227,6 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
     resetFetch(index, state)
     resolvedURL = nil
     pumpRequests()
-  }
-  private static func isRetryable(_ error: AudioRangeError) -> Bool {
-    guard error.domain == NSURLErrorDomain else { return false }
-    switch URLError.Code(rawValue: error.code) {
-    case .timedOut, .cannotFindHost, .cannotConnectToHost, .networkConnectionLost,
-      .dnsLookupFailed, .notConnectedToInternet, .internationalRoamingOff, .dataNotAllowed,
-      .callIsActive, .resourceUnavailable:
-      return true
-    default:
-      return false
-    }
   }
   private static func isOggContentType(_ value: String?) -> Bool {
     guard let value else { return false }
@@ -434,7 +424,9 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
     pumpRequests()
   }
   private func startFetch(_ index: Int, state: PageState) {
-    guard activeFetchIndex == nil, pathSatisfied, !invalidated, !failed else { return }
+    guard activeFetchIndex == nil, retryWorkItem == nil, pathSatisfied, !invalidated, !failed else {
+      return
+    }
     activeFetchIndex = index
     state.phase = .fetching
     state.generation += 1
@@ -539,14 +531,19 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
       activeFetchIndex == index
     else { return }
     if let error {
-      if Self.isRetryable(error) {
+      if AudioRetryPolicy.isRetryable(error) {
         retryAfterFailure(index, state)
       } else {
         fail()
       }
       return
     }
-    fail()
+    guard AudioRetryPolicy.shouldRetryEarlyEnd(after: state.earlyEndRetries) else {
+      fail()
+      return
+    }
+    state.earlyEndRetries += 1
+    retryAfterFailure(index, state)
   }
   private func pageCompleted(index: Int, state: PageState, data: Data) {
     state.phase = .ready
@@ -556,6 +553,7 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
     if activeFetchIndex == index { activeFetchIndex = nil }
     state.assembler = nil
     state.authRetried = false
+    state.earlyEndRetries = 0
     if let key {
       let store = self.store
       Task { [weak self] in

@@ -93,6 +93,11 @@ final class AudioCacheProofTests: XCTestCase {
       base, "offline", query: [URLQueryItem(name: "on", value: offline ? "1" : "0")])
   }
 
+  private func setTruncatePages(_ base: URL, _ on: Bool) async throws {
+    _ = try await control(
+      base, "truncate-pages", query: [URLQueryItem(name: "on", value: on ? "1" : "0")])
+  }
+
   private func uptime() -> Double { ProcessInfo.processInfo.systemUptime }
 
   /// Polling pause for this proof harness; keeps the main actor free for AVPlayer callbacks.
@@ -842,6 +847,196 @@ final class AudioCacheProofTests: XCTestCase {
       "ranges": finalStats.ranges,
       "requests": finalStats.requests,
     ]
+  }
+
+  private func runBackoffHold(
+    set: SavedSet, apiBase: URL, controlBase: URL, token: String
+  ) async throws -> [String: Any] {
+    let storeDirectory = FileManager.default.temporaryDirectory.appending(
+      path: "orbis-audio-cache-backoff-\(UUID().uuidString)", directoryHint: .isDirectory)
+    defer { try? FileManager.default.removeItem(at: storeDirectory) }
+    let store = try makeStore(storeDirectory)
+    try await reset(controlBase)
+    try await setProfile(controlBase, "wifi")
+    AudioCache.debugOverrideEnabled = true
+    AudioCache.debugStore = store
+    let player = AudioPlayer()
+    player.player?.volume = 0
+    player.player?.isMuted = true
+    player.play(set: set, baseURL: apiBase, token: token, startAt: 0, autoplay: true)
+    if let failure = await waitPlaying(player) {
+      player.stop()
+      return ["failure": "never played: \(failure)"]
+    }
+    let offlineAt = uptime()
+    try await setOffline(controlBase, true)
+    var lastFailed = 0
+    var attemptTimes: [Double] = []
+    while uptime() - offlineAt < 15 {
+      let snapshot = try await stats(controlBase)
+      if snapshot.failed > lastFailed {
+        for _ in 0..<(snapshot.failed - lastFailed) {
+          attemptTimes.append(uptime() - offlineAt)
+        }
+        lastFailed = snapshot.failed
+      }
+      await pause(ms: 50)
+    }
+    var scheme = ""
+    if let asset = player.player?.currentItem?.asset as? AVURLAsset {
+      scheme = asset.url.scheme ?? ""
+    }
+    let state = String(describing: player.state)
+    player.stop()
+    await pause(ms: 50)
+    try await setOffline(controlBase, false)
+    let intervals = zip(attemptTimes.dropFirst(), attemptTimes).map(-)
+    return [
+      "attempts": attemptTimes,
+      "intervals": intervals,
+      "count": attemptTimes.count,
+      "minInterval": intervals.min() ?? -1,
+      "maxInterval": intervals.max() ?? -1,
+      "scheme": scheme,
+      "state": state,
+    ]
+  }
+
+  private func runConnectionFaultRetry(
+    set: SavedSet, apiBase: URL, controlBase: URL, token: String
+  ) async throws -> [String: Any] {
+    let storeDirectory = FileManager.default.temporaryDirectory.appending(
+      path: "orbis-audio-cache-connection-\(UUID().uuidString)", directoryHint: .isDirectory)
+    defer { try? FileManager.default.removeItem(at: storeDirectory) }
+    let store = try makeStore(storeDirectory)
+    try await reset(controlBase)
+    try await setProfile(controlBase, "wifi")
+    AudioCache.debugOverrideEnabled = true
+    AudioCache.debugStore = store
+    _ = try await control(controlBase, "fail-next-page")
+    let player = AudioPlayer()
+    player.player?.volume = 0
+    player.player?.isMuted = true
+    player.play(set: set, baseURL: apiBase, token: token, startAt: 0, autoplay: true)
+    await pause(ms: 3000)
+    let duringStats = try await stats(controlBase)
+    var duringScheme = ""
+    if let asset = player.player?.currentItem?.asset as? AVURLAsset {
+      duringScheme = asset.url.scheme ?? ""
+    }
+    let duringState = String(describing: player.state)
+    _ = try await control(controlBase, "clear-fail")
+    let failure = await waitPlaying(player, timeout: 20)
+    var afterScheme = ""
+    if let asset = player.player?.currentItem?.asset as? AVURLAsset {
+      afterScheme = asset.url.scheme ?? ""
+    }
+    let landed = player.player?.currentTime().seconds ?? .nan
+    let finalStats = try await stats(controlBase)
+    player.stop()
+    await pause(ms: 50)
+    return [
+      "duringFailed": duringStats.failed,
+      "duringScheme": duringScheme,
+      "duringState": duringState,
+      "failure": failure ?? "",
+      "afterScheme": afterScheme,
+      "landed": landed.isFinite ? landed : -1,
+      "finalFailed": finalStats.failed,
+    ]
+  }
+
+  private func runEarlyEndFallback(
+    set: SavedSet, apiBase: URL, controlBase: URL, token: String
+  ) async throws -> [String: Any] {
+    let storeDirectory = FileManager.default.temporaryDirectory.appending(
+      path: "orbis-audio-cache-early-end-\(UUID().uuidString)", directoryHint: .isDirectory)
+    defer { try? FileManager.default.removeItem(at: storeDirectory) }
+    let store = try makeStore(storeDirectory)
+    try await reset(controlBase)
+    try await setProfile(controlBase, "wifi")
+    try await setTruncatePages(controlBase, true)
+    AudioCache.debugOverrideEnabled = true
+    AudioCache.debugStore = store
+    let player = AudioPlayer()
+    player.player?.volume = 0
+    player.player?.isMuted = true
+    let started = uptime()
+    player.play(set: set, baseURL: apiBase, token: token, startAt: 0, autoplay: true)
+    var failure: String?
+    var scheme = ""
+    var landed: Double?
+    while uptime() - started < 25 {
+      if case .failed(let message) = player.state {
+        failure = message
+        break
+      }
+      if let asset = player.player?.currentItem?.asset as? AVURLAsset {
+        scheme = asset.url.scheme ?? ""
+      }
+      if scheme == "http", player.state == .playing, let av = player.player {
+        let media = av.currentTime().seconds
+        if media.isFinite, media > 0.05 {
+          landed = media
+          break
+        }
+      }
+      await pause(ms: 20)
+    }
+    if landed == nil, failure == nil { failure = "no direct fallback; scheme=\(scheme)" }
+    await pause(ms: 400)
+    let stillPlaying = player.state == .playing
+    let statsAtEnd = try await stats(controlBase)
+    player.stop()
+    await pause(ms: 50)
+    try await setTruncatePages(controlBase, false)
+    let pageRequests = statsAtEnd.ranges.filter { $0 == "bytes=0-262143" }.count
+    return [
+      "failure": failure ?? "",
+      "scheme": scheme,
+      "landed": landed ?? -1,
+      "stillPlaying": stillPlaying,
+      "loaderPageAttempts": pageRequests,
+      "elapsed": uptime() - started,
+    ]
+  }
+
+  func testRetryFixes() async throws {
+    let environment = ProcessInfo.processInfo.environment
+    guard let baseString = environment["ORBIS_PROOF_BASE_URL"], let base = URL(string: baseString),
+      environment["ORBIS_PROOF_OUT"] != nil
+    else { throw XCTSkip("Run with proof environment") }
+    let apiBase = base.appending(path: "api")
+    let token = "proof-token"
+    let large = try makeSet(id: "large", duration: 9493)
+    let backoff = try await runBackoffHold(
+      set: large, apiBase: apiBase, controlBase: base, token: token)
+    let connection = try await runConnectionFaultRetry(
+      set: large, apiBase: apiBase, controlBase: base, token: token)
+    let earlyEnd = try await runEarlyEndFallback(
+      set: large, apiBase: apiBase, controlBase: base, token: token)
+    let report: [String: Any] = [
+      "backoff": backoff, "connectionFault": connection, "earlyEnd": earlyEnd,
+    ]
+    let data = try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
+    print("RETRY_FIXES \(String(data: data, encoding: .utf8) ?? "{}")")
+    if let out = environment["ORBIS_PROOF_OUT"] {
+      try data.write(to: URL(fileURLWithPath: out), options: .atomic)
+    }
+    XCTAssertGreaterThanOrEqual(backoff["count"] as? Int ?? 0, 4, "\(backoff)")
+    XCTAssertLessThanOrEqual(backoff["count"] as? Int ?? 99, 6, "\(backoff)")
+    XCTAssertGreaterThanOrEqual(backoff["minInterval"] as? Double ?? -1, 0.6, "\(backoff)")
+    XCTAssertLessThanOrEqual(backoff["maxInterval"] as? Double ?? 99, 6.5, "\(backoff)")
+    XCTAssertEqual(backoff["scheme"] as? String, "orbis-audio-cache", "\(backoff)")
+    XCTAssertEqual(connection["failure"] as? String, "", "\(connection)")
+    XCTAssertGreaterThan(connection["duringFailed"] as? Int ?? 0, 0, "\(connection)")
+    XCTAssertEqual(connection["duringScheme"] as? String, "orbis-audio-cache", "\(connection)")
+    XCTAssertEqual(connection["afterScheme"] as? String, "orbis-audio-cache", "\(connection)")
+    XCTAssertNotEqual(connection["duringState"] as? String, "failed", "\(connection)")
+    XCTAssertEqual(earlyEnd["failure"] as? String, "", "\(earlyEnd)")
+    XCTAssertEqual(earlyEnd["scheme"] as? String, "http", "\(earlyEnd)")
+    XCTAssertEqual(earlyEnd["stillPlaying"] as? Bool, true, "\(earlyEnd)")
+    XCTAssertEqual(earlyEnd["loaderPageAttempts"] as? Int, 4, "\(earlyEnd)")
   }
 
   func testAudioCacheProof() async throws {
