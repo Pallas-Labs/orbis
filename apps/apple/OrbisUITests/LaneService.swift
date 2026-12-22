@@ -137,6 +137,17 @@ struct LaneService {
     try "\(seedAddress())/via"
   }
 
+  /// The proxy under a name of the journey's own, which `silence(_:)` turns quiet.
+  static func quietableAddress(_ name: String) throws -> String {
+    try "\(seedAddress())/quiet/\(name)"
+  }
+
+  /// From now on the service at `quietableAddress(name)` takes every request and answers none, as
+  /// on a weak signal.
+  func silence(_ name: String) throws {
+    try seed("silence/\(name)")
+  }
+
   /// The playback diagnostics the app sent through the proxy for `id`, oldest first.
   func proxiedDiagnostics(for id: String) throws -> [[String: Any]] {
     let answer = try seedJSON("via-diagnostics?setId=\(id)")
