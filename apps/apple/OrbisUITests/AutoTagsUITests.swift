@@ -107,6 +107,111 @@ final class AutoTagsUITests: LibraryJourney {
     capture("auto-tags-05-library")
   }
 
+  /// The element's frame once the page has stopped opening.
+  private func settledFrame(of element: XCUIElement) -> CGRect {
+    var frame = element.frame
+    for _ in 0..<20 {
+      RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.25))
+      let next = element.frame
+      if next == frame { return frame }
+      frame = next
+    }
+    return frame
+  }
+
+  /// The page asks from its first frame on, and nothing that comes later moves the Tracklist: the
+  /// service's late answer, the Person's own, and one given on another device.
+  func testNothingThatComesLaterMovesTheTracklist() throws {
+    guard UIDevice.current.userInterfaceIdiom == .phone else {
+      throw XCTSkip("the Set page with tags is an iPhone page")
+    }
+    let service = try LaneService()
+    let suggested = ["dark", "warehouse", "bassline", "breakbeat", "techno"]
+    let ids = try [["nightdrive"], []].map { accepted in
+      let set = try saveOwnSet("Late").set
+      addTeardownBlock { _ = try? service.removeSet(set.id) }
+      let episode = episode()
+      try service.seedAutoTags(
+        set.id,
+        .init(
+          accepted: accepted, suggested: suggested, episode: episode,
+          title: "Harbour Sessions #\(episode)"))
+      try service.seedTracklist(set.id)
+      try service.seedAnalysis(set.id)
+      return set.id
+    }
+    let name = String((0..<8).map { _ in "abcdefghijklmnopqrstuvwxyz".randomElement() ?? "a" })
+    let app = launchOrbis(
+      address: try LaneService.quietableAddress(name), token: service.token,
+      arguments: ["-flags", "automatic-tags"])
+    let tracklist = app.descendants(matching: .any)["tracklist"]
+    let bassline = app.buttons["detail-suggested-bassline"]
+
+    for (index, id) in ids.enumerated() {
+      try service.holdPage(of: id, name)
+      openSet(id, in: app)
+      XCTAssertTrue(tracklist.waitForExistence(timeout: 15), "\(app.debugDescription)")
+      let place = settledFrame(of: tracklist).minY
+      capture("auto-tags-1\(8 + index * 2)-before-the-answer")
+      let source = app.descendants(matching: .any)["detail-source-line"]
+      XCTAssertFalse(source.label.contains("BPM"), "the page's own answer is still out")
+      try service.answer(name)
+      XCTAssertTrue(
+        waitUntil(source, NSPredicate(format: "label CONTAINS 'BPM'"), timeout: 15),
+        "\(app.debugDescription)")
+      XCTAssertEqual(settledFrame(of: tracklist).minY, place, "a late answer moves nothing")
+      capture("auto-tags-1\(9 + index * 2)-after-the-answer")
+
+      XCTAssertTrue(bassline.exists, "\(app.debugDescription)")
+      XCTAssertTrue(app.buttons["detail-suggested-dark"].exists)
+      XCTAssertTrue(app.buttons["detail-suggested-warehouse"].exists)
+      bassline.tap()
+      XCTAssertTrue(
+        waitForTags(of: id, on: service) { $0.autoTags.contains { $0.id == "bassline" } })
+      XCTAssertEqual(settledFrame(of: tracklist).minY, place, "an added tag moves nothing")
+      app.buttons["detail-refuse-suggested"].tap()
+      XCTAssertTrue(waitForTags(of: id, on: service) { $0.rejectedAutoTags.count == 2 })
+      XCTAssertEqual(settledFrame(of: tracklist).minY, place, "a refusal moves nothing")
+
+      if index == 0 {
+        app.buttons["detail-all-tags"].tap()
+        let breakbeat = app.buttons["all-suggested-breakbeat"]
+        XCTAssertTrue(breakbeat.waitForExistence(timeout: 10), "\(app.debugDescription)")
+        breakbeat.tap()
+        XCTAssertTrue(
+          waitForTags(of: id, on: service) { $0.autoTags.contains { $0.id == "breakbeat" } })
+        app.buttons["all-tags-done"].tap()
+        XCTAssertTrue(
+          app.buttons["detail-auto-tag-breakbeat"].waitForExistence(timeout: 10),
+          "\(app.debugDescription)")
+        XCTAssertEqual(settledFrame(of: tracklist).minY, place, "a tag from the sheet moves nothing")
+        capture("auto-tags-22-added-in-the-sheet")
+      }
+      app.navigationBars.buttons.firstMatch.tap()
+      XCTAssertTrue(tracklist.waitForNonExistence(timeout: 10))
+    }
+
+    // Techno is the one left to ask about. It is answered elsewhere before the page opens again,
+    // and this device hears of it only from the page.
+    let id = ids[0]
+    let techno = app.buttons["detail-suggested-techno"]
+    try service.decideTag("techno", "rejected", on: id)
+    try service.holdPage(of: id, name)
+    openSet(id, in: app)
+    XCTAssertTrue(techno.waitForExistence(timeout: 15), "\(app.debugDescription)")
+    let place = settledFrame(of: tracklist).minY
+    try service.answer(name)
+    XCTAssertTrue(
+      waitUntil(techno, NSPredicate(format: "value == 'Refused'"), timeout: 15),
+      "\(app.debugDescription)")
+    XCTAssertEqual(settledFrame(of: tracklist).minY, place, "an answer from elsewhere moves nothing")
+    app.navigationBars.buttons.firstMatch.tap()
+    XCTAssertTrue(tracklist.waitForNonExistence(timeout: 10))
+    openSet(id, in: app)
+    XCTAssertTrue(tracklist.waitForExistence(timeout: 15), "\(app.debugDescription)")
+    XCTAssertFalse(techno.exists, "it is not asked again")
+  }
+
   /// The tags sit under whatever the controls say: that the audio is loading, or why it failed.
   func testTheTagsStayUnderTheLoadingSignAndTheFailure() throws {
     guard UIDevice.current.userInterfaceIdiom == .phone else {

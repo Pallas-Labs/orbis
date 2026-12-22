@@ -115,6 +115,12 @@ export const SavedSetSchema = Schema.Struct({
   finishCount: Schema.Number,
   id: SetIdSchema,
   lastListenedAt: Schema.NullOr(Schema.String),
+  /**
+   * The few suggested Automatic Tags a Set's page asks this reader about, the strongest first: all
+   * for the Host, and only those their own Playlists gave for anyone else. Empty when there are
+   * none, and absent from a service that predates them.
+   */
+  leadSuggestions: Schema.optionalKey(Schema.Array(AutoTagSchema)),
   listenCount: Schema.Number,
   metadataState: Schema.Literals(["pending", "enriched", "failed"]),
   /**

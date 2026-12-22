@@ -29,8 +29,11 @@ import { decodePlaybackDiagnosticsBatch } from "../packages/contracts/dist/playb
 // With no trickle, the loader's idle timeout (url -1001) fails the item instead of a stall.
 
 // `<seed>/quiet/<name>` is `/via` for one journey, until it posts to `/silence/<name>`. From then
-// on every request is taken and never answered, as on a weak signal. The app keeps its service
-// address across the launches on each side of that, and no other journey is touched.
+// on every request is taken and not answered, as on a weak signal, until it posts to
+// `/answer/<name>`: then the requests still open go on to the lane service, so their answers come
+// late. `/silence/<name>?only=/sets/<id>` holds that one path and lets the rest through. The app
+// keeps its service address across the launches on each side of that, and no other journey is
+// touched.
 //
 // `<seed>/down` answers every request with a 502 at once, as a proxy in front of a stopped
 // service does.
@@ -81,7 +84,8 @@ export const makeAudioFaults = ({
 }) => {
   const faults = new Map();
   const diagnostics = [];
-  const silenced = new Set();
+  /** What each silenced name holds: one path or all, and what lets each held request go on. */
+  const silenced = new Map();
 
   const serveFaulted = (fault, setId, request, response) => {
     const bytes = readFileSync(path.join(audioDirectory, `${setId}.m4a`));
@@ -267,16 +271,32 @@ export const makeAudioFaults = ({
     body.pipe(response);
   };
 
+  /** Lets what a silenced name holds go on, and every later request with it. */
+  const letGoOn = (name) => {
+    const held = silenced.get(name)?.held ?? [];
+    silenced.delete(name);
+
+    for (const goOn of held) {
+      goOn();
+    }
+  };
+
   /** The seeds and read-backs a journey calls directly; false for any other request. */
   const control = (pathname, request, response) => {
     const url = new URL(request.url, "http://seed");
 
-    const silence = /^\/silence\/(?<name>[a-zA-Z0-9-]+)$/u.exec(
+    const quiet = /^\/(?<word>silence|answer)\/(?<name>[a-zA-Z0-9-]+)$/u.exec(
       pathname
     )?.groups;
 
-    if (silence && request.method === "POST") {
-      silenced.add(silence.name);
+    if (quiet && request.method === "POST") {
+      if (quiet.word === "silence") {
+        const only = url.searchParams.get("only");
+        silenced.set(quiet.name, { held: [], only });
+      } else {
+        letGoOn(quiet.name);
+      }
+
       response.writeHead(204).end();
 
       return true;
@@ -387,9 +407,13 @@ export const makeAudioFaults = ({
       requested
     )?.groups;
 
-    if (quiet && silenced.has(quiet.name)) {
-      // Taken and never answered; the app gives up, or the lane ends.
-      return true;
+    const silent = quiet && silenced.get(quiet.name);
+
+    if (silent && (silent.only === null || silent.only === quiet.rest)) {
+      // Taken and not answered until the journey says so; the app gives up, or the lane ends.
+      const { promise, resolve } = Promise.withResolvers();
+      silent.held.push(resolve);
+      await promise;
     }
 
     const pathname = quiet ? `/via${quiet.rest}` : requested;
