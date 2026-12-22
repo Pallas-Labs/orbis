@@ -611,8 +611,23 @@ final class AppModel {
     await start(with: OrbisClient(address: serviceAddress, token: key, session: session))
   }
 
+  /// Takes back what the last Person was told, so the next one reads none of it and is offered no
+  /// retry of the other's play. Asked for at the sign-out and again at a sign-in, because a change
+  /// that was out at the sign-out can fail after it.
+  private func forgetMessages() {
+    setFailure = nil
+    playlistFailure = nil
+    playlistRefreshError = nil
+    collectionFailure = nil
+    revealFailure = nil
+    fileFailure = nil
+    fileConfirmation = nil
+    pasteNotice = nil
+  }
+
   /// Signs the model in with a client whose key this device holds, and loads the shell.
   private func start(with client: OrbisClient) async {
+    forgetMessages()
     joinPasscode = nil
     self.client = client
     startDiagnosticsSender()
@@ -866,21 +881,21 @@ final class AppModel {
     openedCollection = nil
     collections = .idle
     collectionMembers = [:]
-    collectionFailure = nil
-    search = .idle
-    searchResultsFor = nil
+    clearSearch()
     playlists = .idle
     queueStore.reset()
     selectedPlaylistId = nil
     openedPlaylistId = nil
     playlistMembers = .idle
     lastPlaylistMembers = [:]
-    playlistFailure = nil
+    hasReadPlaylistMembers = false
+    visitedSets = [:]
     libraryFilter.clear()
     openedSets = [:]
     openedLink = nil
     reveal = nil
-    revealFailure = nil
+    linkToFile = ""
+    forgetMessages()
     stopFollowingImport()
     playlistImport = .idle
     appleMusicWords = ""

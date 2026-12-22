@@ -95,6 +95,34 @@ final class SignOutTests: XCTestCase {
     XCTAssertEqual(service.revokedKeys, ["old-key"])
   }
 
+  /// A failed play offers to ask again, which would send the last Person's Set with the next one's
+  /// key.
+  func testTheNextPersonSeesNoMessageAndNoRetryOfTheLastOne() async {
+    let service = Service()
+    let model = AppModel(
+      settings: signedIn(), session: StubProtocol.session(responder: { service.answer($0) }))
+    model.searchQuery = "harbour"
+    model.linkToFile = "https://youtu.be/abcdefghijk"
+    model.pasteNotice = "The clipboard holds no link."
+    await model.playSet("s1")
+    XCTAssertNotNil(model.setFailure)
+    XCTAssertNotNil(model.retryFailedPlay)
+
+    model.signOut()
+    XCTAssertNil(model.setFailure)
+    XCTAssertNil(model.retryFailedPlay)
+    XCTAssertEqual(model.searchQuery, "")
+    XCTAssertEqual(model.linkToFile, "")
+    XCTAssertNil(model.pasteNotice)
+
+    // A change that was still out at the sign-out fails after it.
+    model.setFailure = OrbisError.unreachable.failure()
+    await model.signIn(.code("ABCD-EFGH"))
+    XCTAssertTrue(model.isConfigured)
+    XCTAssertNil(model.setFailure)
+    XCTAssertNil(model.retryFailedPlay)
+  }
+
   /// A key the device only borrows is in use elsewhere.
   func testALentKeyIsNeverRevoked() async {
     let service = Service()
