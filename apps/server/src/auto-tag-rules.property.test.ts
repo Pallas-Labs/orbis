@@ -166,6 +166,7 @@ const candidate = (values: Partial<Candidate>): Candidate => ({
   place: false,
   proposed: true,
   tempo: null,
+  unheard: false,
   uploader: false,
   ...values,
 });
@@ -204,6 +205,10 @@ test("what applies a tag, and what only suggests it", () => {
   expect(applies({ confident: true })).toBe(true);
   expect(applies({ confident: true, proposed: false })).toBe(false);
   expect(applies({ confident: true, proposed: false }, null, 2)).toBe(true);
+  // What the artist plays elsewhere is not on this Set when the run that read it left it out.
+  expect(
+    applies({ confident: true, proposed: false, unheard: true }, null, 50)
+  ).toBe(false);
   // Tempo speaks against a sound, never for it, and half and double time are the same.
   expect(applies({ confident: true, tempo: [115, 130] }, 150)).toBe(false);
   expect(applies({ confident: true, tempo: [160, 180] }, 85)).toBe(true);

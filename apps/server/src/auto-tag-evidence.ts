@@ -22,6 +22,8 @@ const SIGNS = {
   tempoClash: -1,
   title: 2,
   tracklist: 1,
+  /** The run read the Set, knew its artist, and left the tag out. */
+  unheard: -2,
 } as const;
 
 const KNOWN_TAG_SETS = 2;
@@ -77,6 +79,8 @@ export interface Candidate {
   readonly proposed: boolean;
   /** The sound's usual tempo, when research gave one. */
   readonly tempo: readonly [number, number] | null;
+  /** Only a fact about the Set's artist gives it, and the run that read the Set did not name it. */
+  readonly unheard: boolean;
   /** A series nobody has confirmed and only the channel names: perhaps just who uploaded the Set. */
   readonly uploader: boolean;
 }
@@ -248,6 +252,7 @@ export const makeWeigher = (library: readonly WeighedSet[]) => {
       const score =
         textSign(tag) +
         artistSign(tag) +
+        (tag.unheard ? SIGNS.unheard : 0) +
         (isKnown ? SIGNS.knownTag : 0) +
         tempoSign(set.bpm, tag.tempo);
 

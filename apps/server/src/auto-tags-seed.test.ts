@@ -9,6 +9,8 @@ import { createTestApp } from "./test-app.js";
 import { idIn, request, runInOrder, transcript } from "./test-http.js";
 
 const TITLES = [
+  "Deep house on a boat",
+  "Deep house in a barn",
   "Chris Stussy | Harbour",
   "Warehouse night",
   "Harbour: Old Pier",
@@ -18,7 +20,10 @@ const ANSWERS = new Map<
   string | null,
   readonly { facet: string; name: string }[]
 >([
+  ["Deep house on a boat", [{ facet: "sound", name: "Deep house" }]],
+  ["Deep house in a barn", [{ facet: "sound", name: "Deep house" }]],
   [
+    // The run leaves out Deep house, which the seed says the artist plays and two Sets carry.
     "Chris Stussy | Harbour",
     [
       { facet: "artist", name: "Chris Stussy" },
@@ -51,7 +56,7 @@ const line = (tags: readonly AutoTag[] = []) =>
         .map(({ facet, name, origin }) => `${facet}: ${name} (${origin})`)
         .join("; ");
 
-test("the seeded names are reused under any alias, and a series' sound says nothing about its Sets", async () => {
+test("the seeded names are reused under any alias, and what an artist or a series is known for needs the run to hear it", async () => {
   const steps = transcript();
 
   const app = createTestApp({
@@ -116,6 +121,8 @@ test("the seeded names are reused under any alias, and a series' sound says noth
 
   expect(steps.text()).toMatchInlineSnapshot(`
     "
+    Deep house on a boat  -> sound: Deep house (title) | suggested none | new 
+    Deep house in a barn  -> sound: Deep house (title) | suggested none | new 
     Chris Stussy | Harbour  -> artist: Chris Stassy (title); sound: Tech house (artist) | suggested sound: Trance (proposed); sound: Deep house (artist); sound: Deep tech (artist); sound: Minimal house (artist) | new 
     Warehouse night  -> none | suggested sound: Drum and bass (proposed); sound: Eurobass (proposed); sound: Wave (proposed); vibe: Night drive (proposed) | new 
     Harbour: Old Pier  -> artist: Old Pier (title); series: Harbour (title) | suggested scene: London (proposed) | new Old Pier, Harbour

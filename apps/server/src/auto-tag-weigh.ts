@@ -37,21 +37,32 @@ const candidatesOf = (
 
   const accepted = new Set(decided.accepted.map(({ id }) => id));
 
+  const givenBy = (tags: readonly Tag[]) =>
+    tags.flatMap(({ facet, id }) =>
+      facet === "artist"
+        ? facts
+            .given(id)
+            .flatMap(({ known, tag }) =>
+              known === "unverified" || decided.rejected.has(tag.id)
+                ? []
+                : [tag]
+            )
+        : []
+    );
+
   // An artist the Set's text names, or the Host accepted, speaks for the Set.
+  const givenByHost = givenBy(decided.accepted);
+
   const given = [
-    ...decided.accepted,
-    ...[...found.values()].filter(isNamed),
-  ].flatMap(({ facet, id }) =>
-    facet === "artist"
-      ? facts
-          .given(id)
-          .flatMap(({ known, tag }) =>
-            known === "unverified" || decided.rejected.has(tag.id) ? [] : [tag]
-          )
-      : []
-  );
+    ...givenByHost,
+    ...givenBy([...found.values()].filter(isNamed)),
+  ];
 
   const confident = new Set(given.map(({ id }) => id));
+
+  const hosted = new Set(
+    [...decided.accepted, ...givenByHost].map(({ id }) => id)
+  );
 
   for (const tag of [...decided.accepted, ...given]) {
     if (!found.has(tag.id)) {
@@ -66,16 +77,23 @@ const candidatesOf = (
       !vouched.has(tag.id) &&
       facts.given(tag.id).every(({ known }) => known !== "host");
 
+    const unheard =
+      !tag.proposed &&
+      !isNamed(tag) &&
+      tag.origin !== "tracklist" &&
+      !hosted.has(tag.id);
+
     return {
       ...tag,
       anchored:
         (isNamed(tag) && !uploader) ||
         tag.origin === "tracklist" ||
-        confident.has(tag.id) ||
+        (confident.has(tag.id) && !unheard) ||
         accepted.has(tag.id),
       confident: confident.has(tag.id),
       place: places.has(tag.id),
       tempo: names.tempoOf(tag.id),
+      unheard,
       uploader,
     };
   });
