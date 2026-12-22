@@ -76,28 +76,27 @@ final class PlaybackRecoveryUITests: LibraryJourney {
     XCTAssertTrue((0...30).contains(window), "The stall must be acted on within 30 s: \(window)")
   }
 
-  /// A pause that outlasts the stall window and the reload's window ends in the failure the
-  /// listener can act on, rather than loading for good.
-  func testStallThatOutlastsItsReloadFails() throws {
+  /// A pause that outlasts the reload too: a Set that has sounded loads again after a longer gap
+  /// and still shows that sound is wanted. `PlaybackRecoveryTests` covers how it ends, five minutes
+  /// on.
+  func testStallThatOutlastsItsReloadKeepsTrying() throws {
     let service = try LaneService()
     let seeded = try service.saveReadySet(
       title: "Stopped audio", url: "https://www.youtube.com/watch?v=pausedbody2")
     try service.fault(seeded.id, with: .pausedBody, everySession: true)
     let app = launchOrbis(address: try LaneService.proxyAddress(), token: service.token)
     var findings: [String: Any] = ["setId": seeded.id]
-    defer { keep("stall-failed", findings, service: service, setId: seeded.id) }
+    defer { keep("stall-keeps-trying", findings, service: service, setId: seeded.id) }
     _ = startPlaying(seeded, in: app)
-    let stopped = app.staticTexts["The audio stopped loading."]
-    XCTAssertTrue(
-      stopped.waitForExistence(timeout: 150), "A stall the reload cannot cure must fail")
-    capture("stall-failed")
-    XCTAssertEqual(app.buttons["now-playing-play-toggle"].label, "Play")
-    let events = try diagnostics(of: seeded.id, service: service) {
-      $0.contains("state.failed")
+    let steps = ["stallUnrecovered", "command.reload.automatic"]
+    let events = try diagnostics(of: seeded.id, service: service, seconds: 150) { labels in
+      labels.filter { $0 == "command.reload.automatic" }.count >= 2
     }
     findings["events"] = events
-    XCTAssertEqual(events.filter { $0 == "stallUnrecovered" }.count, 1, "\(events)")
-    XCTAssertEqual(events.filter { $0 == "command.reload.automatic" }.count, 1, "\(events)")
+    XCTAssertEqual(events.filter(steps.contains), steps + steps, "\(events)")
+    XCTAssertFalse(app.staticTexts["The audio stopped loading."].exists)
+    XCTAssertEqual(app.buttons["now-playing-play-toggle"].label, "Pause")
+    capture("stall-keeps-trying")
   }
 
   /// Opens the Set's detail and presses Play once, then opens Now Playing, whose seek bar shows
