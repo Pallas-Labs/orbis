@@ -143,6 +143,9 @@ final class TVFrameJourney: XCTestCase {
     // The system opens it in the running app; `app.open` would relaunch, with nothing in the player.
     XCUIDevice.shared.system.open(try XCTUnwrap(URL(string: "orbis://s/\(portrait.id)")))
     XCTAssertTrue(screen["tv-set-page"].waitForExistence(timeout: 15), "The link must leave Now Playing")
+    let linkedPlay = app.buttons["detail-play-toggle"]
+    XCTAssertTrue(
+      waitUntil { linkedPlay.exists && linkedPlay.hasFocus }, "The remote must be on the page\n\(app.debugDescription)")
     capture("frame-link-from-now-playing")
     XCTAssertTrue(
       moveFocus(to: bar["Home"], pressing: .menu, limit: 3), "The link opens on Home\n\(app.debugDescription)")

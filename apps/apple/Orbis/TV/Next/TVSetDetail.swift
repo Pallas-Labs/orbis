@@ -32,7 +32,8 @@ import OrbisKit
         }
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
-      .toolbar(.hidden, for: .tabBar)
+      // A page with nothing to press keeps the bar, or the remote would have nowhere to be.
+      .toolbar(model.savedSet(setId) == nil ? .automatic : .hidden, for: .tabBar)
       .onChange(of: model.setFailure) { _, failure in
         if let failure { AccessibilityNotification.Announcement(failure.message).post() }
       }
@@ -152,6 +153,8 @@ import OrbisKit
         }
         .buttonBorderShape(.capsule)
         .defaultFocus($focus, isDownloading ? .cancel : .play)
+        // An Orbis Link that changes tabs sends focus to the bar, which this page hides.
+        .onAppear { focus = isDownloading ? .cancel : .play }
         .onChange(of: model.downloadPhase(self.set)) { _, phase in
           model.downloadControlShowed(phase, for: self.set.id)
         }
@@ -222,6 +225,7 @@ import OrbisKit
       )
       .foregroundStyle(.white.opacity(0.7))
       .focusable()
+      .focused($focus, equals: .play)
       .accessibilityIdentifier("detail-apple-music-note")
     }
 

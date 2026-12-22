@@ -36,23 +36,27 @@ final class TVSetDetailJourney: XCTestCase {
     XCTAssertTrue(moveFocus(to: app.buttons["detail-play-from-beginning"], pressing: .right, limit: 1))
     remote.press(.right)
     remote.press(.select)
-    let queue = app.buttons["Add to Queue"]
+    let queue = app.descendants(matching: .any)["detail-add-to-queue"]
     XCTAssertTrue(queue.waitForExistence(timeout: 10), app.debugDescription)
     capture("set-page-more")
-    XCTAssertTrue(moveFocus(to: queue, pressing: .down, limit: 3))
+    remote.press(.down)
     remote.press(.select)
-    XCTAssertTrue(app.staticTexts["detail-queue-notice"].waitForExistence(timeout: 10), app.debugDescription)
-    XCTAssertEqual(try service.queue().ids, [set.id])
+    let notice = app.staticTexts["detail-queue-notice"]
+    XCTAssertTrue(notice.waitForExistence(timeout: 10), app.debugDescription)
+    XCTAssertEqual(notice.label, "Added to the queue")
+    // Other journeys leave Sets in this Person's queue.
+    XCTAssertEqual(try service.queue().ids.last, set.id)
 
     // The remote lands on the track the person stopped in, and can pass one that has no time.
     XCTAssertTrue(moveFocus(to: stopped, pressing: .right, limit: 3), app.debugDescription)
     XCTAssertTrue(waitUntilSettled(stopped))
     capture("set-page-tracklist")
+    // Which view inside the untimed row has focus is the system's, so its stop shows by the way back.
     remote.press(.down)
-    XCTAssertTrue(
-      waitUntil { self.track("Untimed Cue", in: app).hasFocus }, "An untimed track must take focus")
+    XCTAssertTrue(waitUntil { !stopped.hasFocus }, "An untimed track must take focus")
+    XCTAssertTrue(moveFocus(to: stopped, pressing: .up, limit: 1))
     let first = track("First Cue", in: app)
-    XCTAssertTrue(moveFocus(to: first, pressing: .up, limit: 3))
+    XCTAssertTrue(moveFocus(to: first, pressing: .up, limit: 1))
     remote.press(.select)
     XCTAssertTrue(waitUntil(timeout: 20) { play.label == "Pause" }, "A press on a track must play it")
     XCTAssertTrue(waitUntil { first.label.hasSuffix("Playing") }, first.label)
