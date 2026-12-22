@@ -180,17 +180,10 @@ import OrbisKit
     }
 
     private var playButton: some View {
-      let isPlaying = model.playbackWantsSound(for: self.set.id)
       let resumes = model.audioPlayer.currentSetId != self.set.id && self.set.playbackPositionSeconds > 0
       let position = SetPresentation.timestamp(TimeInterval(self.set.playbackPositionSeconds))
-      return Button {
+      return TVPlayButton(model: model, setId: self.set.id, word: resumes ? "Resume from \(position)" : "Play") {
         model.togglePlayback(self.set.id)
-      } label: {
-        Label(
-          isPlaying ? "Pause" : resumes ? "Resume from \(position)" : "Play",
-          systemImage: isPlaying ? "pause.fill" : "play.fill"
-        )
-        .monospacedDigit()
       }
       .focused($focus, equals: .play)
       .accessibilityIdentifier("detail-play-toggle")
