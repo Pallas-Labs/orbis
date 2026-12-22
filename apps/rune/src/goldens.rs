@@ -75,6 +75,8 @@ fn variants() -> Vec<(&'static Scene, bool)> {
 
 #[test]
 fn every_scene_draws_as_its_golden() {
+    // Only bundled fonts, so the trees match on hosts with different system fonts.
+    rune::text::set_system_fonts(false);
     crate::clock::freeze_here();
     let update = std::env::var_os("ORBIS_RUNE_UPDATE_GOLDENS").is_some();
     let (folder, actual) = (checkout().join("goldens"), checkout().join("target/goldens-actual"));
