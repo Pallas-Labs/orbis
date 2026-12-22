@@ -189,7 +189,10 @@ export class Library extends Context.Service<
     readonly savedUrls: (
       urls: readonly string[]
     ) => Effect.Effect<ReadonlySet<string>, LibraryError>;
-    /** The Sets with these identifiers, in the order asked for. Missing ones are left out. */
+    /**
+     * The Sets with these identifiers, in the order asked for. One that is gone, or that this
+     * Person cannot see, is left out: a caller that needs it checks for it.
+     */
     readonly byIds: (
       ids: readonly string[]
     ) => Effect.Effect<SavedSet[], LibraryError>;
@@ -816,7 +819,6 @@ export class Library extends Context.Service<
         )
     );
 
-    // Queue order comes from the caller; each Set must resolve for this Person.
     const byIds = Effect.fn("Library.byIds")((ids: readonly string[]) =>
       execute(
         Effect.gen(function* byIdsEffect() {
@@ -848,17 +850,9 @@ export class Library extends Context.Service<
           const setTags = yield* tagsOf([...found.keys()]);
 
           return yield* Effect.forEach(
-            ids,
-            (id: string) =>
-              Effect.gen(function* byIdEffect() {
-                const built = found.get(id);
-
-                if (!built) {
-                  return yield* setNotFound();
-                }
-
-                return yield* buildSavedSet(built.set, built, setTags.get(id));
-              }),
+            ids.flatMap((id) => found.get(id) ?? []),
+            (built) =>
+              buildSavedSet(built.set, built, setTags.get(built.set.id)),
             { concurrency: 1 }
           );
         })
