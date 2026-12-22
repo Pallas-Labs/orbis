@@ -186,24 +186,12 @@ import OrbisKit
           Text(isPlaying ? "Pause" : word)
             .monospacedDigit()
         } icon: {
-          // The spinner lies over the glyph, so the button keeps its size.
-          Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-            .opacity(isLoading ? 0 : 1)
-            .overlay { if isLoading { TVButtonSpinner() } }
+          // A symbol, not a `ProgressView`: with one in its label the button reports no focus.
+          Image(systemName: isLoading ? "progress.indicator" : isPlaying ? "pause.fill" : "play.fill")
+            .symbolEffect(.variableColor.iterative, isActive: isLoading)
         }
       }
       .accessibilityValue(isLoading ? "Loading audio" : "")
-    }
-  }
-
-  /// Dark on a button that has the remote, which the system draws white.
-  private struct TVButtonSpinner: View {
-    @Environment(\.isFocused) private var isFocused
-
-    var body: some View {
-      ProgressView()
-        .controlSize(.small)
-        .tint(isFocused ? .black : .white)
     }
   }
 

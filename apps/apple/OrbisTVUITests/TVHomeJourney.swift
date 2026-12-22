@@ -96,6 +96,7 @@ final class TVHomeJourney: XCTestCase {
     XCTAssertTrue(waitUntil(timeout: 5) { lead.label == "Pause" }, "The press must show at once")
     XCTAssertEqual(lead.value as? String, "Loading audio")
     XCTAssertEqual(lead.frame.height, size, accuracy: 1, "The spinner must not change the button's size")
+    XCTAssertTrue(lead.hasFocus, "The remote must stay on the button")
     capture("home-play-waits")
     remote.press(.select)
     XCTAssertTrue(waitUntil(timeout: 5) { lead.label == "Resume" }, "A press must take the play back")
