@@ -49,7 +49,7 @@ class PlaylistJourney: XCTestCase {
       .tap()
   }
 
-  /// A name no earlier journey or run has used, since every journey shares the lane's service.
+  /// A name no earlier journey or run has used, since the journeys on one simulator share a service.
   func unique(_ prefix: String) -> String {
     "\(prefix) \(UUID().uuidString.prefix(6))"
   }

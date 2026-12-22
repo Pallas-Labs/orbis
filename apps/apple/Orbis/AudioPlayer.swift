@@ -50,6 +50,8 @@ final class AudioPlayer {
   /// and the player then ignores its answer, so the answer must change nothing unless the test
   /// still passes.
   @ObservationIgnored var onResumeCheck: (@MainActor (String, @escaping @MainActor () -> Bool) async -> TimeInterval?)?
+  /// Called once the answer of a resume check is dealt with, also one that came too late.
+  @ObservationIgnored var onResumeCheckEnded: (@MainActor () -> Void)?
 
   /// Changed only by `send(_:)`, from `PlaybackStateMachine`'s answer.
   private(set) var state: PlaybackState = .idle {
@@ -249,6 +251,8 @@ final class AudioPlayer {
     var now: @MainActor () -> ContinuousClock.Instant
     /// Holds off the suspension of the app while true, for as long as the system allows.
     var stayAwake: @MainActor (Bool) -> Void
+    /// Waits out the time a resume gives `onResumeCheck`.
+    var sleep: @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) }
 
     static let system = Device(
       isOnline: { PlaybackDiagnostics.network?.path != .offline }, now: { .now },
@@ -795,10 +799,11 @@ final class AudioPlayer {
   private func itemFailed(_ error: PlaybackDiagnostics.NormalizedError?, as failure: PlaybackFailure) {
     record(.item(.init(phase: .failed, error: error)))
     if error?.isMediaServicesReset == true, reloadAfterReset() { return }
-    if wantsSound, !device.isOnline() || (watch.hasSounded && error?.domain == .url) {
+    let isFinal = error?.isFinalFailure ?? true
+    if wantsSound, !device.isOnline() || (watch.hasSounded && !isFinal) {
       retriedFailure = false
       waitToReload()
-    } else if wantsSound, !retriedFailure, error?.domain == .url {
+    } else if wantsSound, !retriedFailure, !isFinal {
       retriedFailure = true
       reloadAutomatically(from: elapsed)
     } else {
@@ -1084,11 +1089,12 @@ final class AudioPlayer {
       self?.playbackGeneration == generation && self?.latestResumeCheck == check
     }
     let wait = resumeCheckWait
+    let sleep = device.sleep
     Task { [weak self] in
       await withTaskGroup(of: ResumeCheckEvent.self) { group in
         group.addTask { .answered(await onResumeCheck(id, isCurrent)) }
         group.addTask {
-          try? await Task.sleep(for: wait)
+          await sleep(wait)
           return .waitEnded
         }
         var waitEnded = false
@@ -1118,6 +1124,7 @@ final class AudioPlayer {
           }
         }
       }
+      self?.onResumeCheckEnded?()
     }
   }
 

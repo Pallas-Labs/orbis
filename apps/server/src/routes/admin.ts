@@ -94,6 +94,9 @@ export const adminGroup = ({
                     sql`DELETE FROM playback_positions WHERE person_id = ${params.id}`
                   );
                   yield* tx.run(
+                    sql`DELETE FROM play_orders WHERE person_id = ${params.id}`
+                  );
+                  yield* tx.run(
                     sql`DELETE FROM listens WHERE person_id = ${params.id}`
                   );
                   yield* tx.run(
