@@ -30,7 +30,7 @@ import OrbisKit
             }
           }
       }
-      .background { ArtworkLightField(url: nil) }
+      .background { ArtworkLightField() }
       .preferredColorScheme(.dark)
       // On the stack rather than the first page, so the TV keeps asking while a form is open.
       // Keyed to the attempt, so Show a New Code starts the limit again.

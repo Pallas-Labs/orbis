@@ -375,7 +375,7 @@ struct WelcomeView: View {
       .padding(.horizontal, 24)
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       #if os(tvOS)
-        .background { ArtworkLightField(url: nil) }
+        .background { ArtworkLightField() }
       #else
         .background { SignInField(moves: true) }
       #endif
