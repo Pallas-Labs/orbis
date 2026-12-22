@@ -582,7 +582,7 @@ public struct OrbisClient: Sendable {
 
   /// The facts nobody has checked, those that affect the most Sets first. The Host alone may ask.
   public func autoTagFacts() async throws -> AutoTagFactList {
-    let response = try await send(path: "auto-tag-facts", method: "GET", body: nil)
+    let response = try await send(path: "auto-tag-facts?limit=500", method: "GET", body: nil)
     return try Self.decode(AutoTagFactList.self, from: response)
   }
 

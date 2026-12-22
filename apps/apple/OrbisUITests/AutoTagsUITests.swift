@@ -106,4 +106,41 @@ final class AutoTagsUITests: LibraryJourney {
     XCTAssertTrue(row.label.contains(name) || app.staticTexts[name].exists)
     capture("auto-tags-05-library")
   }
+
+  /// The Host strikes out one tag and says the rest is right, and the service keeps both.
+  func testTheHostSaysWhatAnArtistPlays() throws {
+    guard UIDevice.current.userInterfaceIdiom == .phone else {
+      throw XCTSkip("these are iPhone screens")
+    }
+    let service = try LaneService()
+    let word = String((0..<6).map { _ in "abcdefghijklmnopqrstuvwxyz".randomElement() ?? "a" })
+    let artist = "Mira \(word)"
+    let set = try service.saveSet(
+      title: word, url: "https://www.youtube.com/watch?v=\(word)facts")
+    addTeardownBlock { _ = try? service.removeSet(set.id) }
+    try service.seedAutoTags(
+      set.id, .init(artist: .init(name: artist, plays: ["breakbeat", "ukgarage", "bassline"])))
+
+    let app = launchWithFlagsOn(service)
+    app.buttons["settings-open"].tap()
+    let row = app.descendants(matching: .any)["settings-facts"]
+    XCTAssertTrue(row.waitForExistence(timeout: 30), "\(app.debugDescription)")
+    for _ in 0..<4 where !row.isHittable { app.swipeUp() }
+    row.tap()
+    let question = app.staticTexts["facts-question"]
+    XCTAssertTrue(question.waitForExistence(timeout: 20), "\(app.debugDescription)")
+    // The service seeds artists of its own; Not Sure passes them by.
+    for _ in 0..<80 where !question.label.contains(artist) { app.buttons["facts-skip"].tap() }
+    XCTAssertEqual(question.label, "What does \(artist) play?")
+    app.buttons["facts-tag-Bassline"].tap()
+    capture("auto-tags-10-facts")
+    app.buttons["facts-right"].tap()
+
+    let id = "artist:mira\(word)"
+    XCTAssertTrue(waitForService { try service.tagFacts(id).facts.allSatisfy { $0.known == "host" } })
+    let facts = try service.tagFacts(id).facts
+    XCTAssertEqual(
+      facts.map { "\($0.name) \($0.wrong ? "wrong" : "right")" }.sorted(),
+      ["Bassline wrong", "Breakbeat right", "UK garage right"])
+  }
 }
