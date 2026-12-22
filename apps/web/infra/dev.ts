@@ -12,8 +12,8 @@ export const DEV_AUDIO_NODE_URL = "http://127.0.0.1:4310";
 
 /**
  * Values for the secrets the API Worker cannot start without, for a dev run that sets none. Each
- * run makes its own, so they open nothing outside that run. A deploy gets none: an unset secret
- * there keeps the value already on Cloudflare.
+ * run makes its own, so they open nothing outside that run. A deploy gets none:
+ * `secrets.ts` stops a production deploy that lacks one it must set.
  */
 export const devSecrets = ({
   dev,
