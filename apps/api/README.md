@@ -17,7 +17,7 @@ Alchemy enables `nodejs_compat` for the portable crypto APIs. The deploy reads t
 - `APPLE_MUSIC_TEAM_ID`, `APPLE_MUSIC_KEY_ID`, and `APPLE_MUSIC_PRIVATE_KEY` (the MusicKit `.p8` contents) let the Group read Apple Music albums ([ADR 0021](../../docs/adr/0021-apple-music-mixes.md)). Without all three, an Apple Music save keeps the title "Apple Music mix" and failed metadata.
 - `VERSOS_URL` and `VERSOS_API_KEY` configure Tracklist discovery. `VERSOS_URL` defaults to `https://versos.studio`.
 
-Alchemy stores API keys and the stream secret as Worker secrets. A deploy sends only the secrets set in its environment. Each unset secret keeps the value already on the Worker, so a deploy needs only `AUDIO_NODE_URL` and the secrets it changes. A Worker with no stored value for a provider key disables that provider. A first deploy must set `STREAM_GRANT_SECRET`. SoundCloud uses its public metadata endpoint and requires no key. No credentials are embedded in the Worker bundle.
+Alchemy stores API keys and the stream secret as Worker secrets. A deploy sends only the secrets set in its environment. Alchemy deletes a secret that the last deploy sent and this one leaves out; a secret set some other way keeps its value. So every production deploy sends the four in [`infra/secrets.ts`](../web/infra/secrets.ts), and stops before it changes anything when one is missing. [Secrets](../../deploy/orbis-server/README.md#secrets) names the command that sets them all. A Worker with no stored value for a provider key disables that provider. SoundCloud uses its public metadata endpoint and requires no key. No credentials are embedded in the Worker bundle.
 
 ## Migrations
 

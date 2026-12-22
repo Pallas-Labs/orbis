@@ -9,6 +9,16 @@
       "state": "off",
       "onAt": null,
       "removeBy": null
+    },
+    {
+      "key": "tv-redesign",
+      "kind": "release",
+      "issue": "PAL-4292",
+      "owner": "Parth",
+      "purpose": "The Apple TV app's new design: five labelled tabs, one tile and one shelf on every screen, and a Now Playing tape.",
+      "state": "off",
+      "onAt": null,
+      "removeBy": null
     }
   ],
   "retired": [

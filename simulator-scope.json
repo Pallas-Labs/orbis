@@ -31,6 +31,26 @@
     },
     {
       "paths": [
+        "apps/apple/OrbisTVUITests/TVFrameJourney.swift",
+        "apps/apple/Orbis/TV/Next/**"
+      ],
+      "platform": "tvos",
+      "tests": ["OrbisTVUITests/TVFrameJourney"]
+    },
+    {
+      "paths": [
+        "apps/apple/OrbisTVUITests/TVPlayerJourney.swift",
+        "apps/apple/Orbis/TV/Next/TVPlayerPage.swift",
+        "apps/apple/Orbis/TV/Next/TVTape.swift",
+        "apps/apple/Orbis/TV/Next/TVTapeCursor.swift",
+        "apps/apple/Orbis/TV/Next/TVTapeRemote.swift",
+        "apps/apple/Orbis/TV/Next/TVUpNext.swift"
+      ],
+      "platform": "tvos",
+      "tests": ["OrbisTVUITests/TVPlayerJourney"]
+    },
+    {
+      "paths": [
         "apps/apple/OrbisTVUITests/**",
         "apps/apple/Orbis/TV/**",
         "apps/apple/Orbis/Orbis-tvOS.entitlements"
