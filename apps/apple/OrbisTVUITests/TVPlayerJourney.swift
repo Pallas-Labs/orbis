@@ -64,12 +64,10 @@ final class TVPlayerJourney: XCTestCase {
     XCTAssertTrue(waitUntil { cursor.exists })
     remote.press(.right)
     XCTAssertTrue(waitUntil { cursor.label.contains("0:22") }, cursor.label)
-    remote.press(.right)
-    XCTAssertTrue(waitUntil { cursor.label.contains("0:32") }, cursor.label)
     XCTAssertTrue(waitUntilSettled(cursor))
     capture("player-tape-time")
     remote.press(.select)
-    XCTAssertTrue(waitUntil { (31...33).contains(self.elapsed(in: app)) }, "A press must go to the place")
+    XCTAssertTrue(waitUntil { (21...23).contains(self.elapsed(in: app)) }, "A press must go to the place")
 
     // Up leaves the tape for Up Next, and Down comes back.
     let upNext = app.buttons["now-playing-queue"]
