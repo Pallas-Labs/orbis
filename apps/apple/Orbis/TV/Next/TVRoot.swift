@@ -172,6 +172,22 @@ import OrbisKit
       }
     }
 
+    /// Says in the margin above a page that the library on it may be old. Drawn over the page and not
+    /// in it, so nothing moves under the remote when it comes or goes.
+    func tvNotice(_ notice: String?) -> some View {
+      overlay(alignment: .topLeading) {
+        if let notice {
+          Label(notice, systemImage: "icloud.slash")
+            .font(.callout)
+            .foregroundStyle(.white.opacity(0.7))
+            .shadow(color: .black.opacity(0.6), radius: 8)
+            // Between the tab bar and the page, clear of both.
+            .offset(y: -14)
+            .accessibilityIdentifier("library-notice")
+        }
+      }
+    }
+
     /// Keeps the remote on a pushed page that has nothing to press. On the tab bar, Menu would leave
     /// the app rather than go back.
     func tvHoldsFocus() -> some View { modifier(TVHoldsFocus()) }

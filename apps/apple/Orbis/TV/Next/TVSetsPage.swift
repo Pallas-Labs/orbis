@@ -9,6 +9,8 @@ import OrbisKit
     let model: AppModel
     let title: String
     let detail: String
+    /// Why the page may be old, when it may.
+    let notice: String?
     let sets: Loadable<[SavedSet]>
     /// Starts every accessibility identifier on the page.
     let identifier: String
@@ -38,6 +40,7 @@ import OrbisKit
           content
         }
         .padding(.vertical, 40)
+        .tvNotice(notice)
       }
       .scrollClipDisabled()
       .background { TVSetBackdrop(url: first.flatMap(SetPresentation.pageArtwork)) }

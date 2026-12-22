@@ -90,6 +90,29 @@
     },
     {
       "paths": [
+        "apps/apple/OrbisTVUITests/TVPeopleStatesJourney.swift",
+        "apps/apple/Orbis/TV/Next/TVPeoplePage.swift",
+        "apps/apple/Orbis/TV/Next/TVPersonDetail.swift",
+        "apps/apple/Orbis/TV/Next/TVAccountPage.swift"
+      ],
+      "platform": "tvos",
+      "tests": ["OrbisTVUITests/TVPeopleStatesJourney"]
+    },
+    {
+      "paths": [
+        "apps/apple/OrbisTVUITests/TVOfflineJourney.swift",
+        "apps/apple/Orbis/TV/Next/TVRoot.swift",
+        "apps/apple/Orbis/TV/Next/TVHomePage.swift",
+        "apps/apple/Orbis/TV/Next/TVLibraryPage.swift",
+        "apps/apple/Orbis/TV/Next/TVSetsPage.swift",
+        "apps/apple/Orbis/TV/Next/TVPlaylistDetail.swift",
+        "apps/apple/Orbis/TV/Next/TVCollectionDetail.swift"
+      ],
+      "platform": "tvos",
+      "tests": ["OrbisTVUITests/TVOfflineJourney"]
+    },
+    {
+      "paths": [
         "apps/apple/OrbisTVUITests/TVSetDetailJourney.swift",
         "apps/apple/Orbis/TV/Next/TVSetDetail.swift"
       ],

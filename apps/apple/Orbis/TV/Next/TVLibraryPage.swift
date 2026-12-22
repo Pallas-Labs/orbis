@@ -26,6 +26,7 @@ import OrbisKit
           }
         }
         .padding(.vertical, 40)
+        .tvNotice(model.libraryNotice)
       }
       .scrollClipDisabled()
       .background { TintGlow() }

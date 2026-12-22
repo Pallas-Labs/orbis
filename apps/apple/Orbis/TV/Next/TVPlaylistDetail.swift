@@ -12,8 +12,8 @@ import OrbisKit
       Group {
         if let playlist = model.playlist(playlistId) {
           TVSetsPage(
-            model: model, title: playlist.name, detail: detail(playlist), sets: model.playlistMembers,
-            identifier: "playlist", emptyTitle: "This Playlist is empty",
+            model: model, title: playlist.name, detail: detail(playlist), notice: model.playlistNotice,
+            sets: model.playlistMembers, identifier: "playlist", emptyTitle: "This Playlist is empty",
             emptyMessage: "Add Sets to it from Orbis on your iPhone or Mac.",
             reload: { await model.loadPlaylistMembers(playlistId) },
             play: { await model.playPlaylist(playlistId, shuffled: $0) },
