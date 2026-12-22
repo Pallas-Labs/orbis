@@ -634,6 +634,7 @@ final class AudioPlayer {
     }
     self.engine = engine
     takeSystemControls(from: engine)
+    publishNowPlaying(isPlaying: false)
     record(.item(.init(phase: .installed, error: nil)))
     observeInterruptions()
     // The screen already reads as loading, so the sound can wait for the session rather than
@@ -642,16 +643,20 @@ final class AudioPlayer {
     fetchArtwork(for: set, generation: generation)
   }
 
-  /// Loads the current Set again from `position`, as the player's own act, and keeps its Cues.
+  /// Loads the current Set again from `position`, as the player's own act, and keeps its
+  /// Cues and artwork.
   private func reloadAutomatically(from position: TimeInterval) {
     guard let source else { return }
     record(.command(.init(kind: .reload, origin: .automatic, target: .init(position))))
     logger.notice("Reloading on its own from \(clock(position), privacy: .public)")
     let keptCues = cues
+    let keptArtwork = currentArtwork
     load(
       set: source.set, baseURL: source.baseURL, token: source.token, startAt: position,
       autoplay: true)
     cues = keptCues
+    currentArtwork = keptArtwork
+    publishNowPlaying(isPlaying: false)
   }
 
   /// Watches a stall, or the reload after one, for `stallWindow`. A newer item or a stop
@@ -1098,8 +1103,10 @@ final class AudioPlayer {
     isObservingInterruptions = false
     currentSetId = nil
     perform(send(.unload))
-    MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+    // The item that takes over writes its own title at once, so the car and the Lock Screen never
+    // go blank between two Sets.
     guard releasingSession else { return }
+    MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     let previous = sessionWork
     let endSession = session.end
     let requestID = latestStart

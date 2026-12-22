@@ -35,6 +35,8 @@ import XCTest
 /// 11. A change between two Sets that Orbis plays lets the audio session go and takes it back, so
 ///     another app can take the sound in between; or, with the session kept, Apple Music starts
 ///     under it, or the Set after Apple Music plays without one (PAL-4331).
+/// 12. Now Playing is empty from a change of Set until the new Set's audio or artwork arrives
+///     (PAL-4331).
 @MainActor
 final class AppleMusicPlaybackTests: XCTestCase {
   // MARK: - Mix time
@@ -156,6 +158,26 @@ final class AppleMusicPlaybackTests: XCTestCase {
     // Back to a Set with Retained Audio, Orbis answers the commands again.
     player.play(set: set(id: "yt", source: .youtube), baseURL: try address, token: "t", autoplay: false)
     XCTAssertTrue(player.answersRemoteCommands)
+    player.stop()
+  }
+
+  /// Failure 12: the car and the Lock Screen name the new Set as soon as it is in the player, before
+  /// its audio or its artwork has arrived.
+  func testNowPlayingNamesTheNewSetAtOnce() async throws {
+    func title() -> String? {
+      MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyTitle] as? String
+    }
+    let player = makePlayer()
+    player.play(set: set(id: "a", source: .youtube), baseURL: try address, token: "t")
+    XCTAssertEqual(title(), "Mix a")
+    player.play(set: set(id: "b", source: .youtube), baseURL: try address, token: "t", startAt: 30)
+    XCTAssertEqual(title(), "Mix b")
+    let info = MPNowPlayingInfoCenter.default().nowPlayingInfo
+    XCTAssertEqual(info?[MPNowPlayingInfoPropertyElapsedPlaybackTime] as? TimeInterval, 30)
+    XCTAssertEqual(info?[MPNowPlayingInfoPropertyPlaybackRate] as? Double, 0)
+
+    player.play(set: set(id: "am", source: .appleMusic), baseURL: try address, token: "t")
+    XCTAssertNil(title(), "Apple Music draws its own Now Playing")
     player.stop()
   }
 
