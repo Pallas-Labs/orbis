@@ -48,6 +48,7 @@ import OrbisKit
         if person?.see == true { await friend.load() }
       }
       .tvSetDetail(model, in: .people)
+      .saveAlert(friend.saveFailure) { friend.saveFailure = nil }
       .accessibilityElement(children: .contain)
       .accessibilityIdentifier("person-page")
     }

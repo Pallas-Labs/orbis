@@ -383,6 +383,7 @@ struct PersonScreen: View {
       FriendPlaylistSheet(model: model, playlist: playlist)
         .zoomTransition(from: playlist.id, in: playlistZoom)
     }
+    .saveAlert(friend.saveFailure) { friend.saveFailure = nil }
     .accessibilityIdentifier("person-page")
   }
 

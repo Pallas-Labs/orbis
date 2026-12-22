@@ -57,4 +57,68 @@ final class PeopleUITests: PlaylistJourney {
     XCTAssertEqual(app.state, .runningForeground)
     try record("people", steps)
   }
+  /// A friend's Set that was not saved once said nothing, here and in the Group Library.
+  func testASaveThatFailsOnAFriendsPageSaysSo() throws {
+    let (app, host, set) = try openPeople(quietable: "friend-save")
+    let person = app.buttons["person-\(try LaneService.settingsPerson().me().username)"]
+    XCTAssertTrue(person.waitForExistence(timeout: 30), app.debugDescription)
+    tapAtCentre(of: person, in: app)
+    let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", set.title)).firstMatch
+    XCTAssertTrue(row.waitForExistence(timeout: 30), app.debugDescription)
+    try host.silence("friend-save")
+
+    saveFromMenu(of: row, in: app)
+    readFailure(in: app, as: "friend-save-failed")
+    saveFromMenu(of: row, in: app)
+    readFailure(in: app, as: "friend-save-failed-again")
+  }
+
+  /// The rail on People and the page behind it share what they load, and each shows its own alert.
+  func testASaveThatFailsInTheGroupLibrarySaysSo() throws {
+    let (app, host, set) = try openPeople(quietable: "group-save")
+    let card = app.buttons["group-new-\(set.id)"]
+    XCTAssertTrue(card.waitForExistence(timeout: 30), app.debugDescription)
+    try host.silence("group-save")
+
+    saveFromMenu(of: card, in: app)
+    readFailure(in: app, as: "group-rail-save-failed")
+
+    tapAtCentre(of: app.buttons["group-library"], in: app)
+    let save = app.buttons["group-save-\(set.id)"]
+    XCTAssertTrue(save.waitForExistence(timeout: 15), app.debugDescription)
+    save.tap()
+    readFailure(in: app, as: "group-library-save-failed")
+    XCTAssertTrue(save.isEnabled, "Save must be there to press again")
+  }
+
+  /// People as the host sees it, with one new Set from a friend.
+  private func openPeople(
+    quietable name: String
+  ) throws -> (app: XCUIApplication, host: LaneService, set: LaneService.Set) {
+    let host = try LaneService()
+    let friend = try LaneService.settingsPerson()
+    try host.turnOnSocial()
+    try friend.turnOnSocial()
+    let set = try friend.saveSet(title: unique("Theirs"), url: youtubeURL())
+    addTeardownBlock { _ = try? friend.removeSet(set.id) }
+    let app = launchOrbis(address: try LaneService.quietableAddress(name), token: host.token)
+    selectTab("People", in: app)
+    return (app, host, set)
+  }
+
+  private func saveFromMenu(of set: XCUIElement, in app: XCUIApplication) {
+    set.press(forDuration: 1)
+    let save = app.buttons["Save to Library"]
+    XCTAssertTrue(save.waitForExistence(timeout: 10), app.debugDescription)
+    save.tap()
+  }
+
+  /// The app waits about a minute for an answer.
+  private func readFailure(in app: XCUIApplication, as name: String) {
+    let alert = app.alerts["Orbis could not save this Set"]
+    XCTAssertTrue(alert.waitForExistence(timeout: 120), app.debugDescription)
+    capture(name)
+    alert.buttons["OK"].tap()
+    XCTAssertTrue(alert.waitForNonExistence(timeout: 5), app.debugDescription)
+  }
 }
