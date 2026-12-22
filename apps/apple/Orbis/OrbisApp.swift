@@ -179,17 +179,25 @@ struct RootView: View {
       #endif
     } else if model.isKeyUnreadable, !isSigningInAgain {
       ContentUnavailableView {
+        // Named here and not on the whole view, whose identifier would replace the buttons' own.
         Label("Orbis Can't Open Your Library Yet", systemImage: "lock")
+          .accessibilityIdentifier("key-not-readable")
       } description: {
-        Text("You are still signed in. Unlock this device, then try again.")
+        #if os(tvOS)
+          Text("You are still signed in. Try again, or restart your Apple TV.")
+        #else
+          Text("You are still signed in. Unlock this device, then try again.")
+        #endif
       } actions: {
         Button("Try Again") { Task { await model.readKeyAgain() } }
           .buttonStyle(.orbisPrimary)
+          .controlSize(.large)
+          .accessibilityIdentifier("key-not-readable-try-again")
         Button("Sign In Again") { isSigningInAgain = true }
           .buttonStyle(.orbisSecondary)
+          .controlSize(.large)
           .accessibilityIdentifier("key-not-readable-sign-in")
       }
-      .accessibilityIdentifier("key-not-readable")
     } else {
       #if os(tvOS)
         TVSignIn(model: model)
