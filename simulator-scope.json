@@ -60,6 +60,18 @@
     },
     {
       "paths": [
+        "apps/apple/OrbisTVUITests/TVLibraryJourney.swift",
+        "apps/apple/Orbis/TV/Next/TVLibraryPage.swift",
+        "apps/apple/Orbis/TV/Next/TVFilterMenus.swift",
+        "apps/apple/Orbis/TV/Next/TVSetsPage.swift",
+        "apps/apple/Orbis/TV/Next/TVPlaylistDetail.swift",
+        "apps/apple/Orbis/TV/Next/TVCollectionDetail.swift"
+      ],
+      "platform": "tvos",
+      "tests": ["OrbisTVUITests/TVLibraryJourney"]
+    },
+    {
+      "paths": [
         "apps/apple/OrbisTVUITests/TVSetDetailJourney.swift",
         "apps/apple/Orbis/TV/Next/TVSetDetail.swift"
       ],

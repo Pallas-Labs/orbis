@@ -14,6 +14,8 @@ import OrbisKit
 
     @Bindable var model: AppModel
     let people: PeopleModel
+    /// Whether the remote goes to Resume, or to Try again, when it appears.
+    @Binding var takesFocus: Bool
     @State private var scroll = ScrollPosition(edge: .top)
     @State private var isPastLead = false
     @FocusState private var isOnFailure: Bool
@@ -43,11 +45,12 @@ import OrbisKit
           case .failed(let failure):
             TVPageState {
               UnavailableState(failure: failure, context: "loading the library") {
+                takesFocus = true
                 Task { await model.loadLibrary() }
               }
               .focused($isOnFailure)
               // Try again is all there is to do here.
-              .onAppear { isOnFailure = true }
+              .onAppear { if takesFocus { isOnFailure = true } }
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("home-error")
@@ -55,7 +58,7 @@ import OrbisKit
             if sets.isEmpty { TVPageState { TVEmptyLibrary() } }
           }
           if let lead = home.lead {
-            TVHomeLead(model: model, set: lead, isResume: home.isResume) {
+            TVHomeLead(model: model, set: lead, isResume: home.isResume, takesFocus: $takesFocus) {
               // The system scrolls only until the buttons show, which would cut the title off.
               withAnimation { scroll.scrollTo(edge: .top) }
             }
@@ -78,8 +81,7 @@ import OrbisKit
           TintGlow()
         }
       }
-      .tvSetDetail(model, in: .home)
-      .tvCollectionDetail(model, in: .home)
+      .tvSetOrCollectionDetail(model, in: .home)
       .accessibilityElement(children: .contain)
       .accessibilityIdentifier("tv-home")
     }
@@ -149,10 +151,10 @@ import OrbisKit
     let model: AppModel
     let set: SavedSet
     let isResume: Bool
+    @Binding var takesFocus: Bool
     /// The remote came onto the buttons.
     let onFocus: () -> Void
     @FocusState private var focus: Focus?
-    @State private var hasAppeared = false
 
     private var isPlaying: Bool { model.playbackWantsSound(for: self.set.id) }
     private var offersPlay: Bool {
@@ -205,8 +207,8 @@ import OrbisKit
       .onAppear {
         // Orbis opens with Resume under the remote, not the tab bar. Only then: later the remote
         // stays where the person left it.
-        guard !hasAppeared else { return }
-        hasAppeared = true
+        guard takesFocus else { return }
+        takesFocus = false
         focus = offersPlay ? .play : .open
       }
       .onChange(of: focus) { old, new in

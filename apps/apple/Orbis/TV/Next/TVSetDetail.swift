@@ -26,6 +26,7 @@ import OrbisKit
           } description: {
             Text("It was removed from your library.")
           }
+          .tvHoldsFocus()
           .accessibilityIdentifier("detail-missing")
         } else {
           TVLoading()
@@ -98,8 +99,8 @@ import OrbisKit
     }
   }
 
-  /// The artwork as light only, behind the page's words.
-  private struct TVSetBackdrop: View {
+  /// The artwork as light only, behind a page's words.
+  struct TVSetBackdrop: View {
     let url: URL?
 
     var body: some View {
@@ -411,6 +412,7 @@ import OrbisKit
         } description: {
           Text("Orbis has no set at this link.")
         }
+        .tvHoldsFocus()
         .accessibilityIdentifier("linked-unavailable")
       case .failed(let failure):
         UnavailableState(failure: failure, context: "opening a shared set") {

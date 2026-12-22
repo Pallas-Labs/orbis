@@ -104,6 +104,25 @@ final class TVHomeJourney: XCTestCase {
     XCTAssertTrue(waitUntil { screen["home-loading"].exists }, "Try again must read the Library again")
   }
 
+  func testAPersonWhoLeftHomeKeepsTheRemoteWhenTheLoadEnds() {
+    let app = launchOrbis(address: "http://127.0.0.1:9", token: "none", arguments: ["-flags", "all-on"])
+    self.app = app
+    let screen = app.descendants(matching: .any)
+    let bar = app.tabBars.buttons
+    XCTAssertTrue(screen["home-loading"].waitForExistence(timeout: 15), app.debugDescription)
+    XCTAssertTrue(moveFocus(to: bar["Library"], pressing: .right, limit: 2))
+    XCTAssertTrue(screen["library-error"].waitForExistence(timeout: 120), app.debugDescription)
+    XCTAssertFalse(
+      waitUntil(timeout: 3) { !bar["Library"].hasFocus },
+      "Home must not take the remote from another tab\n\(app.debugDescription)")
+    XCTAssertTrue(moveFocus(to: bar["Home"], pressing: .left, limit: 1))
+    XCTAssertTrue(screen["home-error"].waitForExistence(timeout: 15), app.debugDescription)
+    XCTAssertFalse(
+      waitUntil(timeout: 3) { !bar["Home"].hasFocus },
+      "Passing along the bar must stay on the bar\n\(app.debugDescription)")
+    XCTAssertTrue(moveFocus(to: app.buttons["Try again"], pressing: .down, limit: 1))
+  }
+
   private func launch(_ service: LaneService) -> XCUIApplication {
     let app = launchOrbis(address: service.address, token: service.token, arguments: ["-flags", "all-on"])
     self.app = app
