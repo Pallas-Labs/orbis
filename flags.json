@@ -11,6 +11,16 @@
       "removeBy": null
     },
     {
+      "key": "audio-cache",
+      "kind": "release",
+      "issue": "PAL-4295",
+      "owner": "Parth",
+      "purpose": "Play a Set's retained Ogg audio through the on-device page cache, streaming network bytes and falling back to the direct URL on a fault.",
+      "state": "off",
+      "onAt": null,
+      "removeBy": null
+    },
+    {
       "key": "tv-redesign",
       "kind": "release",
       "issue": "PAL-4292",
