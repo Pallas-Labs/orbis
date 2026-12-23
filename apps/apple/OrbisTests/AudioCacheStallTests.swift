@@ -15,6 +15,7 @@ import XCTest
 /// - Each connection drops within a page, and the Set asks for the same bytes for ever.
 /// - The bytes come back in time, and the Set loads again all the same.
 /// - The held audio runs out in the middle, and the Set counts as finished (PAL-4515).
+/// - The playback records give AVPlayer's guess at what is loaded, not what it was given.
 /// - The whole Set was handed over, and its end with no network waits in Loading.
 /// - The audio came from the direct URL, so the test says nothing of the cache.
 @MainActor
@@ -350,6 +351,27 @@ final class AudioCacheStallTests: XCTestCase {
       try await wait("sound past the held bytes", for: player) { player.elapsed > 14 }
       XCTAssertEqual(try events(of: player).filter { $0 != "stalled" }, [])
       XCTAssertEqual(server.items, 1)
+    }
+  }
+
+  func testTheRecordsSayWhatThePlayerWasGiven() async throws {
+    struct Report: Decodable {
+      struct Entry: Decodable { let snapshot: PlaybackDiagnostics.Snapshot }
+      let entries: [Entry]
+    }
+    try await withPlayer(fault: Fault(first: 2_000_000, stops: true)) { player, server in
+      try await wait("sound", for: player) { player.elapsed > 0.2 }
+      let given = 60 * 2_000_000 / Double(server.size)
+      try await wait("every byte that came", for: player) {
+        guard
+          let report = try? JSONDecoder().decode(
+            Report.self, from: Data(player.playbackReport().utf8)),
+          let ranges = report.entries.last?.snapshot.bufferRanges, ranges.count == 1,
+          let start = ranges[0].start.value, let duration = ranges[0].duration.value
+        else { return false }
+        // The loader hands over at least `deliveryBytes` at a time.
+        return start == 0 && abs(duration - given) < 1
+      }
     }
   }
 

@@ -344,14 +344,16 @@ final class AVPlayerEngine: PlaybackEngine {
 
   var buffer: PlaybackEngineBuffer {
     guard let item = player?.currentItem else { return PlaybackEngineBuffer() }
-    let ranges = item.loadedTimeRanges
+    let ranges =
+      resourceLoader?.handedRanges(duration: duration)
+      ?? item.loadedTimeRanges.map { value in
+        let range = value.timeRangeValue
+        return (start: range.start.seconds, duration: range.duration.seconds)
+      }
     return PlaybackEngineBuffer(
       isEmpty: item.isPlaybackBufferEmpty, isFull: item.isPlaybackBufferFull,
       isLikelyToKeepUp: item.isPlaybackLikelyToKeepUp,
-      ranges: ranges.prefix(8).map { value in
-        let range = value.timeRangeValue
-        return (start: range.start.seconds, duration: range.duration.seconds)
-      },
+      ranges: Array(ranges.prefix(8)),
       rangeCount: ranges.count)
   }
 
