@@ -258,8 +258,8 @@ final class SignInUITests: XCTestCase {
     let before = Set(try friend.devices().map(\.id))
     let name = "sign-out-\(Self.suffix())"
     let app = launchOrbis(address: try LaneService.quietableAddress(name))
-    let field = openCodeForm(app)
-    type(try friend.signInCode(), into: field)
+    _ = openCodeForm(app)
+    tapPaste("signin-code-paste", pasting: try friend.signInCode(), in: app)
     XCTAssertTrue(
       app.tabBars.buttons["Library"].waitForExistence(timeout: 30),
       "the code signs in\n\(app.debugDescription)")
