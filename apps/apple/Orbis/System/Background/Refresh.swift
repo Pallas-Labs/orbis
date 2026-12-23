@@ -51,6 +51,7 @@
     /// What iOS runs when it wakes the app. The next request is booked first, because iOS can stop
     /// the work at any point.
     func wake() async {
+      model.wokenInBackground()
       await scheduleNext()
       await run()
     }

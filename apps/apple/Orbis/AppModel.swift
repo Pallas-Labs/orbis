@@ -451,8 +451,17 @@ final class AppModel {
   /// What the first look for a key found.
   @ObservationIgnored private var launchKey = PlaybackDiagnostics.AppOpenedEvent.Key.found
   @ObservationIgnored private var hasOpened = false
-  /// Openings to record once the system has named the network, which their snapshots carry.
+  /// Openings to record once the system has named the network, which their snapshots carry, and a
+  /// person has opened the app.
   @ObservationIgnored private var unrecordedOpenings: [PlaybackDiagnostics.AppOpenedEvent] = []
+
+  /// Who this launch has been for so far. Only iOS launches the app for a wake-up.
+  private enum Visit { case nobodyYet, onlyAWakeUp, aPerson }
+  #if os(iOS)
+    @ObservationIgnored private var visit = Visit.nobodyYet
+  #else
+    @ObservationIgnored private var visit = Visit.aPerson
+  #endif
 
   #if os(iOS)
     /// Reads the library again while the app is closed.
@@ -740,16 +749,16 @@ final class AppModel {
   ///
   /// A wake-up in the background asks for `listsOnly`: a link and Settings wait for a window. iOS
   /// suspends the app once a wake-up returns, so it waits for reads already out. iOS can also stop
-  /// it halfway, so a window that opens meanwhile waits for it and then reads for itself.
+  /// it halfway, so whoever opens the app meanwhile waits for it, and then they share one read.
   func readFirstScreens(listsOnly: Bool = false) async {
     guard let client else { return }
     guard readingFor != client.token else {
-      guard listsOnly || isWakeUpReading else {
+      if !isWakeUpReading {
         isAskedAgain = true
-        return
+        guard listsOnly else { return }
       }
-      while readingFor == client.token {
-        guard (try? await Task.sleep(for: .milliseconds(50))) != nil else { return }
+      while readingFor == client.token, listsOnly || isWakeUpReading {
+        guard (try? await sleep(.milliseconds(50))) != nil else { return }
       }
       if !listsOnly { await readFirstScreens() }
       return
@@ -832,14 +841,29 @@ final class AppModel {
     if hasLibraryFailed { await readFirstScreens() }
   }
 
-  /// The app came back from the background, to whatever library it still holds.
-  func returnedToApp() {
-    let isShowing = if case .loaded = library { true } else { false }
-    unrecordedOpenings.append(
-      .init(
-        start: .warm, key: isKeyUnreadable ? .unavailable : isConfigured ? .found : .absent,
-        librarySource: !isShowing ? .absent : hasReadLibrary ? .network : .disk,
-        msToLibrary: isShowing ? .init(0) : nil))
+  /// iOS woke the app in the background, which is nobody opening it.
+  func wokenInBackground() {
+    if visit == .nobodyYet { visit = .onlyAWakeUp }
+  }
+
+  /// A window is active, or the car has connected. Records the launch, which waited for this, and a
+  /// return from the background, to whatever library the app still holds. A person who comes after
+  /// a wake-up launched the app returns to one already running, so that launch is not recorded.
+  func openedByPerson(returning: Bool = false) {
+    let followsWakeUp = visit == .onlyAWakeUp
+    visit = .aPerson
+    if followsWakeUp {
+      hasOpened = true
+      unrecordedOpenings.removeAll()
+    }
+    if returning || followsWakeUp {
+      let isShowing = if case .loaded = library { true } else { false }
+      unrecordedOpenings.append(
+        .init(
+          start: .warm, key: isKeyUnreadable ? .unavailable : isConfigured ? .found : .absent,
+          librarySource: !isShowing ? .absent : hasReadLibrary ? .network : .disk,
+          msToLibrary: isShowing ? .init(0) : nil))
+    }
     recordOpenings()
   }
 
@@ -857,7 +881,7 @@ final class AppModel {
   }
 
   private func recordOpenings() {
-    guard network != nil else { return }
+    guard network != nil, visit == .aPerson else { return }
     for opening in unrecordedOpenings { audioPlayer.recordAppOpened(opening) }
     unrecordedOpenings.removeAll()
   }
