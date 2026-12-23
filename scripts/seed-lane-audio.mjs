@@ -692,7 +692,7 @@ const routeCobalt = async (route, request, response) => {
   if (setId) {
     respond(response, 200, {
       status: "tunnel",
-      url: `http://127.0.0.1:${port}/slow-audio/${setId}`,
+      url: `http://${request.headers.host}/slow-audio/${setId}`,
     });
   } else {
     respond(response, 404);
@@ -811,6 +811,11 @@ const handle = async (request, response) => {
   respond(response, 204);
 };
 
-createServer((request, response) => {
+const server = createServer((request, response) => {
   void handle(request, response);
-}).listen(Number(port), "127.0.0.1");
+});
+
+// A caller that holds this server's port passes 0 and reads the port it got from this line.
+server.listen(Number(port), "127.0.0.1", () => {
+  console.log(`lane seed listening on 127.0.0.1:${server.address().port}`);
+});
