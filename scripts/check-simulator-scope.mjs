@@ -9,11 +9,12 @@
 //
 // It reads type declarations (struct, class, enum, protocol, actor, typealias) that are not private. A file
 // that no named rule matches takes its first fallback, so the fallback's tests are its own: the iOS
-// fallback runs every iOS test, but no tvOS test. A use in a file that only the fallback, or a named rule
-// with the fallback's tests, matches asks for nothing on that platform: that file already runs them all,
-// and asking every type it uses for every test would undo the map. A file that `ignore` drops from the
-// fallback runs no test of its own, so the tests its types reach must come from a named rule. It also
-// fails on a glob that matches no tracked file, such as one a rename left behind.
+// fallback runs every iOS test, but no tvOS test. A use in a file that only a fallback matches asks for
+// nothing. A use in a file whose rule runs the whole target asks for at least one test of that target:
+// that file already runs them all, and asking every type it uses for every test would undo the map. A
+// file that `ignore` drops from the fallback runs no test of its own, so the tests its types reach must
+// come from a named rule. It also fails on a glob that matches no tracked file, such as one a rename
+// left behind.
 //
 // It reads each file as the rule's platform compiles it: a type inside `#if os(tvOS)` counts for tvOS
 // tests only, and one inside `#if os(macOS)` for none, since no simulator test runs on the Mac.
@@ -178,9 +179,17 @@ export const declaredTypes = (source) =>
 
 const withoutComments = (source) => source.replaceAll(/\/\/[^\n]*/gu, "");
 
-/** True when `test` runs as part of `tests`: listed itself, or its whole target is. */
-const covers = (tests, test) =>
-  tests.includes(test) || tests.includes(test.split("/")[0]);
+/** True when `tests` answer for `test`: they list it, its whole target, or, for a whole target, any of it. */
+const covers = (tests, test) => {
+  const [target] = test.split("/");
+
+  return tests.some(
+    (own) =>
+      own === test ||
+      own === target ||
+      (test === target && own.startsWith(`${target}/`))
+  );
+};
 
 /**
  * Each test that a change to an app file reaches but its rules leave out: the file declares a type that a
@@ -188,19 +197,6 @@ const covers = (tests, test) =>
  * or of its first fallback when no named rule matches it. `files` maps each app Swift path to its source.
  */
 export const scopeProblems = (scope, files) => {
-  // A named rule that names a fallback's tests is a catch-all too, so a use in its files asks for nothing.
-  const consumerRules = scope.rules.filter(
-    (rule) =>
-      rule.fallback !== true &&
-      !scope.rules.some(
-        (other) =>
-          other.fallback === true &&
-          other.platform === rule.platform &&
-          other.tests.length === rule.tests.length &&
-          other.tests.every((test) => rule.tests.includes(test))
-      )
-  );
-
   const views = Object.keys(platformOs).map((platform) => ({
     files: new Map(
       [...files].map(([path, source]) => {
@@ -212,7 +208,9 @@ export const scopeProblems = (scope, files) => {
         ];
       })
     ),
-    rules: consumerRules.filter((rule) => rule.platform === platform),
+    rules: scope.rules.filter(
+      (rule) => rule.fallback !== true && rule.platform === platform
+    ),
   }));
 
   const problems = [];

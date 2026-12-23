@@ -225,6 +225,30 @@ test("reports a glob that matches no file", () => {
   );
 });
 
+test("runs one TV page's own journeys, and the whole TV suite for what the pages share", () => {
+  const scope = JSON.parse(fs.readFileSync("simulator-scope.json", "utf-8"));
+  const page = testsOf(scope, "apps/apple/Orbis/TV/Next/TVSearchPage.swift");
+  assert.deepEqual(page, {
+    tvos: [
+      "OrbisTVUITests/TVFrameJourney",
+      "OrbisTVUITests/TVOfflineJourney",
+      "OrbisTVUITests/TVSearchJourney",
+    ],
+  });
+
+  for (const path of [
+    "apps/apple/Orbis/Assets.xcassets/AccentColor.colorset/Contents.json",
+    "apps/apple/Orbis/TV/Next/TVLockup.swift",
+    "apps/apple/Orbis/TV/Next/TVRoot.swift",
+    "apps/apple/Orbis/TV/Next/ANewFile.swift",
+    "apps/apple/Orbis/TV/TVHome.swift",
+    "apps/apple/project.yml",
+    "scripts/native-lanes.mjs",
+  ]) {
+    assert.deepEqual(testsOf(scope, path).tvos, ["OrbisTVUITests"], path);
+  }
+});
+
 test("sends a change to shared app code to an iOS test and to OrbisTVUITests", () => {
   const scope = JSON.parse(fs.readFileSync("simulator-scope.json", "utf-8"));
   const audio = testsOf(scope, "apps/apple/Orbis/AudioPlayer.swift");
