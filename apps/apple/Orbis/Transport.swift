@@ -57,7 +57,7 @@ struct Transport: View {
             Spacer()
             Button("Previous track", systemImage: "backward.fill") { player.skipToPreviousCue() }
               .font(.system(size: cueSkipSize))
-              .disabled(!isCurrent || !player.canSkipCues)
+              .disabled(!isCurrent || cueStarts.isEmpty)
               .accessibilityIdentifier("\(identifierPrefix)-previous-cue")
             Spacer()
             playButton

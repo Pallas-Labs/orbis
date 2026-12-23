@@ -152,21 +152,17 @@ final class PlaybackRecoveryUITests: LibraryJourney {
         mini, NSPredicate(format: "value == %@", "Orbis did not answer."),
         timeout: 30), "the mini player must say why\n\(app.debugDescription)")
     XCTAssertEqual(toggle.label, "Play")
-    // Now Playing, folded behind the mini player, holds the same card, disabled.
-    let onScreen = { (query: XCUIElementQuery, id: String) in
-      query.matching(NSPredicate(format: "identifier == %@ AND enabled == true", id)).firstMatch
-    }
-    let card = onScreen(app.staticTexts, "detail-error")
+    let card = app.staticTexts["detail-error"].firstMatch
     XCTAssertTrue(card.exists)
     capture("mini-player-failed-with-card")
-    onScreen(app.buttons, "detail-error-retry").tap()
+    app.buttons["detail-error-retry"].firstMatch.tap()
     XCTAssertTrue(
       waitUntil(toggle, NSPredicate(format: "value == %@", "Loading audio"), timeout: 5),
       "Try Again must play the Set again")
     XCTAssertFalse(card.exists, "the card must go when a play starts")
 
     XCTAssertTrue(card.waitForExistence(timeout: 30))
-    onScreen(app.buttons, "detail-error-close").tap()
+    app.buttons["detail-error-close"].firstMatch.tap()
     XCTAssertTrue(card.waitForNonExistence(timeout: 5))
     capture("mini-player-failed")
   }
@@ -287,7 +283,7 @@ final class PlaybackRecoveryUITests: LibraryJourney {
     detailPlay.tap()
     let failure = app.staticTexts["This audio would not play."]
     XCTAssertTrue(failure.waitForExistence(timeout: 30), "The unavailable file must fail playback")
-    // The page itself says why, not only the player folded behind it.
+    // The page itself says why, not only the player.
     XCTAssertTrue(app.staticTexts["detail-playback-failure"].waitForExistence(timeout: 5))
     capture("\(surface.rawValue)-retry-failed-item")
 
