@@ -251,6 +251,51 @@ final class SignInUITests: XCTestCase {
     record("redeem")
   }
 
+  /// A sign-out while the service does not answer leaves at once, says that the service has not
+  /// heard, and takes the device off the account when the app is next opened (PAL-4344).
+  func testASignOutTheServiceMissedReachesItLater() throws {
+    let friend = try LaneService.settingsPerson()
+    let before = Set(try friend.devices().map(\.id))
+    let name = "sign-out-\(Self.suffix())"
+    let app = launchOrbis(address: try LaneService.quietableAddress(name))
+    let field = openCodeForm(app)
+    type(try friend.signInCode(), into: field)
+    XCTAssertTrue(
+      app.tabBars.buttons["Library"].waitForExistence(timeout: 30),
+      "the code signs in\n\(app.debugDescription)")
+    let added = try friend.devices().map(\.id).filter { !before.contains($0) }
+    XCTAssertEqual(added.count, 1, "the service lists this device")
+
+    openSettings(app)
+    let signOut = app.buttons["settings-sign-out"]
+    reveal(signOut, in: app)
+    try friend.silence(name)
+    signOut.tap()
+    confirm("Sign Out", besides: "settings-sign-out", in: app)
+    XCTAssertTrue(
+      app.buttons["signin-new"].waitForExistence(timeout: 10),
+      "the sign-out does not wait for the service\n\(app.debugDescription)")
+    let notice = app.staticTexts["signin-sign-out-notice"]
+    XCTAssertTrue(
+      notice.waitForExistence(timeout: 70),
+      "the first screen says the service has not heard\n\(app.debugDescription)")
+    capture("01-sign-out-not-heard")
+    XCTAssertTrue(try friend.devices().contains { $0.id == added[0] }, "the key still works there")
+    step("a sign-out with no answer leaves at once and says so", ["notice": notice.label])
+
+    try friend.answer(name)
+    XCUIDevice.shared.press(.home)
+    app.activate()
+    XCTAssertTrue(
+      notice.waitForNonExistence(timeout: 30), "the sentence goes\n\(app.debugDescription)")
+    XCTAssertFalse(
+      try friend.devices().contains { $0.id == added[0] }, "the service no longer lists the device")
+    capture("02-sign-out-heard")
+    step("the next opening takes the device off the account")
+    app.terminate()
+    record("sign-out")
+  }
+
   /// At the largest text size short of the accessibility sizes, the Group Passcode and the
   /// Sign-in Code each fit the screen's width on one line, in their groups.
   func testCodesFitAtTheLargestTextSize() throws {

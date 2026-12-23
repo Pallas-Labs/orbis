@@ -207,11 +207,11 @@ final class SignOutTests: XCTestCase {
       session: StubProtocol.session(failure: URLError(.notConnectedToInternet)))
     client.networkWait = (.seconds(30), .milliseconds(20))
     let link = try XCTUnwrap(URL(string: "https://www.youtube.com/watch?v=abcdefghijk"))
-    async let outcome = ShareCapture.save(
+    // Runs when the save first waits, so the save has read the key by then.
+    Task { settings.store(deviceToken: nil) }
+    let shown = await ShareCapture.save(
       url: link, tags: [], playlistId: nil, downloadAfterSaving: false, settings: settings,
       client: client)
-    settings.store(deviceToken: nil)
-    let shown = await outcome
     XCTAssertEqual(shown, .notConfigured)
   }
 }
