@@ -131,7 +131,7 @@
     }
 
     private static func activity(in states: [MetricManager.ReportedState]) -> AppActivity? {
-      states.first { $0.domain == domain.rawValue }.flatMap { AppActivity(rawValue: $0.label) }
+      AppActivity(agreedBy: states.filter { $0.domain == domain.rawValue }.map(\.label))
     }
 
     private static func category(

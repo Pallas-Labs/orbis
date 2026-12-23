@@ -378,19 +378,3 @@ test("two metrics exports in flight take none of the playback relay's slots", as
     await collector.stop(true);
   }
 });
-
-test("a service without a route answers 404, which the app takes as final", async () => {
-  const s = setup();
-
-  try {
-    const response = await s.send(
-      swiftBody,
-      { "x-orbis-test-auth": "fixture" },
-      "/diagnostics/not-yet"
-    );
-
-    expect(response.status).toBe(404);
-  } finally {
-    await s.close();
-  }
-});

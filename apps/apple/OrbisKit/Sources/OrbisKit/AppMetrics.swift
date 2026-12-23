@@ -5,6 +5,13 @@ import Foundation
 public enum AppActivity: String, Codable, CaseIterable, Sendable {
   case playingInBackground, playingOnScreen, browsing
 
+  /// The one activity these state names agree on. Apple does not say how it orders the states of a
+  /// crash or hang, so two different ones name none.
+  public init?(agreedBy names: [String]) {
+    guard let name = names.first, names.allSatisfy({ $0 == name }) else { return nil }
+    self.init(rawValue: name)
+  }
+
   /// Nil in the background with no sound wanted, where the app has nothing to do.
   public init?(wantsSound: Bool, isOnScreen: Bool) {
     switch (wantsSound, isOnScreen) {
@@ -93,9 +100,19 @@ public struct AppMetricValues: Equatable, Sendable {
   }
 
   /// The time all samples took together, from the middle of each bucket, and how many there were.
+  /// Neither when a sample is in a bucket with no upper limit: a count without its time misleads.
   public mutating func setTotal(_ metric: AppMetric, count: AppMetric, of buckets: [Bucket]) {
-    self[count] = Double(buckets.reduce(0) { $0 + $1.count })
-    self[metric] = buckets.reduce(0) { $0 + $1.middle * Double($1.count) }
+    let filled = buckets.filter { $0.count > 0 }
+    let total = filled.reduce(0) { $0 + $1.middle * Double($1.count) }
+    guard total.isFinite else { return }
+    self[count] = Double(filled.reduce(0) { $0 + $1.count })
+    self[metric] = total
+  }
+
+  /// A version 26 hitch ratio in milliseconds per second. Apple's header calls the ratio
+  /// dimensionless, and its newer unit is "ms per s", so the measurement's own unit decides.
+  public static func hitchMsPerSecond(_ ratio: Double, unit symbol: String) -> Double {
+    symbol == "ms per s" ? ratio : ratio * 1_000
   }
 
   fileprivate func only(_ metrics: Set<AppMetric>) -> [AppMetric: Double] {
@@ -230,8 +247,8 @@ public struct AppMetricsReport: Codable, Equatable, Sendable {
   }
 }
 
-/// The body of one request, and the file that waits for it.
-struct AppMetricsUpload: Codable, Equatable, Sendable {
+/// The body of one request.
+struct AppMetricsUpload: Encodable, Sendable {
   static let version = 1
   /// The service takes 8 reports and 32 KiB; eight full reports are under half of that.
   static let maxReports = 8
@@ -243,14 +260,6 @@ struct AppMetricsUpload: Codable, Equatable, Sendable {
   init(_ reports: [AppMetricsReport]) {
     schemaVersion = Self.version
     self.reports = reports.suffix(Self.maxReports)
-  }
-
-  init?(_ data: Data) {
-    let decoder = JSONDecoder()
-    decoder.dateDecodingStrategy = .millisecondsSince1970
-    guard let kept = try? decoder.decode(Self.self, from: data), kept.schemaVersion == Self.version
-    else { return nil }
-    self = kept
   }
 
   func encoded() throws -> Data {

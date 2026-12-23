@@ -4,25 +4,45 @@ import Foundation
   import FoundationNetworking
 #endif
 
-/// Sends MetricKit reports to the service, and keeps those it could not send in one small file.
+/// Sends MetricKit reports to the service, and keeps those it could not send.
 ///
-/// It tries when a report arrives, at launch and at sign-in, and holds no timer, so a service that
-/// is away or refuses costs one request each time. At most `AppMetricsUpload.maxReports` wait; a
-/// newer report replaces the oldest.
+/// The reports wait in memory, and one small file backs them up for the next launch, so a disk that
+/// fails costs at most that. It tries when a report arrives, at launch and at sign-in, and holds no
+/// timer, so a service that is away or refuses costs one request each time. At most
+/// `AppMetricsUpload.maxReports` wait; a newer report replaces the oldest.
 public actor AppMetricsOutbox {
   private enum Outcome {
     case delivered
     /// The service will never take this body.
     case refused
-    /// The service predates the route.
-    case unknownRoute
+    /// The service said no to the key, or predates the route.
     case notAllowed
     case unsent
   }
 
+  /// Whose the reports are. `owner` is a digest, never the key itself.
+  private struct Person {
+    let client: OrbisClient
+    let owner: String
+  }
+
+  private enum Holder {
+    /// Nobody has said yet: the app has just opened, or its key cannot be read.
+    case unknown
+    case nobody
+    case person(Person)
+  }
+
+  private struct Stored: Codable {
+    let version: Int
+    let owner: String
+    let reports: [AppMetricsReport]
+  }
+
   private let directory: URL
   private let file: URL
-  private var client: OrbisClient?
+  private var holder = Holder.unknown
+  private(set) var waiting: [AppMetricsReport] = []
   private var sending: Task<Void, Never>?
   /// Whether this service said no to this key, or to the route: nothing more is sent until the
   /// next launch or sign-in.
@@ -38,20 +58,35 @@ public actor AppMetricsOutbox {
       .appending(path: "AppMetrics", directoryHint: .isDirectory)
   }
 
-  /// Follows who is signed in. A key let go takes its reports with it; a launch with no key, or
-  /// with one the device cannot read yet, keeps them.
-  public func use(_ client: OrbisClient?) {
-    if let last = self.client, last.token != client?.token {
-      try? FileManager.default.removeItem(at: directory)
-    }
-    if self.client?.token != client?.token { isStopped = false }
-    self.client = client
+  /// This device holds the key of `owner`. Anyone else's reports are deleted. `isNewSignIn` says
+  /// the key came from a sign-in and not from this device, so reports that arrived before anyone
+  /// was known may be another person's.
+  public func signedIn(_ client: OrbisClient, owner: String, isNewSignIn: Bool) {
+    if person?.owner == owner { return }
+    let unclaimed =
+      if case .unknown = holder, !isNewSignIn { waiting } else { [AppMetricsReport]() }
+    holder = .person(Person(client: client, owner: owner))
+    isStopped = false
+    waiting = Self.newest(stored(for: owner) + unclaimed)
+    backUp()
     send()
   }
 
+  /// This device holds no key, so it keeps no reports, whatever removed the key.
+  public func signedOut() {
+    holder = .nobody
+    waiting = []
+    backUp()
+  }
+
+  /// A report that arrives signed out is dropped: it covers the past day, so it can describe the
+  /// person who left.
   public func add(_ reports: [AppMetricsReport]) {
+    if case .nobody = holder { return }
     guard !reports.isEmpty else { return }
-    keep(kept() + reports)
+    waiting = Self.newest(waiting + reports)
+    guard person != nil else { return }
+    backUp()
     send()
   }
 
@@ -60,56 +95,98 @@ public actor AppMetricsOutbox {
     while let sending { await sending.value }
   }
 
+  private var person: Person? {
+    if case .person(let person) = holder { person } else { nil }
+  }
+
+  private static func newest(_ reports: [AppMetricsReport]) -> [AppMetricsReport] {
+    reports.suffix(AppMetricsUpload.maxReports)
+  }
+
+  // MARK: Sending
+
   private func send() {
-    guard sending == nil, !isStopped, let client else { return }
-    let upload = AppMetricsUpload(kept())
-    guard !upload.reports.isEmpty, let body = try? upload.encoded() else { return }
-    sending = Task {
-      let outcome = await Self.post(body, with: client)
-      finish(upload.reports, outcome, token: client.token)
+    guard sending == nil else { return }
+    sending = Task { await sendWaiting() }
+  }
+
+  /// Sends until nothing waits, which takes in a report that arrived during a request, or until the
+  /// service did not take one.
+  private func sendWaiting() async {
+    defer { sending = nil }
+    while !isStopped, let person, !waiting.isEmpty {
+      let batch = waiting
+      let outcome = await Self.post(batch, with: person.client)
+      // The person signed out, or another one signed in, while the request was out.
+      guard isCurrent(person) else { continue }
+      if outcome == .refused, batch.count > 1 {
+        guard await sendEach(of: batch, as: person) else { return }
+      } else {
+        guard settle(batch, outcome) else { return }
+      }
     }
   }
 
-  private func finish(_ sent: [AppMetricsReport], _ outcome: Outcome, token: String) {
-    sending = nil
-    // The person signed out, or another one signed in, while the request was out.
-    guard token == client?.token else { return send() }
+  /// One bad report makes the service refuse them all, so each goes alone, once. False when the
+  /// service did not take one for now.
+  private func sendEach(of batch: [AppMetricsReport], as person: Person) async -> Bool {
+    for report in batch {
+      let outcome = await Self.post([report], with: person.client)
+      guard isCurrent(person) else { return true }
+      guard settle([report], outcome) else { return false }
+    }
+    return true
+  }
+
+  private func isCurrent(_ person: Person) -> Bool { self.person?.owner == person.owner }
+
+  /// Whether the service is done with the reports, so more can go.
+  private func settle(_ sent: [AppMetricsReport], _ outcome: Outcome) -> Bool {
     switch outcome {
-    case .delivered, .refused, .unknownRoute:
+    case .delivered, .refused:
       let ids = Set(sent.map(\.id))
-      keep(kept().filter { !ids.contains($0.id) })
-      if outcome == .unknownRoute { isStopped = true }
-      // A report that arrived while the request was out.
-      send()
+      waiting.removeAll { ids.contains($0.id) }
+      backUp()
+      return true
     case .notAllowed:
       isStopped = true
+      return false
     case .unsent:
-      break
+      return false
     }
   }
 
-  private static func post(_ body: Data, with client: OrbisClient) async -> Outcome {
-    guard let status = try? await client.uploadAppMetrics(body) else { return .unsent }
+  private static func post(_ reports: [AppMetricsReport], with client: OrbisClient) async -> Outcome {
+    guard let body = try? AppMetricsUpload(reports).encoded(),
+      let status = try? await client.uploadAppMetrics(body)
+    else { return .unsent }
     switch status {
     case 200: return .delivered
-    case 401, 403: return .notAllowed
-    case 404: return .unknownRoute
-    case 408, 429, 502, 503, 504: return .unsent
-    default: return .refused
+    case 400, 413: return .refused
+    case 401, 403, 404: return .notAllowed
+    default: return .unsent
     }
   }
 
-  private func kept() -> [AppMetricsReport] {
-    (try? Data(contentsOf: file)).flatMap { AppMetricsUpload($0) }?.reports ?? []
+  // MARK: The file
+
+  private func stored(for owner: String) -> [AppMetricsReport] {
+    guard let data = try? Data(contentsOf: file),
+      let stored = try? JSONDecoder().decode(Stored.self, from: data),
+      stored.version == AppMetricsUpload.version, stored.owner == owner
+    else { return [] }
+    return stored.reports
   }
 
-  private func keep(_ reports: [AppMetricsReport]) {
-    guard !reports.isEmpty, let data = try? AppMetricsUpload(reports).encoded() else {
+  /// Makes the file hold what waits. A write or a delete that fails leaves an older file, which
+  /// only its owner's next launch can send.
+  private func backUp() {
+    guard let person, !waiting.isEmpty else {
       try? FileManager.default.removeItem(at: directory)
       return
     }
-    // A write that fails, as on a full disk, loses the report and nothing else.
-    try? data.writeOutsideBackups(to: file)
+    let stored = Stored(version: AppMetricsUpload.version, owner: person.owner, reports: waiting)
+    try? JSONEncoder().encode(stored).writeOutsideBackups(to: file)
   }
 }
 

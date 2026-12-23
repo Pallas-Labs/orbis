@@ -1,4 +1,5 @@
 #if !os(tvOS)
+  import CryptoKit
   import Foundation
   import MetricKit
   import Observation
@@ -22,11 +23,31 @@
         MXMetricManager.shared.add(payloads)
         source = payloads
       }
-      Task {
-        for await client in Observations({ @MainActor in model.client }) {
-          await outbox.use(client)
+      Task { await follow(model, with: outbox) }
+    }
+
+    /// Tells the outbox who is signed in, for as long as the app runs. While the key cannot be read
+    /// it says nothing, so the outbox holds what arrives.
+    static func follow(_ model: AppModel, with outbox: AppMetricsOutbox) async {
+      // Remembered from its start: a sign-in may have ended before its key is seen here.
+      var hasTriedSignIn = false
+      let changes = Observations({ @MainActor in
+        (client: model.client, isKeyUnreadable: model.isKeyUnreadable, isSigningIn: model.isSigningIn)
+      })
+      for await now in changes {
+        if now.isSigningIn { hasTriedSignIn = true }
+        if let client = now.client {
+          await outbox.signedIn(client, owner: owner(of: client), isNewSignIn: hasTriedSignIn)
+        } else if !now.isKeyUnreadable {
+          await outbox.signedOut()
         }
       }
+    }
+
+    /// A digest of the service and the key, as for the kept library, so the file never holds the key.
+    private static func owner(of client: OrbisClient) -> String {
+      let identity = Data("\(client.address.absoluteString)\n\(client.token)".utf8)
+      return SHA256.hash(data: identity).map { String(format: "%02x", $0) }.joined()
     }
   }
 

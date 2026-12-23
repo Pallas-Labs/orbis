@@ -95,11 +95,33 @@ final class AppMetricsTests: XCTestCase {
     XCTAssertEqual(day[.hangCount], 3)
   }
 
+  func testAHangWithNoUpperLimitSendsNoCountWithoutItsTime() {
+    var day = AppMetricValues()
+    let known = AppMetricValues.Bucket(start: 200, end: 300, count: 2)
+    day.setTotal(.hangMs, count: .hangCount, of: [known, .init(start: 5_000, end: .infinity, count: 1)])
+    XCTAssertNil(day[.hangMs])
+    XCTAssertNil(day[.hangCount])
+    day.setTotal(.hangMs, count: .hangCount, of: [known, .init(start: 5_000, end: .infinity, count: 0)])
+    XCTAssertEqual(day[.hangMs], 500, "an empty bucket has no time to miss")
+    XCTAssertEqual(day[.hangCount], 2)
+  }
+
+  func testAHitchRatioFollowsItsOwnUnit() {
+    XCTAssertEqual(AppMetricValues.hitchMsPerSecond(4.5, unit: "ms per s"), 4.5)
+    XCTAssertEqual(AppMetricValues.hitchMsPerSecond(0.0045, unit: ""), 4.5, accuracy: 0.000_1)
+  }
+
+  func testStatesThatDifferNameNoActivity() {
+    XCTAssertEqual(AppActivity(agreedBy: ["browsing"]), .browsing)
+    XCTAssertEqual(AppActivity(agreedBy: ["browsing", "browsing"]), .browsing)
+    XCTAssertNil(AppActivity(agreedBy: ["browsing", "playingOnScreen"]))
+    XCTAssertNil(AppActivity(agreedBy: []))
+  }
+
   func testAReportThatSpansTwoBuildsSaysSo() throws {
     let report = try XCTUnwrap(Self.report(Self.fullDay(), multipleVersions: true))
-    let kept = try XCTUnwrap(AppMetricsUpload(AppMetricsUpload([report]).encoded()))
-    XCTAssertEqual(kept.reports.map(\.multipleVersions), [true])
-    XCTAssertEqual(kept.reports.map(\.source.appBuild), ["412"], "the build measured, not this one")
+    XCTAssertTrue(report.multipleVersions)
+    XCTAssertEqual(report.source.appBuild, "412", "the build measured, not this one")
   }
 
   func testAnOlderSystemsVersionReadsAsPlaybackDiagnosticsWriteIt() {
@@ -155,20 +177,21 @@ final class AppMetricsTests: XCTestCase {
 }
 
 final class AppMetricsOutboxTests: XCTestCase {
-  private let directory = FileManager.default.temporaryDirectory
+  private let root = FileManager.default.temporaryDirectory
     .appending(path: "orbis-metrics-\(UUID().uuidString)", directoryHint: .isDirectory)
+  private var directory: URL { root.appending(path: "AppMetrics", directoryHint: .isDirectory) }
+  private var file: URL { directory.appending(path: "reports.json") }
+
+  override func setUpWithError() throws {
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+  }
 
   override func tearDown() {
-    try? FileManager.default.removeItem(at: directory)
+    try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+    try? FileManager.default.removeItem(at: root)
   }
 
-  private var kept: [AppMetricsReport] {
-    get throws {
-      let file = directory.appending(path: "reports.json")
-      guard FileManager.default.fileExists(atPath: file.path) else { return [] }
-      return try XCTUnwrap(AppMetricsUpload(Data(contentsOf: file))).reports
-    }
-  }
+  private var hasFile: Bool { FileManager.default.fileExists(atPath: file.path) }
 
   private func report() -> AppMetricsReport {
     AppMetricsReport(
@@ -177,130 +200,338 @@ final class AppMetricsOutboxTests: XCTestCase {
       crash: .init(signal: 6, exceptionType: 10))
   }
 
-  private func client(_ session: URLSession, token: String = "key") throws -> OrbisClient {
-    OrbisClient(
-      address: try XCTUnwrap(URL(string: "https://orbis.example.test")), token: token, session: session)
-  }
+  /// A service that answers each request with what `answer` makes of its report ids.
+  private final class Service: @unchecked Sendable {
+    struct Request: Equatable {
+      let key: String
+      let ids: [UUID]
+    }
 
-  /// Answers every request with `status`, and counts them.
-  private func service(_ status: Int) -> (URLSession, Counter) {
-    let counter = Counter()
-    let session = StubProtocol.session(responder: { _ in
-      counter.add()
-      return (status, #"{"accepted":1,"rejected":0}"#)
-    })
-    return (session, counter)
-  }
+    private struct Body: Decodable {
+      struct Report: Decodable { let id: UUID }
+      let reports: [Report]
+    }
 
-  private final class Counter: @unchecked Sendable {
     private let lock = NSLock()
-    private var total = 0
-    var count: Int { lock.withLock { total } }
-    func add() { lock.withLock { total += 1 } }
+    private var seen: [Request] = []
+    private var answer: @Sendable ([UUID]) -> Int
+    let session: URLSession
+
+    var requests: [Request] { lock.withLock { seen } }
+
+    init(
+      _ answer: @escaping @Sendable ([UUID]) -> Int, holding seconds: TimeInterval = 0,
+      body: String = #"{"accepted":1,"rejected":0}"#
+    ) {
+      self.answer = answer
+      let box = Box()
+      session = StubProtocol.session(
+        responder: { (box.service?.take($0) ?? 500, body) }, holding: { _ in seconds })
+      box.service = self
+    }
+
+    convenience init(_ status: Int, holding seconds: TimeInterval = 0) {
+      self.init({ _ in status }, holding: seconds)
+    }
+
+    func answer(with status: Int) { lock.withLock { answer = { _ in status } } }
+
+    private func take(_ request: URLRequest) -> Int {
+      let body = request.httpBody.flatMap { try? JSONDecoder().decode(Body.self, from: $0) }
+      let ids = body?.reports.map(\.id) ?? []
+      let key = request.value(forHTTPHeaderField: "Authorization") ?? ""
+      return lock.withLock {
+        seen.append(Request(key: key, ids: ids))
+        // More than any test needs: a loop fails here and does not hang.
+        return seen.count > 50 ? 401 : answer(ids)
+      }
+    }
+
+    private final class Box: @unchecked Sendable { weak var service: Service? }
+
+    func waitForARequest() async throws {
+      for _ in 0..<500 where requests.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+      XCTAssertFalse(requests.isEmpty)
+    }
+  }
+
+  private func signIn(
+    _ outbox: AppMetricsOutbox, to service: Service, as key: String = "ada", isNew: Bool = false
+  ) async throws {
+    let client = OrbisClient(
+      address: try XCTUnwrap(URL(string: "https://orbis.example.test")), token: key,
+      session: service.session)
+    await outbox.signedIn(client, owner: "\(key)-digest", isNewSignIn: isNew)
+  }
+
+  /// An outbox of Ada's with `reports` waiting in memory and in the file.
+  private func outbox(keeping reports: [AppMetricsReport]) async throws -> AppMetricsOutbox {
+    let outbox = AppMetricsOutbox(directory: directory)
+    try await signIn(outbox, to: Service(503))
+    await outbox.add(reports)
+    await outbox.settled()
+    XCTAssertTrue(hasFile)
+    return outbox
   }
 
   func testAReportIsSentWithTheKeyAndNothingIsKept() async throws {
-    let (session, requests) = service(200)
+    let service = Service(200)
     let outbox = AppMetricsOutbox(directory: directory)
-    await outbox.use(try client(session))
-    await outbox.add([report()])
+    try await signIn(outbox, to: service)
+    let report = report()
+    await outbox.add([report])
     await outbox.settled()
-    XCTAssertEqual(requests.count, 1)
+    XCTAssertEqual(service.requests, [.init(key: "Bearer ada", ids: [report.id])])
     XCTAssertEqual(StubProtocol.lastRequest?.url?.path, "/diagnostics/metrics")
-    XCTAssertEqual(StubProtocol.lastRequest?.value(forHTTPHeaderField: "Authorization"), "Bearer key")
-    XCTAssertEqual(try kept, [])
+    XCTAssertFalse(hasFile)
   }
 
-  func testAReportThatArrivesSignedOutIsSentAtSignIn() async throws {
-    let first = report()
-    await AppMetricsOutbox(directory: directory).add([first])
-    XCTAssertEqual(try kept, [first])
-    // The next launch, with no key yet, then a sign-in.
-    let (session, requests) = service(200)
-    let outbox = AppMetricsOutbox(directory: directory)
-    await outbox.use(nil)
-    XCTAssertEqual(try kept, [first])
-    await outbox.use(try client(session))
+  // MARK: Whose the reports are
+
+  func testTheNextLaunchSendsWhatItsOwnerLeft() async throws {
+    let report = report()
+    _ = try await outbox(keeping: [report])
+    XCTAssertFalse(try String(contentsOf: file, encoding: .utf8).contains(#""ada""#), "never the key")
+    let service = Service(200)
+    let next = AppMetricsOutbox(directory: directory)
+    try await signIn(next, to: service)
+    await next.settled()
+    XCTAssertEqual(service.requests.map(\.ids), [[report.id]])
+    XCTAssertFalse(hasFile)
+  }
+
+  func testASignInAfterAnUnreadableKeyNeverSendsTheLastOnesReports() async throws {
+    _ = try await outbox(keeping: [report()])
+    let service = Service(200)
+    let next = AppMetricsOutbox(directory: directory)
+    try await signIn(next, to: service, as: "bo", isNew: true)
+    await next.settled()
+    XCTAssertEqual(service.requests, [])
+    XCTAssertFalse(hasFile)
+  }
+
+  func testALaunchThatFindsNoKeyDeletesTheFile() async throws {
+    _ = try await outbox(keeping: [report()])
+    await AppMetricsOutbox(directory: directory).signedOut()
+    XCTAssertFalse(hasFile)
+  }
+
+  func testSigningOutDeletesWhatWaits() async throws {
+    let outbox = try await outbox(keeping: [report()])
+    await outbox.signedOut()
+    XCTAssertFalse(hasFile)
+    let waiting = await outbox.waiting
+    XCTAssertEqual(waiting, [])
+    let service = Service(200)
+    try await signIn(outbox, to: service)
     await outbox.settled()
-    XCTAssertEqual(requests.count, 1)
-    XCTAssertEqual(try kept, [])
+    XCTAssertEqual(service.requests, [])
+  }
+
+  func testAnotherPersonNeverSendsTheLastOnesReports() async throws {
+    let outbox = try await outbox(keeping: [report()])
+    // The sign-out and the next sign-in can reach the outbox as one change.
+    let service = Service(200)
+    try await signIn(outbox, to: service, as: "bo", isNew: true)
+    await outbox.settled()
+    XCTAssertEqual(service.requests, [])
+    XCTAssertFalse(hasFile)
+  }
+
+  func testAReportThatArrivesSignedOutIsDropped() async throws {
+    let outbox = AppMetricsOutbox(directory: directory)
+    await outbox.signedOut()
+    await outbox.add([report()])
+    XCTAssertFalse(hasFile)
+    let waiting = await outbox.waiting
+    XCTAssertEqual(waiting, [])
+    let service = Service(200)
+    try await signIn(outbox, to: service, isNew: true)
+    await outbox.settled()
+    XCTAssertEqual(service.requests, [])
+  }
+
+  func testAReportHeldForAnUnreadableKeyGoesOnlyWithThatKey() async throws {
+    for isNew in [false, true] {
+      let report = report()
+      let outbox = AppMetricsOutbox(directory: directory)
+      await outbox.add([report])
+      XCTAssertFalse(hasFile, "nobody to name as its owner")
+      let service = Service(200)
+      try await signIn(outbox, to: service, isNew: isNew)
+      await outbox.settled()
+      XCTAssertEqual(service.requests.map(\.ids), isNew ? [] : [[report.id]])
+    }
+  }
+
+  /// The last person's answer decides nothing about the next one's reports.
+  func testAnAnswerToTheLastPersonDoesNotStopTheNext() async throws {
+    let service = Service(401, holding: 0.3)
+    let outbox = AppMetricsOutbox(directory: directory)
+    try await signIn(outbox, to: service)
+    await outbox.add([report()])
+    try await service.waitForARequest()
+    try await signIn(outbox, to: service, as: "bo", isNew: true)
+    let next = report()
+    await outbox.add([next])
+    service.answer(with: 200)
+    await outbox.settled()
+    XCTAssertEqual(service.requests.map(\.key), ["Bearer ada", "Bearer bo"])
+    XCTAssertEqual(service.requests.last?.ids, [next.id])
+    XCTAssertFalse(hasFile)
+  }
+
+  // MARK: A disk that fails
+
+  func testADeleteThatFailsSendsAReportOnce() async throws {
+    try XCTSkipIf(getuid() == 0, "root ignores the folder's permissions")
+    let service = Service(200, holding: 0.3)
+    let outbox = AppMetricsOutbox(directory: directory)
+    try await signIn(outbox, to: service)
+    await outbox.add([report()])
+    try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: directory.path)
+    await outbox.settled()
+    XCTAssertTrue(hasFile, "the delete must have failed")
+    XCTAssertEqual(service.requests.count, 1)
+  }
+
+  func testAWriteThatFailsStillSendsTheReport() async throws {
+    let blocked = root.appending(path: "blocked")
+    try Data().write(to: blocked)
+    let service = Service(503)
+    let outbox = AppMetricsOutbox(directory: blocked.appending(path: "AppMetrics"))
+    try await signIn(outbox, to: service)
+    let reports = [report(), report()]
+    await outbox.add([reports[0]])
+    await outbox.settled()
+    service.answer(with: 200)
+    await outbox.add([reports[1]])
+    await outbox.settled()
+    XCTAssertEqual(service.requests.map(\.ids), [[reports[0].id], reports.map(\.id)])
+  }
+
+  // MARK: What the service answers
+
+  func testAnAnswerThatIsNoRefusalKeepsTheReportAndIsAskedOnce() async throws {
+    for status in [302, 408, 429, 500, 502, 503, 504] {
+      let service = Service(status)
+      let outbox = AppMetricsOutbox(directory: directory)
+      try await signIn(outbox, to: service)
+      let report = report()
+      await outbox.add([report])
+      await outbox.settled()
+      XCTAssertEqual(service.requests.count, 1, "\(status)")
+      let waiting = await outbox.waiting
+      XCTAssertEqual(waiting, [report], "\(status)")
+      await outbox.signedOut()
+    }
   }
 
   func testAReportMadeOfflineGoesWithTheNextOne() async throws {
+    let service = Service(200)
     let outbox = AppMetricsOutbox(directory: directory)
-    await outbox.use(try client(StubProtocol.session(failure: URLError(.notConnectedToInternet))))
-    let first = report()
-    await outbox.add([first])
+    try await signIn(outbox, to: service)
+    let reports = [report(), report()]
+    _ = StubProtocol.session(failure: URLError(.notConnectedToInternet))
+    await outbox.add([reports[0]])
     await outbox.settled()
-    XCTAssertEqual(try kept, [first])
-    let (_, requests) = service(200)
+    XCTAssertTrue(hasFile)
+    let online = Service(200)
+    await outbox.add([reports[1]])
+    await outbox.settled()
+    XCTAssertEqual(online.requests.map(\.ids), [reports.map(\.id)])
+    XCTAssertFalse(hasFile)
+  }
+
+  func testACaptivePortalsPageIsNoDelivery() async throws {
+    let service = Service({ _ in 200 }, body: "<html>Sign in to Wi-Fi</html>")
+    let outbox = AppMetricsOutbox(directory: directory)
+    try await signIn(outbox, to: service)
     await outbox.add([report()])
     await outbox.settled()
-    XCTAssertEqual(requests.count, 1)
-    XCTAssertEqual(try kept, [])
+    XCTAssertEqual(service.requests.count, 1)
+    XCTAssertTrue(hasFile)
+  }
+
+  func testANoToTheKeyOrTheRouteStopsUntilANewSignIn() async throws {
+    for status in [401, 403, 404] {
+      let service = Service(status)
+      let outbox = AppMetricsOutbox(directory: directory)
+      try await signIn(outbox, to: service)
+      for _ in 0..<3 {
+        await outbox.add([report()])
+        await outbox.settled()
+      }
+      XCTAssertEqual(service.requests.count, 1, "\(status)")
+      let waiting = await outbox.waiting
+      XCTAssertEqual(waiting.count, 3, "\(status)")
+
+      service.answer(with: 200)
+      try await signIn(outbox, to: service, as: "bo", isNew: true)
+      let next = report()
+      await outbox.add([next])
+      await outbox.settled()
+      XCTAssertEqual(service.requests.dropFirst().map(\.ids), [[next.id]], "\(status)")
+      await outbox.signedOut()
+    }
+  }
+
+  func testARefusedReportIsNotSentAgain() async throws {
+    for status in [400, 413] {
+      let service = Service(status)
+      let outbox = AppMetricsOutbox(directory: directory)
+      try await signIn(outbox, to: service)
+      await outbox.add([report()])
+      await outbox.settled()
+      XCTAssertEqual(service.requests.count, 1, "\(status)")
+      XCTAssertFalse(hasFile, "\(status)")
+    }
+  }
+
+  func testOneBadReportLosesNoGoodOne() async throws {
+    let reports = (0..<4).map { _ in report() }
+    let ids = reports.map(\.id)
+    let service = Service({ $0.contains(ids[1]) ? 400 : 200 })
+    let outbox = AppMetricsOutbox(directory: directory)
+    try await signIn(outbox, to: service)
+    await outbox.add(reports)
+    await outbox.settled()
+    XCTAssertEqual(service.requests.map(\.ids), [ids] + ids.map { [$0] })
+    XCTAssertFalse(hasFile)
+  }
+
+  func testAFaultWhileSendingEachAloneKeepsTheRest() async throws {
+    let reports = (0..<4).map { _ in report() }
+    let ids = reports.map(\.id)
+    let service = Service({ $0.count > 1 || $0 == [ids[0]] ? 400 : $0 == [ids[1]] ? 200 : 503 })
+    let outbox = AppMetricsOutbox(directory: directory)
+    try await signIn(outbox, to: service)
+    await outbox.add(reports)
+    await outbox.settled()
+    XCTAssertEqual(service.requests.count, 4)
+    let waiting = await outbox.waiting
+    XCTAssertEqual(waiting, Array(reports.suffix(2)))
+  }
+
+  func testAReportThatArrivesDuringARequestGoesNext() async throws {
+    let service = Service(200, holding: 0.3)
+    let outbox = AppMetricsOutbox(directory: directory)
+    try await signIn(outbox, to: service)
+    let reports = [report(), report()]
+    await outbox.add([reports[0]])
+    try await service.waitForARequest()
+    await outbox.add([reports[1]])
+    XCTAssertEqual(service.requests.count, 1, "one request at a time")
+    await outbox.settled()
+    XCTAssertEqual(service.requests.map(\.ids), reports.map { [$0.id] })
+    XCTAssertFalse(hasFile)
   }
 
   func testOnlyTheNewestReportsWait() async throws {
     let reports = (0..<10).map { _ in report() }
-    let outbox = AppMetricsOutbox(directory: directory)
-    for report in reports { await outbox.add([report]) }
-    XCTAssertEqual(try kept, Array(reports.suffix(8)))
+    let outbox = try await outbox(keeping: reports)
+    let waiting = await outbox.waiting
+    XCTAssertEqual(waiting, Array(reports.suffix(8)))
     XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path).count, 1)
-  }
-
-  func testAServiceWithoutTheRouteIsAskedOnce() async throws {
-    let (session, requests) = service(404)
-    let outbox = AppMetricsOutbox(directory: directory)
-    await outbox.use(try client(session))
-    for _ in 0..<3 {
-      await outbox.add([report()])
-      await outbox.settled()
-    }
-    XCTAssertEqual(requests.count, 1)
-  }
-
-  func testARefusedReportIsNotSentAgain() async throws {
-    let (session, requests) = service(400)
-    let outbox = AppMetricsOutbox(directory: directory)
-    await outbox.use(try client(session))
-    await outbox.add([report()])
-    await outbox.settled()
-    await outbox.use(try client(session))
-    await outbox.settled()
-    XCTAssertEqual(requests.count, 1)
-    XCTAssertEqual(try kept, [])
-  }
-
-  func testABusyServiceIsAskedOnceForEachReport() async throws {
-    let (session, requests) = service(503)
-    let outbox = AppMetricsOutbox(directory: directory)
-    await outbox.use(try client(session))
-    await outbox.add([report()])
-    await outbox.settled()
-    XCTAssertEqual(requests.count, 1)
-    XCTAssertEqual(try kept.count, 1)
-  }
-
-  func testSigningOutDeletesWhatWaits() async throws {
-    let outbox = AppMetricsOutbox(directory: directory)
-    await outbox.use(try client(StubProtocol.session(failure: URLError(.notConnectedToInternet))))
-    await outbox.add([report()])
-    await outbox.settled()
-    XCTAssertEqual(try kept.count, 1)
-    await outbox.use(nil)
-    XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
-  }
-
-  func testAnotherPersonNeverSendsTheLastOnesReports() async throws {
-    let outbox = AppMetricsOutbox(directory: directory)
-    await outbox.use(try client(StubProtocol.session(failure: URLError(.notConnectedToInternet))))
-    await outbox.add([report()])
-    await outbox.settled()
-    // The sign-out and the next sign-in can reach the outbox as one change.
-    let (session, requests) = service(200)
-    await outbox.use(try client(session, token: "another"))
-    await outbox.settled()
-    XCTAssertEqual(requests.count, 0)
-    XCTAssertEqual(try kept, [])
   }
 }

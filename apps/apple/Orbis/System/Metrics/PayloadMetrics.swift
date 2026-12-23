@@ -45,7 +45,8 @@
             source: source(hang.metaData, version: hang.applicationVersion), period: period, hang: $0)
         }
       }
-      return crashes + hangs
+      // The outbox keeps the newest few, so a run of hangs must not push out a crash.
+      return hangs + crashes
     }
 
     private static func source(_ metaData: MXMetaData, version: String) -> AppMetricsReport.Source {
@@ -90,10 +91,16 @@
       if let hangs = payload.applicationResponsivenessMetrics?.histogrammedApplicationHangTime {
         values.setTotal(.hangMs, count: .hangCount, of: buckets(hangs))
       }
-      values[.hitchMsPerSecond] = payload.animationMetrics?.hitchTimeRatio.value
-      values[.scrollHitchMsPerSecond] = payload.animationMetrics?.scrollHitchTimeRatio.value
+      if let animation = payload.animationMetrics {
+        values[.hitchMsPerSecond] = hitch(animation.hitchTimeRatio)
+        values[.scrollHitchMsPerSecond] = hitch(animation.scrollHitchTimeRatio)
+      }
       if let exits = payload.applicationExitMetrics { add(exits, to: &values) }
       return values
+    }
+
+    private static func hitch(_ ratio: Measurement<Unit>) -> Double {
+      AppMetricValues.hitchMsPerSecond(ratio.value, unit: ratio.unit.symbol)
     }
 
     private static func add(_ exits: MXAppExitMetric, to values: inout AppMetricValues) {
