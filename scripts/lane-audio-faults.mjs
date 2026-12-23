@@ -11,7 +11,10 @@ import { decodePlaybackDiagnosticsBatch } from "../packages/contracts/dist/playb
 //
 // A fault applies to whole player sessions. AVPlayer and the audio cache's loader name each
 // item's requests with `X-Playback-Session-Id`, so the first `sessions` items the app loads get
-// the fault, and a reload, which is a new item, gets the file once that count is spent.
+// the fault, and a reload, which is a new item, gets the file once that count is spent. With a
+// count of 0 no item gets it, and the seed server only keeps what was asked for and sent.
+// AVPlayer's first request is always the two-byte probe. The loader's is not, and it gives an AAC
+// file up at its headers, so for that format its session does not count.
 //
 // Both faults answer AVPlayer's two-byte probe (`bytes=0-1`) in full, as the node did in the
 // Sets that failed through the Funnel; holding the probe too makes AVFoundation fail the item
@@ -103,9 +106,12 @@ export const makeAudioFaults = ({
 
     const session = request.headers["x-playback-session-id"] ?? "none";
 
+    const isProbe = range.end - range.start + 1 <= PROBE_BYTES;
+
     if (
       !fault.sessions.includes(session) &&
-      fault.sessions.length < fault.limit
+      fault.sessions.length < fault.limit &&
+      (fault.format === "ogg" || isProbe)
     ) {
       // Only the first item gets the fast start, so a reload that meets the fault never plays.
       if (fault.sessions.length === 0) {
@@ -147,7 +153,7 @@ export const makeAudioFaults = ({
       return;
     }
 
-    if (!faulted || range.end - range.start + 1 <= PROBE_BYTES) {
+    if (!faulted || isProbe) {
       log.sent = range.end - range.start + 1;
       response.end(bytes.subarray(range.start, range.end + 1));
 
@@ -320,7 +326,7 @@ export const makeAudioFaults = ({
         limit:
           url.searchParams.get("sessions") === "all"
             ? Number.POSITIVE_INFINITY
-            : 1,
+            : Number(url.searchParams.get("sessions") ?? 1),
         requests: [],
         sessions: [],
         startedAt: {},
