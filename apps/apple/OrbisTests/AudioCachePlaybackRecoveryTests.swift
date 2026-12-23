@@ -310,14 +310,65 @@ final class AudioCachePlaybackRecoveryTests: XCTestCase {
     try await body(player, server)
   }
 
-  private func assertPageRequests(_ server: FaultServer, file: String = #filePath, line: Int = #line) {
+  private func eventName(_ event: PlaybackDiagnostics.Event) -> String {
+    switch event {
+    case .command(let command):
+      return "command.\(command.kind.rawValue).\(command.origin.rawValue)"
+    case .state(let state):
+      return "state.\(state.from.rawValue)->\(state.to.rawValue)"
+    case .sample:
+      return "sample"
+    case .waiting(let waiting):
+      return "waiting.\(waiting.reason.rawValue)"
+    case .stalled:
+      return "stalled"
+    case .stallUnrecovered:
+      return "stallUnrecovered"
+    case .item(let item):
+      let error = item.error.map { ".\($0.domain.rawValue):\($0.code)" } ?? ""
+      return "item.\(item.phase.rawValue)\(error)"
+    case .buffer(let buffer):
+      return "buffer.\(buffer.reason.rawValue)"
+    case .access:
+      return "access"
+    case .error(let error):
+      return "error.\(error.domain.rawValue):\(error.code)"
+    case .session(let session):
+      return "session.\(session.phase.rawValue)"
+    default:
+      return String(describing: event)
+    }
+  }
+
+  private func dumpSamples(_ name: String, _ player: AudioPlayer) {
+    guard let report = try? report(player) else { return }
+    for entry in report.entries {
+      let s = entry.snapshot
+      let actual = s.actualTime.value.map { String(format: "%.2f", $0) } ?? "nil"
+      let rate = s.rate.value.map { String(format: "%.2f", $0) } ?? "nil"
+      let ranges = s.bufferRanges.map {
+        "\(String(format: "%.1f", $0.start.value ?? -1))+\(String(format: "%.1f", $0.duration.value ?? -1))"
+      }.joined(separator: ",")
+      print(
+        "PAL4463 \(name) seq=\(entry.sequence) event=\(eventName(entry.event)) state=\(s.state.rawValue) item=\(s.itemState.rawValue) wait=\(s.waitingReason.rawValue) actual=\(actual) rate=\(rate) empty=\(s.bufferEmpty) full=\(s.bufferFull) likely=\(s.likelyToKeepUp) ranges=[\(ranges)]"
+      )
+    }
+  }
+
+  private func assertPageRequests(
+    _ server: FaultServer, file: StaticString = #filePath, line: UInt = #line
+  ) {
     let requests = server.requests()
     XCTAssertFalse(requests.isEmpty, "the cache must have requested audio", file: file, line: line)
     for request in requests {
       XCTAssertNotNil(request.range, "every cache fetch has a range", file: file, line: line)
-      XCTAssertEqual(request.start % pageBytes, 0, "range starts on a page boundary: \(request)", file: file, line: line)
+      XCTAssertEqual(
+        request.start % pageBytes, 0, "range starts on a page boundary: \(request)", file: file,
+        line: line)
       let expectedEnd = min(request.start + pageBytes - 1, audio.count - 1)
-      XCTAssertEqual(request.end, expectedEnd, "a cache fetch asks for one 256 KiB page: \(request)", file: file, line: line)
+      XCTAssertEqual(
+        request.end, expectedEnd, "a cache fetch asks for one 256 KiB page: \(request)",
+        file: file, line: line)
     }
   }
 
@@ -336,6 +387,7 @@ final class AudioCachePlaybackRecoveryTests: XCTestCase {
         if failure != nil { break }
         await pause(ms: 100)
       }
+      dumpSamples("held", player)
       let error = try XCTUnwrap(failure, "the held body must fail the item, not hang it")
       XCTAssertEqual(error.domain, .url, "a held body is a URL network failure")
       XCTAssertEqual(error.code, URLError.timedOut.rawValue)
@@ -366,6 +418,7 @@ final class AudioCachePlaybackRecoveryTests: XCTestCase {
       XCTAssertEqual(player.state, .playing)
       XCTAssertGreaterThan(player.elapsed, before + 1.5, "sound still comes from the buffer")
       XCTAssertFalse(hasStalled(try report(player)), "bytes stopped, but 30 s of audio is still buffered")
+      dumpSamples("buffered", player)
 
       player.pause()
       await pause(ms: 1200)
@@ -381,6 +434,7 @@ final class AudioCachePlaybackRecoveryTests: XCTestCase {
       try await waitFor("a stall once the buffered audio runs out", timeout: 45) {
         hasStalled(try! report(player))
       }
+      dumpSamples("stalled", player)
       let stalled = try report(player)
       let sample = try XCTUnwrap(stalled.entries.first {
         if case .stalled = $0.event { return true }
@@ -396,6 +450,7 @@ final class AudioCachePlaybackRecoveryTests: XCTestCase {
       }
       await pause(ms: 1500)
       let final = try report(player)
+      dumpSamples("returned", player)
       XCTAssertFalse(hasStallUnrecovered(final), "bytes returned before the window ended")
       XCTAssertFalse(hasAutomaticReload(final), "bytes returning must not reload the item")
       assertPageRequests(server)
