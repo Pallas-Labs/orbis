@@ -119,7 +119,7 @@ private struct FactQuestion: View {
     return Button {
       wrong.formSymmetricDifference([name])
     } label: {
-      TagCapsule(name, look: isWrong ? .refused : .plain)
+      TagCapsule(name, look: isWrong ? .wrong : .plain)
     }
     .buttonStyle(.plain)
     .accessibilityValue(isWrong ? "Wrong" : "Right")

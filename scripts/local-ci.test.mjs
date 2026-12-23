@@ -127,6 +127,10 @@ exit 0
     'echo "$@" >> "$LOCAL_CI_TEST_GH_LOG"\nif [ "$LOCAL_CI_TEST_GH" = "fail" ]; then echo refused >&2; exit 1; fi\nexit 0\n'
   );
   write(
+    "heavy-slot",
+    'shift\nif [ -n "$LOCAL_CI_TEST_ORDER_LOG" ]; then echo "place taken" >> "$LOCAL_CI_TEST_ORDER_LOG"; fi\n"$@"\nif [ -n "$LOCAL_CI_TEST_ORDER_LOG" ]; then echo "place free" >> "$LOCAL_CI_TEST_ORDER_LOG"; fi\n'
+  );
+  write(
     "agent-feedback",
     'if [ -n "$LOCAL_CI_TEST_FEEDBACK_LOG" ]; then echo "$@" >> "$LOCAL_CI_TEST_FEEDBACK_LOG"; fi\nexit 0\n'
   );
@@ -142,6 +146,7 @@ const run = (dir, binDir, env, args = []) =>
       ...process.env,
       AGENT_FEEDBACK: path.join(binDir, "agent-feedback"),
       FACTORY_CLI: path.join(binDir, "factory"),
+      HEAVY_SLOT: path.join(binDir, "heavy-slot"),
       PATH: `${binDir}:${process.env.PATH}`,
       ...env,
     },
@@ -593,4 +598,7 @@ test("the OrbisKit tests run beside the checks, and the web journeys start after
       at("end -c swift test --package-path apps/apple/OrbisKit")
   );
   assert.ok(at("start -c turbo run e2e") > at("end -c turbo run lint"));
+  // The heavy run has its place from before the first check until after the last.
+  assert.equal(at("place taken"), 0);
+  assert.ok(at("place free") > at("end -c turbo run e2e"));
 });

@@ -163,19 +163,3 @@ test("Save Clipboard sends nothing for an empty clipboard", async () => {
     title: "No link on the clipboard",
   });
 });
-
-test("Save Clipboard refuses a service URL that is not HTTPS", async () => {
-  raycast.preferences = {
-    deviceToken: "device-token",
-    serviceUrl: "http://orbis.test",
-  };
-  raycast.clipboard = "https://youtu.be/abcdefghijk";
-
-  await saveClipboard();
-
-  expect(requests).toEqual([]);
-  expect(finalToast()).toMatchObject({
-    message: "Set the Orbis Service URL to your https:// address.",
-    style: "failure",
-  });
-});

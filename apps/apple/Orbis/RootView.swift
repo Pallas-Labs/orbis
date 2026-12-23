@@ -40,8 +40,6 @@ import SwiftUI
           }
         })
     }
-    /// Where the mini player sits in the window, which Now Playing grows out of.
-    @State private var miniPlayerFrame: CGRect = .zero
     /// The mini player, following `showsMiniPlayer` once a page has finished zooming in or out:
     /// the bar leaving or arriving mid-zoom moves the tab bar under the page as it lands.
     @State private var showsAccessory = false
@@ -91,17 +89,19 @@ import SwiftUI
       // accessory, and the only way round it there is to rebuild the tab view.
       .tabViewBottomAccessory(isEnabled: showsAccessory) {
         NowPlayingBar(model: model) { model.isNowPlayingOpen = true }
-          .onGeometryChange(for: CGRect.self) {
-            $0.frame(in: .global)
-          } action: {
-            miniPlayerFrame = $0
-          }
       }
-      // VoiceOver reads only the player while it is open; the bar and tabs sit outside it.
-      .accessibilityHidden(model.isNowPlayingOpen)
-      .nowPlayingExpansion(
-        model: model, isPresented: $model.isNowPlayingOpen, from: miniPlayerFrame
-      )
+      // The system's sheet, so a drag down follows the finger, can be caught, and closes at the
+      // speed it was let go. A zoom out of the bottom accessory falls back to a slide on iOS 26
+      // and stalls halfway on iOS 27.
+      .sheet(isPresented: $model.isNowPlayingOpen) {
+        NowPlayingScreen(model: model)
+          .presentationDetents([.large])
+          // Wide enough for the panel on an unfolded iPhone Duo. A narrow window sizes its sheets by
+          // detent instead.
+          .presentationSizing(.page)
+          // Dark like the page, whatever the phone is set to, so its menus match it.
+          .preferredColorScheme(.dark)
+      }
       .onGeometryChange(for: Bool.self) { proxy in
         proxy.size.width > proxy.size.height
       } action: { isLandscape in
@@ -121,10 +121,12 @@ import SwiftUI
         }
         showsAccessory = model.showsMiniPlayer
       }
-      // The player goes with the last Set, so the next one played starts folded in the bar.
+      // The player goes with the last Set, so the next one played starts closed. The panel stays
+      // until then, so the page does not change while its sheet leaves.
       .onChange(of: model.audioPlayer.currentSetId == nil) { _, isEmpty in
         if isEmpty {
           model.isNowPlayingOpen = false
+        } else {
           model.nowPlayingPanel = nil
         }
       }
@@ -151,30 +153,34 @@ extension EnvironmentValues {
 }
 
 /// A grid of cards at least 160 points wide, as many as fit, or one fewer when the shell asks for
-/// an even count.
+/// an even count. The largest text takes nearly twice the width, which is one column on a phone.
 struct CardGrid<Content: View>: View {
   let spacing: CGFloat
   @ViewBuilder let content: Content
   @Environment(\.prefersEvenColumns) private var prefersEvenColumns
+  @Environment(\.dynamicTypeSize) private var typeSize
   @State private var width: CGFloat = 0
 
-  private static var minimum: CGFloat { 160 }
   private static var gutter: CGFloat { 14 }
 
   /// The columns for a grid this wide: the adaptive column a phone has always had, or a fixed
   /// even count.
-  static func columns(width: CGFloat, prefersEven: Bool) -> [GridItem] {
+  static func columns(width: CGFloat, minimum: CGFloat, prefersEven: Bool) -> [GridItem] {
     let fits = Int((width + gutter) / (minimum + gutter))
     guard prefersEven, fits >= 2 else {
-      return [GridItem(.adaptive(minimum: minimum), spacing: gutter)]
+      return [GridItem(.adaptive(minimum: minimum), spacing: gutter, alignment: .top)]
     }
     let count = fits.isMultiple(of: 2) ? fits : fits - 1
-    return Array(repeating: GridItem(.flexible(), spacing: gutter), count: count)
+    return Array(
+      repeating: GridItem(.flexible(), spacing: gutter, alignment: .top), count: count)
   }
 
   var body: some View {
     LazyVGrid(
-      columns: Self.columns(width: width, prefersEven: prefersEvenColumns), spacing: spacing
+      columns: Self.columns(
+        width: width, minimum: typeSize.isAccessibilitySize ? 300 : 160,
+        prefersEven: prefersEvenColumns),
+      spacing: spacing
     ) {
       content
     }
@@ -226,7 +232,6 @@ struct CardGrid<Content: View>: View {
       if case .failed = model.playlists { return true }
       return !model.playlistItems.isEmpty
     }
-    @Namespace private var nowPlaying
 
     var body: some View {
       NavigationSplitView(columnVisibility: .constant(.all)) {
@@ -279,7 +284,7 @@ struct CardGrid<Content: View>: View {
         .id(model.destination)
         .safeAreaBar(edge: .bottom) {
           if model.showsMiniPlayer {
-            NowPlayingBar(model: model, surface: .floating, transition: nowPlaying) {
+            NowPlayingBar(model: model, surface: .floating) {
               model.isNowPlayingOpen = true
             }
             .frame(maxWidth: 560)
@@ -499,6 +504,7 @@ struct DestinationView: View {
   /// The Set at the top of the Library as it is ordered and filtered now, which the page takes
   /// its light from, so filtering by a Tag recolours the page.
   private var libraryLead: SavedSet? {
+    guard librarySearchIsActive else { return model.libraryLead }
     guard case .loaded(let sets) = librarySets else { return nil }
     return sets.first
   }
@@ -569,7 +575,6 @@ struct DestinationView: View {
     .toolbar {
       ToolbarItem {
         Button("File a set", systemImage: "plus") { openFilingSheet() }
-          .tint(Color.orbis.tint)
           .accessibilityIdentifier("home-file")
       }
       #if os(iOS)
@@ -762,7 +767,6 @@ struct DestinationView: View {
       }
       ToolbarItem {
         Button("File a set", systemImage: "plus") { openFilingSheet() }
-          .tint(Color.orbis.tint)
           .accessibilityIdentifier("library-file")
       }
       ToolbarItem {
@@ -1045,7 +1049,7 @@ struct HomeRails: View {
             PlaylistSleeve(
               name: playlist.name,
               count: playlist.setCount,
-              artwork: model.artwork(ofPlaylist: playlist.id),
+              covers: model.covers(ofPlaylist: playlist.id),
               category: SetPresentation.category(for: playlist.name)
             )
             .playlistZoomSource(playlist.id, in: zoom)
@@ -1056,6 +1060,11 @@ struct HomeRails: View {
       }
     }
     .task(id: model.playlistItems.map(\.id)) { await model.prefetchPlaylistMembers() }
+    // The Library and the Playlists are lit by this picture, so it must be here before they open.
+    .task(id: model.libraryLead?.id) {
+      guard let light = model.libraryLead.flatMap(SetPresentation.pageArtwork) else { return }
+      await ArtworkPrefetch.load([light])
+    }
   }
 
   private func rail<Cards: View>(
@@ -1140,7 +1149,7 @@ private struct HomeHero: View {
           if let byline = set.shownName.byline, !byline.isEmpty {
             Text(byline)
               .font(.subheadline)
-              .foregroundStyle(.secondary)
+              .foregroundStyle(Color.orbis.muted)
           }
         }
         .frame(maxWidth: .infinity, alignment: hero.frameAlignment)
@@ -1702,7 +1711,7 @@ private struct TopResult: View {
               .foregroundStyle(isCurrent ? Color.orbis.tint : Color.primary)
             Text(["Set", set.shownName.byline].compactMap { $0 }.joined(separator: " · "))
               .font(.subheadline)
-              .foregroundStyle(.secondary)
+              .foregroundStyle(Color.orbis.muted)
           }
           .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -1774,7 +1783,7 @@ private struct TracklistMatches: View {
                 .lineLimit(1)
               Text("\(match.cue.artist) · in \(match.set.shownName.title)")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.orbis.muted)
                 .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1782,7 +1791,7 @@ private struct TracklistMatches: View {
               Text(SetPresentation.timestamp(start))
                 .font(.subheadline)
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.orbis.muted)
             }
           }
           .frame(minHeight: 56)

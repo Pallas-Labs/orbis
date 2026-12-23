@@ -1,46 +1,72 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { createServer } from "node:net";
+import { connect, createServer } from "node:net";
 import path from "node:path";
+import { pipeline } from "node:stream";
 import { setTimeout } from "node:timers/promises";
 
 const root = path.resolve(import.meta.dirname, "../../..");
 
+/** What each port `freePort` gave out forwards to: its server's own port, or 0 while it has none. */
+const targets = new Map();
+
 /**
- * A port no process on this host listens on now, drawn from the OS. Two
- * checkouts can run the journeys at the same time, so no journey owns a fixed
- * port. A process can still take the port before the journey's server binds
- * it; the server then exits, and `waitFor` names the port and the cause. The OS
- * can hand out a port again once it is closed, so a journey never gets the same
- * port twice.
+ * A port this process holds until it exits, so no other process on this host can
+ * take it. The server the journey starts on it binds port 0, which the OS gives
+ * to one process only, and each connection to the held port goes to the port the
+ * server says it got (`forwardTo`). The page address and the API address refer to
+ * each other, so both must be known before either server starts. While the port
+ * has no server, a connection to it closes, as when a server is down.
  */
-const drawn = new Set();
-
 export const freePort = async () => {
-  const server = createServer();
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const { port } = server.address();
-  server.close();
-  await once(server, "close");
+  const listener = createServer((client) => {
+    const upstream = connect(targets.get(port), "127.0.0.1");
+    pipeline(client, upstream, client, () => {
+      // Either side's end or failure closes both; the journey sees it on its own connection.
+    });
+  });
 
-  if (drawn.has(port)) {
-    return freePort();
-  }
-
-  drawn.add(port);
+  listener.listen(0, "127.0.0.1");
+  await once(listener, "listening");
+  listener.unref();
+  const { port } = listener.address();
+  targets.set(port, 0);
 
   return port;
 };
 
 /**
- * Spawns a server the journey owns on `port`. `listening` resolves when the
- * process prints its own address on stdout, which it does only once it has
- * bound `port`. `exit` resolves, once the process has ended, to an error that
- * names the server, its exit code, the port, and the cause from its stderr.
- * A journey stops its own servers on purpose, so only `waitFor` treats the exit
- * as a failure.
+ * Forwards `port`, from `freePort`, to the port `child` got, until `child` ends.
+ * Resolves when `child` prints its own address on stdout, which it does only once
+ * it has bound its port.
+ */
+export const forwardTo = (port, child) => {
+  const { promise: listening, resolve: heard } = Promise.withResolvers();
+  let stdout = "";
+  child.stdout.setEncoding("utf-8");
+  child.stdout.on("data", (chunk) => {
+    stdout = `${stdout}${chunk}`.slice(-4000);
+    const own = /127\.0\.0\.1:(?<port>\d+)\D/u.exec(stdout)?.groups.port;
+
+    if (own !== undefined) {
+      targets.set(port, Number(own));
+      heard();
+    }
+  });
+  child.once("exit", () => {
+    targets.set(port, 0);
+  });
+
+  return listening;
+};
+
+/**
+ * Spawns a server the journey reaches on `port`, from `freePort`. `listening`
+ * resolves when the server listens. `exit` resolves, once the process has ended,
+ * to an error that names the server, its exit code, the port, and the cause from
+ * its stderr. A journey stops its own servers on purpose, so only `waitFor`
+ * treats the exit as a failure.
  */
 const startServer = (name, port, args, options) => {
   const child = spawn("bun", args, {
@@ -48,18 +74,8 @@ const startServer = (name, port, args, options) => {
     stdio: ["ignore", "pipe", "pipe"],
   });
 
-  const address = `127.0.0.1:${port}`;
-  let stdout = "";
+  const listening = forwardTo(port, child);
   let stderr = "";
-  const { promise: listening, resolve: heard } = Promise.withResolvers();
-  child.stdout.setEncoding("utf-8");
-  child.stdout.on("data", (chunk) => {
-    stdout = `${stdout}${chunk}`.slice(-4000);
-
-    if (stdout.includes(address)) {
-      heard();
-    }
-  });
   child.stderr.setEncoding("utf-8");
   child.stderr.on("data", (chunk) => {
     stderr = `${stderr}${chunk}`.slice(-4000);
@@ -97,7 +113,7 @@ export const startApi = ({ dataDirectory, origin, port }) =>
       ...process.env,
       ORBIS_DATA_DIR: dataDirectory,
       ORBIS_FIXTURE_ORIGIN: origin,
-      ORBIS_FIXTURE_PORT: String(port),
+      ORBIS_FIXTURE_PORT: "0",
     },
   });
 
@@ -106,16 +122,7 @@ export const startPreview = ({ apiUrl, port }) =>
   startServer(
     "vite preview",
     port,
-    [
-      "x",
-      "vite",
-      "preview",
-      "--host",
-      "127.0.0.1",
-      "--port",
-      String(port),
-      "--strictPort",
-    ],
+    ["x", "vite", "preview", "--host", "127.0.0.1", "--port", "0"],
     {
       cwd: path.join(root, "apps/web"),
       env: { ...process.env, ORBIS_API_URL: apiUrl },
@@ -133,11 +140,9 @@ const startLimitSeconds = 60;
 
 /**
  * Waits until `server` says it listens on its port, then polls `url` until it
- * answers, 150 attempts 100 ms apart. An answer counts only while `server` still
- * runs, so another process on the same port never stands in for it: when
- * `server` exits first, `waitFor` throws `server`'s exit error. Recursive rather
- * than a loop, so each attempt is a separate await the journeys share instead
- * of copying.
+ * answers, 150 attempts 100 ms apart. When `server` exits first, `waitFor`
+ * throws `server`'s exit error. Recursive rather than a loop, so each attempt is
+ * a separate await the journeys share instead of copying.
  */
 export const waitFor = async (url, server) => {
   const startup = async () => {

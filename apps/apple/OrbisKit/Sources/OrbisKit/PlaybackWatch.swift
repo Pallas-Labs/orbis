@@ -5,7 +5,8 @@ public struct PlaybackWatch: Equatable, Sendable {
   public enum Verdict: Equatable, Sendable {
     /// The player says it plays, and its media clock has not moved for `stillLooks`.
     case clockStopped
-    /// A stall has lasted `windowLooks` with a network.
+    /// A stall has lasted `windowLooks` with a network. Told at each look until a new window begins,
+    /// because the player cannot act on it at every moment, such as during a seek.
     case windowEnded
     /// The wait that `reloadSoon()` began is over.
     case reload
@@ -20,6 +21,9 @@ public struct PlaybackWatch: Equatable, Sendable {
   public static let stillLooks = 3
   /// How many looks a stall, or its reload, may last.
   public static let windowLooks = 20
+  /// How far the clock must go on from where a stall found it before sound counts as back. Less can
+  /// be the clock settling, or an engine that says it plays and does not.
+  static let soundAgain = 0.5
   /// How long wanted sound may be silent. Past it the person has gone on to something else, and
   /// sound that starts by itself would surprise them. Real time, not looks: a suspended app makes no
   /// looks, and may wake hours later with the network back.
@@ -35,6 +39,9 @@ public struct PlaybackWatch: Equatable, Sendable {
   private var still = 0
   private var stoppedAt: Double?
   private var windowLeft: Int?
+  private var hasWindowEnded = false
+  /// Where the first look after the stall found the clock.
+  private var stalledAt: Double?
   private var reloadIn: Int?
   private var moved = 0
   private var lastLook: ContinuousClock.Instant
@@ -50,7 +57,14 @@ public struct PlaybackWatch: Equatable, Sendable {
   public init(at start: ContinuousClock.Instant) { lastLook = start }
 
   /// A stall began, or its reload did: the window counts from here.
-  public mutating func stallBegan() { windowLeft = gap(from: Self.windowLooks) }
+  /// Another notice of the same stall gives it no more time. Only sound that goes on ends it, not a
+  /// player that still shows playing.
+  public mutating func stallBegan() {
+    guard windowLeft == nil || hasWindowEnded else { return }
+    windowLeft = gap(from: Self.windowLooks)
+    hasWindowEnded = false
+    stalledAt = nil
+  }
 
   /// The Set must load again, `reloadLooks` from now or later.
   public mutating func reloadSoon() { reloadIn = gap(from: Self.reloadLooks) }
@@ -65,6 +79,7 @@ public struct PlaybackWatch: Equatable, Sendable {
     lastClock = nil
     still = 0
     stoppedAt = nil
+    stalledAt = nil
   }
 
   /// Whether the clock was found still and nothing has started it since.
@@ -77,11 +92,8 @@ public struct PlaybackWatch: Equatable, Sendable {
     return clock.isFinite && clock != stoppedAt
   }
 
-  /// Sound started, which ends a stall.
-  public mutating func played() {
-    clockMoves()
-    windowLeft = nil
-  }
+  /// The engine says it plays. A stall ends once a look finds that the clock goes on.
+  public mutating func played() { clockMoves() }
 
   /// Whether silent sound has waited so long that nothing may start it by itself.
   public func hasGivenUp(at now: ContinuousClock.Instant) -> Bool {
@@ -97,8 +109,8 @@ public struct PlaybackWatch: Equatable, Sendable {
     if playing {
       // An unknown time is a clock that does not move.
       let place = clock.isFinite ? clock : -1
+      lookDuringStall(at: place, online: online)
       if let lastClock, place != lastClock {
-        windowLeft = nil
         silentSince = nil
         hasSounded = true
         moved += 1
@@ -123,12 +135,32 @@ public struct PlaybackWatch: Equatable, Sendable {
     guard online else { return nil }
     if let left = reloadIn {
       reloadIn = left > 1 ? left - 1 : nil
-      if left == 1 { tries += 1 }
+      if left == 1 {
+        tries += 1
+        windowLeft = nil
+      }
       return left > 1 ? nil : .reload
     }
     guard let left = windowLeft else { return nil }
-    windowLeft = left > 1 ? left - 1 : nil
-    if left == 1 { tries += 1 }
-    return left > 1 ? nil : .windowEnded
+    windowLeft = max(left - 1, 0)
+    guard left <= 1 else { return nil }
+    if !hasWindowEnded { tries += 1 }
+    hasWindowEnded = true
+    return .windowEnded
+  }
+
+  /// One look at a stall while the player shows playing: before it shows loading, or once the engine
+  /// says it plays again.
+  private mutating func lookDuringStall(at place: Double, online: Bool) {
+    guard let left = windowLeft else { return }
+    if place >= 0 {
+      let from = stalledAt ?? place
+      guard place - from < Self.soundAgain else {
+        windowLeft = nil
+        return
+      }
+      stalledAt = min(from, place)
+    }
+    if online { windowLeft = max(left - 1, 0) }
   }
 }

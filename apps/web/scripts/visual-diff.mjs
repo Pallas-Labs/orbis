@@ -26,6 +26,7 @@ import path from "node:path";
 import { chromium } from "playwright";
 
 import {
+  forwardTo,
   freePort,
   keyRecord,
   runInOrder,
@@ -126,7 +127,7 @@ const start = (command, options) => {
   const child = spawn("bun", command, {
     ...options,
     detached: true,
-    stdio: "ignore",
+    stdio: ["ignore", "pipe", "ignore"],
   });
 
   children.add(child);
@@ -183,14 +184,14 @@ const startApi = async (data) => {
       ...process.env,
       ORBIS_DATA_DIR: data,
       ORBIS_FIXTURE_ORIGIN: webUrl,
-      ORBIS_FIXTURE_PORT: String(apiPort),
+      ORBIS_FIXTURE_PORT: "0",
     },
   });
 
   await waitFor(`${apiUrl}/health`, {
     exit: once(child, "exit").then(() => new Error("api server exited")),
     hasExited: () => child.exitCode !== null,
-    listening: Promise.resolve(),
+    listening: forwardTo(apiPort, child),
     name: "api server",
     port: apiPort,
   });
@@ -217,8 +218,7 @@ const startWeb = async (dist) => {
       "--host",
       "127.0.0.1",
       "--port",
-      String(webPort),
-      "--strictPort",
+      "0",
       "--outDir",
       dist,
     ],
@@ -228,7 +228,7 @@ const startWeb = async (dist) => {
   await waitFor(webUrl, {
     exit: once(child, "exit").then(() => new Error("vite preview exited")),
     hasExited: () => child.exitCode !== null,
-    listening: Promise.resolve(),
+    listening: forwardTo(webPort, child),
     name: "vite preview",
     port: webPort,
   });

@@ -278,7 +278,6 @@ struct RootView: View {
 struct NowPlayingBar: View {
   @Bindable var model: AppModel
   var surface: MiniPlayer.Surface = .accessory
-  var transition: Namespace.ID?
   let open: () -> Void
 
   private var failure: String? {
@@ -298,7 +297,6 @@ struct NowPlayingBar: View {
       failure: failure,
       progress: player.duration.map { $0 > 0 ? player.elapsed / $0 : 0 },
       surface: surface,
-      transition: transition,
       toggle: { model.togglePlayback() },
       next: player.nextCue == nil ? nil : { player.skipToNextCue() },
       open: open
