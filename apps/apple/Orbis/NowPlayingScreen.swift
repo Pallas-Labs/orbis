@@ -30,6 +30,8 @@ struct NowPlayingScreen: View {
   @State private var playerWidth: CGFloat = 0
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @Environment(\.verticalSizeClass) private var verticalSizeClass
+  /// The title's first line and the first line of the Set's name under it.
+  @ScaledMetric(relativeTo: .title3) private var titleHeight: CGFloat = 52
 
   var body: some View {
     let player = model.audioPlayer
@@ -93,6 +95,8 @@ struct NowPlayingScreen: View {
   /// The artwork's widest in the column: about three quarters of a phone's width. At the column's
   /// full width a 16:9 picture crowds the page.
   private static let columnArtworkWidth: CGFloat = 296
+  /// The space between the artwork, the title and the next track at the largest text sizes.
+  private static let largeTextSpacing: CGFloat = 16
   /// The widest the player gets beside its panel, and the widest its artwork gets.
   private static let splitPlayerWidth: CGFloat = 420
   /// The shortest side a window needs for the player and the panel together.
@@ -318,13 +322,16 @@ struct NowPlayingScreen: View {
       LyricsTracklist(model: model, set: set, cues: cues)
     } else if isLargeText {
       ScrollView {
-        VStack(spacing: 28) {
+        VStack(spacing: Self.largeTextSpacing) {
           artwork(set)
+            .containerRelativeFrame(.vertical) { height, _ in largeTextArtworkHeight(page: height) }
           titleRow(set)
           nextCueBar(set, cues: cues)
         }
         .padding(.horizontal, 24)
+        .padding(.bottom, 24)
       }
+      .modifier(ControlsFade())
       // As wide as the page, so its edge does not cut the menu's circle.
       .padding(.horizontal, -24)
       .padding(.top, Self.closeClearance)
@@ -334,6 +341,13 @@ struct NowPlayingScreen: View {
       Spacer(minLength: 28)
       titleRow(set)
     }
+  }
+
+  /// The artwork gives way to the words at the largest text sizes: it takes what the title and the
+  /// start of the Set's name leave of the page above the fade, down to a strip.
+  private func largeTextArtworkHeight(page: CGFloat) -> CGFloat {
+    let left = page * ControlsFade.start - Self.largeTextSpacing - titleHeight
+    return min(max(left, 56), Self.columnArtworkWidth * 9 / 16)
   }
 
   /// The artwork sits back while the Set is paused and steps forward when it plays, the way Apple
@@ -540,6 +554,26 @@ private struct NextCueBar: View {
   }
 }
 
+/// The fade of a page that scrolls behind the player's controls, so that a line cut there reads as
+/// more to scroll to.
+private struct ControlsFade: ViewModifier {
+  /// Where the fade starts, as a part of the page's height.
+  static let start: CGFloat = 0.88
+  var isAtTop = false
+
+  func body(content: Content) -> some View {
+    content.mask {
+      LinearGradient(
+        stops: [
+          .init(color: isAtTop ? .clear : .black, location: 0), .init(color: .black, location: 0.08),
+          .init(color: .black, location: Self.start), .init(color: .clear, location: 1),
+        ],
+        startPoint: .top, endPoint: .bottom
+      )
+    }
+  }
+}
+
 /// The Tracklist the way Apple Music shows lyrics: one large line per track, the playing one bright,
 /// the ones already heard dimmed, and the view scrolled to keep the playing one in sight. Tapping a
 /// line plays from it.
@@ -586,15 +620,7 @@ private struct LyricsTracklist: View {
         .padding(.vertical, 24)
       }
       .scrollIndicators(.hidden)
-      .mask {
-        LinearGradient(
-          stops: [
-            .init(color: .clear, location: 0), .init(color: .black, location: 0.08),
-            .init(color: .black, location: 0.88), .init(color: .clear, location: 1),
-          ],
-          startPoint: .top, endPoint: .bottom
-        )
-      }
+      .modifier(ControlsFade(isAtTop: true))
       .onAppear { if let current { proxy.scrollTo(current, anchor: .center) } }
       .onChange(of: current) { _, position in
         guard let position else { return }
