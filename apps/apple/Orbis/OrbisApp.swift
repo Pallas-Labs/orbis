@@ -7,6 +7,9 @@ struct OrbisApp: App {
 
   init() {
     AudioCache.prepare()
+    #if !os(tvOS)
+      OrbisShortcuts.register(OrbisSession.model)
+    #endif
   }
 
   var body: some Scene {
