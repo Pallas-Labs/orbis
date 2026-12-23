@@ -1,6 +1,7 @@
 import { copyFileSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
+import { setTimeout } from "node:timers/promises";
 
 import { decodePlaybackDiagnosticsBatch } from "../packages/contracts/dist/playback-diagnostics.js";
 
@@ -35,6 +36,9 @@ import { decodePlaybackDiagnosticsBatch } from "../packages/contracts/dist/playb
 // on every request is taken and never answered, as on a weak signal. The app keeps its service
 // address across the launches on each side of that, and no other journey is touched.
 //
+// `<seed>/via-late` is `/via` with each request passed on five seconds late, so a journey sees the
+// app load: a UI test looks for the first time about three seconds after a launch.
+//
 // `<seed>/down` answers every request with a 502 at once, as a proxy in front of a stopped
 // service does.
 
@@ -46,6 +50,7 @@ const PROBE_BYTES = 2;
 const TICK_MS = 100;
 const FAST_BYTES_PER_TICK = 1600;
 const FAST_FOR_MS = 8000;
+const LATE_MS = 5000;
 const TRICKLE_BYTES = 16;
 const TICKS_PER_TRICKLE = 10;
 const MAX_KEPT_ENTRIES = 512;
@@ -404,7 +409,15 @@ export const makeAudioFaults = ({
       return true;
     }
 
-    const pathname = quiet ? `/via${quiet.rest}` : requested;
+    const isLate = requested.startsWith("/via-late/");
+
+    if (isLate) {
+      await setTimeout(LATE_MS);
+    }
+
+    const pathname = quiet
+      ? `/via${quiet.rest}`
+      : requested.replace(/^\/via-late\//u, "/via/");
 
     if (pathname !== "/via" && !pathname.startsWith("/via/")) {
       return false;
