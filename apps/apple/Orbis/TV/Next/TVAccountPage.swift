@@ -24,7 +24,7 @@
       }
       .padding(.vertical, 40)
       .frame(maxHeight: .infinity, alignment: .top)
-      .background { TintGlow() }
+      .tvPage(nil)
       .confirmationDialog(
         "Sign out of Orbis?", isPresented: $isConfirmingSignOut, titleVisibility: .visible
       ) {

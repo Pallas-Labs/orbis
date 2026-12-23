@@ -8,9 +8,8 @@ struct LaneService {
   let token: String
 
   init(tokenOverride: String? = nil) throws {
-    let environment = ProcessInfo.processInfo.environment
-    guard let address = environment["ORBIS_UI_TEST_ADDRESS"], !address.isEmpty,
-      let token = tokenOverride ?? environment["ORBIS_UI_TEST_TOKEN"], !token.isEmpty
+    guard let address = try Self.laneValue("ORBIS_UI_TEST_ADDRESS"),
+      let token = try tokenOverride ?? Self.laneValue("ORBIS_UI_TEST_TOKEN")
     else {
       throw XCTSkip("the lane must supply ORBIS_UI_TEST_ADDRESS and ORBIS_UI_TEST_TOKEN")
     }
@@ -18,10 +17,29 @@ struct LaneService {
     self.token = token
   }
 
+  /// This simulator's own value of a lane variable, or nil when the lane gave none. A run on
+  /// clones lists one value for each, in the order of their numbers, so what a journey makes on
+  /// one clone never shows on another. Xcode names a clone "Clone 2 of iPhone 17 Pro".
+  private static func laneValue(_ name: String) throws -> String? {
+    let environment = ProcessInfo.processInfo.environment
+    let values = (environment[name] ?? "").split(separator: ",").map(String.init)
+    guard values.count > 1 else { return values.first }
+    let simulator = environment["SIMULATOR_DEVICE_NAME"] ?? ""
+    let words = simulator.split(separator: " ")
+    guard words.count > 2, words[0] == "Clone", let number = Int(words[1]),
+      values.indices.contains(number - 1)
+    else { throw UnknownClone(simulator: simulator, services: values.count) }
+    return values[number - 1]
+  }
+
+  struct UnknownClone: Error {
+    let simulator: String
+    let services: Int
+  }
+
   /// The lane's second Person, `lane-settings`, signed in on the runner.
   static func settingsPerson() throws -> LaneService {
-    guard let token = ProcessInfo.processInfo.environment["ORBIS_UI_TEST_SETTINGS_TOKEN"],
-      !token.isEmpty
+    guard let token = try laneValue("ORBIS_UI_TEST_SETTINGS_TOKEN")
     else { throw XCTSkip("The lane must supply the settings Person") }
     return try LaneService(tokenOverride: token)
   }
@@ -175,8 +193,7 @@ struct LaneService {
   }
 
   private static func seedAddress() throws -> String {
-    guard let seedAddress = ProcessInfo.processInfo.environment["ORBIS_UI_TEST_SEED_ADDRESS"],
-      !seedAddress.isEmpty
+    guard let seedAddress = try laneValue("ORBIS_UI_TEST_SEED_ADDRESS")
     else { throw XCTSkip("the lane must supply ORBIS_UI_TEST_SEED_ADDRESS") }
     return seedAddress
   }
@@ -301,9 +318,7 @@ struct LaneService {
   }
 
   private func seed(_ path: String, body: Data? = nil) throws {
-    guard let seedAddress = ProcessInfo.processInfo.environment["ORBIS_UI_TEST_SEED_ADDRESS"],
-      let endpoint = URL(string: "\(seedAddress)/\(path)")
-    else {
+    guard let endpoint = URL(string: "\(try Self.seedAddress())/\(path)") else {
       throw URLError(.badURL)
     }
     var request = URLRequest(url: endpoint)

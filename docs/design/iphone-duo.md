@@ -95,9 +95,9 @@ Search is a tab when folded and a sidebar row when unfolded. Today the iPad side
 
 The split follows the window's long side, which is the 27.1 split arrangement's default: stacked in portrait, side by side in landscape, and along the fold when the phone is half open. Without 27.1, an `AnyLayout` chooses `VStackLayout` or `HStackLayout` from the space Now Playing is given (`onGeometryChange`), not from the device. Unfolded, the panel shows the Tracklist when the Set has cues, and otherwise Up Next.
 
-Now Playing keeps its own close chevron and a horizontal bottom row in every pose. It is one bottom-heavy page drawn over the shell, the case Apple names for keeping bars horizontal. Its content stays inside the safe area, so the trailing bar's inset is respected when folded.
+Now Playing keeps its own close chevron and a horizontal bottom row in every pose. It is one bottom-heavy page over the shell, the case Apple names for keeping bars horizontal. Its content stays inside the safe area, so the trailing bar's inset is respected when folded.
 
-The mini player is the tab view's bottom accessory at both widths. The player grows out of it at both widths too (`NowPlayingExpansion`). The full-screen cover with the system zoom stays for macOS only.
+The mini player is the tab view's bottom accessory at both widths. Now Playing opens as a system sheet at both widths: at the large detent where the window is narrow, and as large as the window allows where it is wide, so the split has room (PAL-4365).
 
 ### The fold, while a Set plays
 

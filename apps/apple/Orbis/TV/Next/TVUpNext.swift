@@ -7,6 +7,7 @@ import OrbisKit
   /// marked. Pressing a Set plays it, and Menu closes the list.
   struct TVUpNext: View {
     @Bindable var model: AppModel
+    let stage: TVStage
     @Environment(\.dismiss) private var dismiss
 
     private var entries: [SavedSet] {
@@ -33,7 +34,7 @@ import OrbisKit
         .padding(.vertical, 40)
       }
       .scrollClipDisabled()
-      .background { Color.orbis.paper.ignoresSafeArea() }
+      .background { TVBackground(stage: stage, showsPicture: false) }
       .preferredColorScheme(.dark)
       .accessibilityElement(children: .contain)
       .accessibilityIdentifier("queue-screen")

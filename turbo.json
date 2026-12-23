@@ -81,6 +81,7 @@
       "outputs": []
     },
     "//#test:scripts": {
+      "dependsOn": ["@orbis/contracts#build", "@orbis/mcp#build"],
       "outputs": []
     }
   },
