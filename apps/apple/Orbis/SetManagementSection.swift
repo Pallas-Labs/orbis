@@ -155,6 +155,8 @@ struct SetManagementSection: View {
         Label("More", systemImage: "ellipsis")
           .labelStyle(.iconOnly)
           .font(.title3.weight(.semibold))
+          // The circle does not grow, so its dots stop where the player's other buttons do.
+          .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
           .frame(width: 44, height: 44)
           .background(.white.opacity(0.12), in: .circle)
           .contentShape(.circle)

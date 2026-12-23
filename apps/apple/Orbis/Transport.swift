@@ -286,13 +286,14 @@ extension View {
   }
 }
 
-/// Text that shrinks rather than lose its end where the largest text sizes leave it too little room.
-/// At the other sizes the page gives way instead, and the text keeps its size.
+/// Small text that shrinks rather than lose its end where the largest text sizes leave it too little
+/// room, but never below its XXXL size. Up to that size the page gives way instead.
 private struct ShrinksAtLargeText: ViewModifier {
-  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+  @ScaledMetric(relativeTo: .footnote) private var size: CGFloat = 13
+  private static let xxxLargeSize: CGFloat = 19
 
   func body(content: Content) -> some View {
-    content.minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 0.5 : 1)
+    content.minimumScaleFactor(min(1, Self.xxxLargeSize / size))
   }
 }
 
