@@ -325,6 +325,11 @@ test("a stored mp3 downloads to ready and streams with ranges", async () => {
     );
 
     expect(audioFiles.length).toBe(1);
+
+    // A Set still marked ready whose file has gone is missing audio, not a server failure.
+    await rm(path.join(root, "audio", `${id}.mp3`));
+    const gone = await rawRequest(app, "GET", `/sets/${id}/audio`);
+    expect(gone.status).toBe(404);
   } finally {
     await cleanup();
     await rm(fixture, { force: true });

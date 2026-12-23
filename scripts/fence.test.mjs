@@ -12,6 +12,8 @@
 //   that is not a test.
 // - The host check misses a tailnet address, a `.ts.net` name or a home path, flags a stand-in
 //   such as `example.test`, or keeps an allow entry that no longer allows anything.
+// - A Swift file makes sound without muting it, so a test or a simulator plays through the Mac's
+//   speakers (PAL-4459).
 // - The agent guard lets `--no-verify` or another hook bypass through, or refuses quoted text.
 // - A tsconfig keeps Effect warnings out of the tsrs exit code: a planted warning passes tsrs.
 import assert from "node:assert/strict";
@@ -36,6 +38,7 @@ import {
 } from "./check-fixed-waits.mjs";
 import { run as checkHosts } from "./check-host-addresses.mjs";
 import {
+  blankNonCode,
   declaresObservable,
   newFindings as newSwiftFindings,
   scanRepo as scanSwiftRepo,
@@ -285,6 +288,65 @@ describe("swift concurrency", () => {
     );
 
     assert.equal(run.status, 0, run.stderr);
+  });
+});
+
+// Everything in Apple's frameworks that makes sound and that Orbis could reach for. MusicKit's
+// player is left out: it plays nothing in a simulator, and no test plays it.
+const soundMaker =
+  /\bAV(?:Queue)?Player\s*(?:\.\s*init\s*)?\(|:\s*AV(?:Queue)?Player\s*=\s*\.init\b|\bAV(?:AudioPlayer|AudioEngine|MIDIPlayer|SampleBufferAudioRenderer|SpeechSynthesizer)\b|\bAudioServicesPlay\w+|\bNSSound\b|\bNSBeep\b|\bUNNotificationSound\b/u;
+
+/** The lines that make a sound the next line does not mute. */
+const loudLines = (source) => {
+  const lines = blankNonCode(source).split("\n");
+
+  return lines.flatMap((line, index) =>
+    soundMaker.test(line) && !/\.isMuted = true\b/u.test(lines[index + 1] ?? "")
+      ? [index + 1]
+      : []
+  );
+};
+
+describe("silent tests", () => {
+  test("finds a player that the next line does not mute, and every other sound", () => {
+    const source = [
+      "let muted = AVPlayer(playerItem: item)",
+      "if Self.isSilent { muted.isMuted = true }",
+      "let loud = AVPlayer(playerItem: item)",
+      "loud.play()",
+      "let queue: AVQueuePlayer = .init(items: [])",
+      "let clip = try AVAudioPlayer(contentsOf: url)",
+      "AudioServicesPlaySystemSound(1104)",
+      "NSSound.beep()",
+      "// AVPlayer(playerItem: item) in a comment",
+      "private(set) var player: AVPlayer?",
+      "let item = AVPlayerItem(url: url)",
+    ].join("\n");
+
+    assert.deepEqual(loudLines(source), [3, 5, 6, 7, 8]);
+  });
+
+  test("every player in the Swift app and its tests is muted where it is made", () => {
+    const files = execFileSync("git", ["ls-files", "apps/apple/*.swift"], {
+      cwd: root,
+      encoding: "utf-8",
+    })
+      .trim()
+      .split("\n");
+
+    const loud = files.flatMap((file) =>
+      loudLines(readFileSync(path.join(root, file), "utf-8")).map(
+        (line) => `${file}:${line}`
+      )
+    );
+
+    assert.ok(files.includes("apps/apple/Orbis/AVPlayerEngine.swift"));
+
+    assert.deepEqual(
+      loud,
+      [],
+      "Mute the player on the line after it is made, as AVPlayerEngine.load does."
+    );
   });
 });
 
