@@ -2523,6 +2523,8 @@ final class AppModel {
   /// Opens a link the system handed the app: an Approval link, an Orbis Link, or a Join Link. Any
   /// other address is ignored.
   func open(_ url: URL) async {
+    // What a link opens is a page, sheet or notice under Now Playing, so the player makes way.
+    isNowPlayingOpen = false
     if let code = ApprovalLink.code(in: url) {
       await openApproval(code)
     } else if let id = OrbisLink.setId(in: url) {
