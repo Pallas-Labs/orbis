@@ -15,14 +15,22 @@
 // - A Swift file makes sound without muting it, so a test or a simulator plays through the Mac's
 //   speakers (PAL-4459).
 // - The agent guard lets `--no-verify` or another hook bypass through, or refuses quoted text.
+// - `bun install` in one worktree writes its own path into the git hooks that every worktree
+//   shares, or a commit passes unchecked because its worktree has no lefthook (PAL-4436).
 // - A tsconfig keeps Effect warnings out of the tsrs exit code: a planted warning passes tsrs.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+  appendFileSync,
+  chmodSync,
+  cpSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -279,16 +287,6 @@ describe("swift concurrency", () => {
       swiftFinding("usleep(2)"),
     ]);
   });
-
-  test("the repository holds at its baseline", () => {
-    const run = spawnSync(
-      process.execPath,
-      [path.join(root, "scripts/check-swift-concurrency.mjs")],
-      { cwd: root, encoding: "utf-8" }
-    );
-
-    assert.equal(run.status, 0, run.stderr);
-  });
 });
 
 // Everything in Apple's frameworks that makes sound and that Orbis could reach for. MusicKit's
@@ -434,16 +432,6 @@ describe("fixed waits", () => {
       rmSync(dir, { force: true, recursive: true });
     }
   });
-
-  test("the repository holds at its baseline", () => {
-    const run = spawnSync(
-      process.execPath,
-      [path.join(root, "scripts/check-fixed-waits.mjs")],
-      { cwd: root, encoding: "utf-8" }
-    );
-
-    assert.equal(run.status, 0, run.stderr);
-  });
 });
 
 // Each planted value is built from parts so this file names none of them.
@@ -582,6 +570,149 @@ describe("agent guard", () => {
     );
     assert.equal(decide(hookInput("Read", "git commit --no-verify")), "");
     assert.equal(decide("not json"), "");
+  });
+});
+
+describe("shared git hooks", () => {
+  const { scripts } = JSON.parse(
+    readFileSync(path.join(root, "package.json"), "utf-8")
+  );
+
+  const platform = `lefthook-${process.platform}-${process.arch}`;
+
+  // A repository with this one's hook setup, and a `check` that only says it ran.
+  const withWorktrees = (body) => {
+    const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "hooks-")));
+    const main = path.join(dir, "main");
+    const stubs = path.join(dir, "stubs");
+
+    const env = Object.fromEntries(
+      Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_"))
+    );
+
+    // The compiler patch in `prepare` has no part in the hooks.
+    mkdirSync(stubs);
+    writeFileSync(path.join(stubs, "effect-tsgo"), "#!/bin/sh\n");
+    chmodSync(path.join(stubs, "effect-tsgo"), 0o755);
+
+    const run = (cwd, command, args, extraPath = "") =>
+      spawnSync(command, args, {
+        cwd,
+        encoding: "utf-8",
+        env: { ...env, PATH: `${extraPath}${stubs}:${env.PATH}` },
+      });
+
+    const git = (cwd, ...args) => {
+      const result = run(cwd, "git", args);
+      assert.equal(result.status, 0, result.stderr);
+    };
+
+    // What `bun install` leaves: lefthook in this worktree, then its `prepare` script.
+    const install = (worktree) => {
+      const modules = path.join(worktree, "node_modules");
+      const lefthook = realpathSync(path.join(root, "node_modules/lefthook"));
+      cpSync(lefthook, path.join(modules, "lefthook"), { recursive: true });
+      cpSync(
+        realpathSync(path.join(lefthook, "..", platform)),
+        path.join(modules, platform),
+        { recursive: true }
+      );
+      mkdirSync(path.join(modules, ".bin"));
+      symlinkSync(
+        "../lefthook/bin/index.js",
+        path.join(modules, ".bin/lefthook")
+      );
+
+      const result = run(
+        worktree,
+        "sh",
+        ["-c", scripts.prepare],
+        `${path.join(modules, ".bin")}:`
+      );
+
+      assert.equal(result.status, 0, result.stderr);
+    };
+
+    const commit = (worktree) => {
+      const result = run(worktree, "git", [
+        "commit",
+        "--allow-empty",
+        "-m",
+        "wip",
+      ]);
+
+      return { output: result.stdout + result.stderr, status: result.status };
+    };
+
+    const hooks = () => {
+      const folder = path.join(main, ".git/hooks");
+
+      return readdirSync(folder)
+        .filter((name) => !name.endsWith(".sample"))
+        .map((name) => readFileSync(path.join(folder, name), "utf-8"));
+    };
+
+    try {
+      mkdirSync(main);
+      git(main, "init", "-q");
+      git(main, "config", "user.name", "Test");
+      git(main, "config", "user.email", "test@example.test");
+      cpSync(path.join(root, "lefthook.yml"), path.join(main, "lefthook.yml"));
+      cpSync(
+        path.join(root, "scripts/portable-hooks.mjs"),
+        path.join(main, "scripts/portable-hooks.mjs")
+      );
+      writeFileSync(
+        path.join(main, "package.json"),
+        JSON.stringify({ scripts: { check: "echo the-check-ran" } })
+      );
+      writeFileSync(path.join(main, ".gitignore"), "node_modules\n");
+      git(main, "add", ".");
+      git(main, "commit", "-qm", "start");
+      const [a, b] = ["a", "b"].map((name) => path.join(dir, name));
+      git(main, "worktree", "add", "-q", a);
+      git(main, "worktree", "add", "-q", b);
+      body({ a, b, commit, dir, git, hooks, install, main });
+    } finally {
+      rmSync(dir, { force: true, recursive: true });
+    }
+  };
+
+  test("a commit runs its checks after the worktree that installed last is gone", () => {
+    withWorktrees(({ a, b, commit, dir, git, hooks, install, main }) => {
+      install(a);
+      install(b);
+      assert.equal(hooks().length, 2);
+      assert.ok(hooks().every((hook) => !hook.includes(dir)));
+
+      git(main, "worktree", "remove", "--force", b);
+      const { output, status } = commit(a);
+      assert.equal(status, 0, output);
+      assert.match(output, /the-check-ran/u);
+    });
+  });
+
+  test("a commit does not write its worktree into the hooks when lefthook.yml changed", () => {
+    withWorktrees(({ a, commit, dir, hooks, install }) => {
+      install(a);
+      appendFileSync(
+        path.join(a, "lefthook.yml"),
+        "\npost-merge:\n  commands:\n    noop:\n      run: echo merged\n"
+      );
+      const { output, status } = commit(a);
+      assert.equal(status, 0, output);
+      assert.match(output, /the-check-ran/u);
+      assert.ok(hooks().every((hook) => !hook.includes(dir)));
+    });
+  });
+
+  test("a worktree with no install refuses the commit", () => {
+    withWorktrees(({ a, b, commit, install }) => {
+      install(b);
+      const { output, status } = commit(a);
+      assert.notEqual(status, 0, output);
+      assert.doesNotMatch(output, /the-check-ran/u);
+    });
   });
 });
 

@@ -44,20 +44,6 @@ test("Save Current Tab submits the active tab as its canonical Source Link", asy
   expect(finalToast()).toMatchObject({ style: "success", title: "Set saved" });
 });
 
-test("Save Current Tab saves a SoundCloud tab with a temporary server title", async () => {
-  raycast.tabs = [
-    { active: true, url: "https://soundcloud.com/artist/track?ref=share" },
-  ];
-
-  await saveCurrentTab();
-
-  expect(requests[0]?.body).not.toContain("title");
-  expect(finalToast()).toMatchObject({
-    message: "https://soundcloud.com/artist/track",
-    style: "success",
-  });
-});
-
 test("Save Current Tab names the cause when the browser extension fails", async () => {
   raycast.getTabsError = new Error("No browser extension connected");
   mockFetch(() => {

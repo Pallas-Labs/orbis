@@ -43,7 +43,7 @@ import OrbisKit
         .tvNotice(notice)
       }
       .scrollClipDisabled()
-      .background { TVSetBackdrop(url: first.flatMap(SetPresentation.pageArtwork)) }
+      .tvPage(first)
       .defaultFocus($isOnPlay, true)
       .confirmationDialog(
         "Play \(title)?",

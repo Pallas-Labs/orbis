@@ -32,6 +32,7 @@ import OrbisKit
   struct TVRoot: View {
     @Bindable var model: AppModel
     @State private var people: PeopleModel
+    @State private var stage = TVStage()
     @State private var tab: TVRootTab
     /// The half of Library last on screen, `.library` or `.playlists`, which the tab returns to.
     @State private var libraryPlace: Destination
@@ -84,17 +85,17 @@ import OrbisKit
             NavigationStack {
               page(tab)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                // Behind whatever a page leaves bare, where the system shows its own grey.
-                .background { Color.orbis.paper.ignoresSafeArea() }
             }
           } label: {
             Text(tab.rawValue)
           }
         }
       }
+      .background { TVBackground(stage: stage) }
+      .environment(stage)
       .preferredColorScheme(.dark)
       .onChange(of: model.destination) { _, destination in follow(destination) }
-      .fullScreenCover(isPresented: $isShowingQueue) { TVUpNext(model: model) }
+      .fullScreenCover(isPresented: $isShowingQueue) { TVUpNext(model: model, stage: stage) }
       .task(id: model.client?.token) { await people.load() }
       // Read again whenever People opens, so Social turned on from a phone shows here too.
       .onChange(of: tab) { _, next in
