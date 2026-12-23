@@ -171,17 +171,18 @@ final class AudioCacheReadAheadTests: XCTestCase {
     return await XCTWaiter().fulfillment(of: [another], timeout: 0.3) == .completed
   }
 
-  func testReadsHalfAnHourAheadAndRestsUntilHalfOfThatIsPlayed() async throws {
+  func testReadsHalfAnHourAheadAndKeepsAtLeastTwentyMinutes() async throws {
     try await withSet(ofMinutes: 120) { set in
-      // Paused at the start, then at each minute: no page until less than 15 minutes are left.
-      for (burst, rests) in [(30.0, 1...14), (46.0, 17...30), (62.0, 33...46)] {
+      // The file is small for its 120 minutes, under 2 KB a second: the rule holds there too.
+      // Paused at the start, then at each minute: no page until less than 20 minutes are left.
+      for (burst, rests) in [(30.0, 1...9), (41.0, 12...20), (52.0, 23...31)] {
         let last = set.page(before: burst)
         await wait("audio up to minute \(burst)") { $0.last == last }
         for minute in rests { set.loader.updatePlayhead(Double(minute) * 60) }
         let asksOn = await asksForMore()
         XCTAssertFalse(asksOn)
         XCTAssertEqual(AudioService.pages, Array(0...last))
-        set.loader.updatePlayhead((burst - 14) * 60)
+        set.loader.updatePlayhead((burst - 19) * 60)
       }
     }
   }
