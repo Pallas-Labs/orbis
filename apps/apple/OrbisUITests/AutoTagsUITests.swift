@@ -126,28 +126,38 @@ final class AutoTagsUITests: LibraryJourney {
       throw XCTSkip("the Set page with tags is an iPhone page")
     }
     let service = try LaneService()
-    let suggested = ["dark", "warehouse", "bassline", "breakbeat", "techno"]
-    let ids = try [["nightdrive"], []].map { accepted in
+    let word = { String((0..<4).map { _ in "abcdefghijklmnopqrstuvwxyz".randomElement() ?? "a" }) }
+    // Tags no other Set has: a tag that enough Sets carry is applied by the service itself.
+    let words = [word(), word()]
+    let ids = try zip([["nightdrive"], []], words).map { accepted, word in
       let set = try saveOwnSet("Late").set
       addTeardownBlock { _ = try? service.removeSet(set.id) }
       let episode = episode()
       try service.seedAutoTags(
         set.id,
         .init(
-          accepted: accepted, suggested: suggested, episode: episode,
-          title: "Harbour Sessions #\(episode)"))
+          names: [
+            ("vibe", "Dusk"), ("vibe", "Depot"), ("sound", "Bass"), ("sound", "Break"),
+            ("sound", "Tech"),
+          ].map { facet, name in
+            .init(id: name.lowercased() + word, facet: facet, name: name + word)
+          },
+          accepted: accepted,
+          suggested: ["dusk", "depot", "bass", "break", "tech"].map { $0 + word },
+          episode: episode, title: "Harbour Sessions #\(episode)"))
       try service.seedTracklist(set.id)
       try service.seedAnalysis(set.id)
       return set.id
     }
-    let name = String((0..<8).map { _ in "abcdefghijklmnopqrstuvwxyz".randomElement() ?? "a" })
+    let name = words.joined()
     let app = launchOrbis(
       address: try LaneService.quietableAddress(name), token: service.token,
       arguments: ["-flags", "automatic-tags"])
     let tracklist = app.descendants(matching: .any)["tracklist"]
-    let bassline = app.buttons["detail-suggested-bassline"]
 
     for (index, id) in ids.enumerated() {
+      let word = words[index]
+      let bass = app.buttons["detail-suggested-bass\(word)"]
       try service.holdPage(of: id, name)
       openSet(id, in: app)
       XCTAssertTrue(tracklist.waitForExistence(timeout: 15), "\(app.debugDescription)")
@@ -162,12 +172,12 @@ final class AutoTagsUITests: LibraryJourney {
       XCTAssertEqual(settledFrame(of: tracklist).minY, place, "a late answer moves nothing")
       capture("auto-tags-1\(9 + index * 2)-after-the-answer")
 
-      XCTAssertTrue(bassline.exists, "\(app.debugDescription)")
-      XCTAssertTrue(app.buttons["detail-suggested-dark"].exists)
-      XCTAssertTrue(app.buttons["detail-suggested-warehouse"].exists)
-      bassline.tap()
+      XCTAssertTrue(bass.exists, "\(app.debugDescription)")
+      XCTAssertTrue(app.buttons["detail-suggested-dusk\(word)"].exists)
+      XCTAssertTrue(app.buttons["detail-suggested-depot\(word)"].exists)
+      bass.tap()
       XCTAssertTrue(
-        waitForTags(of: id, on: service) { $0.autoTags.contains { $0.id == "bassline" } })
+        waitForTags(of: id, on: service) { $0.autoTags.contains { $0.id == "bass\(word)" } })
       XCTAssertEqual(settledFrame(of: tracklist).minY, place, "an added tag moves nothing")
       app.buttons["detail-refuse-suggested"].tap()
       XCTAssertTrue(waitForTags(of: id, on: service) { $0.rejectedAutoTags.count == 2 })
@@ -175,14 +185,14 @@ final class AutoTagsUITests: LibraryJourney {
 
       if index == 0 {
         app.buttons["detail-all-tags"].tap()
-        let breakbeat = app.buttons["all-suggested-breakbeat"]
-        XCTAssertTrue(breakbeat.waitForExistence(timeout: 10), "\(app.debugDescription)")
-        breakbeat.tap()
+        let fromSheet = app.buttons["all-suggested-break\(word)"]
+        XCTAssertTrue(fromSheet.waitForExistence(timeout: 10), "\(app.debugDescription)")
+        fromSheet.tap()
         XCTAssertTrue(
-          waitForTags(of: id, on: service) { $0.autoTags.contains { $0.id == "breakbeat" } })
+          waitForTags(of: id, on: service) { $0.autoTags.contains { $0.id == "break\(word)" } })
         app.buttons["all-tags-done"].tap()
         XCTAssertTrue(
-          app.buttons["detail-auto-tag-breakbeat"].waitForExistence(timeout: 10),
+          app.buttons["detail-auto-tag-break\(word)"].waitForExistence(timeout: 10),
           "\(app.debugDescription)")
         XCTAssertEqual(settledFrame(of: tracklist).minY, place, "a tag from the sheet moves nothing")
         capture("auto-tags-22-added-in-the-sheet")
@@ -191,25 +201,25 @@ final class AutoTagsUITests: LibraryJourney {
       XCTAssertTrue(tracklist.waitForNonExistence(timeout: 10))
     }
 
-    // Techno is the one left to ask about. It is answered elsewhere before the page opens again,
+    // One suggestion is left to ask about. It is answered elsewhere before the page opens again,
     // and this device hears of it only from the page.
     let id = ids[0]
-    let techno = app.buttons["detail-suggested-techno"]
-    try service.decideTag("techno", "rejected", on: id)
+    let last = app.buttons["detail-suggested-tech\(words[0])"]
+    try service.decideTag("tech\(words[0])", "rejected", on: id)
     try service.holdPage(of: id, name)
     openSet(id, in: app)
-    XCTAssertTrue(techno.waitForExistence(timeout: 15), "\(app.debugDescription)")
+    XCTAssertTrue(last.waitForExistence(timeout: 15), "\(app.debugDescription)")
     let place = settledFrame(of: tracklist).minY
     try service.answer(name)
     XCTAssertTrue(
-      waitUntil(techno, NSPredicate(format: "value == 'Refused'"), timeout: 15),
+      waitUntil(last, NSPredicate(format: "value == 'Refused'"), timeout: 15),
       "\(app.debugDescription)")
     XCTAssertEqual(settledFrame(of: tracklist).minY, place, "an answer from elsewhere moves nothing")
     app.navigationBars.buttons.firstMatch.tap()
     XCTAssertTrue(tracklist.waitForNonExistence(timeout: 10))
     openSet(id, in: app)
     XCTAssertTrue(tracklist.waitForExistence(timeout: 15), "\(app.debugDescription)")
-    XCTAssertFalse(techno.exists, "it is not asked again")
+    XCTAssertFalse(last.exists, "it is not asked again")
   }
 
   /// The tags sit under whatever the controls say: that the audio is loading, or why it failed.
