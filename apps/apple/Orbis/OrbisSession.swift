@@ -1,6 +1,5 @@
 import Foundation
 import Network
-import OrbisDesign
 import OrbisKit
 
 #if canImport(UIKit)
@@ -21,20 +20,8 @@ enum OrbisSession {
       readKeyAgain(for: model, on: UIApplication.protectedDataDidBecomeAvailableNotification)
     #endif
     followNetwork(for: model)
-    startCovers(for: model)
     return model
   }()
-
-  /// Decodes the covers at the top of Home as soon as the kept library is read, so the first frame
-  /// can draw them.
-  private static func startCovers(for model: AppModel) {
-    guard case .loaded(let sets) = model.library else { return }
-    let home = HomeSelection(library: sets, visible: sets, heavyRotation: model.heavyRotation)
-    let rails = [home.continueRail, home.heavyRotation, home.recentlyFiled].flatMap { $0.prefix(3) }
-    ArtworkPrefetch.start(
-      [home.lead.flatMap(SetPresentation.pageArtwork)].compactMap(\.self)
-        + rails.compactMap { $0.artworkUrl.flatMap(URL.init(string:)) })
-  }
 
   /// Held for as long as the app runs: a monitor that is let go stops reporting.
   private static let network = NWPathMonitor()

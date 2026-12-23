@@ -13,7 +13,7 @@ import SwiftUI
 /// replaces mid-zoom.
 final class ArtworkImages {
   static let shared = ArtworkImages()
-  /// Safe from any thread, so a cover decoded at launch is here before the main thread is free.
+  /// Safe from any thread, so `decode` fills it off the main thread.
   nonisolated(unsafe) private let cache = NSCache<NSURL, PlatformImage>()
   /// One download per image, shared by every view that asks while it runs. Not cancelled when one
   /// of them goes away, because another may still be waiting on it.
@@ -61,8 +61,8 @@ final class ArtworkImages {
   }
 
   /// Puts the decoded cover in memory without a turn on the main thread, and answers it.
-  @concurrent @discardableResult
-  nonisolated fileprivate func decode(_ url: URL) async throws -> Image? {
+  @concurrent
+  nonisolated private func decode(_ url: URL) async throws -> Image? {
     if let image = cache.object(forKey: url as NSURL) { return Image(image) }
     let decoded = try await store.picture(for: url) { data -> sending PlatformImage? in
       guard let image = PlatformImage(data: data) else { return nil }
@@ -84,15 +84,6 @@ public enum ArtworkPrefetch {
   public static func load(_ urls: [URL]) async {
     for url in urls {
       _ = try? await ArtworkImages.shared.load(url)
-    }
-  }
-
-  /// Starts on every image at once and returns. A launch that still has its first frame to draw
-  /// keeps the main thread busy, and a kept cover is in memory without waiting for it.
-  public static func start(_ urls: [URL]) {
-    let images = ArtworkImages.shared
-    for url in urls {
-      Task.detached(priority: .userInitiated) { try? await images.decode(url) }
     }
   }
 }
