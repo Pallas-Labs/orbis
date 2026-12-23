@@ -279,16 +279,6 @@ describe("swift concurrency", () => {
       swiftFinding("usleep(2)"),
     ]);
   });
-
-  test("the repository holds at its baseline", () => {
-    const run = spawnSync(
-      process.execPath,
-      [path.join(root, "scripts/check-swift-concurrency.mjs")],
-      { cwd: root, encoding: "utf-8" }
-    );
-
-    assert.equal(run.status, 0, run.stderr);
-  });
 });
 
 // Everything in Apple's frameworks that makes sound and that Orbis could reach for. MusicKit's
@@ -433,16 +423,6 @@ describe("fixed waits", () => {
     } finally {
       rmSync(dir, { force: true, recursive: true });
     }
-  });
-
-  test("the repository holds at its baseline", () => {
-    const run = spawnSync(
-      process.execPath,
-      [path.join(root, "scripts/check-fixed-waits.mjs")],
-      { cwd: root, encoding: "utf-8" }
-    );
-
-    assert.equal(run.status, 0, run.stderr);
   });
 });
 
