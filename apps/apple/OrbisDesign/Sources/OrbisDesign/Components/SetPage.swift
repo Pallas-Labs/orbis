@@ -100,6 +100,12 @@ public struct SetPage: View {
     min(width * Self.heroAspect, visibleHeight * Self.heroShare)
   }
 
+  /// Where the words start on the artwork, which runs up under the top bar, from 0 to 1.
+  private var wordsTop: CGFloat {
+    let height = heroHeight + topInset
+    return height > 0 ? (max(heroHeight - Self.overlap, 0) + topInset) / height : 1
+  }
+
   private var shownTitle: String { Self.displayTitle(title, creator: creator) }
 
   public var body: some View {
@@ -159,7 +165,7 @@ public struct SetPage: View {
     .background(alignment: .top) {
       HeroArtwork(
         url: artwork, standIn: artworkStandIn, seed: title,
-        size: CGSize(width: width, height: heroHeight + topInset)
+        size: CGSize(width: width, height: heroHeight + topInset), wordsTop: wordsTop
       )
       .offset(y: -topInset)
     }
@@ -257,13 +263,17 @@ public struct SetPage: View {
   }
 }
 
-/// The artwork at the head of the page: edge to edge, fading into the paper below it. Artwork
-/// taller than the hero keeps its top, where a portrait's face usually is.
+/// The artwork at the head of the page: edge to edge, fading into the paper below it. The fade is
+/// complete where the words start: over a light or a red cover the tint of the creator's name is
+/// hard to read (PAL-4399). Artwork taller than the hero keeps its top, where a portrait's face
+/// usually is.
 private struct HeroArtwork: View {
   let url: URL?
   let standIn: URL?
   let seed: String
   let size: CGSize
+  let wordsTop: CGFloat
+  @Environment(\.colorScheme) private var colorScheme
 
   var body: some View {
     Group {
@@ -279,9 +289,22 @@ private struct HeroArtwork: View {
     }
     .frame(width: size.width, height: size.height, alignment: .top)
     .clipped()
+    // The system's scroll edge effect shows only once the page has scrolled. Until then the white
+    // symbols of a dark bar stand on the cover itself, so a light cover gives way there.
+    .overlay(alignment: .top) {
+      if colorScheme == .dark {
+        LinearGradient(
+          colors: [Color.orbis.paper.opacity(0.6), Color.orbis.paper.opacity(0)],
+          startPoint: .top, endPoint: .bottom
+        )
+        .frame(height: size.height * wordsTop * 2 / 3)
+      }
+    }
     .mask {
       LinearGradient(
-        stops: [.init(color: .black, location: 0.55), .init(color: .clear, location: 1)],
+        stops: [
+          .init(color: .black, location: wordsTop * 2 / 3), .init(color: .clear, location: wordsTop),
+        ],
         startPoint: .top, endPoint: .bottom
       )
     }
