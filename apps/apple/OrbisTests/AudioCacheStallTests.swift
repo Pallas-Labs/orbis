@@ -14,6 +14,8 @@ import XCTest
 /// - The reload meets the same fault, and the Set stops trying.
 /// - Each connection drops within a page, and the Set asks for the same bytes for ever.
 /// - The bytes come back in time, and the Set loads again all the same.
+/// - The held audio runs out in the middle, and the Set counts as finished (PAL-4515).
+/// - The whole Set was handed over, and its end with no network waits in Loading.
 /// - The audio came from the direct URL, so the test says nothing of the cache.
 @MainActor
 final class AudioCacheStallTests: XCTestCase {
@@ -23,6 +25,9 @@ final class AudioCacheStallTests: XCTestCase {
     var first: Int?
     var later: Int?
     var closes = false
+    /// Sends nothing more, where the body would slow. On the direct URL AVPlayer's clock runs on
+    /// over a slow body.
+    var stops = false
     /// The most that one connection sends before it closes.
     var eachConnection = Int.max
   }
@@ -55,12 +60,16 @@ final class AudioCacheStallTests: XCTestCase {
     /// How many items have asked for audio.
     var items: Int { lock.withLock { state.items.count } }
     var ranges: [String] { lock.withLock { state.ranges } }
+    var size: Int { data.count }
 
     /// Lets every held body go on at full speed.
     func release() { lock.withLock { state.released = true } }
 
     func start() throws {
-      let listener = try NWListener(using: .tcp, on: .any)
+      // The same port again after a stop.
+      let parameters = NWParameters.tcp
+      parameters.allowLocalEndpointReuse = true
+      let listener = try NWListener(using: parameters, on: .init(rawValue: port) ?? .any)
       let ready = DispatchSemaphore(value: 0)
       listener.stateUpdateHandler = { state in
         if case .ready = state { ready.signal() }
@@ -150,30 +159,31 @@ final class AudioCacheStallTests: XCTestCase {
       } else {
         lock.withLock { state.held.append(connection) }
         connection.send(content: out, completion: .contentProcessed { _ in })
-        hold(connection, from: through, end: end, trickle: through > start ? 16 : 0)
+        hold(connection, from: through, end: end, trickle: through > start && !fault.stops ? 16 : 0)
       }
     }
   }
 
-  private func set() -> SavedSet {
+  private func set(seconds: Int) -> SavedSet {
     SavedSet(
       id: "held", url: "https://www.youtube.com/watch?v=held1234567", title: "Held",
       source: .youtube, tags: [], createdAt: "2026-01-01T00:00:00.000Z", releasedAt: nil,
-      creator: nil, artworkUrl: nil, artworkLargeUrl: nil, durationSeconds: 60,
+      creator: nil, artworkUrl: nil, artworkLargeUrl: nil, durationSeconds: seconds,
       metadataState: "enriched", downloadState: "ready", playlistIds: [],
       playbackPositionSeconds: 0, listenCount: 0, finishCount: 0, lastListenedAt: nil)
   }
 
   private func withPlayer(
-    requestTimeout: TimeInterval? = nil, fault: Fault,
+    requestTimeout: TimeInterval? = nil, fault: Fault, seconds: Int = 60, audioPages: Int = 300,
+    cache: Bool = true,
     _ test: (AudioPlayer, HoldingServer) async throws -> Void
   ) async throws {
-    let server = HoldingServer(data: AudioCacheTestAudio.longOgg(audioPages: 300), fault: fault)
+    let server = HoldingServer(data: AudioCacheTestAudio.longOgg(audioPages: audioPages), fault: fault)
     try server.start()
     defer { server.stop() }
     let directory = URL.temporaryDirectory.appending(
       path: "orbis-audio-stall-\(UUID().uuidString)", directoryHint: .isDirectory)
-    AudioCache.debugOverrideEnabled = true
+    AudioCache.debugOverrideEnabled = cache
     AudioCache.debugStore = try SparseAudioStore(directory: directory)
     AudioCache.debugRequestTimeout = requestTimeout
     defer {
@@ -185,11 +195,11 @@ final class AudioCacheStallTests: XCTestCase {
     let player = AudioPlayer()
     defer { player.stop() }
     let base = try XCTUnwrap(URL(string: "http://127.0.0.1:\(server.port)"))
-    player.play(set: set(), baseURL: base, token: "token")
+    player.play(set: set(seconds: seconds), baseURL: base, token: "token")
     try await test(player, server)
     // AVPlayer asks the direct URL for two bytes first; the cache's loader asks for whole pages.
     XCTAssertFalse(server.ranges.isEmpty)
-    XCTAssertFalse(server.ranges.contains("bytes=0-1"), "not the cache: \(server.ranges)")
+    XCTAssertEqual(server.ranges.contains("bytes=0-1"), !cache, "\(server.ranges)")
   }
 
   private func wait(
@@ -340,6 +350,78 @@ final class AudioCacheStallTests: XCTestCase {
       try await wait("sound past the held bytes", for: player) { player.elapsed > 14 }
       XCTAssertEqual(try events(of: player).filter { $0 != "stalled" }, [])
       XCTAssertEqual(server.items, 1)
+    }
+  }
+
+  func testHeldAudioThatRunsOutKeepsTheSetAndItsPlace() async throws {
+    try await runOutInTheMiddle(cache: true, cut: false)
+  }
+
+  func testHeldAudioThatRunsOutKeepsTheSetAndItsPlaceWithNoCache() async throws {
+    try await runOutInTheMiddle(cache: false, cut: false)
+  }
+
+  func testALostConnectionKeepsTheSetAndItsPlace() async throws {
+    try await runOutInTheMiddle(cache: true, cut: true)
+  }
+
+  func testALostConnectionKeepsTheSetAndItsPlaceWithNoCache() async throws {
+    try await runOutInTheMiddle(cache: false, cut: true)
+  }
+
+  /// The signal goes with about half of the Set handed over, and comes back once the held audio has
+  /// run out. `cut` closes the connection and refuses new ones; without it the bytes just stop.
+  private func runOutInTheMiddle(cache: Bool, cut: Bool) async throws {
+    try await withPlayer(fault: Fault(first: 2_000_000, later: 0, stops: true), cache: cache) { player, server in
+      let finished = expectation(description: "a finish")
+      finished.isInverted = true
+      player.onFinished = { _ in finished.fulfill() }
+      try await wait("sound", for: player) { player.elapsed > 0.2 }
+      player.seek(to: 22)
+      try await wait("sound after the seek", for: player) { player.elapsed > 22.2 }
+      if cut { server.stop() }
+      try await wait("the sound to run out", for: player, timeout: 40) { player.state == .loading }
+      let place = player.elapsed
+      // AVPlayer ends the item there, and again after about nine seconds.
+      await fulfillment(of: [finished], timeout: 12)
+      XCTAssertTrue(player.state.wantsSound)
+      XCTAssertEqual(player.elapsed, place, accuracy: 1)
+
+      server.release()
+      if cut { try server.start() }
+      try await wait("sound past the held bytes", for: player, timeout: 60) {
+        player.state == .playing && player.elapsed > place + 2
+      }
+    }
+  }
+
+  func testAWholeSetFinishesOnceWithNoNetwork() async throws {
+    try await endWithNoNetwork(cache: true)
+  }
+
+  func testAWholeSetFinishesOnceWithNoNetworkAndNoCache() async throws {
+    try await endWithNoNetwork(cache: false)
+  }
+
+  private func endWithNoNetwork(cache: Bool) async throws {
+    // As long as AVPlayer plays it, and long enough that its last quarter holds the clock's step back.
+    try await withPlayer(fault: Fault(), seconds: 132, audioPages: 600, cache: cache) { player, server in
+      var finishes = 0
+      player.onFinished = { _ in finishes += 1 }
+      try await wait("sound", for: player) { player.elapsed > 0.2 }
+      player.seek(to: 114)
+      try await wait("the last bytes", for: player) {
+        server.ranges.contains { $0.hasSuffix("-\(server.size - 1)") }
+      }
+      try await wait("sound after the seek", for: player) { player.elapsed > 115 }
+      server.stop()
+      // AVPlayer can end it with its clock up to 16 seconds back.
+      try await wait("the end", for: player, timeout: 60) { finishes > 0 }
+      let again = expectation(description: "a second finish")
+      again.isInverted = true
+      player.onFinished = { _ in again.fulfill() }
+      await fulfillment(of: [again], timeout: 3)
+      XCTAssertEqual(finishes, 1)
     }
   }
 }
