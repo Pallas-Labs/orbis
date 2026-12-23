@@ -1,4 +1,5 @@
 import Foundation
+import OrbisDesign
 import OrbisKitTesting
 import XCTest
 
@@ -472,6 +473,33 @@ final class KeptLibraryTests: XCTestCase {
       let request = URLRequest(url: address.appending(path: path))
       XCTAssertNil(cache.cachedResponse(for: request), "\(path) was stored after the sign-out")
     }
+  }
+
+  /// The cover's address is a file that is then removed, so only a kept copy can answer for it.
+  func testSigningOutForgetsTheKeptCovers() async throws {
+    await openOnce()
+    let model = launch(Service())
+    let cover = FileManager.default.temporaryDirectory.appending(path: "cover-\(UUID()).png")
+    let png =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJ"
+      + "RU5ErkJggg=="
+    let picture = try XCTUnwrap(Data(base64Encoded: png))
+    try picture.write(to: cover)
+    _ = try await ArtworkStore.shared.data(for: cover)
+    try FileManager.default.removeItem(at: cover)
+    let kept = try await ArtworkStore.shared.data(for: cover)
+    XCTAssertEqual(kept, picture)
+
+    model.signOut()
+
+    // The files go just after, off the main thread.
+    let deadline = ContinuousClock.now + .seconds(5)
+    var left = kept
+    while left != nil, ContinuousClock.now < deadline {
+      left = try? await ArtworkStore.shared.data(for: cover)
+      await Task.yield()
+    }
+    XCTAssertNil(left, "a kept cover outlived the sign-out")
   }
 
   func testSigningInAsSomeoneElseNeverShowsTheLastLibrary() async {

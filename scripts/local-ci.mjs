@@ -442,7 +442,31 @@ const takePlace = async () => {
   return holder;
 };
 
+/// The repository the statuses go to, as owner/name. It asks the REST API, because GitHub can refuse
+/// GraphQL, which `gh repo view` uses, while it still takes the status post (PAL-4525).
+const repositoryName = () => {
+  const found = spawnSync(
+    "gh",
+    ["api", "repos/{owner}/{repo}", "--jq", ".full_name"],
+    { cwd: root, encoding: "utf-8" }
+  );
+
+  const name = found.status === 0 ? found.stdout.trim() : "";
+
+  if (name === "") {
+    console.error(
+      `local-ci: could not read the repository name from GitHub, so no status could be posted. No checks run.\n${found.stderr || found.error?.message || ""}`
+    );
+    process.exit(1);
+  }
+
+  return name;
+};
+
 console.log(`local-ci: ${sha} on Node ${process.version}`);
+
+// Read before the checks start, so a run that could not post takes no Mac lease.
+const repo = postStatus ? repositoryName() : undefined;
 
 const changed = changedFiles();
 
@@ -563,12 +587,6 @@ if (!unchanged) {
   process.exit(1);
 }
 
-const repo = spawnSync(
-  "gh",
-  ["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"],
-  { cwd: root, encoding: "utf-8" }
-).stdout.trim();
-
 const macWhere = onThisMac ? "this Mac" : (macHost ?? "a leased Mac");
 
 // GitHub refuses a description over 140 characters, so the skip names no path; the log line
@@ -598,10 +616,16 @@ for (const context of contexts) {
   );
 
   if (posted.status !== 0) {
-    console.error(
-      `\nlocal-ci: passed, but posting the ${context} status failed. Push ${sha} first.\n${posted.stderr ?? posted.error?.message ?? ""}`
-    );
     const why = (posted.stderr || posted.error?.message || "").trim();
+
+    // GitHub's answer for a commit it does not have.
+    const hint = why.includes("No commit found for SHA")
+      ? ` Push ${sha} first.`
+      : "";
+
+    console.error(
+      `\nlocal-ci: passed, but posting the ${context} status failed.${hint}\n${why}`
+    );
     reportFriction(
       `local-ci passed but posting the ${context} status on ${sha} failed: ${why.slice(0, 500)}`
     );

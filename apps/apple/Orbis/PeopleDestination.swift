@@ -265,8 +265,8 @@ private struct ListeningCard: View {
 }
 
 extension View {
-  /// Sets the view on a blur of a Set's artwork, in white text, so the card takes the colour of
-  /// its Set in light and dark mode alike.
+  /// Sets the view on the shade of a Set's artwork, in white text. The card is dark in light mode
+  /// too, as Now Playing is, so it stands clear of the page whatever the cover.
   fileprivate func artworkCard(_ artwork: URL?, cornerRadius: CGFloat) -> some View {
     foregroundStyle(.white)
       .background { ArtworkBackdrop(url: artwork) }
@@ -285,12 +285,11 @@ private struct ArtworkBackdrop: View {
     ZStack {
       Color.black
       if let url {
-        CachedImage(url: url) { image in
+        CachedImage(url: url, light: .shade) { image in
           image
             .resizable()
             .aspectRatio(contentMode: .fill)
             .blur(radius: 40, opaque: true)
-            .saturation(1.6)
             .scaleEffect(1.4)
         } placeholder: {
           Color.orbis.tint.opacity(0.5)
@@ -299,7 +298,7 @@ private struct ArtworkBackdrop: View {
         Color.orbis.tint.opacity(0.5)
       }
       LinearGradient(
-        colors: [.black.opacity(0.15), .black.opacity(0.55)], startPoint: .top, endPoint: .bottom)
+        colors: [.clear, .black.opacity(0.4)], startPoint: .top, endPoint: .bottom)
     }
   }
 }
@@ -528,7 +527,7 @@ struct PersonScreen: View {
     if model.savedSet(set.id) != nil || friend.savedIds.contains(set.id) {
       Label("In Library", systemImage: "checkmark")
         .font(.subheadline.weight(.semibold))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(.white.opacity(0.7))
         .padding(.horizontal, 12)
         .accessibilityIdentifier("person-save-now")
     } else {

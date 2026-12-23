@@ -746,6 +746,7 @@ final class AppModel {
     hasReadLibrary = false
     libraryRefreshError = nil
     copies?.erase()
+    ArtworkStore.shared.empty()
     (client ?? signedOutClient).forgetAnswers()
   }
 
