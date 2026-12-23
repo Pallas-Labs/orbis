@@ -430,6 +430,8 @@ final class AudioCachePlaybackRecoveryTests: XCTestCase {
     try await waitFor("direct play", timeout: 10) {
       player.state == .playing && player.elapsed > 0.3
     }
+    player.player?.volume = 0
+    player.player?.isMuted = false
     for index in 0..<25 {
       await pause(ms: 2000)
       dumpLive("direct-\(index)", player)
