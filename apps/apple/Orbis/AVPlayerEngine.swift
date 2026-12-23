@@ -9,7 +9,7 @@ import OrbisKit
 /// notifications are registered on the main queue and report without a hop.
 @MainActor
 final class AVPlayerEngine: PlaybackEngine {
-  /// The player, for tests that read AVPlayer's own clock and silence it.
+  /// The player, for tests that read AVPlayer's own clock.
   private(set) var player: AVPlayer?
   private var onEvent: (@MainActor (PlaybackEngineEvent) -> Void)?
   private var timeObserver: Any?
@@ -34,6 +34,19 @@ final class AVPlayerEngine: PlaybackEngine {
   nonisolated(unsafe) private var observers: [NSObjectProtocol] = []
 
   var isSystemMusicPlayer: Bool { false }
+
+  /// Whether this process plays muted. A simulator and a hosted unit test play through the
+  /// speakers of the Mac they run on. Muting leaves the player's time, rate and buffering alone.
+  /// A Release build for a device or a Mac compiles to `false`.
+  private static var isSilent: Bool {
+    #if targetEnvironment(simulator)
+      true
+    #elseif DEBUG
+      ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    #else
+      false
+    #endif
+  }
 
   deinit {
     for observer in observers {
@@ -69,6 +82,7 @@ final class AVPlayerEngine: PlaybackEngine {
           url: AudioPlayer.fileURL(setID: set.id, baseURL: baseURL), token: token))
     }
     let player = AVPlayer(playerItem: item)
+    if Self.isSilent { player.isMuted = true }
     self.player = player
     observePlayer(player)
     observeItem(item)
