@@ -141,6 +141,34 @@ test("an accepted answer has clean names, one of each, and at most twelve in a f
   );
 });
 
+const kept = (
+  tagFacet: "artist" | "kind" | "series" | "sound",
+  names: string[]
+) =>
+  acceptTags(names.map((name) => ({ facet: tagFacet, name }))).map(
+    ({ name }) => name
+  );
+
+test("PAL-4582: a name that fits nearly every Set is no tag, in any spelling", () => {
+  expect(
+    kept("sound", [
+      "Mix",
+      "DJ-Set",
+      "D.J. sets",
+      "Full live set",
+      "𝗠𝗜𝗫𝗧𝗔𝗣𝗘",
+      "music",
+      "Electronic Dance Music",
+    ])
+  ).toEqual([]);
+  expect(kept("kind", ["mix", "DJ set", "live act"])).toEqual(["live act"]);
+  expect(kept("series", ["Live Set", "Mixmag"])).toEqual(["Mixmag"]);
+  expect(kept("artist", ["Music"])).toEqual(["Music"]);
+  expect(
+    kept("sound", ["Electronica", "Dance pop", "Live electronics", "Remix"])
+  ).toEqual(["Electronica", "Dance pop", "Live electronics", "Remix"]);
+});
+
 test("a name counts as found only as whole words, in any spelling", () => {
   expect(holdsName("Hard-Groove night", ["hardgroove"])).toBe(true);
   expect(holdsName("HARDGROOVE", ["Hard Groove"])).toBe(true);
