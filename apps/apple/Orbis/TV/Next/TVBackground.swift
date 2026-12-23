@@ -114,7 +114,7 @@ import OrbisKit
     }
   }
 
-  /// A Set's artwork, sharp from the top of the screen, gone into the light where the words begin.
+  /// A Set's artwork: sharp at the upper right, soft around it, gone into the light under the words.
   /// Square artwork is shown whole, at the right.
   private struct TVLeadPicture: View {
     let url: URL
@@ -124,6 +124,53 @@ import OrbisKit
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var opacity: Double { reduceMotion ? left.rounded() : left }
+
+    /// Where the picture is sharp: at the upper right, clear of the tab bar and of the page's title. A
+    /// cover often has large words of its own, and nobody should read two titles at once. In points,
+    /// because a TV has one size.
+    private static var sharp: some View {
+      EllipticalGradient(
+        stops: [
+          .init(color: .black, location: 0.4),
+          .init(color: .black.opacity(0.84), location: 0.55),
+          .init(color: .black.opacity(0.5), location: 0.7),
+          .init(color: .black.opacity(0.16), location: 0.85),
+          .init(color: .clear, location: 1),
+        ]
+      )
+      .frame(width: 2995, height: 626)
+      .position(x: 1498, y: 259)
+      .mask {
+        LinearGradient(
+          stops: [
+            .init(color: .clear, location: 0.15),
+            .init(color: .black.opacity(0.1), location: 0.18),
+            .init(color: .black.opacity(0.45), location: 0.22),
+            .init(color: .black.opacity(0.82), location: 0.27),
+            .init(color: .black, location: 0.32),
+            .init(color: .black.opacity(0.8), location: 0.35),
+            .init(color: .black.opacity(0.3), location: 0.39),
+            .init(color: .clear, location: 0.43),
+          ],
+          startPoint: .top, endPoint: .bottom)
+      }
+    }
+
+    /// How strong the picture is over the light, in one long slope, so it has no edge anywhere.
+    private static let strength = LinearGradient(
+      stops: [
+        .init(color: .black.opacity(0.38), location: 0),
+        .init(color: .black.opacity(0.46), location: 0.1),
+        .init(color: .black.opacity(0.62), location: 0.2),
+        .init(color: .black.opacity(0.76), location: 0.29),
+        .init(color: .black.opacity(0.76), location: 0.36),
+        .init(color: .black.opacity(0.6), location: 0.43),
+        .init(color: .black.opacity(0.42), location: 0.5),
+        .init(color: .black.opacity(0.25), location: 0.57),
+        .init(color: .black.opacity(0.11), location: 0.64),
+        .init(color: .clear, location: 0.72),
+      ],
+      startPoint: .top, endPoint: .bottom)
 
     var body: some View {
       CachedImage(url: url) { image in
@@ -135,29 +182,20 @@ import OrbisKit
             .padding(.trailing, 80)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
         } else {
-          Color.clear
-            .overlay { image.resizable().aspectRatio(contentMode: .fill) }
-            .clipped()
-            // Gone behind the tab bar and where the words are, at the lower left: a cover often has
-            // large words of its own.
-            .mask {
-              LinearGradient(
-                stops: [
-                  .init(color: .clear, location: 0.15),
-                  .init(color: .black.opacity(0.3), location: 0.2),
-                  .init(color: .black.opacity(0.75), location: 0.26),
-                  .init(color: .black, location: 0.34),
-                  .init(color: .black.opacity(0.9), location: 0.41),
-                  .init(color: .black.opacity(0.35), location: 0.55),
-                  .init(color: .clear, location: 0.68),
-                ],
-                startPoint: .top, endPoint: .bottom)
-            }
-            .mask {
-              EllipticalGradient(
-                stops: [.init(color: .black, location: 0.3), .init(color: .clear, location: 0.82)],
-                center: UnitPoint(x: 0.72, y: 0.05), startRadiusFraction: 0, endRadiusFraction: 1)
-            }
+          ZStack {
+            // Drawn small and once, so that a fade of the page moves a finished picture.
+            image.resizable().aspectRatio(contentMode: .fill)
+              .frame(width: 320, height: 180)
+              .clipped()
+              .blur(radius: 15, opaque: true)
+              .drawingGroup()
+              .scaleEffect(6)
+            Color.clear
+              .overlay { image.resizable().aspectRatio(contentMode: .fill) }
+              .clipped()
+              .mask { Self.sharp }
+          }
+          .mask { Self.strength }
         }
       } placeholder: {
         Color.clear
