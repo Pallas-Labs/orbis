@@ -102,6 +102,7 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
   private var retryAttempt = 0
   private var invalidated = false
   private var failed = false
+  private var hasDeliveredData = false
   init(
     set: SavedSet, baseURL: URL, token: String, store: SparseAudioStore,
     queue: DispatchQueue = DispatchQueue(label: "app.orbis.audio-cache"),
@@ -285,6 +286,27 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
     cancelAllFetches()
     onFailure()
   }
+  /// Before any audio reaches the player, a transport failure belongs to the item: handing it a
+  /// URL error lets the player fail the item and load it again, rather than retrying in silence.
+  private func failRequests(with error: URLError) {
+    guard !failed, !invalidated else { return }
+    failed = true
+    retryWorkItem?.cancel()
+    retryWorkItem = nil
+    cancelAllFetches()
+    let pending = Array(requests.values)
+    requests.removeAll()
+    for request in pending where !request.finished {
+      request.finished = true
+      request.request.finishLoading(with: error)
+    }
+  }
+  private static func urlError(for error: AudioRangeError) -> URLError {
+    if error.domain == NSURLErrorDomain {
+      return URLError(URLError.Code(rawValue: error.code))
+    }
+    return URLError(.unknown)
+  }
   private static func clampedAdd(_ value: Int64, _ addition: Int64, limit: Int64) -> Int64 {
     guard value < limit else { return limit }
     return value + min(max(0, addition), limit - value)
@@ -363,6 +385,7 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
           let slice = state?.buffer.subdata(in: offsetInPage..<(offsetInPage + count))
         {
           data.respond(with: slice)
+          hasDeliveredData = true
           request.cursor += Int64(slice.count)
           state?.lastUsed = nextTick
           nextTick += 1
@@ -480,7 +503,11 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
       return
     }
     if AudioRetryPolicy.shouldRetry(statusCode: response.statusCode) {
-      retryAfterFailure(index, state)
+      if hasDeliveredData {
+        retryAfterFailure(index, state)
+      } else {
+        failRequests(with: URLError(.badServerResponse))
+      }
       return
     }
     guard response.statusCode == 206, Self.isOggContentType(response.headers["content-type"]),
@@ -537,7 +564,11 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
     else { return }
     if let error {
       if AudioRetryPolicy.isRetryable(error) {
-        retryAfterFailure(index, state)
+        if hasDeliveredData {
+          retryAfterFailure(index, state)
+        } else {
+          failRequests(with: Self.urlError(for: error))
+        }
       } else {
         fail()
       }

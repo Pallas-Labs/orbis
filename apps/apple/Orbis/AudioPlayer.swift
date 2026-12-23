@@ -840,6 +840,21 @@ final class AudioPlayer {
     logBuffer(engine, reason: .stalled)
   }
 
+  /// Notes a stall when the item has played and the player runs dry. The engine says whether it
+  /// waits for data or has an empty buffer; seeking, a resume before sound, and a reload that is
+  /// still loading are not stalls.
+  private func noteEngineStall(_ engine: any PlaybackEngine) {
+    guard wantsSound, hasStartedSound, !itemNeedsReload, !isSeeking, pendingSeek == nil,
+      !isCheckingResume, !watch.isStalled
+    else { return }
+    let buffer = engine.buffer
+    let dry = buffer.isEmpty || !buffer.isLikelyToKeepUp
+      || (engine.timeControl == .waiting && (buffer.isEmpty || !buffer.isLikelyToKeepUp))
+    guard dry else { return }
+    stalled(engine)
+    watch.stallBegan()
+  }
+
   /// A stall that is still loading after the window reloads the item. A Set that has sounded does so
   /// again after each longer window; one that has not fails after its first reload, so the screen
   /// says so instead of loading for good.
@@ -1702,8 +1717,10 @@ final class AudioPlayer {
     case .paused:
       // As with the rate: the person's own pause is already `.paused` by the time this lands.
       send(.engineStalled)
+      if let engine { noteEngineStall(engine) }
     case .waiting:
       send(.engineStalled)
+      if let engine { noteEngineStall(engine) }
     }
     publishNowPlaying(isPlaying: state == .playing)
   }

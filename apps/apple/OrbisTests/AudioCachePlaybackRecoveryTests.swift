@@ -342,6 +342,11 @@ final class AudioCachePlaybackRecoveryTests: XCTestCase {
 
   private func dumpSamples(_ name: String, _ player: AudioPlayer) {
     guard let report = try? report(player) else { return }
+    let current = report.current
+    let currentActual = current.actualTime.value.map { String(format: "%.2f", $0) } ?? "nil"
+    print(
+      "PAL4463 \(name) CURRENT state=\(current.state.rawValue) item=\(current.itemState.rawValue) wait=\(current.waitingReason.rawValue) actual=\(currentActual) empty=\(current.bufferEmpty) full=\(current.bufferFull) likely=\(current.likelyToKeepUp)"
+    )
     for entry in report.entries {
       let s = entry.snapshot
       let actual = s.actualTime.value.map { String(format: "%.2f", $0) } ?? "nil"
@@ -431,15 +436,18 @@ final class AudioCachePlaybackRecoveryTests: XCTestCase {
       XCTAssertFalse(hasStalled(try report(player)), "a seek is not a stall")
       XCTAssertEqual(player.state, .playing)
 
-      try await waitFor("a stall once the buffered audio runs out", timeout: 45) {
-        hasStalled(try! report(player))
+      let stallDeadline = Date().addingTimeInterval(45)
+      while Date() < stallDeadline, !hasStalled(try report(player)) {
+        await pause(ms: 250)
       }
-      dumpSamples("stalled", player)
+      dumpSamples("stall-wait-end", player)
+      print("PAL4463 stall-wait requests=\(server.requests())")
       let stalled = try report(player)
-      let sample = try XCTUnwrap(stalled.entries.first {
-        if case .stalled = $0.event { return true }
-        return false
-      })
+      let sample = try XCTUnwrap(
+        stalled.entries.first {
+          if case .stalled = $0.event { return true }
+          return false
+        }, "a stall once buffered audio runs out; requests=\(server.requests())")
       XCTAssertGreaterThan(sample.snapshot.actualTime.value ?? 0, 25, "the place ran out of audio first")
       XCTAssertFalse(hasStallUnrecovered(stalled))
       XCTAssertFalse(hasAutomaticReload(stalled))

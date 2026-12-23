@@ -84,6 +84,8 @@ public struct PlaybackWatch: Equatable, Sendable {
 
   /// Whether the clock was found still and nothing has started it since.
   public var hasStopped: Bool { stoppedAt != nil }
+  /// Whether a stall window is open: a stall began and sound has not played on since.
+  public var isStalled: Bool { windowLeft != nil }
 
   /// Whether the engine's word that it plays can be taken: not while its clock stands where it was
   /// found still.
