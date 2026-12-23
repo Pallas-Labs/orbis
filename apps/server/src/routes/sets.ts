@@ -329,6 +329,7 @@ export const setGroup = ({
             yield* savePastedTracklist(params.id, cues).pipe(
               Effect.provideService(Database, db)
             );
+            yield* startRuns(params.id);
 
             return yield* readTracklist(params.id).pipe(
               Effect.provideService(Database, db)
