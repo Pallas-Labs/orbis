@@ -79,15 +79,27 @@ final class PlaybackDiagnosticsSenderTests: XCTestCase {
     return try decoder.decode(FixtureState.self, from: data)
   }
 
-  private func waitForRequests(_ count: Int, seconds: Double = 8) async throws -> FixtureState {
-    let deadline = ProcessInfo.processInfo.systemUptime + seconds
+  private func waitForState(
+    _ failure: String, until holds: (FixtureState) -> Bool
+  ) async throws -> FixtureState {
+    let deadline = ProcessInfo.processInfo.systemUptime + 8
     repeat {
       let result = try await state()
-      if result.requests >= count { return result }
+      if holds(result) { return result }
       try await Task.sleep(for: .milliseconds(50))
     } while ProcessInfo.processInfo.systemUptime < deadline
-    XCTFail("Missing upload \(count)")
+    XCTFail(failure)
     return try await state()
+  }
+
+  private func waitForRequests(_ count: Int) async throws -> FixtureState {
+    try await waitForState("Missing upload \(count)") { $0.requests >= count }
+  }
+
+  /// Waits until the fixture holds no request open. The fixture learns of a cancel from the closed
+  /// connection, as late as a busy machine tells it.
+  private func waitForNoneWaiting() async throws -> FixtureState {
+    try await waitForState("The cancelled request must end") { $0.waiting == 0 }
   }
 
   /// Waits until every sequence the player recorded has arrived or is named lost, then a
@@ -350,9 +362,7 @@ final class PlaybackDiagnosticsSenderTests: XCTestCase {
     player.skipToNextCue()
     _ = try await waitForRequests(1)
     sender = nil
-    try await Task.sleep(for: .milliseconds(300))
-    let unblocked = try await state()
-    XCTAssertEqual(unblocked.waiting, 0)
+    _ = try await waitForNoneWaiting()
   }
 
   func testAppModelSignOutCancelsBlockedUploadAndBackoff() async throws {
@@ -363,9 +373,8 @@ final class PlaybackDiagnosticsSenderTests: XCTestCase {
       _ = try await waitForRequests(1)
       model.signOut()
       try await Task.sleep(for: .milliseconds(500))
-      let captured = try await state()
+      let captured = try await waitForNoneWaiting()
       XCTAssertEqual(captured.requests, 1)
-      XCTAssertEqual(captured.waiting, 0)
     }
   }
 

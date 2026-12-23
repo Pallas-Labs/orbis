@@ -40,8 +40,6 @@ import SwiftUI
           }
         })
     }
-    /// Where the mini player sits in the window, which Now Playing grows out of.
-    @State private var miniPlayerFrame: CGRect = .zero
     /// The mini player, following `showsMiniPlayer` once a page has finished zooming in or out:
     /// the bar leaving or arriving mid-zoom moves the tab bar under the page as it lands.
     @State private var showsAccessory = false
@@ -91,17 +89,19 @@ import SwiftUI
       // accessory, and the only way round it there is to rebuild the tab view.
       .tabViewBottomAccessory(isEnabled: showsAccessory) {
         NowPlayingBar(model: model) { model.isNowPlayingOpen = true }
-          .onGeometryChange(for: CGRect.self) {
-            $0.frame(in: .global)
-          } action: {
-            miniPlayerFrame = $0
-          }
       }
-      // VoiceOver reads only the player while it is open; the bar and tabs sit outside it.
-      .accessibilityHidden(model.isNowPlayingOpen)
-      .nowPlayingExpansion(
-        model: model, isPresented: $model.isNowPlayingOpen, from: miniPlayerFrame
-      )
+      // The system's sheet, so a drag down follows the finger, can be caught, and closes at the
+      // speed it was let go. A zoom out of the bottom accessory falls back to a slide on iOS 26
+      // and stalls halfway on iOS 27.
+      .sheet(isPresented: $model.isNowPlayingOpen) {
+        NowPlayingScreen(model: model)
+          .presentationDetents([.large])
+          // Wide enough for the panel on an unfolded iPhone Duo. A narrow window sizes its sheets by
+          // detent instead.
+          .presentationSizing(.page)
+          // Dark like the page, whatever the phone is set to, so its menus match it.
+          .preferredColorScheme(.dark)
+      }
       .onGeometryChange(for: Bool.self) { proxy in
         proxy.size.width > proxy.size.height
       } action: { isLandscape in
@@ -121,10 +121,12 @@ import SwiftUI
         }
         showsAccessory = model.showsMiniPlayer
       }
-      // The player goes with the last Set, so the next one played starts folded in the bar.
+      // The player goes with the last Set, so the next one played starts closed. The panel stays
+      // until then, so the page does not change while its sheet leaves.
       .onChange(of: model.audioPlayer.currentSetId == nil) { _, isEmpty in
         if isEmpty {
           model.isNowPlayingOpen = false
+        } else {
           model.nowPlayingPanel = nil
         }
       }
@@ -230,7 +232,6 @@ struct CardGrid<Content: View>: View {
       if case .failed = model.playlists { return true }
       return !model.playlistItems.isEmpty
     }
-    @Namespace private var nowPlaying
 
     var body: some View {
       NavigationSplitView(columnVisibility: .constant(.all)) {
@@ -283,7 +284,7 @@ struct CardGrid<Content: View>: View {
         .id(model.destination)
         .safeAreaBar(edge: .bottom) {
           if model.showsMiniPlayer {
-            NowPlayingBar(model: model, surface: .floating, transition: nowPlaying) {
+            NowPlayingBar(model: model, surface: .floating) {
               model.isNowPlayingOpen = true
             }
             .frame(maxWidth: 560)

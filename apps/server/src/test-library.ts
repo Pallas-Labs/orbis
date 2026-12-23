@@ -184,10 +184,20 @@ export const complete = async (app: App, setId: string) => {
   return { queue: queueIn(response), response };
 };
 
-export const putPosition = async (app: App, setId: string, seconds: number) => {
+export const putPosition = async (
+  app: App,
+  setId: string,
+  seconds: number,
+  options: { readonly savedAt?: number; readonly token?: string } = {}
+) => {
+  const { savedAt, token } = options;
+
   const response = await request(app, {
+    ...(token !== undefined && {
+      headers: { authorization: `Bearer ${token}` },
+    }),
     method: "PUT",
-    payload: { seconds },
+    payload: { seconds, ...(savedAt !== undefined && { savedAt }) },
     url: `/sets/${setId}/position`,
   });
 
