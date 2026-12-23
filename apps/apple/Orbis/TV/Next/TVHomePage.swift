@@ -11,13 +11,15 @@ import OrbisKit
     /// automatic Tags cannot fill the page.
     private static let tagShelfMinimum = 6
     private static let tagShelfLimit = 3
+    /// How far the page scrolls until the picture is gone, which is before the second shelf shows.
+    private static let pictureScroll = 180.0
 
     @Bindable var model: AppModel
     let people: PeopleModel
     /// Whether the remote goes to Resume, or to Try again, when it appears.
     @Binding var takesFocus: Bool
     @State private var scroll = ScrollPosition(edge: .top)
-    @State private var isPastLead = false
+    @Environment(TVStage.self) private var stage
     @FocusState private var isOnFailure: Bool
 
     private var library: [SavedSet] {
@@ -57,7 +59,7 @@ import OrbisKit
     var body: some View {
       let home = home
       ScrollView {
-        VStack(alignment: .leading, spacing: 40) {
+        VStack(alignment: .leading, spacing: TVSpace.controls) {
           switch model.library {
           case .idle, .loading:
             TVPageState { TVLoading().accessibilityIdentifier("home-loading") }
@@ -82,25 +84,20 @@ import OrbisKit
               withAnimation { scroll.scrollTo(edge: .top) }
             }
           }
-          shelves(home)
+          VStack(alignment: .leading, spacing: TVSpace.shelf) { shelves(home) }
+            .padding(.bottom, TVSpace.controls)
         }
         .tvNotice(model.libraryNotice)
       }
       .scrollPosition($scroll)
       .scrollClipDisabled()
-      .onScrollGeometryChange(for: Bool.self) { geometry in
-        geometry.contentOffset.y + geometry.contentInsets.top > 200
-      } action: { _, isPast in
-        withAnimation { isPastLead = isPast }
+      .onScrollGeometryChange(for: Double.self) { geometry in
+        let scrolled = geometry.contentOffset.y + geometry.contentInsets.top
+        return 1 - min(max(scrolled / Self.pictureScroll, 0), 1)
+      } action: { _, left in
+        stage.homePicture = left
       }
-      .background {
-        if let lead = home.lead {
-          TVArtworkBackdrop(set: lead)
-            .overlay { Color.black.opacity(isPastLead ? 0.7 : 0).ignoresSafeArea() }
-        } else {
-          TintGlow()
-        }
-      }
+      .tvPage(home.lead, leads: true, scrolls: true)
       .tvSetOrCollectionDetail(model, in: .home)
       .accessibilityElement(children: .contain)
       .accessibilityIdentifier("tv-home")
@@ -187,8 +184,8 @@ import OrbisKit
     }
 
     var body: some View {
-      VStack(alignment: .leading, spacing: 32) {
-        VStack(alignment: .leading, spacing: 8) {
+      VStack(alignment: .leading, spacing: TVSpace.controls) {
+        VStack(alignment: .leading, spacing: TVSpace.words) {
           Text(self.set.shownName.title)
             .font(.orbis.largeTitle)
             .lineLimit(2)
@@ -200,7 +197,7 @@ import OrbisKit
             .lineLimit(1)
         }
         .frame(maxWidth: 1200, alignment: .leading)
-        HStack(spacing: 24) {
+        HStack(spacing: TVSpace.heading) {
           if offersPlay {
             TVPlayButton(model: model, setId: self.set.id, word: isResume ? "Resume" : "Play") {
               model.togglePlayback(self.set.id)

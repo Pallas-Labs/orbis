@@ -85,8 +85,7 @@ final class LayoutUITests: LibraryJourney {
       app.buttons["queue-done"].tap()
       XCTAssertTrue(sheet.waitForNonExistence(timeout: 10))
     }
-    tapClose(app.buttons["now-playing-close"])
-    // The player stays built while the Set plays, folded into the mini player.
+    closeNowPlaying(in: app)
     XCTAssertTrue(openNowPlaying.waitForExistence(timeout: 10))
 
     selectTab("Playlists", in: app, sidebarIdentifier: "sidebar-playlists")

@@ -2,7 +2,8 @@
 // Set page (PAL-4130), which ships behind the flag `web-paste-tracklist`. The build compiles the
 // flag's declared state in `src/flags.gen.ts`, so while it is off the journey has nothing to
 // drive: it says so and passes. With the flag on it pastes, previews, refuses a bad line, saves,
-// and checks that a friend's More menu has no Paste Tracklist.
+// and checks that a friend's More menu has no Paste Tracklist. Then it does the same on a phone,
+// 390 px and 320 px wide, where the dialog must fit what the keyboard leaves (PAL-4380).
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -81,6 +82,110 @@ const webUrl = `http://127.0.0.1:${ports.web}`;
 const hostKey = randomBytes(24).toString("base64url");
 const friendKey = randomBytes(24).toString("base64url");
 const steps = [];
+
+/** The height an iPhone 844 px tall has left above its keyboard. */
+const ABOVE_KEYBOARD = 508;
+
+/** Lays a keyboard over the page as an iPhone does: only `visualViewport` gets smaller. */
+const coverWithKeyboard = async (page) => {
+  await page.evaluate((height) => {
+    Object.defineProperty(window.visualViewport, "height", {
+      configurable: true,
+      get: () => height,
+    });
+    window.visualViewport.dispatchEvent(new Event("resize"));
+  }, ABOVE_KEYBOARD);
+};
+
+/** Whether the open dialog stands inside `height`, and its title clear of the close button. */
+const dialogFits = (page, height) =>
+  page.evaluate((visible) => {
+    const dialog = document.querySelector("[role=dialog]");
+    const box = dialog.getBoundingClientRect();
+
+    const close = dialog
+      .querySelector("[data-slot=dialog-close]")
+      .getBoundingClientRect();
+
+    const words = document.createRange();
+    words.selectNodeContents(dialog.querySelector("[data-slot=dialog-title]"));
+
+    return {
+      clearTitle: [...words.getClientRects()].every(
+        (line) => line.right <= close.left || line.top >= close.bottom
+      ),
+      inside: box.top >= 0 && box.bottom <= visible,
+      noSideways:
+        dialog.scrollWidth <= dialog.clientWidth &&
+        document.documentElement.scrollWidth <= window.innerWidth,
+    };
+  }, height);
+
+const FITS = { clearTitle: true, inside: true, noSideways: true };
+
+/** Pastes, previews and saves on a phone `width` px wide. */
+const pasteOnAPhone = async (browser, { setId, width }) => {
+  const context = await browser.newContext({
+    hasTouch: true,
+    isMobile: true,
+    viewport: { height: 844, width },
+  });
+
+  const page = await context.newPage();
+
+  const shoot = (name) =>
+    page.screenshot({
+      animations: "disabled",
+      path: path.join(artifacts, `phone-${width}-${name}.png`),
+    });
+
+  await signInWithKey(page, webUrl, hostKey);
+  await page.goto(`${webUrl}/sets/${setId}`);
+  await page.getByRole("button", { name: "More" }).last().tap();
+  await page.getByRole("menuitem", { name: "Paste Tracklist…" }).tap();
+  const dialog = page.getByRole("dialog");
+  const text = dialog.getByLabel("Tracklist");
+  await text.waitFor();
+  assert.deepEqual(await dialogFits(page, 844), FITS);
+
+  const fontSize = await text.evaluate((field) =>
+    Number(getComputedStyle(field).fontSize.replace("px", ""))
+  );
+
+  assert.ok(fontSize >= 16, `an iPhone zooms into ${fontSize}px text`);
+
+  await text.fill(`${TRACKLIST}\n2:00:02 X - Y`);
+  const preview = dialog.getByRole("button", { name: "Preview" });
+  await preview.tap();
+  await dialog.getByRole("alert").waitFor();
+  assert.deepEqual(await dialogFits(page, 844), FITS);
+  await shoot("1-refused");
+
+  await coverWithKeyboard(page);
+  assert.deepEqual(await dialogFits(page, ABOVE_KEYBOARD), FITS);
+  await shoot("2-keyboard");
+  await preview.scrollIntoViewIfNeeded();
+  const button = await preview.boundingBox();
+  assert.ok(
+    button.y >= 0 && button.y + button.height <= ABOVE_KEYBOARD,
+    `Preview must be reachable above the keyboard: ${JSON.stringify(button)}`
+  );
+  await shoot("3-keyboard-preview");
+
+  await text.fill(TRACKLIST);
+  await preview.tap();
+  await dialog
+    .getByRole("list", { name: "Preview" })
+    .getByRole("listitem")
+    .nth(23)
+    .waitFor();
+  assert.deepEqual(await dialogFits(page, ABOVE_KEYBOARD), FITS);
+  await shoot("4-preview");
+  await dialog.getByRole("button", { name: "Save" }).tap();
+  await dialog.waitFor({ state: "detached" });
+  await shoot("5-saved");
+  await context.close();
+};
 
 const call = async (method, route, payload) => {
   const headers = { authorization: `Bearer ${hostKey}` };
@@ -240,6 +345,12 @@ try {
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "detached" });
     steps.push("reopened, the dialog holds the pasted text line for line");
+
+    await pasteOnAPhone(browser, { setId: saved.id, width: 390 });
+    await pasteOnAPhone(browser, { setId: saved.id, width: 320 });
+    steps.push(
+      "on a phone 390 and 320 px wide the dialog fits, also above the keyboard, and saves"
+    );
 
     const friend = await browser.newContext({
       viewport: { height: 900, width: 1440 },

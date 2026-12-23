@@ -55,30 +55,31 @@ import OrbisKit
 
     var body: some View {
       ScrollView {
-        VStack(alignment: .leading, spacing: 60) {
+        VStack(alignment: .leading, spacing: TVSpace.section) {
           header
           content
         }
-        .padding(.vertical, 40)
+        .padding(.vertical, TVSpace.controls)
         .tvNotice(notice)
       }
       .scrollClipDisabled()
-      .background { TVSetBackdrop(url: first.flatMap(SetPresentation.pageArtwork)) }
+      .tvPage(first)
+      .toolbar(.hidden, for: .tabBar)
       .defaultFocus($isOnPlay, true)
       .tvAsksToPlay("Play \(title)?", pending: $pendingShuffle, play: play)
     }
 
     private var header: some View {
-      HStack(spacing: 60) {
+      HStack(spacing: TVSpace.section) {
         TVPicture(
           url: first.flatMap(SetPresentation.pageArtwork), isSquare: first?.hasSquareArtwork ?? false,
           nameplate: title
         )
-        .containerRelativeFrame(.horizontal, count: 3, spacing: 60)
+        .containerRelativeFrame(.horizontal, count: 3, spacing: TVSpace.section)
         .shadow(color: .black.opacity(0.45), radius: 36, y: 20)
         .accessibilityHidden(true)
-        VStack(alignment: .leading, spacing: 32) {
-          VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: TVSpace.controls) {
+          VStack(alignment: .leading, spacing: TVSpace.words) {
             Text(title)
               .font(.orbis.largeTitle)
               .lineLimit(2)
@@ -89,7 +90,7 @@ import OrbisKit
               .foregroundStyle(.white.opacity(0.7))
               .lineLimit(1)
           }
-          HStack(spacing: 24) {
+          HStack(spacing: TVSpace.heading) {
             // Offered while the Sets still load, because the service knows them and the remote
             // needs somewhere to be.
             if !isEmpty {

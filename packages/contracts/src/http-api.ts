@@ -117,6 +117,12 @@ export const SavedSetSchema = Schema.Struct({
   lastListenedAt: Schema.NullOr(Schema.String),
   listenCount: Schema.Number,
   metadataState: Schema.Literals(["pending", "enriched", "failed"]),
+  /**
+   * When `playbackPositionSeconds` was heard, by the service's clock, in Unix milliseconds. Absent
+   * with no place saved, on a place saved before the service kept the time, and from a service that
+   * predates it.
+   */
+  playbackPositionSavedAt: Schema.optionalKey(Schema.Int),
   playbackPositionSeconds: Schema.Number,
   playlistIds: Schema.Array(Schema.String).pipe(Schema.mutable),
   releasedAt: Schema.NullOr(Schema.String),
@@ -394,6 +400,24 @@ const QueueResponse = Schema.Struct({ queue: ListeningQueueSchema });
 const RequestId = Schema.String.check(Schema.isMaxLength(100));
 export const QueueSetPayload = Schema.Struct({ setId: RequestSetId });
 
+/**
+ * Which of one device's plays this is. `run` is an id the app makes at each launch, and `number`
+ * counts the plays of that launch. The service leaves the queue as it is for a play with a lower
+ * number than the newest it took from the same key and run: a newer play replaced it, and it only
+ * arrived late. A new run starts again at any number. A play without it is always taken.
+ */
+export const PlayTurnSchema = Schema.Struct({
+  number: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  run: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64)),
+});
+
+const playTurn = { play: Schema.optionalKey(PlayTurnSchema) };
+
+export const PlaySetPayload = Schema.Struct({
+  ...playTurn,
+  setId: RequestSetId,
+});
+
 export const QueueEntryPayload = Schema.Struct({
   placement: Schema.Literals(["next", "end"]),
   setId: RequestSetId,
@@ -403,6 +427,7 @@ export const QueueEntryPayload = Schema.Struct({
  * `shuffled` puts the playable members in a random order; without it they keep Playlist order.
  */
 export const QueuePlaylistPayload = Schema.Struct({
+  ...playTurn,
   order: Schema.optionalKey(Schema.Literals(["playlist", "shuffled"])),
   playlistId: RequestId,
 });
@@ -415,6 +440,7 @@ export const ListeningRangeSchema = Schema.Literals([
 ]);
 
 export const QueueHeavyRotationPayload = Schema.Struct({
+  ...playTurn,
   order: Schema.optionalKey(Schema.Literals(["ranked", "shuffled"])),
   range: ListeningRangeSchema,
 });
@@ -449,12 +475,14 @@ export const CollectionPayload = Schema.Struct({
 });
 
 export const QueueCollectionPayload = Schema.Struct({
+  ...playTurn,
   collectionId: RequestId,
   order: Schema.optionalKey(Schema.Literals(["ranked", "shuffled"])),
 });
 
 /** The Sets a list shows, in its order, for a client to play them all. */
 export const QueueSetsPayload = Schema.Struct({
+  ...playTurn,
   order: Schema.optionalKey(Schema.Literals(["listed", "shuffled"])),
   setIds: Schema.Array(RequestSetId).check(
     Schema.isMinLength(1),
@@ -463,6 +491,15 @@ export const QueueSetsPayload = Schema.Struct({
 });
 
 export const PositionPayload = Schema.Struct({
+  /**
+   * When the place was heard, by the service's clock, in Unix milliseconds: a client that holds a
+   * place works it out from the service's answers, never from a clock a person can set. The
+   * service saves nothing when it holds a place heard later, and its answer carries that one. A
+   * time ahead of the service's clock, or none, means now.
+   */
+  savedAt: Schema.optionalKey(
+    Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+  ),
   seconds: Schema.Number.check(
     Schema.isGreaterThanOrEqualTo(0),
     Schema.isLessThanOrEqualTo(604_800)
@@ -1062,7 +1099,7 @@ export const OrbisApi = AutoTagsApi.add(
       }),
       HttpApiEndpoint.put("play", "/queue/active", {
         error: [BadRequest, NotFound, InternalError],
-        payload: QueueSetPayload,
+        payload: PlaySetPayload,
         success: QueueResponse,
       }),
       HttpApiEndpoint.post("insert", "/queue/entries", {

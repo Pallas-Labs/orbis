@@ -17,12 +17,12 @@ import OrbisKit
 
     var body: some View {
       ScrollView {
-        VStack(alignment: .leading, spacing: 32) { content }
+        VStack(alignment: .leading, spacing: TVSpace.section) { content }
           .frame(maxWidth: .infinity, alignment: .leading)
-          .padding(.vertical, 40)
+          .padding(.vertical, TVSpace.controls)
       }
       .scrollClipDisabled()
-      .background { TintGlow() }
+      .tvPage(nil)
       .searchable(text: $model.searchQuery, prompt: "Title, creator, tag, or source link")
       .searchSuggestions { suggestions }
       .onSubmit(of: .search) { remember() }
@@ -136,12 +136,12 @@ import OrbisKit
     @ViewBuilder private var libraryMatches: some View {
       let matches = matches
       if !matches.isEmpty {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: TVSpace.item) {
           Text("Show in Library")
             .font(.headline.bold())
             .accessibilityAddTraits(.isHeader)
           ScrollView(.horizontal) {
-            HStack(spacing: 16) {
+            HStack(spacing: TVSpace.item) {
               ForEach(matches) { match in
                 Button(match.name) {
                   remember()
@@ -211,13 +211,10 @@ import OrbisKit
         }
       }
       if !cues.isEmpty {
-        VStack(alignment: .leading, spacing: 20) {
-          Text("In Tracklists")
-            .font(.headline.bold())
-            .accessibilityAddTraits(.isHeader)
+        VStack(alignment: .leading, spacing: TVSpace.heading) {
+          TVHeading("In Tracklists")
           ForEach(cues.prefix(Self.cueLimit)) { cueRow($0) }
         }
-        .padding(.top, sets.isEmpty ? 0 : 40)
         .focusSection()
       }
     }
@@ -228,8 +225,8 @@ import OrbisKit
         remember()
         Task { await model.playCue(match.cue, in: match.set.id) }
       } label: {
-        HStack(spacing: 24) {
-          VStack(alignment: .leading, spacing: 2) {
+        HStack(spacing: TVSpace.heading) {
+          VStack(alignment: .leading, spacing: TVSpace.words) {
             Text(match.cue.title)
               .font(.body.weight(.semibold))
             Text("\(match.cue.artist) · in \(match.set.shownName.title)")
@@ -244,8 +241,8 @@ import OrbisKit
               .foregroundStyle(.secondary)
           }
         }
-        .padding(.horizontal, 24)
-        .padding(.vertical, 12)
+        .padding(.horizontal, TVSpace.heading)
+        .padding(.vertical, TVSpace.item)
       }
       .buttonStyle(.card)
       .disabled(match.cue.startSeconds == nil || !match.set.isPlayable)

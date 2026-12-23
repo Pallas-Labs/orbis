@@ -13,10 +13,10 @@ class LibraryJourney: XCTestCase {
   }
 
   /// A Set this journey saves for itself, with a word in its title and a Tag that no other Set
-  /// carries. The full run tests on two simulators that share one Person, and the Library lists
-  /// the newest Set first and draws only the rows near the screen. A Set seeded once at the
-  /// start of the run sinks out of the tree while the other simulator saves its own (PAL-2443),
-  /// so a journey that looks for a Set saves one just before it launches.
+  /// carries. The journeys on one simulator share one Person, and the Library lists the newest
+  /// Set first and draws only the rows near the screen. A Set seeded once at the start of the
+  /// run sinks out of the tree while later journeys save their own (PAL-2443), so a journey that
+  /// looks for a Set saves one just before it launches.
   struct OwnSet {
     let set: LaneService.Set
     /// The lowercase word that only this Set's title holds, so a search finds this Set alone.
@@ -40,11 +40,16 @@ class LibraryJourney: XCTestCase {
   func reveal(_ chip: XCUIElement, in app: XCUIApplication) {
     let window = app.windows.firstMatch.frame
     let origin = app.coordinate(withNormalizedOffset: .zero)
-    for _ in 0..<6 where !window.contains(chip.frame) {
+    let longest = window.width * 0.6
+    for _ in 0..<12 where !window.contains(chip.frame) {
       let y = chip.frame.midY
-      let (from, to) = chip.frame.minX < window.minX ? (0.2, 0.8) : (0.8, 0.2)
-      origin.withOffset(CGVector(dx: window.width * from, dy: y))
-        .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: window.width * to, dy: y)))
+      let distance = min(max(window.midX - chip.frame.midX, -longest), longest)
+      let start = window.midX - distance / 2
+      // Held at its end: a flick runs on, and can carry the chip past the other edge every time.
+      origin.withOffset(CGVector(dx: start, dy: y))
+        .press(
+          forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: start + distance, dy: y)),
+          withVelocity: .default, thenHoldForDuration: 0.3)
     }
     XCTAssertTrue(
       window.contains(chip.frame),
@@ -93,16 +98,12 @@ class LibraryJourney: XCTestCase {
     return seek
   }
 
-  /// Closes Now Playing and waits until it has folded into the mini player. The player takes
-  /// taps until the fold ends, so a tap during it lands on the player, not the page below
-  /// (PAL-2609). Its close button turns disabled and leaves the accessibility tree only when the
-  /// fold ends, together with the player's hit testing.
+  /// Closes Now Playing and waits until its sheet is gone. The sheet takes taps until it has left,
+  /// so a tap before that lands on the player, not the page below (PAL-2609).
   func closeNowPlaying(in app: XCUIApplication) {
     let close = app.buttons["now-playing-close"]
     tapClose(close)
-    XCTAssertTrue(
-      waitUntil(close, NSPredicate(format: "exists == false OR enabled == false"), timeout: 5),
-      "Now Playing must fold into the mini player")
+    XCTAssertTrue(close.waitForNonExistence(timeout: 5), "Now Playing must close")
   }
 
   /// Taps the chevron, which sits at the top of its frame. The simulator has reported the button

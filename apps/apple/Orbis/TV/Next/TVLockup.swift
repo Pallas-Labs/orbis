@@ -20,6 +20,8 @@ import OrbisKit
     var isSquare = false
     /// The words on the tile while it has no picture. The title when nil.
     var nameplate: String?
+    /// How many lines the title may take, and keeps free in each tile of a row.
+    var titleLines = 2
     /// How far listening got, from 0 to 1.
     var progress: Double?
     var status: Status?
@@ -60,11 +62,20 @@ import OrbisKit
       }
     }
 
+    /// The detail stands right under the title, and what a short title leaves free lies below
+    /// both, so the rows of a grid stay even.
     private var words: some View {
-      VStack(alignment: .leading, spacing: 4) {
+      ZStack(alignment: .topLeading) {
+        words(reservesSpace: true).hidden()
+        words(reservesSpace: false)
+      }
+    }
+
+    private func words(reservesSpace: Bool) -> some View {
+      VStack(alignment: .leading, spacing: TVSpace.words) {
         Text(title)
           .font(.body.weight(.medium))
-          .lineLimit(2, reservesSpace: true)
+          .lineLimit(titleLines, reservesSpace: reservesSpace)
         Group {
           if case .unavailable(let reason) = status {
             Text("\(Image(systemName: "arrow.down.circle")) \(reason)")
@@ -152,7 +163,7 @@ import OrbisKit
         .lineLimit(3)
         .multilineTextAlignment(.leading)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .padding(28)
+        .padding(TVSpace.heading)
     }
   }
 
