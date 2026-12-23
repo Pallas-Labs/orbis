@@ -122,7 +122,10 @@ const run = (command, options) => {
   if (result.status !== 0) {
     process.stderr.write(result.stdout ?? "");
     process.stderr.write(result.stderr ?? "");
-    throw new Error(`${command.join(" ")} exited ${result.status}`);
+    throw Object.assign(
+      new Error(`${command.join(" ")} exited ${result.status}`),
+      { stdout: result.stdout ?? "" }
+    );
   }
 
   return result.stdout ?? "";
@@ -364,33 +367,9 @@ const laneServices = async () => {
   return workerCount === 1 ? [first] : [first, await startService()];
 };
 
-const testLane = async () => {
-  const services = await laneServices();
-
-  // One value for each clone, in the order of their numbers. `LaneService` picks its own.
-  const each = (field) => services.map((service) => service[field]).join(",");
-
-  // A test-without-building run uses the project and products its build step left.
-  if (!testWithoutBuilding) {
-    run(["xcodegen", "generate"], { cwd: native });
-  }
-
-  rmSync(resultBundle, { force: true, recursive: true });
-
-  // The scheme's test action reads these when the tests run, which is how a journey test
-  // receives the address and token it types into the connection screen.
-  const testOutput = xcodebuild(
-    testWithoutBuilding ? "test-without-building" : "test",
-    {
-      ORBIS_UI_TEST_ADDRESS: each("address"),
-      ORBIS_UI_TEST_SEED_ADDRESS: each("seedAddress"),
-      ORBIS_UI_TEST_SETTINGS_TOKEN: each("settingsToken"),
-      ORBIS_UI_TEST_TOKEN: each("token"),
-    }
-  );
-
-  process.stdout.write(testOutput);
-
+/// Saves what the result bundle holds to the output folder: the log, the attachments, the test
+/// results and the lane's own record.
+const saveResults = (testOutput, addresses) => {
   const testWorkers = new Map();
 
   for (const match of testOutput.matchAll(
@@ -419,6 +398,21 @@ const testLane = async () => {
       shots,
     ],
     { cwd: native }
+  );
+  writeFileSync(
+    path.join(shots, "test-results.json"),
+    run(
+      [
+        "xcrun",
+        "xcresulttool",
+        "get",
+        "test-results",
+        "tests",
+        "--path",
+        resultBundle,
+      ],
+      { cwd: native, maxBuffer: 32 * 1024 * 1024 }
+    )
   );
 
   const manifest = JSON.parse(
@@ -470,12 +464,11 @@ const testLane = async () => {
     path.join(shots, "manifest.json"),
     `${JSON.stringify(manifest, null, 2)}\n`
   );
-  const elapsedSeconds = secondsSinceStart();
   writeFileSync(
     path.join(shots, "lane.json"),
     `${JSON.stringify(
       {
-        elapsedSeconds,
+        elapsedSeconds: secondsSinceStart(),
         requestedWorkers: workerCount,
         simulator,
         simulatorUdid,
@@ -487,10 +480,55 @@ const testLane = async () => {
   );
   writeFileSync(
     path.join(shots, "lane.txt"),
-    `service=${each("address")}\nsimulator=${simulator}\n`
+    `service=${addresses}\nsimulator=${simulator}\n`
   );
   console.log(`screenshots: ${shots}`);
-  console.log(`lane completed in ${elapsedSeconds}s`);
+};
+
+const testLane = async () => {
+  const services = await laneServices();
+
+  // One value for each clone, in the order of their numbers. `LaneService` picks its own.
+  const each = (field) => services.map((service) => service[field]).join(",");
+
+  // A test-without-building run uses the project and products its build step left.
+  if (!testWithoutBuilding) {
+    run(["xcodegen", "generate"], { cwd: native });
+  }
+
+  rmSync(resultBundle, { force: true, recursive: true });
+
+  // The scheme's test action reads these when the tests run, which is how a journey test
+  // receives the address and token it types into the connection screen.
+  const environment = {
+    ORBIS_UI_TEST_ADDRESS: each("address"),
+    ORBIS_UI_TEST_SEED_ADDRESS: each("seedAddress"),
+    ORBIS_UI_TEST_SETTINGS_TOKEN: each("settingsToken"),
+    ORBIS_UI_TEST_TOKEN: each("token"),
+  };
+
+  let testOutput;
+
+  try {
+    testOutput = xcodebuild(
+      testWithoutBuilding ? "test-without-building" : "test",
+      environment
+    );
+  } catch (error) {
+    // A failed run has the most to show. The lane still ends with the test failure, also when
+    // the bundle cannot be read, such as after a build that never reached a test.
+    try {
+      saveResults(error.stdout, each("address"));
+    } catch (saveError) {
+      console.error("the failed run's results were not saved:", saveError);
+    }
+
+    throw error;
+  }
+
+  process.stdout.write(testOutput);
+  saveResults(testOutput, each("address"));
+  console.log(`lane completed in ${secondsSinceStart()}s`);
 };
 
 try {
