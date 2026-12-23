@@ -75,6 +75,21 @@ struct AskedPlayTests {
     #expect(!asked.offersRetry("a"))
   }
 
+  @Test func onlyAPlayCountsAsAFailedPlay() {
+    let asked = asked()
+    asked.failed("No answer.", mayRetry: false, on: home)
+    #expect(asked.isFailedPlay)
+    asked.cleared()
+    #expect(!asked.isFailedPlay)
+    asked.askOther()
+    asked.failed("No answer.", mayRetry: false, on: home)
+    #expect(!asked.isFailedPlay)
+    // The play was still waiting when Play Next was pressed.
+    asked.failed("No answer.", mayRetry: true, on: home)
+    #expect(asked.isFailedPlay)
+    #expect(asked.offersRetry("a"))
+  }
+
   @Test func theNextPlayTakesItAway() {
     let asked = asked()
     asked.failed("No answer.", mayRetry: true, on: home)

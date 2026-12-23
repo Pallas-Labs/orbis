@@ -25,6 +25,12 @@ struct SetPlace: Equatable {
     return cues.last { ($0.startSeconds ?? .infinity) <= seconds }
   }
 
+  /// Whether why something failed takes the place of the bar and the times too. Only where they say
+  /// nothing: the play itself failed, or the Set cannot be played yet. The rest is said in the line.
+  static func failureTakesAll(isFailedPlay: Bool, isPlayable: Bool, wantsSound: Bool) -> Bool {
+    !isPlayable || (isFailedPlay && !wantsSound)
+  }
+
   static func words(for cue: Cue) -> String {
     [cue.title, cue.artist].filter { !$0.isEmpty }.joined(separator: " · ")
   }

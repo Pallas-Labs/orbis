@@ -55,6 +55,8 @@ import OrbisKit
     @State private var pageFocus = TVPageFocus()
     @State private var isAsking = false
     @State private var hasAsked = false
+    /// Whether the person changed the queue from this page. The model's notice is not of one Set.
+    @State private var hasQueued = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Artwork beside a Tracklist leaves room for the place and the buttons under it.
@@ -80,10 +82,10 @@ import OrbisKit
           VStack(alignment: .leading, spacing: TVSpace.heading) {
             words(self.set)
             if !isHalved { Spacer(minLength: 0) }
-            TVSetProgress(model: model, set: self.set, cues: tracklist?.cues ?? [], note: note)
+            TVSetProgress(model: model, set: self.set, cues: tracklist?.cues ?? [], note: note, saysQueue: hasQueued)
             TVSetActions(
               model: model, set: self.set, offersSearch: !hasTracklist, isSearching: isAsking || state == .pending,
-              findTracklist: findTracklist)
+              findTracklist: findTracklist, hasQueued: $hasQueued)
           }
           .frame(maxWidth: isHalved ? .infinity : nil, alignment: .leading)
           .frame(height: isHalved ? nil : Self.alone.height)
@@ -224,11 +226,17 @@ import OrbisKit
     let cues: [Cue]
     /// Said while the place has no track.
     let note: String?
+    let saysQueue: Bool
+    @Environment(TVStage.self) private var stage
 
     var body: some View {
-      let failure = model.setFailure?.message
-      if let failure, !model.playbackWantsSound(for: self.set.id) {
-        Text(failure)
+      let isPlayable = model.offersPlay(self.set)
+      if let failure = model.setFailure,
+        SetPlace.failureTakesAll(
+          isFailedPlay: stage.asked.isFailedPlay, isPlayable: isPlayable,
+          wantsSound: model.playbackWantsSound(for: self.set.id))
+      {
+        Text(failure.message)
           .font(.callout)
           .foregroundStyle(OrbisColor.destructive)
           .lineLimit(3)
@@ -236,18 +244,19 @@ import OrbisKit
           .frame(height: TVSetPlace.height, alignment: .bottomLeading)
           .accessibilityIdentifier("detail-error")
       } else {
-        TVSetPlace(place: model.offersPlay(self.set) ? place(failure: failure) : nil)
+        TVSetPlace(place: isPlayable ? place : nil)
       }
     }
 
-    /// `failure` is of something else than the play, such as Play Next, so the bar goes on.
-    private func place(failure: String?) -> SetPlace {
+    private var place: SetPlace {
       let player = model.audioPlayer
       let isInPlayer = player.currentSetId == self.set.id
       let elapsed = isInPlayer ? player.elapsed : TimeInterval(self.set.playbackPositionSeconds)
       let cue = isInPlayer ? player.currentCue : SetPlace.cue(at: elapsed, in: cues)
+      // The title of a failure, because its message is longer than the line.
+      let message = model.setFailure?.title ?? (saysQueue ? model.queueNotice : nil)
       return SetPlace(
-        line: failure ?? cue.map(SetPlace.words) ?? note, elapsed: elapsed,
+        line: message ?? cue.map(SetPlace.words) ?? note, elapsed: elapsed,
         length: (isInPlayer ? player.duration : nil) ?? self.set.durationSeconds.map(TimeInterval.init),
         cues: cues, isStill: !isInPlayer)
     }
@@ -263,6 +272,7 @@ import OrbisKit
     let offersSearch: Bool
     let isSearching: Bool
     let findTracklist: () -> Void
+    @Binding var hasQueued: Bool
     @FocusState private var focus: Focus?
     @Environment(TVStage.self) private var stage
 
@@ -296,18 +306,15 @@ import OrbisKit
       .onChange(of: model.downloadPhase(self.set)) { _, phase in
         model.downloadControlShowed(phase, for: self.set.id)
       }
-      // Under the buttons and not in the page's layout, so nothing moves when it comes.
-      .overlay(alignment: .bottomLeading) {
-        if let notice = model.queueNotice {
-          Text(notice)
-            .foregroundStyle(.white.opacity(0.7))
-            .lineLimit(1)
-            .fixedSize()
-            .alignmentGuide(.bottom) { $0[.top] - TVSpace.item }
-            .accessibilityIdentifier("detail-queue-notice")
-        }
-      }
       .font(.body)
+    }
+
+    private func changeQueue(_ change: @escaping () async -> Void) {
+      hasQueued = true
+      // An older failure would hide how this ends. One of a play stays until the next play.
+      if !stage.asked.isFailedPlay { model.setFailure = nil }
+      stage.asked.askOther()
+      Task { await change() }
     }
 
     private var isDownloading: Bool {
@@ -331,11 +338,11 @@ import OrbisKit
       Menu {
         if model.offersPlay(self.set) {
           Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") {
-            Task { await model.playNext(self.set.id) }
+            changeQueue { await model.playNext(self.set.id) }
           }
           .accessibilityIdentifier("detail-play-next")
           Button("Add to Queue", systemImage: "text.line.last.and.arrowtriangle.forward") {
-            Task { await model.addToQueue(self.set.id) }
+            changeQueue { await model.addToQueue(self.set.id) }
           }
           .accessibilityIdentifier("detail-add-to-queue")
         }

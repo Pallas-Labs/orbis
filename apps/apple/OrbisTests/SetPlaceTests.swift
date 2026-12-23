@@ -10,6 +10,7 @@ import Testing
 /// - Half of the page stays empty for a Tracklist that is not there, or the page jumps a moment after
 ///   it opens because one was known but not read yet.
 /// - The page talks of a Tracklist nobody asked for, or is silent to a person who did ask.
+/// - A failed Play Next hides the place, which is still true.
 /// - A Set nobody has played names its first track as the place, or one with untimed tracks a wrong one.
 struct SetPlaceTests {
   private static func cue(_ position: Int, _ start: TimeInterval?, title: String = "T") throws -> Cue {
@@ -38,6 +39,18 @@ struct SetPlaceTests {
     #expect(SetPlace.note(on: .none, isAsking: true, hasAsked: true) == "Finding Tracklist…")
     #expect(SetPlace.note(on: .none, isAsking: false, hasAsked: true) == "No Tracklist found")
     #expect(SetPlace.note(on: .failed, isAsking: false, hasAsked: true) == "Could not look for a Tracklist")
+  }
+
+  @Test func onlyAFailedPlayHidesThePlace() {
+    let isHidden = SetPlace.failureTakesAll
+    #expect(isHidden(true, true, false))
+    // Play Next failed: the place is still true, whether the Set plays or is paused.
+    #expect(!isHidden(false, true, false))
+    #expect(!isHidden(false, true, true))
+    // The person pressed Play again.
+    #expect(!isHidden(true, true, true))
+    // A download that failed has no place to keep.
+    #expect(isHidden(false, false, false))
   }
 
   @Test func thePlaceIsInTheTrackThatHasBegun() throws {

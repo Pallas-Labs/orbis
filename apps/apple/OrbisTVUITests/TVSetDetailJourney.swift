@@ -46,9 +46,8 @@ final class TVSetDetailJourney: XCTestCase {
     capture("set-page-more")
     remote.press(.down)
     remote.press(.select)
-    let notice = app.staticTexts["detail-queue-notice"]
-    XCTAssertTrue(notice.waitForExistence(timeout: 10), app.debugDescription)
-    XCTAssertEqual(notice.label, "Added to the queue")
+    XCTAssertTrue(
+      waitUntil { place.value as? String == "14 seconds of 30 seconds, Added to the queue" }, "\(place.value ?? "")")
     // Other journeys leave Sets in this Person's queue.
     XCTAssertEqual(try service.queue().ids.last, set.id)
 

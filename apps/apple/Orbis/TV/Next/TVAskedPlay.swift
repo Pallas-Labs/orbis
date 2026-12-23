@@ -17,9 +17,13 @@ import Observation
   private(set) var key: String?
   private var source = Source.button
   private var askedPage: UUID?
+  /// Whether the last thing asked for was a play, and not a change of the queue.
+  private var isPlay = false
 
   private var reason: String?
   private var mayRetry = false
+  /// Whether what failed was a play. The place in a Set is still true when something else did.
+  private(set) var isFailedPlay = false
   /// The page whose line says the reason, or nil when it is said beside the button.
   private var linePage: UUID?
   /// The places beside a button that are on screen, and the plays they speak for.
@@ -29,7 +33,11 @@ import Observation
     self.key = key
     self.source = source
     askedPage = page
+    isPlay = true
   }
+
+  /// The person asked for something else that can fail, such as Play Next.
+  func askOther() { isPlay = false }
 
   func show(_ place: UUID, for keys: [String]) { places[place] = keys }
 
@@ -40,12 +48,15 @@ import Observation
   func failed(_ reason: String, mayRetry: Bool, on page: UUID?) {
     self.reason = reason
     self.mayRetry = mayRetry
+    // Only a play is offered again, also when something else was asked for while it waited.
+    isFailedPlay = isPlay || mayRetry
     linePage = places.values.contains(where: speaks) ? nil : page
   }
 
   func cleared() {
     reason = nil
     mayRetry = false
+    isFailedPlay = false
     linePage = nil
   }
 
