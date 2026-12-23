@@ -194,7 +194,7 @@ final class TVLibraryJourney: XCTestCase {
     XCTAssertTrue(moveFocus(to: shuffle, pressing: .right, limit: 1))
     capture("library-shuffle-shown")
     remote.press(.select)
-    let replace = app.buttons["Replace the queue"]
+    let replace = app.buttons["Replace the queue"].firstMatch
     XCTAssertTrue(replace.waitForExistence(timeout: 20), app.debugDescription)
     XCTAssertTrue(waitUntilSettled(replace))
     capture("library-replace-queue")
@@ -370,7 +370,7 @@ final class TVLibraryJourney: XCTestCase {
     XCTAssertTrue(moveFocus(to: play, pressing: .up, limit: 1), app.debugDescription)
     XCTAssertTrue(moveFocus(to: shuffle, pressing: .right, limit: 1))
     remote.press(.select)
-    let replace = app.buttons["Replace the queue"]
+    let replace = app.buttons["Replace the queue"].firstMatch
     if replace.waitForExistence(timeout: 3) {
       XCTAssertTrue(moveFocus(to: replace, pressing: .up, limit: 3))
       remote.press(.select)
