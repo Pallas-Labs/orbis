@@ -26,7 +26,17 @@ import {
 import type { TracklistClaim, TracklistStarter } from "../tracklists.js";
 import { Versos } from "../versos.js";
 
-const logDetailsFailure = (set: SavedSet, reason: string) =>
+/** What a details read needs of a Set. */
+interface SourceSet {
+  readonly id: string;
+  readonly source: SavedSet["source"];
+  readonly url: string;
+}
+
+/** When a Set's first ask starts: once its details are read, or when its turn comes. */
+type FirstAsk = "now" | "in-turn";
+
+const logDetailsFailure = (set: SourceSet, reason: string) =>
   Effect.logWarning("set details fill failed").pipe(
     Effect.annotateLogs({ reason, set: set.id })
   );
@@ -115,9 +125,14 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
 
             yield* planNextLook;
             yield* runClaimedTracklist(claim, {
-              force: starter === "person",
+              // Versos repeats a stored `none` unless it is told to scan again.
+              force: starter !== "reader",
               reread:
-                starter === "person" ? rereadDescription(claim) : undefined,
+                // For SoundCloud, Versos has only the description Orbis sends.
+                starter === "person" ||
+                (starter === "service" && claim.source === "soundcloud")
+                  ? rereadDescription(claim)
+                  : undefined,
             }).pipe(
               Effect.interruptible,
               Effect.provideService(Database, db),
@@ -146,25 +161,6 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
         })
     );
 
-    /** Looks for the late answers that are due. The Group's alarm calls it. */
-    const readDueTracklists = Effect.fn("SaveSet.readDueTracklists")(
-      function* readDueTracklists() {
-        if (!versos.configured) {
-          return;
-        }
-
-        const due = yield* dueTracklists(yield* Clock.currentTimeMillis).pipe(
-          Effect.provideService(Database, db)
-        );
-
-        yield* Effect.forEach(due, (id) => startTracklist(id, "service"), {
-          concurrency: 1,
-          discard: true,
-        });
-        yield* planNextLook;
-      }
-    );
-
     // Every owner of the Group's alarm states its time when the Group starts.
     yield* planNextLook;
 
@@ -181,7 +177,7 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
       }
     );
 
-    const readDetails = (set: SavedSet) =>
+    const readDetails = (set: SourceSet, firstAsk: FirstAsk) =>
       metadata.details({ source: set.source, url: set.url }).pipe(
         Effect.flatMap((details) => library.recordDetails(set.id, details)),
         Effect.catchTags({
@@ -201,7 +197,9 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
                 ),
         }),
         // Versos reads the source itself, so it is asked with or without the details.
-        Effect.andThen(startTracklist(set.id)),
+        Effect.andThen(
+          firstAsk === "now" ? startTracklist(set.id) : planNextLook
+        ),
         withWideEvent({ job: "set-details", set: set.id }, options.logging),
         Effect.andThen(options.startRuns(set.id))
       );
@@ -211,25 +209,50 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
     // The slow yt-dlp read runs after the response, tied to the app so `dispose` stops it. A
     // failure is logged and marks the Set's details failed; the save itself is unaffected.
     // One read per Set at a time: a read while one runs starts nothing.
-    const fillDetails = Effect.fn("SaveSet.fillDetails")((set: SavedSet) =>
-      Effect.suspend(() => {
-        if (runningDetails.has(set.id)) {
-          return Effect.void;
+    const fillDetails = Effect.fn("SaveSet.fillDetails")(
+      (set: SourceSet, firstAsk: FirstAsk = "now") =>
+        Effect.suspend(() => {
+          if (runningDetails.has(set.id)) {
+            return Effect.void;
+          }
+
+          runningDetails.add(set.id);
+
+          return readDetails(set, firstAsk).pipe(
+            Effect.interruptible,
+            Effect.ensuring(
+              Effect.sync(() => {
+                runningDetails.delete(set.id);
+              })
+            ),
+            Effect.forkIn(scope),
+            Effect.asVoid
+          );
+        }).pipe(Effect.uninterruptible)
+    );
+
+    /** Looks for late answers, and asks about the Set whose turn it is. The Group's alarm calls it. */
+    const readDueTracklists = Effect.fn("SaveSet.readDueTracklists")(
+      function* readDueTracklists() {
+        if (!versos.configured) {
+          return;
         }
 
-        runningDetails.add(set.id);
-
-        return readDetails(set).pipe(
-          Effect.interruptible,
-          Effect.ensuring(
-            Effect.sync(() => {
-              runningDetails.delete(set.id);
-            })
-          ),
-          Effect.forkIn(scope),
-          Effect.asVoid
+        const due = yield* dueTracklists(yield* Clock.currentTimeMillis).pipe(
+          Effect.provideService(Database, db)
         );
-      }).pipe(Effect.uninterruptible)
+
+        yield* Effect.forEach(
+          due,
+          (set) =>
+            // A details read that never ended goes first, and it starts the Set's run.
+            set.tracklistState === "pending" && set.detailsState === "pending"
+              ? fillDetails(set)
+              : startTracklist(set.id, "service"),
+          { concurrency: 1, discard: true }
+        );
+        yield* planNextLook;
+      }
     );
 
     // A pending Tracklist with no run finding it is stalled: a restart stopped its run or its
@@ -260,7 +283,8 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
     const recordMetadata = (
       set: SavedSet,
       personal: typeof Library.Service,
-      enriched: EnrichedMetadata
+      enriched: EnrichedMetadata,
+      firstAsk: FirstAsk = "now"
     ) =>
       library.recordEnrichment(set.id, enriched).pipe(
         Effect.tap(() => {
@@ -268,7 +292,9 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
             return options.startRuns(set.id);
           }
 
-          return enriched.extras ? startTracklist(set.id) : fillDetails(set);
+          return enriched.extras
+            ? startTracklist(set.id)
+            : fillDetails(set, firstAsk);
         }),
         Effect.flatMap(() => personal.find(set.id))
       );

@@ -317,10 +317,11 @@ export const makeRouteDeps = Effect.fn("App.routeDeps")(
         const known =
           saved.titleEditedByUser || saved.metadataState === "enriched";
 
+        // A long playlist must not ask Versos about all its Sets at once, so each waits its turn.
         return yield* autoDownloadSaved(
           known
             ? saved
-            : yield* recordMetadata(saved, personal, track.metadata),
+            : yield* recordMetadata(saved, personal, track.metadata, "in-turn"),
           person
         );
       },

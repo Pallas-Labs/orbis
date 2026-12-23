@@ -895,11 +895,15 @@ test("backfill skips a live HTTP run and an expired run cannot replace newer Cue
 
     const staleClaim = {
       askedAt: 0,
+      createdAt: "2026-01-01T00:00:00.000Z",
       description: DETAILS.description,
       id,
+      nones: 0,
+      releasedAt: null,
       requestId: null,
       source: "youtube" as const,
       token: staleToken,
+      tries: 0,
       url: "https://www.youtube.com/watch?v=abcdefghijk",
     };
 

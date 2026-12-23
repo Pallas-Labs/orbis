@@ -2,22 +2,26 @@ import type { Cue, Tracklist } from "@orbis/contracts";
 import {
   and,
   asc,
+  desc,
   eq,
   inArray,
   isNotNull,
   isNull,
   lt,
   lte,
+  max,
   min,
   ne,
   or,
   sql,
 } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { Clock, Duration, Effect, Schedule } from "effect";
 
 import { insertBatches } from "./db/batches.js";
 import {
   libraryEntries,
+  listens,
   playlistSets,
   queueEntries,
   setCues,
@@ -27,6 +31,7 @@ import {
 import { Database } from "./db/service.js";
 import { LibraryError } from "./errors.js";
 import { hasReference } from "./set-jobs.js";
+import { afterFailure, afterNone, ASK_GAP_MS } from "./tracklist-plan.js";
 import { Versos } from "./versos.js";
 import type { TracklistPoll, VersosError } from "./versos.js";
 import { epochMillisOf, isoOf } from "./wall-clock.js";
@@ -76,12 +81,16 @@ export type TracklistStarter = "person" | "reader" | "service";
 
 export interface TracklistClaim {
   readonly askedAt: number;
+  readonly createdAt: string;
   readonly description: string | null;
   readonly id: string;
+  readonly nones: number;
+  readonly releasedAt: string | null;
   /** A request that Versos has not answered yet, so the run asks nothing new. */
   readonly requestId: string | null;
   readonly source: (typeof sets.$inferSelect)["source"];
   readonly token: string;
+  readonly tries: number;
   readonly url: string;
 }
 
@@ -137,6 +146,15 @@ const wantsVersos = and(
   )`
 );
 
+/** What the service needs to know of a Set to start its next step. */
+const dueColumns = {
+  detailsState: sets.detailsState,
+  id: sets.id,
+  source: sets.source,
+  tracklistState: sets.tracklistState,
+  url: sets.url,
+};
+
 /** What a Set must show before each starter may run it. A person may ask for any Set. */
 const claimable = (starter: TracklistStarter, now: number) =>
   ({
@@ -182,8 +200,10 @@ export const claimTracklist = Effect.fn("Tracklists.claim")(
               )
             )
             .returning({
+              createdAt: sets.createdAt,
               description: sets.description,
               id: sets.id,
+              releasedAt: sets.releasedAt,
               source: sets.source,
               url: sets.url,
             });
@@ -192,25 +212,19 @@ export const claimTracklist = Effect.fn("Tracklists.claim")(
             return null;
           }
 
-          const [open] = yield* tx
-            .select({
-              askedAt: tracklistAsks.askedAt,
-              requestId: tracklistAsks.requestId,
-            })
+          const [last] = yield* tx
+            .select()
             .from(tracklistAsks)
-            .where(
-              and(
-                eq(tracklistAsks.setId, id),
-                isNotNull(tracklistAsks.requestId)
-              )
-            )
+            .where(eq(tracklistAsks.setId, id))
             .limit(1);
 
+          const requestId = last?.requestId ?? null;
+
           const ask = {
-            askedAt: open?.askedAt ?? isoOf(now),
+            askedAt: last && requestId !== null ? last.askedAt : isoOf(now),
             // The next look if this worker dies: just after its claim has run out.
             dueAt: isoOf(now + RUN_LEASE_MS + 1000),
-            requestId: open?.requestId ?? null,
+            requestId,
           };
 
           yield* tx
@@ -221,8 +235,10 @@ export const claimTracklist = Effect.fn("Tracklists.claim")(
           return {
             ...claimed,
             askedAt: epochMillisOf(ask.askedAt),
-            requestId: ask.requestId,
+            nones: last?.nones ?? 0,
+            requestId,
             token,
+            tries: last?.tries ?? 0,
           } satisfies TracklistClaim;
         })
       );
@@ -233,7 +249,7 @@ export const claimTracklist = Effect.fn("Tracklists.claim")(
 const recordAsk = (
   tx: typeof Database.Service,
   claim: TracklistClaim,
-  ask: Partial<Pick<typeof tracklistAsks.$inferInsert, "dueAt" | "requestId">>
+  ask: Partial<Omit<typeof tracklistAsks.$inferInsert, "askedAt" | "setId">>
 ) =>
   tx
     .update(tracklistAsks)
@@ -263,7 +279,19 @@ const finishTracklist = Effect.fn("Tracklists.finishTracklist")(
           (result.state === "none" || result.cues.length === 0) &&
           Boolean(yield* hasCues(tx, claim.id));
 
-        yield* recordAsk(tx, claim, { dueAt: null, requestId: null });
+        const nones = claim.nones + (result.state === "none" ? 1 : 0);
+
+        const again =
+          result.state === "none"
+            ? afterNone(claim, nones, yield* Clock.currentTimeMillis)
+            : null;
+
+        yield* recordAsk(tx, claim, {
+          dueAt: again === null ? null : isoOf(again),
+          nones,
+          requestId: null,
+          tries: 0,
+        });
 
         const [owned] = yield* tx
           .update(sets)
@@ -347,20 +375,20 @@ const releaseClaim = Effect.fn("Tracklists.releaseClaim")(
     claim: TracklistClaim,
     end:
       | { readonly kind: "unanswered"; readonly dueAt: number }
-      | { readonly kind: "failed" }
-      | { readonly kind: "not-asked" }
+      | { readonly kind: "failed"; readonly dueAt: number | null }
+      | { readonly kind: "not-asked"; readonly dueAt: number }
   ) {
     const db = yield* Database;
 
     return yield* db.transaction((tx) =>
       Effect.gen(function* release() {
-        yield* recordAsk(
-          tx,
-          claim,
-          end.kind === "unanswered"
-            ? { dueAt: isoOf(end.dueAt) }
-            : { dueAt: null, requestId: null }
-        );
+        yield* recordAsk(tx, claim, {
+          dueAt: end.dueAt === null ? null : isoOf(end.dueAt),
+          ...(end.kind === "failed" && {
+            requestId: null,
+            tries: claim.tries + 1,
+          }),
+        });
 
         const [owned] = yield* tx
           .update(sets)
@@ -450,7 +478,10 @@ export const runClaimedTracklist = Effect.fn("Tracklists.runClaimed")(
       const versos = yield* Versos;
 
       if (!versos.configured) {
-        yield* releaseClaim(claim, { kind: "not-asked" });
+        yield* releaseClaim(claim, {
+          dueAt: yield* Clock.currentTimeMillis,
+          kind: "not-asked",
+        });
         yield* Effect.logWarning(
           "set Tracklist skipped: Versos is not configured"
         ).pipe(Effect.annotateLogs({ set: claim.id }));
@@ -481,7 +512,10 @@ export const runClaimedTracklist = Effect.fn("Tracklists.runClaimed")(
 
       const stored =
         answer.state === "failed"
-          ? yield* releaseClaim(claim, { kind: "failed" })
+          ? yield* releaseClaim(claim, {
+              dueAt: afterFailure(claim.tries + 1, now),
+              kind: "failed",
+            })
           : yield* finishTracklist(claim, answer);
 
       if (!stored) {
@@ -513,18 +547,76 @@ export const runClaimedTracklist = Effect.fn("Tracklists.runClaimed")(
     )
 );
 
-/** The Sets whose open request the service looks at now, longest due first. */
+/**
+ * A Set whose turn to be asked has come: it was never asked, or its planned ask is due. The plan
+ * goes first, then the Set somebody played last, then the newest one.
+ */
+const nextToAsk = Effect.fn("Tracklists.nextToAsk")(function* nextToAsk(
+  now: number
+) {
+  const db = yield* Database;
+
+  const lastListen = sql`(
+    SELECT MAX(${listens.startedAt}) FROM ${listens} WHERE ${listens.setId} = ${sets.id}
+  )`;
+
+  const [row] = yield* db
+    .select(dueColumns)
+    .from(sets)
+    .leftJoin(tracklistAsks, eq(tracklistAsks.setId, sets.id))
+    .where(
+      and(
+        wantsVersos,
+        claimable("service", now),
+        or(
+          isNull(tracklistAsks.setId),
+          and(
+            isNull(tracklistAsks.requestId),
+            lte(tracklistAsks.dueAt, isoOf(now))
+          )
+        )
+      )
+    )
+    .orderBy(
+      sql`${tracklistAsks.dueAt} IS NULL`,
+      asc(tracklistAsks.dueAt),
+      desc(lastListen),
+      desc(sets.createdAt)
+    )
+    .limit(1);
+
+  return row;
+});
+
+/** When the service may start its next ask. Every ask counts, whoever started it. */
+const nextAskAllowedAt = Effect.fn("Tracklists.nextAskAllowedAt")(
+  function* nextAskAllowedAt() {
+    const db = yield* Database;
+
+    // bounded-read: an aggregate over one short row for each Set.
+    const [row] = yield* db
+      .select({ askedAt: max(tracklistAsks.askedAt) })
+      .from(tracklistAsks);
+
+    const askedAt = row?.askedAt ?? null;
+
+    return askedAt === null ? 0 : epochMillisOf(askedAt) + ASK_GAP_MS;
+  }
+);
+
+/** What the service does now: a look at each open request that is due, and at most one new ask. */
 export const dueTracklists = Effect.fn("Tracklists.due")(function* due(
   now: number
 ) {
   const db = yield* Database;
 
-  const rows = yield* db
-    .select({ id: tracklistAsks.setId })
+  const looks = yield* db
+    .select(dueColumns)
     .from(tracklistAsks)
     .innerJoin(sets, eq(sets.id, tracklistAsks.setId))
     .where(
       and(
+        isNotNull(tracklistAsks.requestId),
         lte(tracklistAsks.dueAt, isoOf(now)),
         wantsVersos,
         claimable("service", now)
@@ -533,27 +625,45 @@ export const dueTracklists = Effect.fn("Tracklists.due")(function* due(
     .orderBy(asc(tracklistAsks.dueAt))
     .limit(LOOKS_AT_ONCE);
 
-  return rows.map(({ id }) => id);
+  const ask =
+    (yield* nextAskAllowedAt()) <= now ? yield* nextToAsk(now) : undefined;
+
+  return ask ? [...looks, ask] : looks;
 });
 
-/** When the service has to look next, or null when nothing is open. */
+/** When the service has something to do next, or null when nothing is left. */
 export const nextTracklistLook = Effect.fn("Tracklists.nextLook")(
   function* nextLook() {
     const db = yield* Database;
     const now = yield* Clock.currentTimeMillis;
 
-    // bounded-read: an aggregate over one short row for each Set.
-    const [row] = yield* db
-      .select({ dueAt: min(tracklistAsks.dueAt) })
-      .from(tracklistAsks)
-      .innerJoin(sets, eq(sets.id, tracklistAsks.setId))
-      .where(and(wantsVersos, claimable("service", now)));
+    const firstDue = Effect.fnUntraced(function* firstDue(request: SQL) {
+      // bounded-read: an aggregate over one short row for each Set.
+      const [row] = yield* db
+        .select({ dueAt: min(tracklistAsks.dueAt) })
+        .from(tracklistAsks)
+        .innerJoin(sets, eq(sets.id, tracklistAsks.setId))
+        .where(and(request, wantsVersos, claimable("service", now)));
 
-    const dueAt = row?.dueAt ?? null;
+      const dueAt = row?.dueAt ?? null;
 
-    return dueAt === null
+      return dueAt === null ? null : epochMillisOf(dueAt);
+    });
+
+    const look = yield* firstDue(isNotNull(tracklistAsks.requestId));
+    const ask = yield* firstDue(isNull(tracklistAsks.requestId));
+    const waiting = (yield* nextToAsk(now)) !== undefined;
+    const allowedAt = yield* nextAskAllowedAt();
+
+    const times = [
+      look,
+      waiting ? allowedAt : null,
+      ask === null ? null : Math.max(ask, allowedAt),
+    ].filter((at) => at !== null);
+
+    return times.length === 0
       ? null
-      : Math.max(epochMillisOf(dueAt), now + MIN_WAKE_MS);
+      : Math.max(Math.min(...times), now + MIN_WAKE_MS);
   }
 );
 
