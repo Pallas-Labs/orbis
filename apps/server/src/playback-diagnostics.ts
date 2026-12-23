@@ -19,27 +19,27 @@ type AttributeValue =
   | { doubleValue: number }
   | { boolValue: boolean };
 
-interface Attribute {
+export interface Attribute {
   key: string;
   value: AttributeValue;
 }
 
-const text = (key: string, value: string): Attribute => ({
+export const text = (key: string, value: string): Attribute => ({
   key,
   value: { stringValue: value },
 });
 
-const integer = (key: string, value: number): Attribute => ({
+export const integer = (key: string, value: number): Attribute => ({
   key,
   value: { intValue: String(value) },
 });
 
-const double = (key: string, value: number): Attribute => ({
+export const double = (key: string, value: number): Attribute => ({
   key,
   value: { doubleValue: value },
 });
 
-const bool = (key: string, value: boolean): Attribute => ({
+export const bool = (key: string, value: boolean): Attribute => ({
   key,
   value: { boolValue: value },
 });
@@ -53,7 +53,7 @@ const maybeDouble = (
 const maybeInteger = (key: string, value: number | undefined): Attribute[] =>
   value === undefined ? [] : [integer(key, value)];
 
-const nanoTime = (milliseconds: number) =>
+export const nanoTime = (milliseconds: number) =>
   String(
     BigInt(Math.trunc(milliseconds)) * 1_000_000n +
       BigInt(Math.round((milliseconds % 1) * 1_000_000))
@@ -683,15 +683,15 @@ const retryHeaders = (value: string | null) => {
   };
 };
 
-const unavailable = (retryAfter: string | null = null) =>
+const unavailable = (name: string, retryAfter: string | null = null) =>
   Response.json(
-    { message: "Playback collector unavailable." },
+    { message: `${name} collector unavailable.` },
     { headers: retryHeaders(retryAfter), status: 503 }
   );
 
-const refused = () =>
+const refused = (name: string) =>
   Response.json(
-    { message: "Playback collector refused the batch." },
+    { message: `${name} collector refused the batch.` },
     { status: 500 }
   );
 
@@ -727,14 +727,28 @@ const failed = (
   response,
 });
 
-export const makePlaybackDiagnosticsRelay = (
-  options?: PlaybackDiagnosticsOptions
+interface CollectorLogs {
+  readonly resourceLogs: readonly {
+    readonly scopeLogs: readonly { readonly logRecords: readonly object[] }[];
+  }[];
+}
+
+/**
+ * One relay to the collector, with its own two export slots and no queue, so one kind of
+ * diagnostics never takes the slots of another.
+ */
+export const makeCollectorRelay = <Batch>(
+  options: PlaybackDiagnosticsOptions | undefined,
+  kind: {
+    readonly name: string;
+    readonly logsFor: (batch: Batch, environment: string) => CollectorLogs;
+  }
 ) => {
   let active = 0;
   const timeoutMs = options?.timeoutMs ?? 5000;
 
   return async (
-    batch: PlaybackDiagnosticsPayload,
+    batch: Batch,
     signal: AbortSignal
   ): Promise<PlaybackRelayResult> => {
     if (
@@ -743,13 +757,14 @@ export const makePlaybackDiagnosticsRelay = (
       options.accessClientId === "" ||
       options.accessClientSecret === ""
     ) {
-      return failed(unavailable(), "not-configured");
+      return failed(unavailable(kind.name), "not-configured");
     }
 
     if (active >= 2) {
-      return failed(unavailable(), "busy");
+      return failed(unavailable(kind.name), "busy");
     }
 
+    const logs = kind.logsFor(batch, options.environment);
     active += 1;
     const timeout = AbortSignal.timeout(timeoutMs);
     const abort = AbortSignal.any([timeout, signal]);
@@ -757,12 +772,12 @@ export const makePlaybackDiagnosticsRelay = (
 
     try {
       const response = await fetch(options.url, {
-        body: JSON.stringify(logsFor(batch, options.environment)),
+        body: JSON.stringify(logs),
         headers: {
           "CF-Access-Client-Id": options.accessClientId,
           "CF-Access-Client-Secret": options.accessClientSecret,
           "content-type": "application/json",
-          "user-agent": "Orbis-Playback-Relay/1",
+          "user-agent": `Orbis-${kind.name}-Relay/1`,
         },
         method: "POST",
         redirect: "manual",
@@ -776,8 +791,8 @@ export const makePlaybackDiagnosticsRelay = (
 
         return failed(
           [429, 502, 503, 504].includes(response.status)
-            ? unavailable(response.headers.get("retry-after"))
-            : refused(),
+            ? unavailable(kind.name, response.headers.get("retry-after"))
+            : refused(kind.name),
           "collector-status",
           response.status
         );
@@ -794,13 +809,15 @@ export const makePlaybackDiagnosticsRelay = (
 
         rejected = receipt.partialSuccess?.rejectedLogRecords ?? 0;
       } catch {
-        return failed(refused(), "bad-receipt");
+        return failed(refused(kind.name), "bad-receipt");
       }
 
-      const total = batch.entries.length + playbackLosses(batch).length;
+      const total = logs.resourceLogs
+        .flatMap(({ scopeLogs }) => scopeLogs)
+        .reduce((sum, { logRecords }) => sum + logRecords.length, 0);
 
       if (!Number.isSafeInteger(rejected) || rejected < 0 || rejected > total) {
-        return failed(refused(), "bad-receipt");
+        return failed(refused(kind.name), "bad-receipt");
       }
 
       return {
@@ -808,15 +825,15 @@ export const makePlaybackDiagnosticsRelay = (
       };
     } catch (error) {
       if (error instanceof PlaybackBodyLimitError) {
-        return failed(refused(), "body-limit");
+        return failed(refused(kind.name), "body-limit");
       }
 
       if (!timeout.aborted) {
-        return failed(unavailable(), "transport");
+        return failed(unavailable(kind.name), "transport");
       }
 
       return failed(
-        unavailable(),
+        unavailable(kind.name),
         headersArrived ? "deadline-reading-receipt" : "deadline-before-headers"
       );
     } finally {
@@ -824,3 +841,7 @@ export const makePlaybackDiagnosticsRelay = (
     }
   };
 };
+
+export const makePlaybackDiagnosticsRelay = (
+  options?: PlaybackDiagnosticsOptions
+) => makeCollectorRelay(options, { logsFor, name: "Playback" });

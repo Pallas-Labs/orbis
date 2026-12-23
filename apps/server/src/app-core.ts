@@ -4,6 +4,7 @@ import { Context, Effect, Layer, Option } from "effect";
 import { HttpRouter, HttpServer, HttpServerRequest } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 
+import { makeAppMetricsRelay } from "./app-metrics.js";
 import { makeApprovalRequests } from "./approval-requests.js";
 import { makeAttemptLimiter } from "./attempt-limiter.js";
 import { buildInfo } from "./build-info.js";
@@ -240,6 +241,8 @@ export const createPortableApp = (options: PortableAppOptions) => {
     options.playbackDiagnostics
   );
 
+  const relayMetrics = makeAppMetricsRelay(options.playbackDiagnostics);
+
   const signInCodeNow = options.signInCodeNow ?? wallClockMillis;
 
   const approvals = makeApprovalRequests(
@@ -290,6 +293,7 @@ export const createPortableApp = (options: PortableAppOptions) => {
         libraryOptions,
         options,
         presenceNow,
+        relayMetrics,
         relayPlayback,
         signInCodeNow,
         streamSecret,

@@ -1,0 +1,151 @@
+{
+  "reports": [
+    {
+      "begin": 1798000000000,
+      "end": 1798086400000,
+      "id": "00000000-0000-4000-8000-000000000001",
+      "multipleVersions": false,
+      "source": {
+        "appBuild": "412",
+        "appVersion": "0.1.0",
+        "device": "iPhone18,1",
+        "osName": "iOS",
+        "osVersion": "Version 27.0 (Build 24A434)"
+      },
+      "speed": {
+        "backgroundCrashes": 30,
+        "backgroundWatchdogExits": 28,
+        "foregroundCrashes": 29,
+        "foregroundWatchdogExits": 27,
+        "hangCount": 24,
+        "hangMs": 23,
+        "hitchMsPerSecond": 25,
+        "launchCount": 18,
+        "launchMs": 17,
+        "prewarmedLaunchCount": 20,
+        "prewarmedLaunchMs": 19,
+        "resumeCount": 22,
+        "resumeMs": 21,
+        "scrollHitchMsPerSecond": 26
+      },
+      "stateLimitExceeded": false,
+      "states": [
+        {
+          "seconds": 3600.5,
+          "state": "playingInBackground",
+          "values": {
+            "backgroundAudioSeconds": 3,
+            "backgroundCPUExits": 15,
+            "backgroundCrashes": 30,
+            "backgroundMemoryExits": 14,
+            "backgroundPressureExits": 16,
+            "backgroundSeconds": 2,
+            "backgroundWatchdogExits": 28,
+            "foregroundCrashes": 29,
+            "foregroundMemoryExits": 13,
+            "foregroundSeconds": 1,
+            "foregroundWatchdogExits": 27,
+            "hangCount": 24,
+            "hangMs": 23,
+            "hitchMsPerSecond": 25
+          }
+        },
+        {
+          "seconds": 3600.5,
+          "state": "playingOnScreen",
+          "values": {
+            "backgroundAudioSeconds": 3,
+            "backgroundCPUExits": 15,
+            "backgroundCrashes": 30,
+            "backgroundMemoryExits": 14,
+            "backgroundPressureExits": 16,
+            "backgroundSeconds": 2,
+            "backgroundWatchdogExits": 28,
+            "foregroundCrashes": 29,
+            "foregroundMemoryExits": 13,
+            "foregroundSeconds": 1,
+            "foregroundWatchdogExits": 27,
+            "hangCount": 24,
+            "hangMs": 23,
+            "hitchMsPerSecond": 25
+          }
+        },
+        {
+          "seconds": 3600.5,
+          "state": "browsing",
+          "values": {
+            "backgroundAudioSeconds": 3,
+            "backgroundCPUExits": 15,
+            "backgroundCrashes": 30,
+            "backgroundMemoryExits": 14,
+            "backgroundPressureExits": 16,
+            "backgroundSeconds": 2,
+            "backgroundWatchdogExits": 28,
+            "foregroundCrashes": 29,
+            "foregroundMemoryExits": 13,
+            "foregroundSeconds": 1,
+            "foregroundWatchdogExits": 27,
+            "hangCount": 24,
+            "hangMs": 23,
+            "hitchMsPerSecond": 25
+          }
+        }
+      ],
+      "usage": {
+        "backgroundAudioSeconds": 3,
+        "backgroundCPUExits": 15,
+        "backgroundMemoryExits": 14,
+        "backgroundPressureExits": 16,
+        "backgroundSeconds": 2,
+        "cellularDownBytes": 6,
+        "cellularUpBytes": 7,
+        "cpuSeconds": 4,
+        "diskWriteBytes": 10,
+        "foregroundMemoryExits": 13,
+        "foregroundSeconds": 1,
+        "gpuSeconds": 5,
+        "peakMemoryBytes": 11,
+        "pixelLuminance": 12,
+        "wifiDownBytes": 8,
+        "wifiUpBytes": 9
+      }
+    },
+    {
+      "begin": 1798000000000,
+      "crash": {
+        "category": "badAccess",
+        "exceptionType": 1,
+        "signal": 11,
+        "state": "playingInBackground"
+      },
+      "end": 1798086400000,
+      "id": "00000000-0000-4000-8000-000000000002",
+      "multipleVersions": false,
+      "source": {
+        "appBuild": "412",
+        "appVersion": "0.1.0",
+        "device": "iPhone18,1",
+        "osName": "iOS",
+        "osVersion": "Version 27.0 (Build 24A434)"
+      }
+    },
+    {
+      "begin": 1798000000000,
+      "end": 1798086400000,
+      "hang": {
+        "ms": 2250,
+        "state": "browsing"
+      },
+      "id": "00000000-0000-4000-8000-000000000003",
+      "multipleVersions": false,
+      "source": {
+        "appBuild": "412",
+        "appVersion": "0.1.0",
+        "device": "iPhone18,1",
+        "osName": "iOS",
+        "osVersion": "Version 27.0 (Build 24A434)"
+      }
+    }
+  ],
+  "schemaVersion": 1
+}

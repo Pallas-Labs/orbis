@@ -6,6 +6,7 @@ import { Context, Effect, Layer, Option, PubSub, Scope } from "effect";
 import { HttpServerResponse } from "effect/http";
 
 import { AdminError, issueSignInCode } from "../admin.js";
+import type { makeAppMetricsRelay } from "../app-metrics.js";
 import type { makeApprovalRequests } from "../approval-requests.js";
 import type { makeAttemptLimiter } from "../attempt-limiter.js";
 import { Audio } from "../audio-service.js";
@@ -104,6 +105,7 @@ export interface RouteConfig {
   readonly libraryOptions: NonNullable<Parameters<typeof Library.forPerson>[1]>;
   readonly options: PortableAppOptions;
   readonly presenceNow: () => number;
+  readonly relayMetrics: ReturnType<typeof makeAppMetricsRelay>;
   readonly relayPlayback: ReturnType<typeof makePlaybackDiagnosticsRelay>;
   readonly signInCodeNow: () => number;
   readonly streamSecret: Buffer;

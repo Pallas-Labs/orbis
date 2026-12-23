@@ -8,6 +8,7 @@ import {
   HttpApiSecurity,
 } from "effect/http-api";
 
+import { AppMetricsBatch } from "./app-metrics.js";
 import {
   AutoTagDetailSchema,
   AutoTagListSchema,
@@ -27,6 +28,14 @@ import {
 } from "./playback-diagnostics.js";
 import { SetAnalysisSchema } from "./set-analysis.js";
 import type { SetCaller } from "./set-caller.js";
+
+export type { AppMetricsPayload } from "./app-metrics.js";
+
+export {
+  APP_METRICS_MAX_BYTES,
+  AppMetricsBatch,
+  decodeAppMetricsBatch,
+} from "./app-metrics.js";
 
 export {
   AUTO_TAG_FACETS,
@@ -1438,6 +1447,17 @@ export const OrbisApi = AutoTagsApi.add(
             ServiceUnavailable,
           ],
           payload: PlaybackDiagnosticsBatch,
+          success: PlaybackDiagnosticsReceipt,
+        }),
+        HttpApiEndpoint.post("metrics", "/diagnostics/metrics", {
+          error: [
+            BadRequest,
+            PayloadTooLarge,
+            InternalError,
+            TooManyRequests,
+            ServiceUnavailable,
+          ],
+          payload: AppMetricsBatch,
           success: PlaybackDiagnosticsReceipt,
         })
       )
