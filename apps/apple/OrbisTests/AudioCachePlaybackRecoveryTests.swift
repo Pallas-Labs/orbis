@@ -455,6 +455,8 @@ final class AudioCachePlaybackRecoveryTests: XCTestCase {
     XCTAssertGreaterThan(cutoff, 0)
     let server = FaultServer(data: audio, mode: .stop(at: cutoff))
     try await withPlayer(server: server, duration: 45) { player, server in
+      player.player?.volume = 0
+      player.player?.isMuted = false
       try await waitFor("the Set to play", timeout: 10) {
         player.state == .playing && player.elapsed > 0.3
       }
