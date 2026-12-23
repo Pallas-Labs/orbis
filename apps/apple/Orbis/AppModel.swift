@@ -459,11 +459,10 @@ final class AppModel {
     session: URLSession = .orbisAPI,
     recentStore: UserDefaults? = nil,
     copies: LibraryCopyStore? = nil,
-    signedOutKeys: (any SignedOutKeyStorage)? = nil
+    signedOutKeys: any SignedOutKeyStorage = SignedOutMemory()
   ) {
     self.settings = settings
-    let signedOut = SignedOutKeys(
-      storage: signedOutKeys ?? Self.signedOutStorage(beside: settings), session: session)
+    let signedOut = SignedOutKeys(storage: signedOutKeys, session: session)
     self.signedOutKeys = signedOut
     self.session = session
     self.recentStore = recentStore
@@ -508,8 +507,7 @@ final class AppModel {
   /// path; this one exists so tests and previews can drive a change without either.
   init(client: OrbisClient, settings: any ClientSettingsStore, player: AudioPlayer? = nil) {
     self.settings = settings
-    signedOutKeys = SignedOutKeys(
-      storage: Self.signedOutStorage(beside: settings), session: client.session)
+    signedOutKeys = SignedOutKeys(storage: SignedOutMemory(), session: client.session)
     recentStore = nil
     copies = nil
     if let player { audioPlayer = player }
@@ -519,14 +517,6 @@ final class AppModel {
     refreshDerivedState()
     wirePlayerToQueue()
     startDiagnosticsSender()
-  }
-
-  /// The keychain beside the device's own settings, and memory beside any other, so no test reaches
-  /// a real key.
-  private static func signedOutStorage(
-    beside settings: any ClientSettingsStore
-  ) -> any SignedOutKeyStorage {
-    settings is LiveClientSettings ? SignedOutKeychain() : SignedOutMemory()
   }
 
   /// Clears the store the model was given when the launch arguments ask for a fresh install.

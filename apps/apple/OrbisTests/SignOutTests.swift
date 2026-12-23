@@ -160,6 +160,21 @@ final class SignOutTests: XCTestCase {
     XCTAssertEqual(openedAgain.ownKey, "own-key")
   }
 
+  /// Only the app hands a model the keychain. A model given no store leaves nothing on the Mac that
+  /// runs the tests, where the next run would open signed out.
+  func testAModelGivenNoStoreLeavesNoKeyForTheNext() {
+    for _ in 0..<2 {
+      let settings = LiveClientSettings(
+        keychain: KeychainStore(
+          service: "app.orbis.tests", account: "device-token",
+          operations: FakeKeychainOperations(storedToken: "synthetic-key")),
+        developmentToken: { nil })
+      let model = AppModel(settings: settings, session: StubProtocol.session(status: 500, body: "{}"))
+      XCTAssertTrue(model.isConfigured)
+      model.signOut()
+    }
+  }
+
   func testTheWaitingKeysAreAKeychainItemOfTheirOwn() throws {
     let name = "app.orbis.tests.\(UUID().uuidString)"
     let keychain = KeychainStore(service: name, account: "keys")
