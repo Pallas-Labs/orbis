@@ -50,6 +50,9 @@ protocol PlaybackEngine: AnyObject {
 /// of undoing it.
 enum PlaybackEngineEvent {
   case statusChanged
+  /// The engine put another item in the player for the same Set. Its clock starts at 0 and it is not
+  /// ready yet.
+  case itemReplaced
   case durationChanged
   case bufferChanged
   case rateChanged
