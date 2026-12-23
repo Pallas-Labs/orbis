@@ -37,9 +37,6 @@ enum HeavyRotationView {
     @State private var isConfirmingDelete = false
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.setZoom) private var zoom
-    /// The hero's width, and its buttons' width on one line, which decide how the hero lays out.
-    @State private var heroWidth: CGFloat = 0
-    @State private var buttonsWidth: CGFloat = 0
 
     /// The place the page's rows open Sets from, apart from Home's shelf showing the same Sets.
     static let place = "rotation-row"
@@ -66,8 +63,7 @@ enum HeavyRotationView {
     var body: some View {
       List {
         hero
-          .listRowBackground(Color.clear)
-          .listRowSeparator(.hidden)
+          .pageRow()
         // A refused delete shows where it was asked for.
         if let saved, model.collectionFailure != nil {
           FailureRows(
@@ -76,12 +72,10 @@ enum HeavyRotationView {
         }
         rows
       }
-      .scrollContentBackground(.hidden)
-      .scrollEdgeEffectStyle(.soft, for: .top)
-      .scrollEdgeEffectStyle(.soft, for: .bottom)
+      .pageList()
       .accessibilityIdentifier("rotation-members")
       .background {
-        ArtworkGlow(url: sets.first.map { SetPresentation.row($0).artwork } ?? nil, reach: 0.6)
+        ArtworkGlow(url: sets.first.map { SetPresentation.row($0).artwork } ?? nil, reach: 0.55)
       }
       .navigationTitle(title)
       .toolbarTitleDisplayMode(.inline)
@@ -131,38 +125,20 @@ enum HeavyRotationView {
       }
     }
 
-    /// The collection, large: its top Sets' artwork fanned out, its name, what it holds, and the
+    /// The collection, large: its top Sets' artwork, its name, what it holds, and the
     /// two ways to play it.
-    private var hero: some View {
-      heroContent(layout: fitsBeside ? heroLayout : HeroLayout(.compact))
-        .onGeometryChange(for: CGFloat.self) {
-          $0.size.width
-        } action: {
-          heroWidth = $0
+    @ViewBuilder private var hero: some View {
+      if heroLayout.isBeside {
+        // In a wide window the artwork sits beside the name and the buttons, as Home's hero does. A
+        // regular-width column can still be too narrow for the artwork and both buttons on one line,
+        // as beside an unfolded iPhone Duo's sidebar; there the hero stacks, as on a phone.
+        ViewThatFits(in: .horizontal) {
+          heroContent(layout: heroLayout)
+          heroContent(layout: HeroLayout(.compact))
         }
-        // The buttons on one line at their own width, measured unseen.
-        .background {
-          HStack(spacing: 10) {
-            playButton
-            shuffleButton
-          }
-          .controlSize(.large)
-          .fixedSize()
-          .hidden()
-          .accessibilityHidden(true)
-          .onGeometryChange(for: CGFloat.self) {
-            $0.size.width
-          } action: {
-            buttonsWidth = $0
-          }
-        }
-    }
-
-    /// In a wide window the fan sits beside the name and the buttons, as Home's hero does. A
-    /// regular-width column can still be too narrow for the fan and both buttons on one line, as
-    /// beside an unfolded iPhone Duo's sidebar; there the hero stacks, as on a phone.
-    private var fitsBeside: Bool {
-      heroLayout.isBeside && heroWidth >= 220 + 36 + buttonsWidth
+      } else {
+        heroContent(layout: heroLayout)
+      }
     }
 
     private func heroContent(layout: HeroLayout) -> some View {
@@ -170,13 +146,10 @@ enum HeavyRotationView {
       let summary = kind.summary(in: model)
       let stack = layout.stack(spacing: 14)
       return stack {
-        SleeveFan(
-          seed: title,
-          artwork: sets.prefix(3).map { SetPresentation.row($0).artwork },
-          category: SetPresentation.category(for: title),
-          width: layout.isBeside ? 220 : 200
+        SleeveStack(
+          covers: SetPresentation.covers(sets), count: sets.count, peek: 10
         )
-        .frame(height: layout.isBeside ? 170 : 150)
+        .frame(width: layout.isBeside ? 260 : 240)
         VStack(alignment: layout.alignment, spacing: 14) {
           VStack(alignment: layout.alignment, spacing: 5) {
             Eyebrow("Collection")
@@ -186,9 +159,14 @@ enum HeavyRotationView {
               .accessibilityIdentifier("collection-title")
             Text(sets.isEmpty ? summary : "\(count) · \(summary)")
               .font(.subheadline)
-              .foregroundStyle(.secondary)
+              .foregroundStyle(Color.orbis.muted)
               .multilineTextAlignment(layout.textAlignment)
           }
+          // The artwork above can shrink, so without this the stack takes a line from the name.
+          .fixedSize(horizontal: false, vertical: true)
+          .frame(
+            minWidth: 0, idealWidth: 0, maxWidth: .infinity,
+            alignment: Alignment(horizontal: layout.alignment, vertical: .center))
           if kind == .heavyRotation {
             Picker("Range", selection: $model.rotationRange) {
               ForEach(ListeningRange.allCases) { range in
@@ -210,12 +188,15 @@ enum HeavyRotationView {
     /// Play and Shuffle side by side, or one over the other when a large text size leaves no room,
     /// so neither label wraps.
     private var playButtons: some View {
-      let layout =
-        buttonsWidth > heroWidth
-        ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
-      return layout {
-        playButton
-        shuffleButton
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: 10) {
+          playButton
+          shuffleButton
+        }
+        VStack(spacing: 10) {
+          playButton
+          shuffleButton
+        }
       }
       .controlSize(.large)
       .disabled(sets.isEmpty)
@@ -256,15 +237,14 @@ enum HeavyRotationView {
     @ViewBuilder private var rows: some View {
       switch state {
       case .idle, .loading:
-        LoadingState()
-          .frame(maxWidth: .infinity)
-          .listRowBackground(Color.clear)
+        LoadingRows(count: 6)
+          .pageRow()
           .accessibilityIdentifier("rotation-loading")
       case .failed(let failure):
         UnavailableState(failure: failure, context: "loading \(title)") {
           Task { await model.loadMembers(of: kind) }
         }
-        .listRowBackground(Color.clear)
+        .pageRow()
         .accessibilityIdentifier("rotation-error")
       case .loaded(let sets) where sets.isEmpty:
         ContentUnavailableView {
@@ -277,7 +257,7 @@ enum HeavyRotationView {
               ? "Play three Sets for a few minutes each, and the ones you hear most show up here."
               : "Sets you hear that fit this filter show up here.")
         }
-        .listRowBackground(Color.clear)
+        .pageRow()
         .accessibilityIdentifier("rotation-empty")
       case .loaded(let sets):
         ForEach(sets) { set in
@@ -302,6 +282,7 @@ enum HeavyRotationView {
           )
           .zoomsSetPage(set.id, place: Self.place)
           .accessibilityIdentifier("rotation-member-\(set.id)")
+          .pageSetRow()
         }
       }
     }
@@ -409,7 +390,7 @@ enum HeavyRotationView {
         .toolbarTitleDisplayMode(.inline)
         .toolbar {
           ToolbarItem(placement: .cancellationAction) {
-            Button("Cancel", role: .cancel) { dismiss() }
+            Button("Close", systemImage: "xmark", role: .close) { dismiss() }
           }
           ToolbarItem(placement: .confirmationAction) {
             Button(editing == nil ? "Create" : "Save") {
@@ -477,7 +458,7 @@ struct CollectionSleeve: View {
       PlaylistSleeve(
         name: title,
         count: model.heavyRotation.count,
-        artwork: model.heavyRotation.prefix(3).map { SetPresentation.row($0).artwork },
+        covers: SetPresentation.covers(model.heavyRotation),
         category: SetPresentation.category(for: title),
         fanWidth: fanWidth, height: height
       )
@@ -487,7 +468,7 @@ struct CollectionSleeve: View {
       PlaylistSleeve(
         name: title,
         count: sets.count,
-        artwork: sets.prefix(3).map { SetPresentation.row($0).artwork },
+        covers: SetPresentation.covers(sets),
         category: SetPresentation.category(for: title),
         fanWidth: fanWidth, height: height,
         detail: kind.summary(in: model)

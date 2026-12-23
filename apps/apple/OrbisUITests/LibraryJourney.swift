@@ -310,6 +310,17 @@ class LibraryJourney: XCTestCase {
 }
 
 extension XCTestCase {
+  /// Chooses an action from the "…" menu of the Playlists screen.
+  func chooseFromPlaylistsMenu(_ identifier: String, in app: XCUIApplication) {
+    let more = app.buttons["playlists-more"].firstMatch
+    XCTAssertTrue(more.waitForExistence(timeout: 30), "Playlists must offer More\n\(app.debugDescription)")
+    more.tap()
+    let action = app.buttons[identifier].firstMatch
+    XCTAssertTrue(
+      action.waitForExistence(timeout: 10), "More must offer \(identifier)\n\(app.debugDescription)")
+    action.tap()
+  }
+
   /// Scrolls until the centre of an element is above the tab bar. Another journey can save newer
   /// Sets at any time, and a row they pushed under the bar would open a tab instead.
   func uncover(_ element: XCUIElement, in app: XCUIApplication) {
