@@ -3,6 +3,16 @@ import Observation
 import OrbisDesign
 import OrbisKit
 
+/// The rows Settings had when it was last read, so a page the service has not answered yet draws
+/// them in their places.
+struct SettingsLayout: Codable, Equatable {
+  var isHost = false
+  var devices = 1
+  var isJoiningOpen = false
+  /// The People besides the Host.
+  var people = 0
+}
+
 /// What Settings shows and the requests that change it (ADR 0020).
 @MainActor
 @Observable
@@ -32,24 +42,30 @@ final class SettingsModel {
   /// Where Allow Joining was switched to while the service has not answered yet.
   private var joiningRequested: Bool?
   private var loadedToken: String?
+  private(set) var layout: SettingsLayout
+  /// Whether `passcode` is the service's answer, so nil means joining is closed.
+  private(set) var isPasscodeRead = false
+  /// What the last refresh of each part failed with, while the part shows what it had.
+  private var stale: [PartialKeyPath<SettingsModel>: String] = [:]
+
+  /// One line for a page on screen that the service has not confirmed, or nil.
+  var notice: String? { stale.values.min() }
 
   init(app: AppModel) {
     self.app = app
+    layout = app.settingsLayout ?? SettingsLayout()
   }
 
   func load() async {
-    guard app.isConfigured else { return }
-    if loadedToken != app.client?.token {
-      loadedToken = app.client?.token
+    let token = app.client?.token
+    if loadedToken != token {
+      loadedToken = token
       forgetPerson()
     }
+    guard app.isConfigured else { return }
     code = nil
-    if case .loaded = me {} else { me = .loading }
-    guard
-      let person = await settingsRequest(
-        app, { if let failure = $0 { self.me = .failed(failure) } }, { try await $0.me() })
-    else { return }
-    me = .loaded(person)
+    forgetFailures()
+    guard let person = await read(\.me, { try await $0.me() }) else { return }
     username = person.username
     guard person.host else {
       await loadDevices()
@@ -61,12 +77,60 @@ final class SettingsModel {
     _ = await (devicesLoad, passcodeLoad, peopleLoad)
   }
 
+  /// Keeps the page for the next opening, and its rows for the next launch. A part that did not
+  /// answer keeps its rows from before.
+  private func keepLayout() {
+    guard case .loaded(let person) = me, app.client?.token == loadedToken else { return }
+    layout.isHost = person.host
+    if case .loaded(let list) = devices { layout.devices = list.count }
+    if isPasscodeRead { layout.isJoiningOpen = passcode != nil }
+    if case .loaded(let list) = people { layout.people = list.count { $0.id != person.id } }
+    app.settingsLayout = layout
+    app.keptSettings = self
+  }
+
+  /// Reads one part of the page. A refresh that fails keeps what the part showed, and `notice` says
+  /// so. An answer that ends after another Person signed in is dropped.
+  @discardableResult
+  private func read<Value>(
+    _ part: ReferenceWritableKeyPath<SettingsModel, Loadable<Value>>,
+    _ work: (OrbisClient) async throws -> Value
+  ) async -> Value? {
+    guard let client = app.client else { return nil }
+    if !self[keyPath: part].isLoaded { self[keyPath: part] = .loading }
+    do {
+      let value = try await work(client)
+      guard app.client?.token == client.token else { return nil }
+      self[keyPath: part] = .loaded(value)
+      stale[part] = nil
+      keepLayout()
+      return value
+    } catch OrbisError.cancelled {
+      return nil
+    } catch {
+      guard app.client?.token == client.token else { return nil }
+      if self[keyPath: part].isLoaded {
+        stale[part] = OrbisError.notice(for: error)
+      } else {
+        self[keyPath: part] = .failed(.explaining(error, at: client.address))
+      }
+      return nil
+    }
+  }
+
   private func forgetPerson() {
+    layout = app.settingsLayout ?? SettingsLayout()
+    isPasscodeRead = false
+    stale = [:]
     me = .idle
     passcode = nil
     username = ""
     people = .idle
     devices = .idle
+    forgetFailures()
+  }
+
+  private func forgetFailures() {
     devicesFailure = nil
     accountFailure = nil
     groupFailure = nil
@@ -80,14 +144,13 @@ final class SettingsModel {
   func loadPasscode() async {
     if let current = await settingsRequest(app, { self.hostFailure = $0 }, { try await $0.passcode() }) {
       passcode = current
+      isPasscodeRead = true
+      keepLayout()
     }
   }
 
   func loadPeople() async {
-    if case .loaded = people {} else { people = .loading }
-    let list = await settingsRequest(
-      app, { if let failure = $0 { self.people = .failed(failure) } }, { try await $0.people() })
-    if let list { people = .loaded(list) }
+    await read(\.people) { try await $0.people() }
   }
 
   /// Sends a change to `/me` and answers whether the service took it. The change shows at once,
@@ -112,10 +175,7 @@ final class SettingsModel {
   }
 
   func loadDevices() async {
-    if case .loaded = devices {} else { devices = .loading }
-    let list = await settingsRequest(
-      app, { if let failure = $0 { self.devices = .failed(failure) } }, { try await $0.devices() })
-    if let list { devices = .loaded(list.sorted { $0.addedAt > $1.addedAt }) }
+    await read(\.devices) { try await $0.devices().sorted { $0.addedAt > $1.addedAt } }
   }
 
   /// Signs another device out and takes it off the list.
@@ -147,7 +207,11 @@ final class SettingsModel {
     let stored = await settingsRequest(
       app, { self.hostFailure = $0 },
       { open ? try await $0.newPasscode() : try await $0.closeJoining() })
-    if let stored { passcode = stored }
+    if let stored {
+      passcode = stored
+      isPasscodeRead = true
+      keepLayout()
+    }
   }
 
   func makeCode(for personId: String) async {

@@ -46,9 +46,13 @@ const styles = stylex.create({
   text: {
     borderRadius: radii.xl,
     fontFamily: "inherit",
-    fontSize: text.sm,
+    // An iPhone zooms into a field whose text is under 16px, as `Input` avoids too.
+    fontSize: { "@media (min-width: 48rem)": text.sm, default: text.base },
     height: "50dvh",
-    lineHeight: text.smLeading,
+    lineHeight: {
+      "@media (min-width: 48rem)": text.smLeading,
+      default: text.baseLeading,
+    },
     paddingBlock: space[2],
     paddingInline: space[3],
     resize: "vertical",

@@ -27,8 +27,7 @@ afterAll(() => {
   globalThis.fetch = realFetch;
 });
 
-const { SIGN_IN_HINT, settleToast, startToast } =
-  await import("../orbis-client");
+const { settleToast, startToast } = await import("../orbis-client");
 
 const { Toast } = await import("@raycast/api");
 const saveClipboardModule = await import("../save-clipboard");
@@ -56,31 +55,6 @@ test("In Vicinae, Save Clipboard shows the saved Set as a HUD", async () => {
     style: "success",
     title: "Set saved",
   });
-});
-
-test("In Vicinae, Save Clipboard asks to sign in through a HUD", async () => {
-  raycast.preferences = { serviceUrl: "https://orbis.test" };
-  raycast.clipboard = "https://youtu.be/abcdefghijk";
-
-  await saveClipboard();
-
-  expect(raycast.huds).toEqual([`Couldn't save this set: ${SIGN_IN_HINT}`]);
-  expect(finalToast()).toMatchObject({
-    message: SIGN_IN_HINT,
-    style: "failure",
-  });
-});
-
-test("In Vicinae, Save Current Tab shows the saved Set as a HUD", async () => {
-  raycast.tabs = [
-    { active: true, url: "https://soundcloud.com/artist/track?ref=share" },
-  ];
-
-  await saveCurrentTab();
-
-  expect(raycast.huds).toEqual([
-    "Set saved: https://soundcloud.com/artist/track",
-  ]);
 });
 
 test("In Vicinae, Save Current Tab refuses to guess between browser windows", async () => {

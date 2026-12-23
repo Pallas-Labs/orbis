@@ -199,7 +199,7 @@ public struct SetPage: View {
         HStack(spacing: 6) {
           Text("Orbis could not name this set.")
             .font(.orbis.detail)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.orbis.muted)
           Button(action: retryName) {
             Text("Try again")
               .font(.orbis.detail.weight(.semibold))
@@ -222,7 +222,7 @@ public struct SetPage: View {
   @ViewBuilder private var sourceLine: some View {
     let line = Text(SetDetail.eyebrow(source: source, length: length, dates: dates, bpm: bpm))
       .font(.caption.weight(.semibold))
-      .foregroundStyle(.secondary)
+      .foregroundStyle(Color.orbis.muted)
       .multilineTextAlignment(.center)
     if let showAbout {
       Button(action: showAbout) {
@@ -230,7 +230,7 @@ public struct SetPage: View {
           line
           Image(systemName: "chevron.right")
             .font(.caption2.weight(.bold))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.orbis.muted)
         }
         // The small line takes touches down to the controls, so it is as easy to hit as they are.
         .padding(.bottom, Self.underLine)
@@ -253,7 +253,7 @@ public struct SetPage: View {
         ForEach(lines, id: \.self) { Text($0) }
       }
       .font(.orbis.detail)
-      .foregroundStyle(.secondary)
+      .foregroundStyle(Color.orbis.muted)
       .frame(maxWidth: .infinity, alignment: .leading)
       .accessibilityElement(children: .combine)
       .accessibilityIdentifier("detail-facts")

@@ -93,9 +93,7 @@ final class PlaylistImportUITests: PlaylistJourney {
     try holdPage(of: service)
     let app = launchOrbis(address: service.address, token: service.token)
     openPlaylists(in: app)
-    let entry = app.buttons["playlist-import"]
-    XCTAssertTrue(entry.waitForExistence(timeout: 30), "Playlists must offer Import Playlist\n\(app.debugDescription)")
-    entry.tap()
+    chooseFromPlaylistsMenu("playlist-import", in: app)
     let field = app.textFields["Paste a link"]
     XCTAssertTrue(field.waitForExistence(timeout: 15), "Import Playlist must open with the paste field")
     tapAtCentre(of: field, in: app)
@@ -119,7 +117,7 @@ final class PlaylistImportUITests: PlaylistJourney {
     capture("import-06-row-progress")
     let hold = try service.releasePlaylistPage()
 
-    entry.tap()
+    chooseFromPlaylistsMenu("playlist-import", in: app)
     let summary = app.descendants(matching: .any)["import-summary"]
     XCTAssertTrue(
       summary.waitForExistence(timeout: 60),

@@ -155,7 +155,7 @@ export const contrastChecks = (tokens) => {
       for (const [category, shades] of Object.entries(value)) {
         textTokens.push([`category-${category}-text`, shades]);
       }
-    } else if (name === "ink" || name === "muted") {
+    } else if (["ink", "muted", "quiet"].includes(name)) {
       textTokens.push([name, value]);
     }
   }

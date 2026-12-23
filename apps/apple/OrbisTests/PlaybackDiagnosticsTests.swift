@@ -40,6 +40,21 @@ final class PlaybackDiagnosticsTests: XCTestCase {
     XCTAssertNil(report.current.rate.value)
   }
 
+  /// The device's own uptime says when it last started, so a report counts from the run's start
+  /// (PAL-4334).
+  func testUptimeCountsFromTheStartOfTheRun() throws {
+    let before = ProcessInfo.processInfo.systemUptime
+    let diagnostics = PlaybackDiagnostics()
+    diagnostics.record(.stalled, snapshot: .init())
+    let report = try decode(diagnostics.report(current: .init()))
+    let run = 0...(ProcessInfo.processInfo.systemUptime - before)
+    let recorded = try XCTUnwrap(report.entries.first?.uptime.value)
+    let generated = try XCTUnwrap(report.generatedUptime.value)
+    XCTAssertTrue(run.contains(recorded), "\(recorded) is not in \(run)")
+    XCTAssertTrue(run.contains(generated), "\(generated) is not in \(run)")
+    XCTAssertLessThanOrEqual(recorded, generated)
+  }
+
   func testPrivatePlaybackValuesAndSDKErrorTextNeverEnterAReport() throws {
     let setID = "set-7381"
     let privateTitle = "Private Sunday mix"

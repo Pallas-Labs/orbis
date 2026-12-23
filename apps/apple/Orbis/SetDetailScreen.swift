@@ -177,13 +177,13 @@ struct SetDetailScreen: View {
           // The seek bar says this on the other layout.
           Text(message)
             .font(.orbis.detail)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.orbis.muted)
             .accessibilityIdentifier("detail-playback-failure")
         }
         if let notice = model.queueNotice {
           Text(notice)
             .font(.orbis.detail)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.orbis.muted)
             .accessibilityIdentifier("detail-queue-notice")
         }
       }
@@ -236,7 +236,7 @@ struct SetDetailScreen: View {
           : "Orbis needs access to Apple Music to play this Set. You can allow it in Settings."
       )
       .font(.orbis.detail)
-      .foregroundStyle(.secondary)
+      .foregroundStyle(Color.orbis.muted)
       .multilineTextAlignment(.center)
       .accessibilityIdentifier("detail-apple-music-note")
     }
@@ -450,7 +450,7 @@ struct TracklistSection: View {
           HStack {
             Text(cues.count == 1 ? "1 track" : "\(cues.count) tracks")
               .font(.subheadline)
-              .foregroundStyle(.secondary)
+              .foregroundStyle(Color.orbis.muted)
             Spacer()
             if state == .ready { refreshButton }
           }
@@ -460,8 +460,15 @@ struct TracklistSection: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tracklist")
       } else if Self.isReading(tracklist, saved: set.tracklistState) {
-        progressRow("Loading tracklist…")
+        // A screen tall on the iPhone page, so what follows the Tracklist is out of sight when the
+        // Cues push it down.
+        let row = progressRow("Loading tracklist…")
           .accessibilityIdentifier("tracklist-loading")
+        if hidesNone {
+          row.containerRelativeFrame(.vertical, alignment: .top)
+        } else {
+          row
+        }
       } else if state == .ready {
         refreshButton
       }
@@ -473,7 +480,7 @@ struct TracklistSection: View {
       if !hidesNone {
         HStack(spacing: 8) {
           Text("No tracklist found")
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.orbis.muted)
           refreshButton
         }
         .font(.orbis.detail)
@@ -481,7 +488,7 @@ struct TracklistSection: View {
     case .failed:
       HStack(spacing: 8) {
         Text("Tracklist unavailable")
-          .foregroundStyle(.secondary)
+          .foregroundStyle(Color.orbis.muted)
         Button {
           Task { await model.retryTracklist(set.id) }
         } label: {
@@ -504,7 +511,7 @@ struct TracklistSection: View {
       ProgressView()
         .controlSize(.small)
       Text(text)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Color.orbis.muted)
     }
     .font(.orbis.detail)
     .accessibilityElement(children: .combine)
@@ -563,7 +570,7 @@ struct TracklistSection: View {
           Text(cue.position + 1, format: .number)
             .font(.body)
             .monospacedDigit()
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.orbis.muted)
         }
       }
       .frame(width: 24)
@@ -576,7 +583,7 @@ struct TracklistSection: View {
         )
         .font(.footnote)
         .monospacedDigit()
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Color.orbis.muted)
       }
       .lineLimit(1)
       Spacer(minLength: 0)

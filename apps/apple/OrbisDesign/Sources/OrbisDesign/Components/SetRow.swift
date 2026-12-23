@@ -252,7 +252,7 @@ public struct SetRow: View {
         }
       }
       .font(.orbis.detail)
-      .foregroundStyle(.secondary)
+      .foregroundStyle(Color.orbis.muted)
       .lineLimit(1)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
@@ -276,7 +276,7 @@ public struct SetRow: View {
             Text(line)
           }
           .font(.orbis.detail)
-          .foregroundStyle(.secondary)
+          .foregroundStyle(Color.orbis.muted)
           .lineLimit(1)
         }
       }
@@ -293,7 +293,7 @@ public struct SetRow: View {
       .frame(width: 220, alignment: .leading)
       Text(length ?? "")
         .font(.orbis.detail)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Color.orbis.muted)
         .monospacedDigit()
         .frame(width: 90, alignment: .trailing)
       // A ZStack, not a Group: an empty Group takes no frame, so a row with neither symbol
@@ -308,7 +308,7 @@ public struct SetRow: View {
         }
       }
       .font(.orbis.detail)
-      .foregroundStyle(.secondary)
+      .foregroundStyle(Color.orbis.muted)
       .frame(width: 18)
     }
   }

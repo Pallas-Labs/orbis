@@ -8,7 +8,7 @@ struct SetManagementSection: View {
   @Bindable var model: AppModel
   let set: SavedSet
   @Binding var isRenaming: Bool
-  var style: Style = .page
+  let style: Style
 
   /// `.page` shows the Tags and puts the menu in the toolbar; `.inline` is the
   /// menu alone, as one button, for Now Playing. `.pageV2`, the iPhone page, puts a Tags
@@ -22,11 +22,23 @@ struct SetManagementSection: View {
 
   @Environment(\.openURL) private var openURL
   @State private var isEditingTags = false
+  /// Whether the tags under the controls hold the Person's own too. They decide when the page
+  /// opens, so this does as well.
+  @State private var hasTagLine: Bool
   @State private var isConfirmingRemoval = false
   @State private var isAddingToPlaylist = false
 
+  init(model: AppModel, set: SavedSet, isRenaming: Binding<Bool>, style: Style = .page) {
+    self.model = model
+    self.set = set
+    _isRenaming = isRenaming
+    self.style = style
+    _hasTagLine = State(initialValue: SetTagLine.isShown(for: set))
+  }
+
   var body: some View {
     content
+      .onChange(of: set.id) { hasTagLine = SetTagLine.isShown(for: set) }
       .sheet(isPresented: $isRenaming) {
         RenameSheet(title: set.title) { title in
           Task { await model.rename(set.id, to: title) }
@@ -69,7 +81,7 @@ struct SetManagementSection: View {
       // Set has no Tags to show.
       VStack(spacing: 0) {
         // The tags under the controls hold these too, once Orbis has tagged the Set.
-        if !set.tags.isEmpty, !SetTagLine.isShown(for: set) {
+        if !set.tags.isEmpty, !hasTagLine {
           SetPageTags(
             SetManagement(
               tags: set.tags,
@@ -80,7 +92,7 @@ struct SetManagementSection: View {
         }
       }
       .toolbar {
-        if !SetTagLine.isShown(for: set) {
+        if !hasTagLine {
           ToolbarItem(placement: .primaryAction) {
             Button("Tags", systemImage: "tag") { isEditingTags = true }
               .accessibilityIdentifier("detail-tags-button")
