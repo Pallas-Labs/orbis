@@ -17,8 +17,8 @@
       "owner": "Parth",
       "purpose": "Play a Set's retained Ogg audio through the on-device page cache, streaming network bytes and falling back to the direct URL on a fault.",
       "state": "on",
-      "onAt": "2026-12-22",
-      "removeBy": "2026-12-29"
+      "onAt": "2026-12-23",
+      "removeBy": "2026-12-30"
     },
     {
       "key": "tv-redesign",
