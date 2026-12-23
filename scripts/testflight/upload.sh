@@ -62,8 +62,8 @@ archive() {
   # Xcode's export starts a second rsync from PATH, and Homebrew's rejects its --extended-attributes.
   launchd_path="/usr/bin:/bin:/usr/sbin:/sbin:$HOME/.local/bin:/opt/homebrew/bin"
   # A lease that runs in the background by day has a raised nice value, which launchd does not pass on.
-  if (($(ps -o nice= -p $$) > 0)); then
-    priority="<string>/usr/bin/nice</string><string>-n</string><string>10</string><string>/usr/sbin/taskpolicy</string><string>-b</string>"
+  if [[ "$(ps -o nice= -p $$)" =~ ^\ *[1-9] ]]; then
+    priority="<string>/usr/bin/nice</string><string>-n</string><string>10</string><string>/usr/sbin/taskpolicy</string><string>-c</string><string>utility</string>"
   fi
   cat > "$out/job.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -91,6 +91,8 @@ PLIST
   # shellcheck disable=SC2064
   trap "launchctl bootout $domain/$label 2>/dev/null || true; kill $tail 2>/dev/null || true" EXIT
   trap 'exit 143' INT TERM HUP
+  # A stopped lease leaves its ended job loaded, and a second job with that label does not load.
+  launchctl bootout "$domain/$label" 2>/dev/null || true
   launchctl bootstrap "$domain" "$out/job.plist"
   until [[ -f "$out/exit" ]]; do
     state="$(launchctl print "$domain/$label" 2>/dev/null || true)"
