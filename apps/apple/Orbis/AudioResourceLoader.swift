@@ -103,6 +103,7 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
   private var invalidated = false
   private var failed = false
   private var hasDeliveredData = false
+  private var debugDelivered = 0
   init(
     set: SavedSet, baseURL: URL, token: String, store: SparseAudioStore,
     queue: DispatchQueue = DispatchQueue(label: "app.orbis.audio-cache"),
@@ -238,11 +239,12 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
     return mime == "audio/ogg" || mime == "application/ogg" || mime == "audio/x-ogg"
   }
   private func add(_ loadingRequest: AVAssetResourceLoadingRequest) {
+    let request = LoadingRequest(order: nextRequestOrder, request: loadingRequest)
+    print("PAL4463 LOADER add offset=\(request.offset) length=\(request.requestedLength) all=\(request.allToEnd)")
     guard !invalidated, !failed else {
       loadingRequest.finishLoading(with: URLError(.cancelled))
       return
     }
-    let request = LoadingRequest(order: nextRequestOrder, request: loadingRequest)
     nextRequestOrder += 1
     requests[request.id] = request
     pumpRequests()
@@ -276,6 +278,7 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
     guard !request.finished else { return }
     request.finished = true
     requests.removeValue(forKey: request.id)
+    print("PAL4463 LOADER finish offset=\(request.offset) cursor=\(request.cursor) end=\(targetEnd(request, fileSize: fileSize ?? 0)) delivered=\(debugDelivered)")
     request.request.finishLoading()
   }
   private func fail() {
@@ -386,6 +389,10 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
         {
           data.respond(with: slice)
           hasDeliveredData = true
+          debugDelivered += slice.count
+          if debugDelivered % 4096 < slice.count || request.cursor + Int64(slice.count) >= deliverEnd {
+            print("PAL4463 LOADER respond slice=\(slice.count) cursor=\(request.cursor + Int64(slice.count)) delivered=\(debugDelivered) end=\(end) fileSize=\(fileSize ?? -1)")
+          }
           request.cursor += Int64(slice.count)
           state?.lastUsed = nextTick
           nextTick += 1
@@ -543,6 +550,7 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
     guard let state = pages[index], state.generation == generation, state.phase == .fetching,
       activeFetchIndex == index, var assembler = state.assembler
     else { return }
+    print("PAL4463 LOADER fetchData index=\(index) chunk=\(chunk.count)")
     do {
       let result = try assembler.append(chunk)
       state.assembler = assembler
@@ -562,6 +570,7 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
     guard let state = pages[index], state.generation == generation, state.phase == .fetching,
       activeFetchIndex == index
     else { return }
+    print("PAL4463 LOADER fetchCompleted index=\(index) error=\(String(describing: error)) buffer=\(state.buffer.count) delivered=\(debugDelivered)")
     if let error {
       if AudioRetryPolicy.isRetryable(error) {
         if hasDeliveredData {
