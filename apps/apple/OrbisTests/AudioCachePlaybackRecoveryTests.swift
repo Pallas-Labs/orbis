@@ -413,6 +413,31 @@ final class AudioCachePlaybackRecoveryTests: XCTestCase {
     }
   }
 
+  func testDebugDirectStall() async throws {
+    let cutoff = oggBoundary(atOrBefore: 7 * pageBytes)
+    let server = FaultServer(data: audio, mode: .stop(at: cutoff))
+    try server.start()
+    defer { server.stop() }
+    AudioCache.debugOverrideEnabled = false
+    AudioCache.debugStore = nil
+    AudioCache.debugDirectory = nil
+    let player = AudioPlayer()
+    player.player?.volume = 0
+    player.player?.isMuted = true
+    defer { player.stop() }
+    let base = try XCTUnwrap(URL(string: "http://127.0.0.1:\(server.port)"))
+    player.play(set: set(duration: 40), baseURL: base, token: "token", startAt: 0)
+    try await waitFor("direct play", timeout: 10) {
+      player.state == .playing && player.elapsed > 0.3
+    }
+    for index in 0..<25 {
+      await pause(ms: 2000)
+      dumpLive("direct-\(index)", player)
+      if case .failed = player.state { break }
+    }
+    print("PAL4463 direct requests=\(server.requests())")
+  }
+
   func testHeldAudioStartReportsURLFailureAndReloadsThroughCache() async throws {
     let server = FaultServer(data: audio, mode: .hold)
     try await withPlayer(server: server, duration: 40) { player, server in
