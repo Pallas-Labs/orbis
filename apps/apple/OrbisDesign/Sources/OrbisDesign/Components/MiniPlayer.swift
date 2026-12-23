@@ -27,9 +27,6 @@ public struct MiniPlayer: View {
   /// How far listening got, from 0 to 1, for the hairline along the bottom edge.
   public let progress: Double?
   public let surface: Surface
-  /// Where Now Playing zooms out of: the whole player, marked in this namespace. Nil where
-  /// something other than the system's zoom opens Now Playing.
-  public let transition: Namespace.ID?
   public let toggle: () -> Void
   /// Moves to the next track in the Set's Tracklist. Nil when there is no next track.
   public let next: (() -> Void)?
@@ -52,7 +49,7 @@ public struct MiniPlayer: View {
   public init(
     title: String, subtitle: String? = nil, artwork: URL? = nil, isPlaying: Bool,
     isLoading: Bool = false, failure: String? = nil,
-    progress: Double? = nil, surface: Surface = .floating, transition: Namespace.ID? = nil,
+    progress: Double? = nil, surface: Surface = .floating,
     toggle: @escaping () -> Void, next: (() -> Void)? = nil, open: @escaping () -> Void
   ) {
     self.title = title
@@ -63,14 +60,10 @@ public struct MiniPlayer: View {
     self.failure = failure
     self.progress = progress
     self.surface = surface
-    self.transition = transition
     self.toggle = toggle
     self.next = next
     self.open = open
   }
-
-  /// The id the artwork is marked with, for a zoom into Now Playing.
-  public static let transitionID = "now-playing-artwork"
 
   /// What the control reads out. Named for the change it makes, as a control should be.
   public static func toggleLabel(isPlaying: Bool) -> String {
@@ -154,7 +147,6 @@ public struct MiniPlayer: View {
         Color.clear.orbisGlass(radius: 30, interactive: true)
       }
     }
-    .transitionSource(in: transition)
     .accessibilityIdentifier("mini-player")
   }
 }
@@ -196,16 +188,4 @@ public struct MiniPlayer: View {
   }
   .background(Color.orbis.paper)
   .preferredColorScheme(.dark)
-}
-
-extension View {
-  @ViewBuilder fileprivate func transitionSource(in namespace: Namespace.ID?) -> some View {
-    if let namespace {
-      matchedTransitionSource(id: MiniPlayer.transitionID, in: namespace) {
-        $0.clipShape(RoundedRectangle(cornerRadius: 30))
-      }
-    } else {
-      self
-    }
-  }
 }

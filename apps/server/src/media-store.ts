@@ -406,7 +406,12 @@ export class MediaStore extends Context.Service<
       });
 
       if (!exists) {
-        return yield* Effect.fail(storageFailed());
+        return yield* Effect.fail(
+          new LibraryError({
+            message: "This set has no audio yet.",
+            statusCode: 404,
+          })
+        );
       }
 
       return {

@@ -6,7 +6,7 @@ import SwiftUI
 /// menu, the seek bar and the transport, and a bottom row for the Tracklist, AirPlay and Up Next.
 /// The Tracklist takes the artwork's place the way lyrics do, so the mix can be read and stepped
 /// through without leaving the player. Always dark, on the artwork's colour. The screen follows
-/// the player, and closes when it empties.
+/// the player, and closes when it empties, with the last Set on it until it is gone.
 ///
 /// Given room on both sides, as on an iPad or an unfolded iPhone Duo, the player shares the screen
 /// with a panel that shows the Tracklist or Up Next: stacked when the window stands upright, side
@@ -17,6 +17,8 @@ struct NowPlayingScreen: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.openURL) private var openURL
   @State private var isRenaming = false
+  /// The Set the page showed last, which it keeps while the sheet leaves an emptied player.
+  @State private var lastSet: SavedSet?
   /// What the column showed before Up Next opened as a sheet, which closing the sheet goes back
   /// to.
   @State private var panelBeforeQueue: NowPlayingPanel?
@@ -27,29 +29,18 @@ struct NowPlayingScreen: View {
   /// The player column's width, which the artwork takes three quarters of in the split.
   @State private var playerWidth: CGFloat = 0
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-  /// Closes the screen when something other than a sheet presents it, such as the player that
-  /// grows out of the mini player. Nil dismisses the sheet.
-  var close: (() -> Void)?
-  /// Marks the artwork's frame, for a copy that flies in from the mini player's thumb.
-  var artworkAnchor: Namespace.ID?
-  /// True while that copy is in flight, so the picture shows once.
-  var hidesArtwork = false
-  /// False when the view that presents the screen draws `NowPlayingBackground` itself, so it can
-  /// grow the background separately from the page.
-  var drawsBackground = true
-
-  private func closeScreen() {
-    if let close { close() } else { dismiss() }
-  }
 
   var body: some View {
     let player = model.audioPlayer
-    let set = model.playingSet
+    let set = model.playingSet ?? lastSet
     Group {
       if let set {
+        // An emptied player's page leaves with the look it had, and nothing on it acts.
         content(set)
+          .allowsHitTesting(player.currentSetId != nil)
           .accessibilityElement(children: .contain)
           .accessibilityIdentifier("now-playing")
+          .accessibilityHidden(player.currentSetId == nil)
       } else {
         ContentUnavailableView {
           Label("Nothing playing", systemImage: "play.slash")
@@ -60,9 +51,7 @@ struct NowPlayingScreen: View {
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .background {
-      if drawsBackground { NowPlayingBackground(set: set) }
-    }
+    .background { NowPlayingBackground(set: set) }
     #if os(iOS)
       .onGeometryChange(for: CGSize.self) {
         $0.size
@@ -76,8 +65,8 @@ struct NowPlayingScreen: View {
       QueueScreen(model: model).preferredColorScheme(.dark)
     }
     #if os(iOS)
-      // The swipe down is invisible and VoiceOver cannot make it, so the chevron where the
-      // grabber sat is the way out anyone can see.
+      // The swipe down is invisible, so the chevron where a grabber would sit is the way out
+      // anyone can see.
       // Side by side, the middle of the window is the fold, so the chevron tops the player.
       .overlay(alignment: isSideBySide ? .topLeading : .top) {
         closeButton(systemImage: "chevron.down").padding(.leading, isSideBySide ? 24 : 0)
@@ -89,9 +78,12 @@ struct NowPlayingScreen: View {
     #endif
     // Below the overlays, so the close button is as light as the rest when the phone is not dark.
     .environment(\.colorScheme, .dark)
-    .accessibilityAction(.escape) { closeScreen() }
+    .accessibilityAction(.escape) { dismiss() }
+    .onChange(of: model.playingSet, initial: true) { _, set in
+      if let set { lastSet = set }
+    }
     .onChange(of: player.currentSetId) { _, id in
-      if id == nil { closeScreen() }
+      if id == nil { dismiss() }
     }
   }
 
@@ -112,12 +104,18 @@ struct NowPlayingScreen: View {
 
   private var isStacked: Bool { isSplit && !isSideBySide }
 
-  /// Up Next is a sheet only in the column; in the split the panel shows it. The player stays built
-  /// while closed, so the sheet also waits for Now Playing to be open: a fold after the player
-  /// closes on Up Next must not open the sheet over the shell.
+  /// The Tracklist takes the artwork's place in the column, and stays there under Up Next.
+  private var showsTracklistInPlace: Bool {
+    guard !isSplit else { return false }
+    let panel = model.nowPlayingPanel == .upNext ? panelBeforeQueue : model.nowPlayingPanel
+    return panel == .tracklist
+  }
+
+  /// Up Next is a sheet only in the column; in the split the panel shows it. The sheet waits for
+  /// the first layout, which tells the two apart.
   private var isShowingQueue: Binding<Bool> {
     Binding(
-      get: { model.isNowPlayingOpen && !isSplit && model.nowPlayingPanel == .upNext },
+      get: { playerWidth > 0 && !isSplit && model.nowPlayingPanel == .upNext },
       set: { isShown in
         guard !isShown, !isSplit, model.nowPlayingPanel == .upNext else { return }
         model.nowPlayingPanel = panelBeforeQueue
@@ -145,7 +143,7 @@ struct NowPlayingScreen: View {
   }
 
   private func closeButton(systemImage: String) -> some View {
-    Button("Close", systemImage: systemImage, action: closeScreen)
+    Button("Close", systemImage: systemImage) { dismiss() }
       .labelStyle(.iconOnly)
       .buttonStyle(.orbisIcon)
       .font(.title3)
@@ -183,7 +181,7 @@ struct NowPlayingScreen: View {
         layout {
           playerColumn(
             set, cues: cues,
-            showsTracklistInPlace: !isSplit && model.nowPlayingPanel == .tracklist,
+            showsTracklistInPlace: showsTracklistInPlace,
             includesBottomRow: !isStacked
           )
           .frame(maxWidth: isSideBySide ? Self.splitPlayerWidth + 48 : .infinity)
@@ -263,7 +261,6 @@ struct NowPlayingScreen: View {
         } label: {
           HStack(spacing: 12) {
             Artwork(url: SetPresentation.pageArtwork(set), seed: set.title, size: .row)
-              .frame(width: 70)
             VStack(alignment: .leading, spacing: 1) {
               Text(set.shownName.title)
                 .font(.headline)
@@ -286,8 +283,6 @@ struct NowPlayingScreen: View {
         // Apple Music's does: the state of the player, read from across the room.
         Artwork(url: SetPresentation.pageArtwork(set), seed: set.title, size: .header)
           .frame(maxWidth: artworkWidth)
-          .nowPlayingArtworkAnchor(artworkAnchor)
-          .opacity(hidesArtwork ? 0 : 1)
           // One radius: a blur that changes size is redrawn every frame of the step.
           .shadow(color: .black.opacity(0.45), radius: 20, y: 12)
           .scaleEffect(isPlaying ? 1 : 0.86)
@@ -305,7 +300,7 @@ struct NowPlayingScreen: View {
         identifierPrefix: "now-playing",
         prominentPlay: false,
         showsCueSkips: true,
-        cueStarts: player.cueStarts
+        cueStarts: cues.compactMap(\.startSeconds)
       )
       .padding(.top, 20)
       if !showsTracklistInPlace {
@@ -342,7 +337,7 @@ struct NowPlayingScreen: View {
   /// and Up Next opens a sheet; in the split, each chooses the panel's segment.
   private func bottomRow(cues: [Cue]) -> some View {
     let shown = shownPanel(cues: cues)
-    let showsTracklist = isSplit ? shown == .tracklist : model.nowPlayingPanel == .tracklist
+    let showsTracklist = isSplit ? shown == .tracklist : showsTracklistInPlace
     return HStack {
       #if os(iOS)
         Button("Tracklist", systemImage: showsTracklist ? "quote.bubble.fill" : "quote.bubble") {
@@ -372,16 +367,6 @@ struct NowPlayingScreen: View {
   }
 }
 
-extension View {
-  @ViewBuilder fileprivate func nowPlayingArtworkAnchor(_ namespace: Namespace.ID?) -> some View {
-    if let namespace {
-      matchedGeometryEffect(id: MiniPlayer.transitionID, in: namespace)
-    } else {
-      self
-    }
-  }
-}
-
 /// Now Playing's backdrop: the artwork's glow, darkened toward the controls.
 struct NowPlayingBackground: View {
   let set: SavedSet?
@@ -400,12 +385,15 @@ struct NowPlayingBackground: View {
 private struct TrackTitle: View {
   let player: AudioPlayer
   let set: SavedSet
+  /// Stays in the title once the player empties, like the Set on the page.
+  @State private var lastCue: Cue?
 
   var body: some View {
+    let cue = player.currentSetId == nil ? lastCue : player.currentCue
     ZStack(alignment: .topLeading) {
       // A Cue takes the place that the Set's own lines had, so nothing moves when one arrives.
       setLines.hidden()
-      if let cue = player.currentCue {
+      if let cue {
         VStack(alignment: .leading, spacing: 2) {
           Text(cue.title)
             .font(.title3.weight(.bold))
@@ -423,7 +411,10 @@ private struct TrackTitle: View {
         setLines
       }
     }
-    .orbisAnimation(.cueChanged, value: player.currentCue?.position)
+    .orbisAnimation(.cueChanged, value: cue?.position)
+    .onChange(of: player.currentCue, initial: true) { _, cue in
+      if player.currentSetId != nil { lastCue = cue }
+    }
   }
 
   private var setLines: some View {
