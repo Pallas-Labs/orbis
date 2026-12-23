@@ -153,6 +153,12 @@ struct LaneService {
     try seed("\(fault.rawValue)/\(id)?sessions=\(sessions)&format=\(ogg ? "ogg" : "m4a")")
   }
 
+  /// Gives the Set the lane's Ogg file with no fault, and keeps each audio request for
+  /// `faultState(of:)`.
+  func recordAudio(of id: String) throws {
+    try seed("\(AudioFault.heldBody.rawValue)/\(id)?sessions=0&format=ogg")
+  }
+
   /// The service address through the seed server, which answers faulted audio itself, keeps the
   /// app's playback diagnostics, and passes everything else to the lane service.
   static func proxyAddress() throws -> String {
