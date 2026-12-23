@@ -252,12 +252,15 @@ final class SignInUITests: XCTestCase {
   }
 
   /// A sign-out while the service does not answer leaves at once, says that the service has not
-  /// heard, and takes the device off the account when the app is next opened (PAL-4344).
+  /// heard, and takes the device off the account when the app is started again (PAL-4344). The key
+  /// must come through the restart in the keychain: the proxy drops a request whose sender is gone,
+  /// so only the new start can ask.
   func testASignOutTheServiceMissedReachesItLater() throws {
     let friend = try LaneService.settingsPerson()
     let before = Set(try friend.devices().map(\.id))
     let name = "sign-out-\(Self.suffix())"
-    let app = launchOrbis(address: try LaneService.quietableAddress(name))
+    let address = try LaneService.quietableAddress(name)
+    let app = launchOrbis(address: address, keychain: true)
     _ = openCodeForm(app)
     tapPaste("signin-code-paste", pasting: try friend.signInCode(), in: app)
     XCTAssertTrue(
@@ -283,15 +286,19 @@ final class SignInUITests: XCTestCase {
     XCTAssertTrue(try friend.devices().contains { $0.id == added[0] }, "the key still works there")
     step("a sign-out with no answer leaves at once and says so", ["notice": notice.label])
 
+    app.terminate()
     try friend.answer(name)
-    XCUIDevice.shared.press(.home)
-    app.activate()
+    app.launchArguments = ["-orbisServiceAddress", address]
+    app.launch()
     XCTAssertTrue(
-      notice.waitForNonExistence(timeout: 30), "the sentence goes\n\(app.debugDescription)")
-    XCTAssertFalse(
-      try friend.devices().contains { $0.id == added[0] }, "the service no longer lists the device")
+      app.buttons["signin-new"].waitForExistence(timeout: 30),
+      "the app starts signed out\n\(app.debugDescription)")
+    XCTAssertTrue(
+      try waitUntil(timeout: 30) { try !friend.devices().contains { $0.id == added[0] } },
+      "the service no longer lists the device")
+    XCTAssertFalse(notice.exists, "nothing is left to say\n\(app.debugDescription)")
     capture("02-sign-out-heard")
-    step("the next opening takes the device off the account")
+    step("the next start takes the device off the account")
     app.terminate()
     record("sign-out")
   }
