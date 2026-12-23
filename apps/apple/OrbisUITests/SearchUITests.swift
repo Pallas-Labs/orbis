@@ -3,7 +3,9 @@ import XCTest
 /// Browsing and searching the Library.
 final class SearchUITests: LibraryJourney {
   func testBrowsesAndSearchesTheLibrary() throws {
+    let service = try LaneService()
     let own = try saveOwnSet("Browse")
+    addTeardownBlock { _ = try? service.removeSet(own.set.id) }
     let app = try launch()
     openLibrary(in: app)
 
@@ -28,7 +30,9 @@ final class SearchUITests: LibraryJourney {
   /// A Set found by search is the reason to search, so the result has to open. The Library row
   /// in the same component opens the same page, on the same build, in the same pass.
   func testOpensASetFromASearchResult() throws {
+    let service = try LaneService()
     let own = try saveOwnSet("Result")
+    addTeardownBlock { _ = try? service.removeSet(own.set.id) }
     let app = try launch()
 
     let spot = openSearch(in: app)

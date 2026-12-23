@@ -683,8 +683,8 @@ const seedAnalysis = (setId) => {
 };
 
 /** Gives a Set a drawn cover, a creator and a length, as the read of a real link does. */
-const dress = (setId, { creator, index, seconds, square }) => {
-  const cover = `http://127.0.0.1:${port}/cover/${square ? "square" : "wide"}/${index}.png`;
+const dress = (setId, host, { creator, index, seconds, square }) => {
+  const cover = `http://${host}/cover/${square ? "square" : "wide"}/${index}.png`;
   db.query(
     "UPDATE sets SET artwork_url = ?, artwork_large_url = ?, creator = ?, duration_seconds = ? WHERE id = ?"
   ).run(cover, cover, creator, seconds, setId);
@@ -718,7 +718,7 @@ const routeCobalt = async (route, request, response) => {
   if (setId) {
     respond(response, 200, {
       status: "tunnel",
-      url: `http://127.0.0.1:${port}/slow-audio/${setId}`,
+      url: `http://${request.headers.host}/slow-audio/${setId}`,
     });
   } else {
     respond(response, 404);
@@ -827,7 +827,7 @@ const handle = async (request, response) => {
     }
 
     case "dress": {
-      dress(setId, await json(request));
+      dress(setId, request.headers.host, await json(request));
       break;
     }
 
@@ -843,6 +843,11 @@ const handle = async (request, response) => {
   respond(response, 204);
 };
 
-createServer((request, response) => {
+const server = createServer((request, response) => {
   void handle(request, response);
-}).listen(Number(port), "127.0.0.1");
+});
+
+// A caller that holds this server's port passes 0 and reads the port it got from this line.
+server.listen(Number(port), "127.0.0.1", () => {
+  console.log(`lane seed listening on 127.0.0.1:${server.address().port}`);
+});
