@@ -40,11 +40,16 @@ class LibraryJourney: XCTestCase {
   func reveal(_ chip: XCUIElement, in app: XCUIApplication) {
     let window = app.windows.firstMatch.frame
     let origin = app.coordinate(withNormalizedOffset: .zero)
-    for _ in 0..<6 where !window.contains(chip.frame) {
+    let longest = window.width * 0.6
+    for _ in 0..<12 where !window.contains(chip.frame) {
       let y = chip.frame.midY
-      let (from, to) = chip.frame.minX < window.minX ? (0.2, 0.8) : (0.8, 0.2)
-      origin.withOffset(CGVector(dx: window.width * from, dy: y))
-        .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: window.width * to, dy: y)))
+      let distance = min(max(window.midX - chip.frame.midX, -longest), longest)
+      let start = window.midX - distance / 2
+      // Held at its end: a flick runs on, and can carry the chip past the other edge every time.
+      origin.withOffset(CGVector(dx: start, dy: y))
+        .press(
+          forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: start + distance, dy: y)),
+          withVelocity: .default, thenHoldForDuration: 0.3)
     }
     XCTAssertTrue(
       window.contains(chip.frame),
@@ -305,6 +310,17 @@ class LibraryJourney: XCTestCase {
 }
 
 extension XCTestCase {
+  /// Chooses an action from the "…" menu of the Playlists screen.
+  func chooseFromPlaylistsMenu(_ identifier: String, in app: XCUIApplication) {
+    let more = app.buttons["playlists-more"].firstMatch
+    XCTAssertTrue(more.waitForExistence(timeout: 30), "Playlists must offer More\n\(app.debugDescription)")
+    more.tap()
+    let action = app.buttons[identifier].firstMatch
+    XCTAssertTrue(
+      action.waitForExistence(timeout: 10), "More must offer \(identifier)\n\(app.debugDescription)")
+    action.tap()
+  }
+
   /// Scrolls until the centre of an element is above the tab bar. Another journey can save newer
   /// Sets at any time, and a row they pushed under the bar would open a tab instead.
   func uncover(_ element: XCUIElement, in app: XCUIApplication) {

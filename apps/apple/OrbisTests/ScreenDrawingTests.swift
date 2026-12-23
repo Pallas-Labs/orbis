@@ -4,6 +4,7 @@ import SwiftUI
 import XCTest
 
 @testable import Orbis
+@testable import OrbisDesign
 @testable import OrbisKit
 
 /// What two screens draw, read from the real views (PAL-4333).
@@ -87,40 +88,25 @@ final class ScreenDrawingTests: XCTestCase {
   }
 
   #if os(macOS)
-    /// Counts the pictures asked for: each row that is built asks for its own.
-    private final class PictureRequests: URLProtocol {
-      private static let lock = NSLock()
-      nonisolated(unsafe) private static var paths: Set<String> = []
-      nonisolated(unsafe) static var onRequest: (@Sendable (Int) -> Void)?
-
-      static func reset() {
-        lock.withLock { paths = [] }
-        onRequest = nil
-      }
-      override class func canInit(with request: URLRequest) -> Bool {
-        request.url?.host() == "pictures.example.test"
-      }
-      override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-      override func startLoading() {
-        let path = request.url?.path() ?? ""
-        let count = Self.lock.withLock {
-          Self.paths.insert(path)
-          return Self.paths.count
-        }
-        Self.onRequest?(count)
-        client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
-      }
-      override func stopLoading() {}
-    }
-
-    /// Up Next with 300 Sets builds the rows on the screen, not all 300.
+    /// Up Next with 300 Sets builds the rows on the screen, not all 300. Each row that is built reads
+    /// its own cover into memory, so the covers in memory count the rows.
     func testUpNextBuildsOnlyTheRowsOnTheScreen() async throws {
-      let sets = (0..<300).map { index in
+      let folder = FileManager.default.temporaryDirectory.appending(
+        path: "up-next-\(UUID())", directoryHint: .isDirectory)
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      defer { try? FileManager.default.removeItem(at: folder) }
+      let covers = (0..<300).map { folder.appending(path: "\($0).png") }
+      let picture = try XCTUnwrap(
+        ImageRenderer(content: Color.blue.frame(width: 8, height: 8)).cgImage)
+      let file = try XCTUnwrap(
+        NSBitmapImageRep(cgImage: picture).representation(using: .png, properties: [:]))
+      for cover in covers { try file.write(to: cover) }
+
+      let sets = covers.enumerated().map { index, cover in
         Fixtures.savedSet(title: "Set \(index)", tags: [], downloadState: "ready")
           .replacingOccurrences(of: "\"id\":\"1\"", with: "\"id\":\"\(index)\"")
           .replacingOccurrences(
-            of: "\"artworkUrl\":null",
-            with: "\"artworkUrl\":\"https://pictures.example.test/\(index)\"")
+            of: "\"artworkUrl\":null", with: "\"artworkUrl\":\"\(cover.absoluteString)\"")
       }
       let queue = "{\"queue\":{\"activeSetId\":\"0\",\"entries\":[\(sets.joined(separator: ","))]}}"
       let model = AppModel(
@@ -130,18 +116,19 @@ final class ScreenDrawingTests: XCTestCase {
         settings: MemoryClientSettings())
       await model.loadQueue()
 
-      PictureRequests.reset()
-      URLProtocol.registerClass(PictureRequests.self)
-      defer { URLProtocol.unregisterClass(PictureRequests.self) }
-      let some = expectation(description: "the rows on the screen are built")
-      some.assertForOverFulfill = false
-      let most = expectation(description: "rows far below the screen are built")
-      most.assertForOverFulfill = false
-      most.isInverted = true
-      PictureRequests.onRequest = { count in
-        if count >= 3 { some.fulfill() }
-        if count >= 100 { most.fulfill() }
+      func built(atLeast count: Int, _ description: String) -> XCTNSPredicateExpectation {
+        let rows = NSPredicate { _, _ in
+          MainActor.assumeIsolated {
+            covers.count { ArtworkImages.shared.image($0) != nil } >= count
+          }
+        }
+        let expectation = XCTNSPredicateExpectation(predicate: rows, object: nil)
+        expectation.expectationDescription = description
+        return expectation
       }
+      let some = built(atLeast: 3, "the rows on the screen are built")
+      let most = built(atLeast: 100, "rows far below the screen are built")
+      most.isInverted = true
       let window = NSWindow(
         contentRect: CGRect(x: 0, y: 0, width: 390, height: 700), styleMask: [.borderless],
         backing: .buffered, defer: false)
@@ -151,6 +138,7 @@ final class ScreenDrawingTests: XCTestCase {
       defer { window.close() }
       await fulfillment(of: [some], timeout: 10)
       await fulfillment(of: [most], timeout: 2)
+      await ArtworkStore.shared.removeAll()
     }
   #endif
 }

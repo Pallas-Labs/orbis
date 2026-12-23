@@ -193,6 +193,28 @@ final class PlaybackRecoveryTests: XCTestCase {
     }
   }
 
+  /// PAL-4463: the audio cache tells of a network that gives nothing, which AVPlayer cannot see.
+  func testAStarvedSetLoadsAgainOnlyOnceItIsSilent() async throws {
+    let player = try await playing()
+    defer { player.stop() }
+    let engine = try XCTUnwrap(engines.last)
+    sound(player, engine, seconds: 5)
+    engine.send(.starved(lost))
+    XCTAssertEqual(player.state, .playing, "the sound it holds must play on")
+
+    engine.waiting = true
+    engine.send(.timeControlChanged)
+    engine.send(.starved(lost))
+    engine.send(.starved(lost))
+    XCTAssertEqual(player.state, .loading)
+    for _ in 0..<PlaybackWatch.reloadLooks { player.look() }
+    XCTAssertEqual(engines.count, 2)
+
+    player.pause()
+    engines.last?.send(.starved(lost))
+    XCTAssertEqual(player.state, .paused, "a paused Set wants no sound")
+  }
+
   func testADeadStretchOfFiveMinutesEndsTheSet() async throws {
     let player = try await playing()
     defer { player.stop() }
