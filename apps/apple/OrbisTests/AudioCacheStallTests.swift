@@ -299,7 +299,8 @@ final class AudioCacheStallTests: XCTestCase {
 
   func testABodyThatDropsAtOnePlaceLoadsTheSetAgain() async throws {
     let fault = Fault(first: Self.tenSeconds, closes: true)
-    try await withPlayer(requestTimeout: 1, fault: fault) { player, server in
+    // AVPlayer can take more than a second to sound, and the item must not give up before that.
+    try await withPlayer(requestTimeout: 5, fault: fault) { player, server in
       try await wait("sound", for: player) { player.elapsed > 0.2 }
       try await wait("the sound to run out", for: player) { player.state == .loading }
       let place = player.elapsed
