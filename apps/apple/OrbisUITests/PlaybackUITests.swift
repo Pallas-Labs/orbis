@@ -510,9 +510,12 @@ final class PlaybackUITests: LibraryJourney {
     let playNext = app.buttons["Play Next"]
     XCTAssertTrue(playNext.waitForExistence(timeout: 30))
     playNext.tap()
-    let notice = app.descendants(matching: .any)["detail-queue-notice"].firstMatch
+    // Its words are part of the query: read on their own, they can come after it has gone.
+    let notice = app.descendants(matching: .any).matching(
+      NSPredicate(
+        format: "identifier == %@ AND label == %@", "detail-queue-notice", "Plays next")
+    ).firstMatch
     XCTAssertTrue(notice.waitForExistence(timeout: 5), "Search must say what Play Next did")
-    XCTAssertEqual(notice.label, "Plays next")
     capture("queue-confirmed-search")
     XCTAssertTrue(notice.waitForNonExistence(timeout: 6), "the confirmation must go by itself")
 
