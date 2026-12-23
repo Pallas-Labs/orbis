@@ -1454,6 +1454,8 @@ struct SearchDestination: View {
       currentSetId: model.audioPlayer.currentSetId,
       isPlaying: model.currentSetWantsSound,
       togglePlayback: { set in model.togglePlayback(set.id) },
+      // The best matches lead, so one day's Sets do not stand together.
+      groupsByDay: false,
       backdrop: backdrop
     )
   }
@@ -1472,6 +1474,8 @@ struct SearchDestination: View {
       MacPageTitle.slot("Search")
       heading
         .font(.orbis.sectionTitle)
+        // It follows each key press, and a second line would push the results down.
+        .lineLimit(1)
         .accessibilityAddTraits(.isHeader)
       if !tags.isEmpty {
         tagRow(tags)
@@ -1544,7 +1548,9 @@ struct SearchDestination: View {
       return count == 1 ? "1 tag" : "\(count) tags"
     }
     guard case .loaded(let sets) = model.search else { return "" }
-    return sets.count == 1 ? "1 set" : "\(sets.count) sets"
+    let count = sets.count == 1 ? "1 set" : "\(sets.count) sets"
+    // On the line that is there already, so no row moves when a request fails.
+    return model.searchNotice.map { "\(count) · \($0)" } ?? count
   }
 }
 
