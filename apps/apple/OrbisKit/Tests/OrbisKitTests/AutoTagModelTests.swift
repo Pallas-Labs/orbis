@@ -50,6 +50,17 @@ final class AutoTagModelTests: XCTestCase {
     XCTAssertEqual(try set(#","bpm":133.6"#).bpm, 133.6)
   }
 
+  /// Nil says that nothing is known, so the page can ask what an older service told it later.
+  func testTheLibraryBringsWhatThePageAsks() throws {
+    let suggested = garage.replacingOccurrences(of: "applied", with: "suggested")
+    let unknown = garage.replacingOccurrences(of: #""sound""#, with: #""mood""#)
+    XCTAssertEqual(
+      try set(#","leadSuggestions":["# + suggested + "," + unknown + "]").leadSuggestions?.map(\.id),
+      ["ukgarage"])
+    XCTAssertEqual(try set(#","leadSuggestions":[]"#).leadSuggestions, [])
+    XCTAssertNil(try set("").leadSuggestions)
+  }
+
   func testADecisionAnswersWithTheSetsPage() async throws {
     let page =
       Fixtures.savedSet(title: "A", tags: []).dropLast()

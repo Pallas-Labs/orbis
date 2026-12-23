@@ -149,6 +149,24 @@ struct TagFilterTests {
     #expect(lists.map(\.setCount).min() == 4)
   }
 
+  @Test func theirOwnTagsFollowTheVibesTheMostUsedFirst() {
+    let vibe = AutoTag(
+      id: "nightdrive", facet: .vibe, name: "Night drive", state: .applied,
+      origin: .init(rawValue: "title"))
+    let library = [
+      Self.set(1, tags: ["crate", "night DRIVE"], autoTags: [vibe]),
+      Self.set(2, tags: ["warmup", "crate"], autoTags: [vibe]),
+      Self.set(3, tags: ["closing"]),
+    ]
+    let options = TagFilter().options(in: library)
+    let vibes = options.offered.filter { $0.choice.facet == .vibe }
+    #expect(vibes.map(\.id) == ["nightdrive"])
+    #expect(options.ownTags(after: vibes) == ["crate", "closing", "warmup"])
+    #expect(
+      options.ownTags(after: []) == ["crate", "closing", "night DRIVE", "warmup"],
+      "only a vibe in the row hides a Tag")
+  }
+
   @Test func theStrongestTagsAreTheBestOfEachFacetInTurn() {
     let tags = [
       Self.tag(.sound, 0), Self.tag(.sound, 1), Self.tag(.vibe, 0), Self.tag(.vibe, 1),

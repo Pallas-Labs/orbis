@@ -53,11 +53,94 @@ struct PlaybackWatchTests {
     looks.watch.stallBegan()
     let verdicts = (0..<40).map { _ in looks.look(clock: 30, playing: false, online: true) }
     #expect(verdicts.firstIndex(of: .windowEnded) == PlaybackWatch.windowLooks - 1)
-    #expect(verdicts.filter { $0 != nil }.count == 1)
+    #expect(verdicts.dropFirst(19).allSatisfy { $0 == .windowEnded }, "told until the player acts")
 
     looks.watch.stallBegan()
     looks.watch.played()
-    #expect((0..<40).allSatisfy { _ in looks.look(clock: 30, playing: false, online: true) == nil })
+    for second in 0..<2 { _ = looks.look(clock: 30 + Double(second), playing: true, online: true) }
+    #expect((0..<40).allSatisfy { _ in looks.look(clock: 31, playing: false, online: true) == nil })
+  }
+
+  /// What can come after a stall, in any order, while no sound does.
+  private enum Event: CaseIterable {
+    case look, notice, loading, saysItPlays, clockSettles
+  }
+
+  /// The player as far as a stall concerns it: what it shows, and what it does with a verdict.
+  private struct StalledPlayer {
+    var looks = Looks()
+    var clock = 0.0
+    var isPlaying = true
+    /// The looks since the first notice of the stall, until the player asks for the audio again.
+    var waited: Int?
+    var hasReloaded = false
+
+    mutating func hear(_ event: Event) {
+      switch event {
+      case .look: look()
+      case .notice:
+        looks.watch.stallBegan()
+        waited = waited ?? 0
+      case .loading: isPlaying = false
+      case .saysItPlays:
+        guard !isPlaying, looks.watch.canPlay(at: clock) else { return }
+        looks.watch.played()
+        isPlaying = true
+      case .clockSettles: clock += 0.05
+      }
+    }
+
+    mutating func look() {
+      guard !hasReloaded else { return }
+      waited = waited.map { $0 + 1 }
+      switch looks.look(clock: clock, playing: isPlaying, online: true) {
+      case .clockStopped: isPlaying = false
+      case .windowEnded: hasReloaded = !isPlaying
+      default: break
+      }
+    }
+  }
+
+  /// PAL-4462: a look that came between the notice and the change to loading ended the stall, and
+  /// the Set stayed silent for five minutes.
+  @Test func aStallGetsItsReloadInTimeInEveryOrderOfEvents() {
+    var orders: [[Event]] = [[]]
+    for _ in 0..<5 { orders = orders.flatMap { order in Event.allCases.map { order + [$0] } } }
+    for before in [[Event.notice], [.loading, .notice]] {
+      for order in orders {
+        var player = StalledPlayer()
+        for _ in 0..<10 {
+          player.clock += 1
+          player.look()
+        }
+        // The clock went on since the last look, until the sound stopped.
+        player.clock += 0.6
+        for event in before + order { player.hear(event) }
+        while !player.hasReloaded, player.waited ?? 0 < 400 { player.look() }
+        guard player.waited ?? 400 > PlaybackWatch.windowLooks else { continue }
+        Issue.record("reload after \(player.waited ?? 0) looks: \(before + order)")
+        return
+      }
+    }
+  }
+
+  @Test func aWindowThatEndsWhileThePlayerCannotActIsToldAgain() {
+    var looks = Looks()
+    looks.watch.stallBegan()
+    // Such as a seek that takes longer than the window.
+    for _ in 0..<30 { _ = looks.look(clock: 30, playing: false, online: true) }
+    #expect(looks.look(clock: 30, playing: false, online: true) == .windowEnded)
+    looks.watch.stallBegan()
+    #expect((0..<19).allSatisfy { _ in looks.look(clock: 30, playing: false, online: true) == nil })
+    #expect(looks.look(clock: 30, playing: false, online: true) == .windowEnded)
+  }
+
+  @Test func soundThatGoesOnEndsAStallThatLoadingNeverShowed() {
+    var looks = Looks()
+    for second in 0..<5 { _ = looks.look(clock: Double(second), playing: true, online: true) }
+    looks.watch.stallBegan()
+    for second in 5..<8 { _ = looks.look(clock: Double(second), playing: true, online: true) }
+    #expect((0..<40).allSatisfy { _ in looks.look(clock: 8, playing: false, online: true) == nil })
   }
 
   @Test func aStallAndAReloadWaitForTheNetwork() {
@@ -101,6 +184,29 @@ struct PlaybackWatchTests {
     for _ in 0..<200 { _ = looks.look(clock: 30, playing: false, online: false) }
     for second in 0..<3 { _ = looks.look(clock: Double(30 + second), playing: true, online: true) }
     #expect((0..<299).allSatisfy { _ in looks.look(clock: 32, playing: false, online: false) == nil })
+  }
+
+  @Test func onlySoundPastWhatWasHeardStartsTheFiveMinutesAgain() {
+    for (from, isNew) in [(70, false), (90, true)] {
+      var looks = Looks()
+      for second in 0...100 { _ = looks.look(clock: Double(second), playing: true, online: true) }
+      for _ in 0..<200 { _ = looks.look(clock: 100, playing: false, online: false) }
+      for second in from..<(from + 30) {
+        _ = looks.look(clock: Double(second), playing: true, online: true)
+      }
+      let verdicts = (0..<100).map { _ in looks.look(clock: 70, playing: false, online: false) }
+      #expect(verdicts.contains(.gaveUp) == !isNew)
+    }
+  }
+
+  @Test func soundAtAPlaceThePersonChoseIsNew() {
+    var looks = Looks()
+    for second in 0...100 { _ = looks.look(clock: Double(second), playing: true, online: true) }
+    for _ in 0..<200 { _ = looks.look(clock: 100, playing: false, online: false) }
+    looks.watch.placeChosen()
+    looks.watch.clockMoves()
+    for second in 10..<20 { _ = looks.look(clock: Double(second), playing: true, online: true) }
+    #expect((0..<299).allSatisfy { _ in looks.look(clock: 19, playing: false, online: false) == nil })
   }
 
   @Test func theTriesOfASetThatSoundedGrowApartUntilSoundHolds() {

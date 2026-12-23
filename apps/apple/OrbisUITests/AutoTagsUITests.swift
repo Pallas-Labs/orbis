@@ -107,6 +107,121 @@ final class AutoTagsUITests: LibraryJourney {
     capture("auto-tags-05-library")
   }
 
+  /// The element's frame once the page has stopped opening.
+  private func settledFrame(of element: XCUIElement) -> CGRect {
+    var frame = element.frame
+    for _ in 0..<20 {
+      RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.25))
+      let next = element.frame
+      if next == frame { return frame }
+      frame = next
+    }
+    return frame
+  }
+
+  /// The page asks from its first frame on, and nothing that comes later moves the Tracklist: the
+  /// service's late answer, the Person's own, and one given on another device.
+  func testNothingThatComesLaterMovesTheTracklist() throws {
+    guard UIDevice.current.userInterfaceIdiom == .phone else {
+      throw XCTSkip("the Set page with tags is an iPhone page")
+    }
+    let service = try LaneService()
+    let word = { String((0..<4).map { _ in "abcdefghijklmnopqrstuvwxyz".randomElement() ?? "a" }) }
+    // Tags no other Set has: a tag that enough Sets carry is applied by the service itself.
+    let words = [word(), word()]
+    let ids = try zip([["nightdrive"], []], words).map { accepted, word in
+      let set = try saveOwnSet("Late").set
+      addTeardownBlock { _ = try? service.removeSet(set.id) }
+      let episode = episode()
+      try service.seedAutoTags(
+        set.id,
+        .init(
+          names: [
+            ("vibe", "Dusk"), ("vibe", "Depot"), ("sound", "Bass"), ("sound", "Break"),
+            ("sound", "Tech"),
+          ].map { facet, name in
+            .init(id: name.lowercased() + word, facet: facet, name: name + word)
+          },
+          accepted: accepted,
+          suggested: ["dusk", "depot", "bass", "break", "tech"].map { $0 + word },
+          episode: episode, title: "Harbour Sessions #\(episode)"))
+      try service.seedTracklist(set.id)
+      try service.seedAnalysis(set.id)
+      return set.id
+    }
+    let name = words.joined()
+    let app = launchOrbis(
+      address: try LaneService.quietableAddress(name), token: service.token,
+      arguments: ["-flags", "automatic-tags"])
+    let tracklist = app.descendants(matching: .any)["tracklist"]
+
+    for (index, id) in ids.enumerated() {
+      let word = words[index]
+      let bass = app.buttons["detail-suggested-bass\(word)"]
+      try service.holdPage(of: id, name)
+      openSet(id, in: app)
+      XCTAssertTrue(tracklist.waitForExistence(timeout: 15), "\(app.debugDescription)")
+      let place = settledFrame(of: tracklist).minY
+      capture("auto-tags-1\(8 + index * 2)-before-the-answer")
+      let source = app.descendants(matching: .any)["detail-source-line"]
+      XCTAssertFalse(source.label.contains("BPM"), "the page's own answer is still out")
+      try service.answer(name)
+      XCTAssertTrue(
+        waitUntil(source, NSPredicate(format: "label CONTAINS 'BPM'"), timeout: 15),
+        "\(app.debugDescription)")
+      XCTAssertEqual(settledFrame(of: tracklist).minY, place, "a late answer moves nothing")
+      capture("auto-tags-1\(9 + index * 2)-after-the-answer")
+
+      XCTAssertTrue(bass.exists, "\(app.debugDescription)")
+      XCTAssertTrue(app.buttons["detail-suggested-dusk\(word)"].exists)
+      XCTAssertTrue(app.buttons["detail-suggested-depot\(word)"].exists)
+      bass.tap()
+      XCTAssertTrue(
+        waitForTags(of: id, on: service) { $0.autoTags.contains { $0.id == "bass\(word)" } })
+      XCTAssertEqual(settledFrame(of: tracklist).minY, place, "an added tag moves nothing")
+      app.buttons["detail-refuse-suggested"].tap()
+      XCTAssertTrue(waitForTags(of: id, on: service) { $0.rejectedAutoTags.count == 2 })
+      XCTAssertEqual(settledFrame(of: tracklist).minY, place, "a refusal moves nothing")
+
+      if index == 0 {
+        app.buttons["detail-all-tags"].tap()
+        let fromSheet = app.buttons["all-suggested-break\(word)"]
+        XCTAssertTrue(fromSheet.waitForExistence(timeout: 10), "\(app.debugDescription)")
+        fromSheet.tap()
+        XCTAssertTrue(
+          waitForTags(of: id, on: service) { $0.autoTags.contains { $0.id == "break\(word)" } })
+        app.buttons["all-tags-done"].tap()
+        XCTAssertTrue(
+          app.buttons["detail-auto-tag-break\(word)"].waitForExistence(timeout: 10),
+          "\(app.debugDescription)")
+        XCTAssertEqual(settledFrame(of: tracklist).minY, place, "a tag from the sheet moves nothing")
+        capture("auto-tags-22-added-in-the-sheet")
+      }
+      app.navigationBars.buttons.firstMatch.tap()
+      XCTAssertTrue(tracklist.waitForNonExistence(timeout: 10))
+    }
+
+    // One suggestion is left to ask about. It is answered elsewhere before the page opens again,
+    // and this device hears of it only from the page.
+    let id = ids[0]
+    let last = app.buttons["detail-suggested-tech\(words[0])"]
+    try service.decideTag("tech\(words[0])", "rejected", on: id)
+    try service.holdPage(of: id, name)
+    openSet(id, in: app)
+    XCTAssertTrue(last.waitForExistence(timeout: 15), "\(app.debugDescription)")
+    let place = settledFrame(of: tracklist).minY
+    try service.answer(name)
+    XCTAssertTrue(
+      waitUntil(last, NSPredicate(format: "value == 'Refused'"), timeout: 15),
+      "\(app.debugDescription)")
+    XCTAssertEqual(settledFrame(of: tracklist).minY, place, "an answer from elsewhere moves nothing")
+    app.navigationBars.buttons.firstMatch.tap()
+    XCTAssertTrue(tracklist.waitForNonExistence(timeout: 10))
+    openSet(id, in: app)
+    XCTAssertTrue(tracklist.waitForExistence(timeout: 15), "\(app.debugDescription)")
+    XCTAssertFalse(last.exists, "it is not asked again")
+  }
+
   /// The tags sit under whatever the controls say: that the audio is loading, or why it failed.
   func testTheTagsStayUnderTheLoadingSignAndTheFailure() throws {
     guard UIDevice.current.userInterfaceIdiom == .phone else {
@@ -233,6 +348,49 @@ final class AutoTagsUITests: LibraryJourney {
     XCTAssertEqual(mine, [ids[2], ids[0]], "the queue is the list")
     app.buttons["library-clear-filters"].tap()
     XCTAssertTrue(vibe.waitForExistence(timeout: 10))
+  }
+
+  /// A Person's own Tag stands in the same row as the vibes, one tap away, and leads the way to
+  /// every other tag in the sheet.
+  func testTheirOwnTagIsOneTapInTheLibrary() throws {
+    guard UIDevice.current.userInterfaceIdiom == .phone else {
+      throw XCTSkip("the filter sheet is an iPhone sheet")
+    }
+    let service = try LaneService()
+    _ = try seedLibrary(service)
+    let own = try saveOwnSet("Own")
+    addTeardownBlock { _ = try? service.removeSet(own.set.id) }
+    let app = launchOrbis(
+      address: service.address, token: service.token, arguments: ["-flags", "automatic-tags"])
+    openLibrary(in: app)
+    let vibe = app.buttons["library-vibe-nightdrive"]
+    XCTAssertTrue(vibe.waitForExistence(timeout: 60), "\(app.debugDescription)")
+    let tag = app.buttons["library-tag-\(own.tag)"]
+    XCTAssertTrue(tag.waitForExistence(timeout: 10), "\(app.debugDescription)")
+    XCTAssertLessThan(vibe.frame.maxX, tag.frame.minX, "the vibes come first")
+    reveal(tag, in: app)
+    capture("auto-tags-16-own-tag-in-the-row")
+    tag.tap()
+    let choice = app.buttons["library-filter-choice"]
+    XCTAssertTrue(choice.waitForExistence(timeout: 10), "\(app.debugDescription)")
+    XCTAssertTrue(choice.label.contains(own.tag), choice.label)
+    XCTAssertTrue(app.descendants(matching: .any)["set-row-\(own.set.id)"].exists)
+    app.buttons["library-clear-filters"].tap()
+
+    app.buttons["library-filter"].tap()
+    let yours = app.buttons["filter-page-Yours"]
+    XCTAssertTrue(yours.waitForExistence(timeout: 10), "\(app.debugDescription)")
+    XCTAssertLessThan(yours.frame.maxX, app.buttons["filter-page-All Vibes"].frame.minX)
+    capture("auto-tags-17-yours-first")
+    yours.tap()
+    let row = app.buttons["filter-row-own-\(own.tag)"]
+    XCTAssertTrue(row.waitForExistence(timeout: 10), "\(app.debugDescription)")
+    row.tap()
+    XCTAssertTrue(waitUntil(row, NSPredicate(format: "selected == true"), timeout: 5))
+    XCTAssertEqual(count(in: app), 1)
+    app.buttons["filter-done"].tap()
+    XCTAssertTrue(choice.waitForExistence(timeout: 10), "\(app.debugDescription)")
+    XCTAssertTrue(choice.label.contains(own.tag), choice.label)
   }
 
   /// The whole element is in view. A tap also reaches one that is half under the toolbar.
@@ -415,6 +573,22 @@ final class AutoTagsUITests: LibraryJourney {
             $0.autoTags.contains { $0.id == "speedgarage" }
           })
         app.buttons["all-tags-done"].tap()
+      } else {
+        // An answer, a refusal of the rest, and both taken back: the row keeps its height.
+        let row = app.descendants(matching: .any)["detail-suggested-tags"]
+        let refuse = app.buttons["detail-refuse-suggested"]
+        for _ in 0..<4 where !refuse.isHittable { app.swipeUp() }
+        let height = settledFrame(of: row).height
+        for (button, sign) in [
+          (suggested, "value == 'Added'"), (refuse, "label BEGINSWITH 'Undo'"),
+          (refuse, "label BEGINSWITH 'Refuse'"), (suggested, "value == 'Suggested'"),
+        ] {
+          button.tap()
+          XCTAssertTrue(
+            waitUntil(button, NSPredicate(format: sign), timeout: 5), "\(app.debugDescription)")
+          XCTAssertEqual(settledFrame(of: row).height, height, "\(sign) changes the row's height")
+          if sign.contains("Undo") { capture("auto-tags-\(name)-refused") }
+        }
       }
       let window = app.windows.firstMatch.frame
       for button in app.buttons.matching(

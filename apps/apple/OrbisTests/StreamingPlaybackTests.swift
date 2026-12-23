@@ -169,12 +169,15 @@ final class StreamingPlaybackTests: XCTestCase {
         && (player.player?.currentTime().seconds ?? 0) > 0.5
     }
     let engine = try XCTUnwrap(player.player)
+    var previousUptime = ProcessInfo.processInfo.systemUptime
     let start = engine.currentTime().seconds
     var previousMedia = start
-    var previousUptime = ProcessInfo.processInfo.systemUptime
     let deadline = previousUptime + 10
     repeat {
       sample(player, phase: "ordinary uninterrupted streaming")
+      // The clock is read before this place and after the next, so a machine that stops the test
+      // between two reads only makes the allowed time longer.
+      let readAt = ProcessInfo.processInfo.systemUptime
       let media = engine.currentTime().seconds
       let uptime = ProcessInfo.processInfo.systemUptime
       XCTAssertGreaterThanOrEqual(
@@ -183,7 +186,7 @@ final class StreamingPlaybackTests: XCTestCase {
         media - previousMedia, uptime - previousUptime + 0.3,
         "Ordinary streaming must not skip ahead on its timeline")
       previousMedia = media
-      previousUptime = uptime
+      previousUptime = readAt
       try await Task.sleep(for: .milliseconds(50))
     } while ProcessInfo.processInfo.systemUptime < deadline
     XCTAssertGreaterThan(
@@ -210,7 +213,13 @@ final class StreamingPlaybackTests: XCTestCase {
     try await waitUntil("The late Ogg stream must advance after its seek", player: player) {
       engine.currentTime().seconds >= landed + 0.5
     }
-    XCTAssertEqual(player.elapsed, engine.currentTime().seconds, accuracy: 0.6)
+    // The shown time moves with ticks, twice a second, and a busy machine delivers one late, so a
+    // single look can find it any time behind. A shown time that does not follow the stream never
+    // comes this close to it (PAL-4432).
+    try await waitUntil("The shown time must follow the stream after its seek", player: player) {
+      let shown = player.elapsed
+      return shown >= landed + 0.5 && abs(engine.currentTime().seconds - shown) <= 0.6
+    }
   }
 
   func testAPauseDuringAnHTTPBodyWaitSurvivesReadiness() async throws {
@@ -352,13 +361,14 @@ final class StreamingPlaybackTests: XCTestCase {
     var previousUptime = releasedAt
     try await control("release-stream", id: fixture.set.id, seed: fixture.seed)
     try await waitUntil("The real stream must recover after bytes resume", player: player) {
+      let readAt = ProcessInfo.processInfo.systemUptime
       let media = engine.currentTime().seconds
       let uptime = ProcessInfo.processInfo.systemUptime
       XCTAssertGreaterThanOrEqual(
         media - previousMedia, -0.15, "Recovery must not repeat audio time")
       XCTAssertLessThanOrEqual(media - previousMedia, uptime - previousUptime + 0.3)
       previousMedia = media
-      previousUptime = uptime
+      previousUptime = readAt
       return engine.timeControlStatus == .playing && player.state == .playing && media > held + 0.5
     }
     let advanced = engine.currentTime().seconds - held

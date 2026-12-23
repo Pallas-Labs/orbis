@@ -4,18 +4,9 @@ import SwiftUI
 
 /// What a Set is, in two lines of tags at most, and under them what it might also be. The rest is
 /// one tap away, so the Tracklist still starts on the first screen.
-///
-/// The suggestions asked about stay as they were when the page opened: an answered one keeps its
-/// place, and a second tap takes the answer back.
 struct SetTagLine: View {
-  @Bindable var model: AppModel
+  let model: AppModel
   let set: SavedSet
-  @State private var asked: [AutoTag] = []
-  @State private var answers: [String: AutoTagDecision] = [:]
-  @State private var isShowingAll = false
-
-  private static let askedLimit = 3
-  private static let spacing = 4.0
 
   /// Orbis has tagged the Set, so its page shows these tags in place of the Person's own section.
   static func isShown(for set: SavedSet) -> Bool {
@@ -29,58 +20,108 @@ struct SetTagLine: View {
   }
 
   var body: some View {
+    OpenedTagLine(model: model, set: set).id(set.id)
+  }
+}
+
+/// The tags of one open page, which decides once, when it opens, what stands here and how tall it
+/// is: whatever arrives later must not move the Tracklist under a finger. A suggestion that comes
+/// later waits for the next opening, an answered one keeps its place, where a second tap takes the
+/// answer back, and a new tag takes only the lines that are already there.
+private struct OpenedTagLine: View {
+  @Bindable var model: AppModel
+  let set: SavedSet
+  @State private var opened: Opened
+  @State private var answers: [String: AutoTagDecision] = [:]
+  /// The suggestions answered on this page, whose answers here are newer than a page read earlier.
+  @State private var answeredHere: Set<String> = []
+  @State private var isShowingAll = false
+
+  private static let spacing = 4.0
+
+  /// What the device knew when the page opened.
+  private struct Opened {
+    let asked: [AutoTag]
+    let tags: [AutoTag]
+    let own: [String]
+    let isTagged: Bool
+    /// Whether the sheet holds suggestions that the page does not ask about.
+    let hasMoreSuggested: Bool
+  }
+
+  init(model: AppModel, set: SavedSet) {
+    self.model = model
+    self.set = set
+    let asked = model.leadSuggestions(of: set)
+    let isTagged = SetTagLine.isShown(for: set)
+    _opened = State(
+      initialValue: Opened(
+        asked: asked, tags: SetTagLine.lineTags(of: set), own: isTagged ? set.tags : [],
+        isTagged: isTagged,
+        hasMoreSuggested: (model.suggestedTags[set.id] ?? []).contains { tag in
+          !asked.contains { $0.id == tag.id }
+        }))
+  }
+
+  private var asked: [AutoTag] { opened.asked }
+
+  var body: some View {
     VStack(spacing: 12) {
-      if Self.isShown(for: set) || hasMoreSuggested { applied }
+      if opened.isTagged || opened.hasMoreSuggested { applied }
       if !asked.isEmpty { suggestions }
     }
     .padding(.top, 12)
-    .orbisAnimation(.tracklistArrived, value: asked.isEmpty)
-    .onChange(of: model.suggestedTags[set.id], initial: true) { _, suggested in
-      if asked.isEmpty { asked = AutoTag.strongest(suggested ?? [], limit: Self.askedLimit) }
+    // The page read may know of an answer given on another device.
+    .onChange(of: model.suggestedTags[set.id]) {
+      readAnswers(to: asked.filter { !answeredHere.contains($0.id) })
     }
-    .sheet(isPresented: $isShowingAll, onDismiss: readAnswers) {
+    .sheet(isPresented: $isShowingAll, onDismiss: readAllAnswers) {
       AllSetTags(model: model, setId: set.id)
     }
   }
 
-  /// Whether the sheet holds suggestions that the page does not ask about.
-  private var hasMoreSuggested: Bool {
-    let askedIds = Set(asked.map(\.id))
-    return (model.suggestedTags[set.id] ?? []).contains { !askedIds.contains($0.id) }
-  }
+  private func readAllAnswers() { readAnswers(to: asked) }
 
-  /// Takes over the answers given in the sheet.
-  private func readAnswers() {
+  /// Takes over the answers given in the sheet or on another device.
+  private func readAnswers(to tags: [AutoTag]) {
     let applied = Set((model.savedSet(set.id)?.autoTags ?? []).map(\.id))
-    let open = Set((model.suggestedTags[set.id] ?? []).map(\.id))
-    for tag in asked {
+    let refused = model.refusedTags[set.id] ?? []
+    for tag in tags {
       answers[tag.id] =
-        applied.contains(tag.id) ? .accepted : open.contains(tag.id) ? nil : .rejected
+        applied.contains(tag.id) ? .accepted : refused.contains(tag.id) ? .rejected : nil
     }
   }
 
   // MARK: What it is
 
+  /// The tags as they are now, in the lines that those of the opening take.
   private var applied: some View {
     let askedIds = asked.map(\.id)
-    let tags = Self.lineTags(of: set).filter { !askedIds.contains($0.id) }
-    // Until Orbis has tagged the Set, the Person's own Tags have their section further down.
-    let own = Self.isShown(for: set) ? set.tags : []
-    let count = tags.count + own.count
+    let tags = SetTagLine.lineTags(of: set).filter { !askedIds.contains($0.id) }
     return TagLines(2, spacing: Self.spacing) {
-      TagCapsule("•••").hidden()
-      ViewThatFits(in: .vertical) {
-        ForEach((0...count).reversed(), id: \.self) { shown in
-          ChipFlow(spacing: Self.spacing, alignment: .center) {
-            ForEach(tags.prefix(shown)) { tag in chip(tag) }
-            ForEach(own.prefix(max(shown - tags.count, 0)), id: \.self) { tag in ownChip(tag) }
-            allButton
-          }
-        }
-      }
+      TagCapsule("•••")
+      fitting(opened.tags, own: opened.own)
+    }
+    .hidden()
+    .overlay(alignment: .top) {
+      // Until Orbis has tagged the Set, the Person's own Tags have their section further down.
+      fitting(tags, own: opened.isTagged ? set.tags : [])
     }
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("detail-auto-tags")
+  }
+
+  /// As many tags as the height offered has room for, and the way to the rest.
+  private func fitting(_ tags: [AutoTag], own: [String]) -> some View {
+    ViewThatFits(in: .vertical) {
+      ForEach((0...tags.count + own.count).reversed(), id: \.self) { shown in
+        ChipFlow(spacing: Self.spacing, alignment: .center) {
+          ForEach(tags.prefix(shown)) { tag in chip(tag) }
+          ForEach(own.prefix(max(shown - tags.count, 0)), id: \.self) { tag in ownChip(tag) }
+          allButton
+        }
+      }
+    }
   }
 
   private func chip(_ tag: AutoTag) -> some View {
@@ -196,6 +237,7 @@ struct SetTagLine: View {
     _ decisions: [String: AutoTagDecision], undoing earlier: [String: AutoTagDecision?]
   ) {
     let shown = answers
+    answeredHere.formUnion(decisions.keys)
     Task {
       guard await !model.decideTags(set.id, decisions) else { return }
       for (id, answer) in earlier where answers[id] == shown[id] { answers[id] = answer }

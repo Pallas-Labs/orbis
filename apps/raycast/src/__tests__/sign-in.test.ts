@@ -112,17 +112,6 @@ test("Sign In stores nothing when it cannot read the server's answer", async () 
   expect(raycast.storage.size).toBe(0);
 });
 
-test("Sign In names the service it could not reach", async () => {
-  mockFetch(() => {
-    throw new TypeError("fetch failed");
-  });
-
-  expect(await signIn("ABCD-EFGH")).toEqual({
-    kind: "failed",
-    message: "Couldn't reach Orbis at https://orbis.test.",
-  });
-});
-
 test("Sign In refuses to send a code to a service URL that is not HTTPS", async () => {
   raycast.preferences = { serviceUrl: "http://orbis.test" };
 

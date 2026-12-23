@@ -48,6 +48,7 @@ interface Fixture {
 }
 
 // A short and a long Set per source: Cobalt failed only on long YouTube audio.
+// The long YouTube one is a lecture on its university's channel: a music claim can block a mix.
 const FIXTURES: readonly Fixture[] = [
   {
     durationSeconds: 597,
@@ -56,10 +57,10 @@ const FIXTURES: readonly Fixture[] = [
     url: "https://www.youtube.com/watch?v=YE7VzlLtp-4",
   },
   {
-    durationSeconds: 7173,
+    durationSeconds: 7221,
     name: "youtube-long",
     source: "youtube",
-    url: "https://www.youtube.com/watch?v=x8r5otKq75w",
+    url: "https://www.youtube.com/watch?v=0mcxUD53rrM",
   },
   {
     durationSeconds: 6902,

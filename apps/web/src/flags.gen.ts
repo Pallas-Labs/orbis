@@ -13,7 +13,7 @@ export const anonymous: FlagViewer = { internal: false };
 
 /** Each flag's declared state on this commit: the compiled default. */
 export const declared: Readonly<Record<FlagKey, FlagState>> = {
-  "web-paste-tracklist": "off",
+  "web-paste-tracklist": "on",
   "audio-cache": "off",
   "tv-redesign": "on",
   "automatic-tags": "off",

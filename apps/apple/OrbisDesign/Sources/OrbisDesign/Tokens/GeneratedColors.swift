@@ -31,6 +31,12 @@ enum GeneratedColor {
     increasedContrastLight: P3(0.3008, 0.2691, 0.3751),
     increasedContrastDark: P3(0.8671, 0.8352, 0.9503)
   )
+  static let quiet = DynamicColor(
+    light: P3(0.3437, 0.3116, 0.4200),
+    dark: P3(0.8905, 0.8659, 0.9559),
+    increasedContrastLight: P3(0.3008, 0.2691, 0.3751),
+    increasedContrastDark: P3(0.9152, 0.8942, 0.9718)
+  )
   static let tint = DynamicColor(
     light: P3(0.5299, 0.1458, 0.8801),
     dark: P3(0.6030, 0.3212, 0.9664),
