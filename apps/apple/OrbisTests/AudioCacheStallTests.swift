@@ -10,13 +10,21 @@ import XCTest
 ///
 /// Ways this could go wrong:
 /// - The Set waits for a held start until AVPlayer fails it for good, minutes later.
-/// - The body stops in the middle, and the player never hears that the sound ran out.
+/// - The body slows to a trickle, and AVPlayer's clock runs on over silence.
 /// - The reload meets the same fault, and the Set stops trying.
 /// - The audio came from the direct URL, so the test says nothing of the cache.
 @MainActor
 final class AudioCacheStallTests: XCTestCase {
-  /// How many bytes of the file an item gets before its body stops; nil for the whole file.
-  private typealias Fault = @Sendable (_ item: Int) -> Int?
+  /// How many bytes of the file an item gets before its body slows to 16 bytes a second; nil for
+  /// the whole file.
+  private struct Fault {
+    let first: Int?
+    let later: Int?
+  }
+
+  /// Enough audio for AVPlayer to start, and about ten seconds until it runs out. It never starts
+  /// on 270,000 bytes with no more to come.
+  private static let tenSeconds = 340_000
 
   private final class HoldingServer: @unchecked Sendable {
     private struct State {
@@ -33,7 +41,7 @@ final class AudioCacheStallTests: XCTestCase {
     private var listener: NWListener?
     private(set) var port: UInt16 = 0
 
-    init(data: Data, fault: @escaping Fault) {
+    init(data: Data, fault: Fault) {
       self.data = data
       self.fault = fault
     }
@@ -84,6 +92,15 @@ final class AudioCacheStallTests: XCTestCase {
       }
     }
 
+    private func trickle(_ connection: NWConnection, from: Int, end: Int) {
+      queue.asyncAfter(deadline: .now() + 1) { [weak self] in
+        guard let self, from + 16 <= end, connection.state == .ready else { return }
+        connection.send(
+          content: self.data.subdata(in: from..<(from + 16)), completion: .contentProcessed { _ in })
+        self.trickle(connection, from: from + 16, end: end)
+      }
+    }
+
     private func respond(_ connection: NWConnection, head: String) {
       var fields: [String: String] = [:]
       for line in head.components(separatedBy: "\r\n").dropFirst() {
@@ -101,7 +118,7 @@ final class AudioCacheStallTests: XCTestCase {
         if !state.items.contains(name) { state.items.append(name) }
         return state.items.firstIndex(of: name) ?? 0
       }
-      let through = min(fault(item) ?? .max, end + 1)
+      let through = min((item == 0 ? fault.first : fault.later) ?? .max, end + 1)
       var response = "HTTP/1.1 206 Partial Content\r\n"
       response += "Content-Type: audio/ogg\r\n"
       response += "Accept-Ranges: bytes\r\n"
@@ -115,6 +132,7 @@ final class AudioCacheStallTests: XCTestCase {
       } else {
         lock.withLock { state.held.append(connection) }
         connection.send(content: out, completion: .contentProcessed { _ in })
+        if through > start { trickle(connection, from: through, end: end) }
       }
     }
   }
@@ -129,7 +147,7 @@ final class AudioCacheStallTests: XCTestCase {
   }
 
   private func withPlayer(
-    requestTimeout: TimeInterval? = nil, fault: @escaping Fault,
+    requestTimeout: TimeInterval? = nil, fault: Fault,
     _ test: (AudioPlayer, HoldingServer) async throws -> Void
   ) async throws {
     let server = HoldingServer(data: AudioCacheTestAudio.longOgg(audioPages: 300), fault: fault)
@@ -189,7 +207,7 @@ final class AudioCacheStallTests: XCTestCase {
   }
 
   func testAHeldStartLoadsTheSetAgain() async throws {
-    try await withPlayer(requestTimeout: 1, fault: { $0 == 0 ? 0 : nil }) { player, server in
+    try await withPlayer(requestTimeout: 1, fault: Fault(first: 0, later: nil)) { player, server in
       try await wait("the Set to sound", for: player) {
         player.state == .playing && player.elapsed > 0.2
       }
@@ -199,7 +217,7 @@ final class AudioCacheStallTests: XCTestCase {
   }
 
   func testAStartThatStaysHeldFailsAfterItsReload() async throws {
-    try await withPlayer(requestTimeout: 1, fault: { _ in 0 }) { player, server in
+    try await withPlayer(requestTimeout: 1, fault: Fault(first: 0, later: 0)) { player, server in
       try await wait("the Set to fail", for: player) { !player.state.wantsSound }
       XCTAssertEqual(player.state, .failed("This audio would not play."))
       XCTAssertEqual(try events(of: player), ["failed.url", "reload", "failed.url"])
@@ -207,8 +225,8 @@ final class AudioCacheStallTests: XCTestCase {
     }
   }
 
-  func testABodyThatStopsStallsAndLoadsTheSetAgain() async throws {
-    try await withPlayer(fault: { $0 == 0 ? 150_000 : nil }) { player, server in
+  func testABodyThatSlowsToATrickleStallsAndLoadsTheSetAgain() async throws {
+    try await withPlayer(fault: Fault(first: Self.tenSeconds, later: nil)) { player, server in
       try await wait("sound", for: player) { player.elapsed > 0.2 }
       try await wait("the sound to run out", for: player) { player.state == .loading }
       let place = player.elapsed
@@ -223,16 +241,17 @@ final class AudioCacheStallTests: XCTestCase {
     }
   }
 
-  func testABodyThatStopsAgainKeepsTrying() async throws {
-    try await withPlayer(fault: { $0 == 0 ? 150_000 : 0 }) { player, server in
+  func testABodyThatStopsAfterItsReloadKeepsTrying() async throws {
+    try await withPlayer(fault: Fault(first: Self.tenSeconds, later: 0)) { player, server in
       try await wait("sound", for: player) { player.elapsed > 0.2 }
       try await wait("the sound to run out", for: player) { player.state == .loading }
+      // AVPlayer can say it plays for a moment after each reload, until the watch sees its clock.
       for _ in 0..<PlaybackWatch.windowLooks { player.look() }
       try await wait("the first reload to ask", for: player) { server.items == 2 }
-      XCTAssertEqual(player.state, .loading)
+      XCTAssertTrue(player.state.wantsSound)
       for _ in 0..<(2 * PlaybackWatch.windowLooks) { player.look() }
       try await wait("the second reload to ask", for: player) { server.items == 3 }
-      XCTAssertEqual(player.state, .loading)
+      XCTAssertTrue(player.state.wantsSound)
       XCTAssertEqual(
         try events(of: player).filter { $0 != "stalled" },
         ["stallUnrecovered", "reload", "stallUnrecovered", "reload"])

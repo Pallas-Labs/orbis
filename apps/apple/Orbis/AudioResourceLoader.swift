@@ -34,6 +34,10 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
     "duration:\(set.durationSeconds.map(String.init) ?? "unknown")"
   }
 
+  /// The least AVPlayer is given of a page still on its way. Fed an Ogg body in small pieces, it
+  /// takes it for far more audio than it is, and its clock runs on over silence with no stall. With
+  /// 4 KB it still did so at 1,000 bytes a second; with this it stalls (PAL-4463).
+  static let deliveryBytes = 16 * 1024
   /// How long a fetch may go without a byte.
   static let requestTimeout: TimeInterval = 30
 
@@ -379,6 +383,11 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
         let available = state?.buffer.count ?? 0
         let offsetInPage = Int(request.cursor - pageStart)
         let count = min(available - offsetInPage, Int(deliverEnd - request.cursor))
+        if state?.phase == .fetching, count < Self.deliveryBytes,
+          request.cursor + Int64(max(0, count)) < deliverEnd
+        {
+          break
+        }
         if available > offsetInPage,
           let slice = state?.buffer.subdata(in: offsetInPage..<(offsetInPage + count))
         {

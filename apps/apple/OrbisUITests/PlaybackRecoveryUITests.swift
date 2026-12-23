@@ -18,7 +18,7 @@ final class PlaybackRecoveryUITests: LibraryJourney {
     let service = try LaneService()
     let seeded = try service.saveReadySet(
       title: "Held audio", url: "https://www.youtube.com/watch?v=heldbody00\(cached ? 2 : 1)")
-    try service.fault(seeded.id, with: .heldBody)
+    try service.fault(seeded.id, with: .heldBody, ogg: cached)
     let app = try launchThroughProxy(service, cached: cached)
     var findings: [String: Any] = ["setId": seeded.id]
     defer { keep("held-body-retry\(cached ? "-cache" : "")", findings, service: service, setId: seeded.id) }
@@ -57,7 +57,7 @@ final class PlaybackRecoveryUITests: LibraryJourney {
     let service = try LaneService()
     let seeded = try service.saveReadySet(
       title: "Paused audio", url: "https://www.youtube.com/watch?v=pausedbody\(cached ? 3 : 1)")
-    try service.fault(seeded.id, with: .pausedBody)
+    try service.fault(seeded.id, with: .pausedBody, ogg: cached)
     let app = try launchThroughProxy(service, cached: cached)
     var findings: [String: Any] = ["setId": seeded.id]
     defer { keep("stall-reload\(cached ? "-cache" : "")", findings, service: service, setId: seeded.id) }
@@ -67,7 +67,7 @@ final class PlaybackRecoveryUITests: LibraryJourney {
     }
     findings["eventsAtStall"] = stalled
     capture("stall-reload-stalled")
-    // The faulted item gets about its first ten seconds, so playing beyond 24 s proves the
+    // The faulted item gets about its first fifteen seconds, so playing beyond 24 s proves the
     // reload replaced it.
     let recovered = waitForSound(on: seek, beyond: 24, seconds: 60) {}
     findings["elapsedSeconds"] = Self.elapsedSeconds(seek.value as? String) ?? -1
@@ -101,7 +101,7 @@ final class PlaybackRecoveryUITests: LibraryJourney {
     let service = try LaneService()
     let seeded = try service.saveReadySet(
       title: "Stopped audio", url: "https://www.youtube.com/watch?v=pausedbody\(cached ? 4 : 2)")
-    try service.fault(seeded.id, with: .pausedBody, everySession: true)
+    try service.fault(seeded.id, with: .pausedBody, everySession: true, ogg: cached)
     let app = try launchThroughProxy(service, cached: cached)
     var findings: [String: Any] = ["setId": seeded.id]
     defer { keep("stall-keeps-trying\(cached ? "-cache" : "")", findings, service: service, setId: seeded.id) }
