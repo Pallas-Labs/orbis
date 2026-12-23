@@ -72,8 +72,10 @@ const checkout = (name) => {
 // real Mac lease or writes a real reading; it fails when LOCAL_CI_TEST_FACTORY is `fail`, and
 // records its call in LOCAL_CI_TEST_FACTORY_LOG. The bunx stub records its call in
 // LOCAL_CI_TEST_BUNX_LOG. The OrbisKit tests and `bun run check` fail
-// when LOCAL_CI_TEST_KIT and LOCAL_CI_TEST_CHECK are `fail`. The gh stub fails when LOCAL_CI_TEST_GH is
-// `fail`, and the agent-feedback stub records its call in LOCAL_CI_TEST_FEEDBACK_LOG.
+// when LOCAL_CI_TEST_KIT and LOCAL_CI_TEST_CHECK are `fail`. The gh stub answers
+// the repository name without recording it, or fails when LOCAL_CI_TEST_GH is `no-repo`; its status
+// post fails when LOCAL_CI_TEST_GH is `fail`, or `unpushed` for a commit GitHub does not have. The
+// agent-feedback stub records its call in LOCAL_CI_TEST_FEEDBACK_LOG.
 const bin = (name) => {
   const dir = path.join(scratch, `bin-${name}`);
   mkdirSync(dir, { recursive: true });
@@ -124,7 +126,20 @@ exit 0
   );
   write(
     "gh",
-    'echo "$@" >> "$LOCAL_CI_TEST_GH_LOG"\nif [ "$LOCAL_CI_TEST_GH" = "fail" ]; then echo refused >&2; exit 1; fi\nexit 0\n'
+    `case "$*" in
+  *full_name*)
+    if [ "$LOCAL_CI_TEST_GH" = "no-repo" ]; then echo '{"message":"refused"}'; echo refused >&2; exit 1; fi
+    echo Pallas-Labs/orbis
+    exit 0
+    ;;
+esac
+echo "$@" >> "$LOCAL_CI_TEST_GH_LOG"
+case "$LOCAL_CI_TEST_GH" in
+  fail) echo refused >&2; exit 1 ;;
+  unpushed) echo "gh: No commit found for SHA: 0 (HTTP 422)" >&2; exit 1 ;;
+esac
+exit 0
+`
   );
   write(
     "heavy-slot",
@@ -425,11 +440,52 @@ test("a failed status post exits 1 and reports friction to agent-feedback", () =
 
   assert.equal(result.status, 1, result.stderr);
   assert.match(result.stderr, /posting the local-ci status failed/u);
+  assert.doesNotMatch(result.stderr, /Push/u);
   assert.match(
     readFileSync(feedbackLog, "utf-8"),
     /^submit --tool verify-orbis --tool-version [0-9a-f]{7} --kind friction --input bun run ci --text local-ci passed but posting the local-ci status/mu
   );
   assert.equal(existsSync(factoryLog), false);
+});
+
+test("a status post for a commit GitHub does not have says to push it", () => {
+  const dir = checkout("unpushed");
+  branch(dir, "apps/web/src/page.ts");
+
+  const result = run(
+    dir,
+    bin("unpushed"),
+    {
+      LOCAL_CI_TEST_GH: "unpushed",
+      LOCAL_CI_TEST_GH_LOG: path.join(scratch, "gh-unpushed.log"),
+      LOCAL_CI_TEST_MUTATE: "none",
+    },
+    ["--base", "base"]
+  );
+
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(
+    result.stderr,
+    new RegExp(`Push ${git(dir, "rev-parse", "HEAD")} first`, "u")
+  );
+});
+
+test("an unreadable repository name exits 1 before any check or Mac lease", () => {
+  const dir = checkout("no-repo");
+  const factoryLog = path.join(scratch, "factory-no-repo.log");
+  const orderLog = path.join(scratch, "order-no-repo.log");
+
+  const result = run(dir, bin("no-repo"), {
+    LOCAL_CI_TEST_FACTORY_LOG: factoryLog,
+    LOCAL_CI_TEST_GH: "no-repo",
+    LOCAL_CI_TEST_GH_LOG: path.join(scratch, "gh-no-repo.log"),
+    LOCAL_CI_TEST_ORDER_LOG: orderLog,
+  });
+
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /could not read the repository name/u);
+  assert.equal(existsSync(factoryLog), false);
+  assert.equal(existsSync(orderLog), false);
 });
 
 test("a run whose checks fail reports nothing to agent-feedback", () => {
