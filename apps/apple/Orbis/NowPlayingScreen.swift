@@ -304,8 +304,16 @@ struct NowPlayingScreen: View {
       )
       .padding(.top, 20)
       if !showsTracklistInPlace {
-        NextCueBar(player: player) { model.nowPlayingPanel = .tracklist }
-          .padding(.top, 16)
+        // The bar keeps its place while the Tracklist is read and after the last Cue, so the
+        // artwork and the controls stay where they are.
+        let holdsBar =
+          !cues.isEmpty
+          || TracklistSection.isReading(model.tracklists[set.id], saved: set.tracklistState)
+        ZStack {
+          NextCueBar(player: player) { model.nowPlayingPanel = .tracklist }
+        }
+        .frame(minHeight: holdsBar ? NextCueBar.height : 0)
+        .padding(.top, 16)
       }
       if includesBottomRow {
         Spacer(minLength: 20)
@@ -382,33 +390,43 @@ private struct TrackTitle: View {
 
   var body: some View {
     let cue = player.currentSetId == nil ? lastCue : player.currentCue
-    VStack(alignment: .leading, spacing: 2) {
+    ZStack(alignment: .topLeading) {
+      // A Cue takes the place that the Set's own lines had, so nothing moves when one arrives.
+      setLines.hidden()
       if let cue {
-        Text(cue.title)
-          .font(.title3.weight(.bold))
-          .lineLimit(1)
-          .accessibilityLabel("\(cue.title) · \(cue.artist)")
-          .accessibilityIdentifier("now-playing-cue")
-        Text(set.shownName.title)
-          .font(.title3)
-          .foregroundStyle(.secondary)
-          .lineLimit(1)
-          .accessibilityLabel(set.shownName.title)
-          .accessibilityIdentifier("now-playing-title")
+        VStack(alignment: .leading, spacing: 2) {
+          Text(cue.title)
+            .font(.title3.weight(.bold))
+            .lineLimit(1)
+            .accessibilityLabel("\(cue.title) · \(cue.artist)")
+            .accessibilityIdentifier("now-playing-cue")
+          Text(set.shownName.title)
+            .font(.title3)
+            .foregroundStyle(.secondary)
+            .lineLimit(2)
+            .accessibilityLabel(set.shownName.title)
+            .accessibilityIdentifier("now-playing-title")
+        }
       } else {
-        Text(set.shownName.title)
-          .font(.title3.weight(.bold))
-          .lineLimit(2)
-          .accessibilityIdentifier("now-playing-title")
-        Text(set.shownName.byline ?? set.source.label)
-          .font(.title3)
-          .foregroundStyle(.secondary)
-          .lineLimit(1)
+        setLines
       }
     }
     .orbisAnimation(.cueChanged, value: cue?.position)
     .onChange(of: player.currentCue, initial: true) { _, cue in
       if player.currentSetId != nil { lastCue = cue }
+    }
+  }
+
+  private var setLines: some View {
+    VStack(alignment: .leading, spacing: 2) {
+      Text(set.shownName.title)
+        .font(.title3.weight(.bold))
+        .lineLimit(2)
+        .accessibilityIdentifier("now-playing-title")
+      Text(set.shownName.byline ?? set.source.label)
+        .font(.title3)
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
     }
   }
 }
@@ -417,6 +435,8 @@ private struct TrackTitle: View {
 private struct NextCueBar: View {
   let player: AudioPlayer
   let open: () -> Void
+
+  static let height: CGFloat = 52
 
   var body: some View {
     if let next = player.nextCue, let start = next.startSeconds {
@@ -435,7 +455,7 @@ private struct NextCueBar: View {
             .foregroundStyle(.secondary)
         }
         .padding(.horizontal, 14)
-        .frame(minHeight: 52)
+        .frame(minHeight: Self.height)
         .background(.white.opacity(0.12), in: .rect(cornerRadius: Radius.field))
         .contentShape(.rect)
       }
