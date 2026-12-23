@@ -36,7 +36,9 @@ struct IntentLibrary {
   }
 
   func sets(named spoken: String) async throws -> [SavedSet] {
-    SpokenName.matches(spoken, in: try await sets().map(\.spokenName))
+    try await find(
+      { SpokenName.matches(spoken, in: try await sets().map(\.spokenName)) },
+      refresh: { await model.refreshLibraryQuietly() })
   }
 
   func sets(ids: [String]) async throws -> [SavedSet] {
@@ -63,7 +65,9 @@ struct IntentLibrary {
   }
 
   func playlists(named spoken: String) async throws -> [Playlist] {
-    SpokenName.matches(spoken, in: try await playlists().map(\.spokenName))
+    try await find(
+      { SpokenName.matches(spoken, in: try await playlists().map(\.spokenName)) },
+      refresh: { await model.refreshPlaylistsQuietly() })
   }
 
   func playlists(ids: [String]) async throws -> [Playlist] {
@@ -80,6 +84,20 @@ struct IntentLibrary {
   }
 
   // MARK: - Waiting
+
+  /// Looks for a name, and once more after a refresh when nothing has it: the copy this device
+  /// kept does not know what was made elsewhere since. Both looks share one limit.
+  func find<Item: Sendable>(
+    _ look: @escaping @MainActor @Sendable () async throws -> [Item],
+    refresh: @escaping @MainActor @Sendable () async -> Void
+  ) async throws -> [Item] {
+    try await within(Self.readLimit) {
+      let found = try await look()
+      guard found.isEmpty, PlaybackDiagnostics.network?.path != .offline else { return found }
+      await refresh()
+      return try await look()
+    }
+  }
 
   /// What the model holds, or what it holds once a read has answered. The read goes on after the
   /// limit: a first read that is cancelled would leave its screen loading.

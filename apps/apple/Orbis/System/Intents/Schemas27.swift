@@ -130,7 +130,7 @@
   /// plays once.
   @available(iOS 27.0, macOS 27.0, *)
   @AppIntent(schema: .audio.playAudio)
-  struct PlayAudioIntent {
+  struct PlayAudioIntent: AudioPlaybackIntent {
     var audioEntity: AudioItem
     @Parameter(default: [])
     var playbackAttributes: Set<PlaybackAttributes>
@@ -167,16 +167,24 @@
       let library = IntentLibrary(model: model)
       switch input.criteria {
       case .searchQuery(let words):
-        let playlists = try await library.playlists().map { playlist in
-          SpokenName.Candidate(
-            item: AudioItem.playlist(.init(playlist)), titles: playlist.spokenName.titles)
-        }
-        let sets = try await library.sets().map { set in
-          SpokenName.Candidate(
-            item: AudioItem.songCollection(.init(SetEntity(set))), titles: set.spokenName.titles,
-            others: set.spokenName.others)
-        }
-        return SpokenName.matches(words, in: playlists + sets)
+        return try await library.find(
+          {
+            let playlists = try await library.playlists().map { playlist in
+              SpokenName.Candidate(
+                item: AudioItem.playlist(.init(playlist)), titles: playlist.spokenName.titles)
+            }
+            let sets = try await library.sets().map { set in
+              SpokenName.Candidate(
+                item: AudioItem.songCollection(.init(SetEntity(set))),
+                titles: set.spokenName.titles, others: set.spokenName.others)
+            }
+            return SpokenName.matches(words, in: playlists + sets)
+          },
+          refresh: {
+            async let sets: Void = model.refreshLibraryQuietly()
+            async let playlists: Void = model.refreshPlaylistsQuietly()
+            _ = await (sets, playlists)
+          })
       case .url(let urls):
         return try await library.sets(ids: urls.compactMap(OrbisLink.setId))
           .map { .songCollection(.init(SetEntity($0))) }

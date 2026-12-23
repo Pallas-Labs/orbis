@@ -221,7 +221,7 @@ For a reported jump or repeat, compare `Command seek`, `Seek completed`, `Time j
 
 ### Siri and Shortcuts
 
-`apps/apple/Orbis/System/Intents` holds the App Intents behind Siri, Shortcuts, Spotlight and the Action button, on iOS and macOS. Each `perform()` is one call into `IntentPlayback`, which plays only through `AppModel`, as CarPlay does, and turns what became of the play into an `IntentFailure` that Siri speaks. An intent gives up after 25 seconds, because the system stops it at about 30.
+`apps/apple/Orbis/System/Intents` holds the App Intents behind Siri, Shortcuts, Spotlight and the Action button, on iOS and macOS. Each `perform()` is one call into `IntentPlayback`, which plays only through `AppModel`, as CarPlay does, and turns what became of the play into an `IntentFailure` that Siri speaks. An intent gives up after 25 seconds, because the system stops it at about 30. It then stops only a play that an intent started and no other intent still waits for (`IntentPlay`).
 
 - `OrbisShortcuts.register` runs in `OrbisApp.init`, so an intent works in an app started with no window. It gives the intents the one model and tells the system the names to listen for whenever the library, the Playlists or the sign-in changes.
 - `SetEntity` and `PlaylistEntity` answer from the library the model holds, or its kept copy. People's shortcuts save the type names and the ids, so never rename an intent, a parameter or an entity.

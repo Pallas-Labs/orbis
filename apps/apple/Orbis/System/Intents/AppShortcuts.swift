@@ -108,20 +108,18 @@ private struct SuggestedNames: Equatable {
   var sets: [String] = []
   var playlists: [String] = []
 
-  /// Nil while the library is still on its way, or its key locked: the names the system has are
-  /// as good as any until then.
+  /// Nil while a list is still on its way or could not be read, or the key is locked. The system
+  /// would ask for the names again and get none, and those it has are as good as any until then.
   @MainActor
   init?(_ model: AppModel) {
     guard model.isConfigured else {
       if model.isKeyUnreadable { return nil }
       return
     }
-    guard model.library.isSettled, model.playlists.isSettled else { return nil }
-    if case .loaded(let held) = model.library {
-      sets = IntentLibrary.suggested(held).flatMap { [$0.id, $0.shownName.title] }
-    }
-    if case .loaded(let held) = model.playlists {
-      playlists = IntentLibrary.suggested(held).flatMap { [$0.id, $0.name] }
-    }
+    guard case .loaded(let heldSets) = model.library,
+      case .loaded(let heldPlaylists) = model.playlists
+    else { return nil }
+    sets = IntentLibrary.suggested(heldSets).flatMap { [$0.id, $0.shownName.title] }
+    playlists = IntentLibrary.suggested(heldPlaylists).flatMap { [$0.id, $0.name] }
   }
 }

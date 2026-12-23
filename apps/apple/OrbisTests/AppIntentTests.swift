@@ -146,22 +146,42 @@ final class AppIntentTests: XCTestCase {
     Service(.init(sets: sets, members: members, active: active))
   }
 
-  /// Runs the time limit out after a moment, and no other wait of the model.
+  /// Runs the time limit out after a moment, and no other wait of the model. An intent keeps the
+  /// limit it began with.
   private func hurry(_ model: AppModel) {
     let wait = model.sleep
-    model.sleep = { try await wait($0 == .seconds(25) ? .milliseconds(200) : $0) }
+    model.sleep = { try await wait($0 == .seconds(25) ? .milliseconds(500) : $0) }
   }
 
-  private func whenObserved(_ condition: () -> Bool) async {
-    while !condition() {
-      await withCheckedContinuation { continuation in
-        withObservationTracking {
-          _ = condition()
-        } onChange: {
-          continuation.resume()
-        }
+  /// Holds the answer to a play of one Set.
+  private nonisolated static func holds(_ id: String, for seconds: TimeInterval)
+    -> @Sendable (URLRequest) -> TimeInterval
+  {
+    { request in
+      let body = String(decoding: request.httpBody ?? Data(), as: UTF8.self)
+      return Service.path(request) == "/queue/active" && body.contains("\"\(id)\"") ? seconds : 0
+    }
+  }
+
+  /// Returns once `condition` holds, waking each time a value it reads changes, and fails when it
+  /// has not held for a while.
+  private func eventually(
+    _ message: String, _ condition: @escaping @MainActor @Sendable () -> Bool
+  ) async {
+    let held = expectation(description: message)
+    let watching = Task {
+      for await holds in Observations({ @MainActor in condition() }) where holds {
+        held.fulfill()
+        return
       }
     }
+    await fulfillment(of: [held], timeout: 10)
+    watching.cancel()
+  }
+
+  /// Lets work that was just cancelled run to its end.
+  private func settle() async {
+    for _ in 0..<50 { await Task.yield() }
   }
 
   private func fails(
@@ -286,6 +306,17 @@ final class AppIntentTests: XCTestCase {
     XCTAssertFalse(service.log.contains("PUT /queue/playlist"))
   }
 
+  func testAPlaylistEmptiedElsewhereLeavesTheMusicAlone() async throws {
+    let service = service()
+    let model = try model(service)
+    try await playPlaylist(on: model)
+    service.change { $0.members = [] }
+
+    await fails(.playlistEmpty("Long drives")) { try await self.playPlaylist(on: model) }
+
+    XCTAssertEqual(model.audioPlayer.state, .playing)
+  }
+
   func testASetThatIsNotReadySaysSo() async throws {
     let service = service([Self.set("1", "Night session", download: "downloading")])
     let model = try model(service)
@@ -351,6 +382,38 @@ final class AppIntentTests: XCTestCase {
     XCTAssertEqual(model.audioPlayer.currentSetId, "2")
   }
 
+  /// The lock screen's Play goes on with the play that waits, and not with the Set before it.
+  func testResumeGoesOnWithAPlayThatWasPausedWhileItWaited() async throws {
+    let model = try model(service(), holding: Self.holds("1", for: 1))
+    try await playSet("2", on: model)
+    let play = Task { await model.playSet("1") }
+    await eventually("the play waits") { model.audioPlayer.shownState == .loading }
+    try await pause(model)
+    XCTAssertEqual(model.audioPlayer.shownState, .paused)
+
+    try await resume(model)
+
+    await play.value
+    XCTAssertEqual(model.audioPlayer.currentSetId, "1")
+    XCTAssertEqual(model.audioPlayer.state, .playing)
+  }
+
+  /// The app's own Play button leaves an old failure on screen.
+  func testResumeDoesNotReportAnOlderFailure() async throws {
+    hasAudio = false
+    let model = try model(service())
+    await model.playSet("1")
+    XCTAssertEqual(model.audioPlayer.state, .loading)
+    model.setFailure = OrbisError.unreachable.failure()
+
+    let resumed = Task { try await self.resume(model) }
+    await settle()
+    try XCTUnwrap(engines.last).ready(duration: 5400)
+
+    try await resumed.value
+    XCTAssertEqual(model.audioPlayer.state, .playing)
+  }
+
   func testResumeWithNothingEverPlayedSaysSo() async throws {
     let model = try model(service())
 
@@ -369,12 +432,24 @@ final class AppIntentTests: XCTestCase {
     XCTAssertEqual(engines.last?.playing, false)
   }
 
-  func testPauseWithNothingPlayingIsDone() async throws {
+  func testPauseWithNothingPlayingIsNoFailureAndHoldsNothingBack() async throws {
     let model = try model(service())
 
     try await pause(model)
+    try await playSet("1", on: model)
 
-    XCTAssertEqual(model.audioPlayer.state, .idle)
+    XCTAssertEqual(model.audioPlayer.state, .playing)
+  }
+
+  func testAPauseWhileTheSetIsLookedForWins() async throws {
+    let model = try model(service(), holding: { Service.path($0) == "/sets" ? 1 : 0 })
+    let asked = Task { try await self.playSet("1", on: model) }
+    await eventually("the library is being read") { model.library == .loading }
+
+    try await pause(model)
+    try await asked.value
+
+    XCTAssertTrue(engines.isEmpty, "it played after the person said Pause")
   }
 
   /// A Set with no timed Tracklist has no track to skip to, so the lock screen's Next moves 30
@@ -532,7 +607,7 @@ final class AppIntentTests: XCTestCase {
 
     await fails(.tookTooLong) { try await self.playSet("1", on: model) }
 
-    await whenObserved { model.audioPlayer.shownState != .loading }
+    await eventually("the play is given up") { model.audioPlayer.shownState != .loading }
     XCTAssertFalse(engines.contains { $0.playing })
   }
 
@@ -543,9 +618,86 @@ final class AppIntentTests: XCTestCase {
 
     await fails(.tookTooLong) { try await self.playSet("1", on: model) }
 
-    await whenObserved { model.audioPlayer.shownState != .loading }
+    await eventually("the play is given up") { model.audioPlayer.shownState != .loading }
     try XCTUnwrap(engines.last).ready(duration: 5400)
     XCTAssertNotEqual(model.audioPlayer.state, .playing, "it started after it said it would not")
+  }
+
+  // MARK: - Plays that overlap
+
+  /// The first play waits for the service when a newer one takes over. Its limit passes while the
+  /// newer one still loads.
+  func testAnOldIntentLeavesANewerPlayAlone() async throws {
+    hasAudio = false
+    let model = try model(service(), holding: Self.holds("1", for: 5))
+    hurry(model)
+    let old = Task { try await self.playSet("1", on: model) }
+    await eventually("the first play waits") { model.audioPlayer.shownState == .loading }
+
+    await model.playSet("2")
+    try await old.value
+    await settle()
+
+    XCTAssertEqual(model.audioPlayer.currentSetId, "2")
+    XCTAssertEqual(model.audioPlayer.shownState, .loading, "the old intent stopped the new play")
+  }
+
+  func testAnOldPlaylistIntentLeavesANewerPlayAlone() async throws {
+    hasAudio = false
+    let model = try model(
+      service(), holding: { Service.path($0) == "/queue/playlist" ? 5 : 0 })
+    hurry(model)
+    let old = Task { try await self.playPlaylist(on: model) }
+    await eventually("the Playlist waits") { model.audioPlayer.shownState == .loading }
+
+    await model.playSet("2")
+    try await old.value
+    await settle()
+
+    XCTAssertEqual(model.audioPlayer.currentSetId, "2")
+    XCTAssertEqual(model.audioPlayer.shownState, .loading, "the old intent stopped the new play")
+  }
+
+  func testAPlaylistIntentThatGivesUpStopsTheSetItStarted() async throws {
+    hasAudio = false
+    let model = try model(service())
+    hurry(model)
+
+    await fails(.tookTooLong) { try await self.playPlaylist(on: model) }
+
+    await eventually("the play is given up") { model.audioPlayer.shownState != .loading }
+    XCTAssertEqual(model.audioPlayer.state, .paused)
+  }
+
+  func testResumeNeverStopsAPlayTheAppStarted() async throws {
+    hasAudio = false
+    let model = try model(service())
+    await model.playSet("1")
+    hurry(model)
+
+    await fails(.tookTooLong) { try await self.resume(model) }
+    await fails(.tookTooLong) { try await self.playSet("1", on: model) }
+    await settle()
+
+    XCTAssertEqual(model.audioPlayer.state, .loading)
+    try XCTUnwrap(engines.last).ready(duration: 5400)
+    await eventually("the app's play sounds") { model.audioPlayer.state == .playing }
+  }
+
+  func testTheSameSetAskedForTwiceOutlivesTheFirstLimit() async throws {
+    let service = service()
+    let model = try model(service, holding: Self.holds("1", for: 2))
+    let unhurried = model.sleep
+    hurry(model)
+    let first = Task { await self.fails(.tookTooLong) { try await self.playSet("1", on: model) } }
+    await eventually("the first play waits") { model.audioPlayer.shownState == .loading }
+    model.sleep = unhurried
+
+    try await playSet("1", on: model)
+    await first.value
+
+    XCTAssertEqual(model.audioPlayer.state, .playing)
+    XCTAssertEqual(service.log.filter { $0 == "PUT /queue/active" }.count, 1, "one request for both")
   }
 
   // MARK: - Apple Music
@@ -598,6 +750,24 @@ final class AppIntentTests: XCTestCase {
     XCTAssertEqual(nothing, [])
     let silence = try await query.entities(matching: " ")
     XCTAssertEqual(silence, [])
+  }
+
+  /// The device still holds the lists it read before these were made on the web.
+  func testANameMadeElsewhereIsFoundAfterARefresh() async throws {
+    let service = service()
+    let model = try model(service)
+    _ = try await sets(model).suggestedEntities()
+    _ = try await playlists(model).suggestedEntities()
+    service.change {
+      $0.sets.append(Self.set("3", "Late addition"))
+      $0.playlists = #"[{"id":"p2","name":"Quiet hours","setCount":1}]"#
+    }
+
+    let set = try await sets(model).entities(matching: "late addition")
+    let playlist = try await playlists(model).entities(matching: "quiet hours")
+
+    XCTAssertEqual(set.map(\.id), ["3"])
+    XCTAssertEqual(playlist.map(\.id), ["p2"])
   }
 
   func testAWholeNameWinsOverALongerOne() async throws {
@@ -659,33 +829,40 @@ final class AppIntentTests: XCTestCase {
 
   // MARK: - Phrases
 
-  func testTheSystemTakesEveryShortcut() {
+  /// The system drops an app's eleventh shortcut.
+  func testThereAreAtMostTenShortcuts() {
     XCTAssertLessThanOrEqual(OrbisShortcuts.appShortcuts.count, 10)
   }
+
+  /// The Playlist names the model held each time the system was told to read them.
+  @Observable
+  @MainActor
+  final class Told { var names: [[String]] = [] }
 
   func testThePhrasesFollowTheLibraryAndSignOut() async throws {
     let service = service()
     let model = try model(service)
-    let (names, told) = AsyncStream<[String]>.makeStream()
+    let told = Told()
     let keeping = OrbisShortcuts.keepPhrases(for: model) {
-      told.yield(model.playlistItems.map(\.name))
+      told.names.append(model.playlistItems.map(\.name))
     }
     defer { keeping.cancel() }
-    var changes = names.makeAsyncIterator()
 
     await model.loadLibrary()
     await model.loadPlaylists()
-    let first = await changes.next()
-    XCTAssertEqual(first, ["Long drives"])
+    await eventually("the first names are told") { told.names == [["Long drives"]] }
 
     service.change { $0.playlists = #"[{"id":"p1","name":"Quiet hours","setCount":2}]"# }
     await model.refreshPlaylistsQuietly()
-    let second = await changes.next()
-    XCTAssertEqual(second, ["Quiet hours"])
+    await eventually("the new name is told") { told.names.last == ["Quiet hours"] }
+
+    // A read that failed says nothing about the names, so the system keeps those it has.
+    model.playlists = .failed(OrbisError.unreachable.failure())
+    await settle()
+    XCTAssertEqual(told.names, [["Long drives"], ["Quiet hours"]])
 
     model.signOut()
-    let last = await changes.next()
-    XCTAssertEqual(last, [], "no phrase names the last Person's Playlists")
+    await eventually("no phrase names the last Person's Playlists") { told.names.last == [] }
     let suggested = try await playlists(model).suggestedEntities()
     XCTAssertEqual(suggested, [])
   }

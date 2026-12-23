@@ -104,7 +104,7 @@ targets:
         # left out of the tvOS build here rather than wrapped in the files themselves.
         # From AppShortcuts.swift on they are Orbis/System/Intents, which the TV app does without.
         "EXCLUDED_SOURCE_FILE_NAMES[sdk=appletv*]": >-
-          AddToPlaylistSheet.swift AppleMusicSearchSection.swift ApprovalSheet.swift FactsView.swift FilingSheet.swift LibraryFilterViews.swift LibraryView.swift NowPlayingScreen.swift PeopleDestination.swift PlaylistImportViews.swift PlaylistViews.swift QueueScreen.swift RootView.swift SetDetailScreen.swift SetManagementSection.swift SetPageV2.swift SetTagLine.swift SettingsView.swift Transport.swift AppShortcuts.swift FindInOrbisIntent.swift IntentFailure.swift IntentLibrary.swift IntentPlayback.swift NextTrackIntent.swift PauseIntent.swift PlayPlaylistIntent.swift PlaySetIntent.swift PlaylistEntity.swift PreviousTrackIntent.swift ResumeIntent.swift Schemas27.swift SetEntity.swift SpokenName.swift
+          AddToPlaylistSheet.swift AppleMusicSearchSection.swift ApprovalSheet.swift FactsView.swift FilingSheet.swift LibraryFilterViews.swift LibraryView.swift NowPlayingScreen.swift PeopleDestination.swift PlaylistImportViews.swift PlaylistViews.swift QueueScreen.swift RootView.swift SetDetailScreen.swift SetManagementSection.swift SetPageV2.swift SetTagLine.swift SettingsView.swift Transport.swift AppShortcuts.swift FindInOrbisIntent.swift IntentFailure.swift IntentLibrary.swift IntentPlay.swift IntentPlayback.swift NextTrackIntent.swift PauseIntent.swift PlayPlaylistIntent.swift PlaySetIntent.swift PlaylistEntity.swift PreviousTrackIntent.swift ResumeIntent.swift Schemas27.swift SetEntity.swift SpokenName.swift
   OrbisShare:
     type: app-extension
     supportedDestinations: [iOS, macOS]

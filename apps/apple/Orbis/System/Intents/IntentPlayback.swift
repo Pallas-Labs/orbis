@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import OrbisDesign
 import OrbisKit
 
 /// What every playback intent does, through the model as the car does it, so the saved place, the
@@ -13,7 +14,13 @@ struct IntentPlayback {
   /// answer is better than none.
   private static let queueLimit = Duration.seconds(5)
 
+  /// The play the intents started last, for as long as one of them waits for its sound.
+  private static var current: IntentPlay?
+  /// How often an intent paused. A play that finds more than when it was asked for stays quiet.
+  private static var pauses = 0
+
   let model: AppModel
+  private let pausesBefore = Self.pauses
 
   private var library: IntentLibrary { IntentLibrary(model: model) }
   private var player: AudioPlayer { model.audioPlayer }
@@ -23,8 +30,9 @@ struct IntentPlayback {
   /// Goes on with the Set in the player, or else the queue's active Set, or else the one heard last.
   func resume() async throws {
     try await run {
-      // A play that is already on its way is what the person asked for.
-      if player.shownState == .loading { return try await waitForSound() }
+      // A play that is already on its way is what the person asked for, paused or not.
+      if player.waitingPlayWantsSound == false { player.resume(origin: .systemRemote) }
+      if player.shownState == .loading { return try await join() }
       if let id = player.currentSetId, isInPlayer(id) { return try await start(id) }
       try await play(try await lastSet())
     }
@@ -33,7 +41,7 @@ struct IntentPlayback {
   func playSet(_ id: String) async throws {
     try await run {
       // The Set in the player holds its own audio, so it needs neither the network nor a check.
-      if isInPlayer(id) { return try await start(id) }
+      if isInPlayer(id) || model.isPlaybackLoading(for: id) { return try await start(id) }
       try await play(try await playableSet(id))
     }
   }
@@ -46,8 +54,9 @@ struct IntentPlayback {
       let members = try await playableMembers(of: id)
       guard let first = members.first else { throw IntentFailure.playlistEmpty(name) }
       try await requireAppleMusic(for: shuffled ? members : [first])
-      await model.playPlaylist(id, shuffled: shuffled)
-      try await waitForSound()
+      try await start(IntentPlay(setId: nil)) {
+        await model.playPlaylist(id, shuffled: shuffled)
+      }
     }
   }
 
@@ -55,6 +64,7 @@ struct IntentPlayback {
   func queueSet(_ id: String, next: Bool) async throws {
     try await run {
       let set = try await playableSet(id)
+      try Task.checkCancellation()
       model.setFailure = nil
       if next { await model.playNext(set.id) } else { await model.addToQueue(set.id) }
       if let failure = model.setFailure { throw IntentFailure.refused(failure.message) }
@@ -66,6 +76,7 @@ struct IntentPlayback {
   /// Pausing silence is done already, so it is not a failure.
   func pause() throws {
     try library.requireSignIn()
+    Self.pauses += 1
     guard player.currentSetId != nil || player.shownState.wantsSound else { return }
     player.pause(origin: .systemRemote)
   }
@@ -136,9 +147,8 @@ struct IntentPlayback {
     return playlist.name
   }
 
+  /// The members as the service has them now, or as last known when it does not answer.
   private func playableMembers(of id: String) async throws -> [SavedSet] {
-    let known = (model.lastMembers(id) ?? []).filter(\.isPlayable)
-    guard known.isEmpty else { return known }
     switch await model.playlistSets(id) {
     case .loaded(let sets): return sets.filter(\.isPlayable)
     case .failed(let failure): throw IntentFailure.refused(failure.message)
@@ -159,29 +169,85 @@ struct IntentPlayback {
     try await start(set.id)
   }
 
+  /// Plays a Set, or waits with whoever asked for the same one first.
   private func start(_ id: String) async throws {
-    await model.playSet(id)
-    try await waitForSound()
-    guard player.currentSetId == id else { throw IntentFailure.didNotStart }
+    if model.isPlaybackLoading(for: id) { return try await join() }
+    try await start(IntentPlay(setId: id)) { await model.playSet(id) }
   }
 
-  /// Returns once the sound is there, or says why it is not. A pause or an interruption that came
-  /// first is the person's own answer, not a failure.
-  private func waitForSound() async throws {
-    if let failure = model.setFailure { throw IntentFailure.refused(failure.message) }
-    for await state in Observations({ @MainActor in player.shownState }) where state != .loading {
-      break
+  /// Asks the model for a play and waits for its sound. Every play starts here, so nothing starts
+  /// after the intent gave up, or after a Pause that was said while it looked for the Set.
+  private func start(
+    _ play: IntentPlay, _ ask: @escaping @MainActor @Sendable () async -> Void
+  ) async throws {
+    try Task.checkCancellation()
+    guard pausesBefore == Self.pauses else { return }
+    Self.current = play
+    // Not a part of the intent's own work: another intent may come to wait for the same request.
+    play.request = Task.immediate {
+      await ask()
+      // A play that waits now is a newer one, so this one started nothing.
+      if play.setId == nil, player.waitingPlayWantsSound == nil { play.setId = player.currentSetId }
+      play.isAnswered = true
     }
-    if Task.isCancelled {
-      // The answer was "too long", so the sound must not start by itself later.
-      if player.shownState == .loading { player.pause(origin: .automatic) }
-      throw CancellationError()
+    try await wait(for: play)
+  }
+
+  /// Waits for a play that is on its way already. One that no intent started is not this
+  /// intent's to stop, and a failure on screen from before it is not its failure.
+  private func join() async throws {
+    if let play = Self.current, isLoading(play) { return try await wait(for: play) }
+    let earlier = model.setFailure
+    await whileLoading { player.shownState == .loading }
+    try Task.checkCancellation()
+    try requireSound(of: nil, since: earlier)
+  }
+
+  private func wait(for play: IntentPlay) async throws {
+    play.waiting += 1
+    defer {
+      play.waiting -= 1
+      if play.waiting == 0, Self.current === play { Self.current = nil }
+    }
+    await whileLoading { isLoading(play) }
+    guard Task.isCancelled else { return try requireSound(of: play.setId, since: nil) }
+    // The answer was "too long", so the sound must not start by itself later, unless another
+    // intent still waits for it.
+    if play.waiting == 1 {
+      if !play.isAnswered {
+        // The model drops a cancelled play only while it is the newest one.
+        play.request?.cancel()
+      } else if isLoading(play) {
+        player.pause(origin: .automatic)
+      }
+    }
+    throw CancellationError()
+  }
+
+  /// Whether the sound of this play, and of no other, is still to come.
+  private func isLoading(_ play: IntentPlay) -> Bool {
+    if let id = play.setId { return model.isPlaybackLoading(for: id) }
+    guard !play.isAnswered else { return false }
+    // Sound with no play waiting is a newer play's: this one has not been answered.
+    return player.waitingPlayWantsSound ?? !player.state.wantsSound
+  }
+
+  private func whileLoading(_ isLoading: @escaping @MainActor @Sendable () -> Bool) async {
+    for await loads in Observations({ @MainActor in isLoading() }) where !loads { break }
+  }
+
+  /// Says why no sound came. A newer play, a pause or an interruption is the person's own answer
+  /// and not a failure.
+  private func requireSound(of id: String?, since earlier: OrbisFailure?) throws {
+    if player.waitingPlayWantsSound != nil || player.state.wantsSound { return }
+    if let failure = model.setFailure, failure != earlier {
+      throw IntentFailure.refused(failure.message)
     }
     switch player.state {
-    case .playing, .paused, .interrupted: return
+    case .paused, .interrupted:
+      if let id, id != player.currentSetId { throw IntentFailure.didNotStart }
     case .failed(let message): throw IntentFailure.refused(message)
-    case .idle, .loading:
-      throw model.setFailure.map { IntentFailure.refused($0.message) } ?? .didNotStart
+    case .idle, .loading, .playing: throw IntentFailure.didNotStart
     }
   }
 
