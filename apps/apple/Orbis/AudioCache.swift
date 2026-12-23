@@ -24,6 +24,13 @@ enum AudioCache {
     return defaultStore
   }
 
+  static var requestTimeout: TimeInterval {
+    #if DEBUG
+      if let debugRequestTimeout { return debugRequestTimeout }
+    #endif
+    return AudioResourceLoader.requestTimeout
+  }
+
   private static let defaultStore: SparseAudioStore? = {
     guard isEnabled else { return nil }
     do {
@@ -36,6 +43,7 @@ enum AudioCache {
   #if DEBUG
     nonisolated(unsafe) static var debugOverrideEnabled: Bool?
     nonisolated(unsafe) static var debugStore: SparseAudioStore?
+    nonisolated(unsafe) static var debugRequestTimeout: TimeInterval?
     nonisolated(unsafe) static var debugDirectory: URL?
   #endif
 

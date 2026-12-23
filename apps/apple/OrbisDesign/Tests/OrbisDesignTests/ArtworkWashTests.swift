@@ -68,7 +68,8 @@ import Testing
     context.fill(CGRect(x: 0, y: 20, width: 40, height: 10))
     let cover = try #require(context.makeImage())
     let wash = try #require(ArtworkWash.image(of: cover))
-    let pixels = try #require(ArtworkField.pixels(of: wash, width: 4, height: 3))
+    let pixels = ArtworkField.pixels(of: wash, width: 4, height: 3)
+    try #require(pixels.count == 12)
     #expect(chroma(pixels[1]) > 0.07, "the violet along the top stays at the top")
     #expect(chroma(pixels[9]) < 0.01, "the grey below it is paper")
   }

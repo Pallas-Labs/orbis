@@ -35,7 +35,7 @@ import OrbisKit
     var body: some View {
       let length = duration ?? 0
       let tracks = TapeTrack.tracks(cues: cues, length: length)
-      VStack(spacing: 12) {
+      VStack(spacing: TVSpace.item) {
         TVBubbleLayout(fraction: length > 0 ? (cursor.pick?.seconds ?? 0) / length : 0) {
           if let pick = cursor.pick {
             bubble(at: pick.seconds, tracks: tracks)

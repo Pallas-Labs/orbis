@@ -70,11 +70,12 @@ nonisolated public struct ArtworkField: Equatable, Sendable {
 
 nonisolated extension ArtworkField {
   public static func from(cgImage image: CGImage) -> ArtworkField {
-    pixels(of: image, width: 16, height: 9).map(from(pixels:)) ?? brand
+    from(pixels: pixels(of: image, width: 16, height: 9))
   }
 
-  /// The image scaled down to a few pixels, in sRGB, row by row from the top.
-  static func pixels(of image: CGImage, width: Int, height: Int) -> [(r: Double, g: Double, b: Double)]? {
+  /// The image reduced to `width` by `height` pixels, row by row from the top left. Empty when it
+  /// could not be drawn.
+  static func pixels(of image: CGImage, width: Int, height: Int) -> [(r: Double, g: Double, b: Double)] {
     var bytes = [UInt8](repeating: 0, count: width * height * 4)
     let drawn = bytes.withUnsafeMutableBytes { buffer -> Bool in
       guard
@@ -88,7 +89,7 @@ nonisolated extension ArtworkField {
       context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
       return true
     }
-    guard drawn else { return nil }
+    guard drawn else { return [] }
     return stride(from: 0, to: bytes.count, by: 4).map { index in
       let red = Double(bytes[index]) / 255
       let green = Double(bytes[index + 1]) / 255
@@ -97,18 +98,19 @@ nonisolated extension ArtworkField {
     }
   }
 
-  /// Reads a small thumbnail rather than the whole image, because the field is drawn from 16 by 9
-  /// pixels.
   public static func from(imageData data: Data) -> ArtworkField? {
+    thumbnail(of: data).map(from(cgImage:))
+  }
+
+  /// A small thumbnail rather than the whole image, because only a few pixels of it are read.
+  static func thumbnail(of data: Data) -> CGImage? {
     let options: [CFString: Any] = [
       kCGImageSourceCreateThumbnailFromImageAlways: true,
       kCGImageSourceThumbnailMaxPixelSize: 64,
       kCGImageSourceShouldCacheImmediately: true,
     ]
-    guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-      let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
-    else { return nil }
-    return from(cgImage: image)
+    return CGImageSourceCreateWithData(data as CFData, nil)
+      .flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, options as CFDictionary) }
   }
 }
 

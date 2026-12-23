@@ -29,7 +29,8 @@ enum ArtworkWash {
   /// cover averages to counts as dull.
   static func image(of cover: CGImage) -> CGImage? {
     let (width, height) = (4, 3)
-    guard let pixels = ArtworkField.pixels(of: cover, width: width, height: height) else { return nil }
+    let pixels = ArtworkField.pixels(of: cover, width: width, height: height)
+    guard !pixels.isEmpty else { return nil }
     let bytes = pixels.map(color).flatMap { pixel in
       [pixel.r, pixel.g, pixel.b, 1].map { UInt8(($0 * 255).rounded()) }
     }
