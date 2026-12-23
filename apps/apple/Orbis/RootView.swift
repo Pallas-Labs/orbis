@@ -575,7 +575,6 @@ struct DestinationView: View {
     .toolbar {
       ToolbarItem {
         Button("File a set", systemImage: "plus") { openFilingSheet() }
-          .tint(Color.orbis.tint)
           .accessibilityIdentifier("home-file")
       }
       #if os(iOS)
@@ -768,7 +767,6 @@ struct DestinationView: View {
       }
       ToolbarItem {
         Button("File a set", systemImage: "plus") { openFilingSheet() }
-          .tint(Color.orbis.tint)
           .accessibilityIdentifier("library-file")
       }
       ToolbarItem {
@@ -1151,7 +1149,7 @@ private struct HomeHero: View {
           if let byline = set.shownName.byline, !byline.isEmpty {
             Text(byline)
               .font(.subheadline)
-              .foregroundStyle(.secondary)
+              .foregroundStyle(Color.orbis.muted)
           }
         }
         .frame(maxWidth: .infinity, alignment: hero.frameAlignment)
@@ -1707,7 +1705,7 @@ private struct TopResult: View {
               .foregroundStyle(isCurrent ? Color.orbis.tint : Color.primary)
             Text(["Set", set.shownName.byline].compactMap { $0 }.joined(separator: " · "))
               .font(.subheadline)
-              .foregroundStyle(.secondary)
+              .foregroundStyle(Color.orbis.muted)
           }
           .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -1779,7 +1777,7 @@ private struct TracklistMatches: View {
                 .lineLimit(1)
               Text("\(match.cue.artist) · in \(match.set.shownName.title)")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.orbis.muted)
                 .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1787,7 +1785,7 @@ private struct TracklistMatches: View {
               Text(SetPresentation.timestamp(start))
                 .font(.subheadline)
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.orbis.muted)
             }
           }
           .frame(minHeight: 56)

@@ -18,8 +18,7 @@ private struct StateMessage: View {
     ContentUnavailableView {
       if let symbol { Label(title, systemImage: symbol) } else { Text(title) }
     } description: {
-      // The prominent states are the Playlists', whose pages are lit by artwork.
-      Text(message).foregroundStyle(prominent ? Color.orbis.muted : Color.secondary)
+      Text(message).foregroundStyle(Color.orbis.muted)
     } actions: {
       if prominent {
         // Set here, because `actions` sets a small size of its own.

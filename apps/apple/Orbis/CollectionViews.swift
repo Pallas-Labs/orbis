@@ -282,7 +282,7 @@ enum HeavyRotationView {
           )
           .zoomsSetPage(set.id, place: Self.place)
           .accessibilityIdentifier("rotation-member-\(set.id)")
-          .pageSetRow()
+          .pageRow()
         }
       }
     }
