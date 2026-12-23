@@ -103,6 +103,12 @@ public actor SparseAudioStore {
     guard offset >= 0, offset <= upper, upper <= key.fileSize else { throw StoreError.invalidRange }
     return collect(key, offset, upper, requireAll: false) ?? Data()
   }
+  /// How far ahead of a playhead a Set may be read with every page of it kept: the Set's room, less
+  /// its pinned head pages and the page the playhead is in.
+  public nonisolated func readAheadRoom(for key: Key) -> Int64 {
+    let pages = Self.cap(key, limits) / Self.pageBytes - Self.pinnedPages(key, limits) - 1
+    return Int64(max(0, pages) * Self.pageBytes)
+  }
   /// The epoch a page write for `setId` must carry to be stored.
   public func epoch(for setId: String) -> WriteEpoch {
     WriteEpoch(cache: cacheEpoch, set: setEpochs[setId] ?? 0)

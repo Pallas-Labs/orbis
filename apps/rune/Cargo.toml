@@ -7,8 +7,8 @@ description = "Orbis on the desktop, in Rune: the Library, the Listening Queue a
 
 [dependencies]
 # Both Rune crates take the same rev. `scripts/check-pins` checks it.
-rune = { git = "https://github.com/anomalyco/rune", rev = "3a2b6a3de6c55f056fe663b435fb89d0bc2bbb4e" }
-rune-kit = { git = "https://github.com/anomalyco/rune", rev = "3a2b6a3de6c55f056fe663b435fb89d0bc2bbb4e" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "14a776de89e93e874d508a15665913d4addbe3a4" }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "14a776de89e93e874d508a15665913d4addbe3a4" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ureq = { version = "2", features = ["json"] }

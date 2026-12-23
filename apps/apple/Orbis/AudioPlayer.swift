@@ -1,5 +1,6 @@
 import AVFoundation
 import MediaPlayer
+import OrbisDesign
 import OrbisKit
 import os
 
@@ -50,6 +51,8 @@ final class AudioPlayer {
   /// and the player then ignores its answer, so the answer must change nothing unless the test
   /// still passes.
   @ObservationIgnored var onResumeCheck: (@MainActor (String, @escaping @MainActor () -> Bool) async -> TimeInterval?)?
+  /// Called once the answer of a resume check is dealt with, also one that came too late.
+  @ObservationIgnored var onResumeCheckEnded: (@MainActor () -> Void)?
 
   /// Changed only by `send(_:)`, from `PlaybackStateMachine`'s answer.
   private(set) var state: PlaybackState = .idle {
@@ -249,6 +252,8 @@ final class AudioPlayer {
     var now: @MainActor () -> ContinuousClock.Instant
     /// Holds off the suspension of the app while true, for as long as the system allows.
     var stayAwake: @MainActor (Bool) -> Void
+    /// Waits out the time a resume gives `onResumeCheck`.
+    var sleep: @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) }
 
     static let system = Device(
       isOnline: { PlaybackDiagnostics.network?.path != .offline }, now: { .now },
@@ -985,11 +990,7 @@ final class AudioPlayer {
       return
     }
     artworkFetch = Task { [weak self] in
-      guard
-        let (data, response) = try? await URLSession.shared.data(
-          for: URLRequest(url: url, timeoutInterval: 15)),
-        let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode)
-      else { return }
+      guard let data = try? await ArtworkStore.shared.data(for: url) else { return }
       let artwork = await Self.artwork(from: data)
       guard let self, self.playbackGeneration == generation, let artwork else { return }
       self.currentArtwork = artwork
@@ -1085,11 +1086,12 @@ final class AudioPlayer {
       self?.playbackGeneration == generation && self?.latestResumeCheck == check
     }
     let wait = resumeCheckWait
+    let sleep = device.sleep
     Task { [weak self] in
       await withTaskGroup(of: ResumeCheckEvent.self) { group in
         group.addTask { .answered(await onResumeCheck(id, isCurrent)) }
         group.addTask {
-          try? await Task.sleep(for: wait)
+          await sleep(wait)
           return .waitEnded
         }
         var waitEnded = false
@@ -1119,6 +1121,7 @@ final class AudioPlayer {
           }
         }
       }
+      self?.onResumeCheckEnded?()
     }
   }
 
@@ -1472,6 +1475,11 @@ final class AudioPlayer {
       // stuck load from outside.
       stalled(engine)
       watch.stallBegan()
+    case .starved(let error):
+      // Only silence makes this a failure: a Set that still sounds may get its bytes in time.
+      guard state == .loading, !itemNeedsReload else { return }
+      logger.error("Starved: \(Self.describe(error), privacy: .public)")
+      itemFailed(error, as: reloadedStall ? .stopped : .unplayable)
     case .streamError(let entry):
       logger.notice("Stream error\(entry.map { "; " + Self.describe($0) } ?? "", privacy: .public)")
       if let entry { record(.error(entry)) }
