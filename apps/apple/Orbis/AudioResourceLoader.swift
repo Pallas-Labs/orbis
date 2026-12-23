@@ -383,12 +383,10 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
         let available = state?.buffer.count ?? 0
         let offsetInPage = Int(request.cursor - pageStart)
         let count = min(available - offsetInPage, Int(deliverEnd - request.cursor))
-        if state?.phase == .fetching, count < Self.deliveryBytes,
-          request.cursor + Int64(max(0, count)) < deliverEnd
-        {
-          break
-        }
-        if available > offsetInPage,
+        let tooSmall =
+          state?.phase != .ready && count < Self.deliveryBytes
+          && request.cursor + Int64(max(0, count)) < deliverEnd
+        if !tooSmall, available > offsetInPage,
           let slice = state?.buffer.subdata(in: offsetInPage..<(offsetInPage + count))
         {
           data.respond(with: slice)
@@ -449,12 +447,12 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
     {
       state.phase = .ready
       state.buffer = data
+      state.assembler = nil
       state.stored = true
       state.lastUsed = nextTick
       nextTick += 1
     } else {
       state.phase = .idle
-      state.buffer = Data()
     }
     pumpRequests()
   }
@@ -466,12 +464,11 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
     starvingSince = starvingSince ?? .now
     state.phase = .fetching
     state.generation += 1
-    state.buffer = Data()
-    state.assembler = nil
     state.task = nil
     let generation = state.generation
-    let start = Int64(index) * Self.pageBytes
-    let end = fileSize.map { min(start + Self.pageBytes, $0) } ?? (start + Self.pageBytes)
+    let pageStart = Int64(index) * Self.pageBytes
+    let start = pageStart + Int64(state.buffer.count)
+    let end = fileSize.map { min(pageStart + Self.pageBytes, $0) } ?? (pageStart + Self.pageBytes)
     guard end > start else {
       activeFetchIndex = nil
       state.phase = .idle
@@ -533,8 +530,8 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
     guard let fileSize else { return }
     let pageEnd = min(requestedEnd, fileSize)
     guard pageEnd > start,
-      let assembler = try? AudioPageAssembler(
-        index: index, fileSize: fileSize, deliver: start..<pageEnd)
+      let assembler = state.assembler
+        ?? (try? AudioPageAssembler(index: index, fileSize: fileSize, deliver: start..<pageEnd))
     else {
       fail()
       return
@@ -611,13 +608,13 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
     state.writePending = false
     state.stored = held
   }
+  /// Ends the fetch and keeps the bytes that came. The next one goes on from there, so a page
+  /// completes on connections that each drop within it.
   private func resetFetch(_ index: Int, _ state: PageState) {
     state.task?.cancel()
     state.task = nil
     state.generation += 1
     state.phase = .idle
-    state.assembler = nil
-    state.buffer = Data()
     if activeFetchIndex == index { activeFetchIndex = nil }
   }
   private func cancelAllFetches() {
@@ -648,5 +645,7 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
     else { return }
     resetFetch(index, state)
     state.authRetried = false
+    state.assembler = nil
+    state.buffer = Data()
   }
 }

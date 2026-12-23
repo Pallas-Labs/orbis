@@ -12,14 +12,19 @@ import XCTest
 /// - The Set waits for a held start until AVPlayer fails it for good, minutes later.
 /// - The body slows to a trickle, and AVPlayer's clock runs on over silence.
 /// - The reload meets the same fault, and the Set stops trying.
+/// - Each connection drops within a page, and the Set asks for the same bytes for ever.
+/// - The bytes come back in time, and the Set loads again all the same.
 /// - The audio came from the direct URL, so the test says nothing of the cache.
 @MainActor
 final class AudioCacheStallTests: XCTestCase {
-  /// How many bytes of the file an item gets before its body slows to 16 bytes a second; nil for
-  /// the whole file.
+  /// How many bytes of the file an item gets before its body slows to 16 bytes a second, or its
+  /// connection closes; nil for the whole file.
   private struct Fault {
-    let first: Int?
-    let later: Int?
+    var first: Int?
+    var later: Int?
+    var closes = false
+    /// The most that one connection sends before it closes.
+    var eachConnection = Int.max
   }
 
   /// Enough audio for AVPlayer to start, and about ten seconds until it runs out. It never starts
@@ -31,6 +36,7 @@ final class AudioCacheStallTests: XCTestCase {
       var items: [String] = []
       var ranges: [String] = []
       var held: [NWConnection] = []
+      var released = false
     }
 
     private let data: Data
@@ -49,6 +55,9 @@ final class AudioCacheStallTests: XCTestCase {
     /// How many items have asked for audio.
     var items: Int { lock.withLock { state.items.count } }
     var ranges: [String] { lock.withLock { state.ranges } }
+
+    /// Lets every held body go on at full speed.
+    func release() { lock.withLock { state.released = true } }
 
     func start() throws {
       let listener = try NWListener(using: .tcp, on: .any)
@@ -92,12 +101,19 @@ final class AudioCacheStallTests: XCTestCase {
       }
     }
 
-    private func trickle(_ connection: NWConnection, from: Int, end: Int) {
+    private func hold(_ connection: NWConnection, from: Int, end: Int, trickle: Int) {
       queue.asyncAfter(deadline: .now() + 1) { [weak self] in
-        guard let self, from + 16 <= end, connection.state == .ready else { return }
+        guard let self, connection.state == .ready else { return }
+        if self.lock.withLock({ self.state.released }) {
+          connection.send(
+            content: self.data.subdata(in: from..<(end + 1)),
+            completion: .contentProcessed { _ in connection.cancel() })
+          return
+        }
+        let next = min(from + trickle, end)
         connection.send(
-          content: self.data.subdata(in: from..<(from + 16)), completion: .contentProcessed { _ in })
-        self.trickle(connection, from: from + 16, end: end)
+          content: self.data.subdata(in: from..<next), completion: .contentProcessed { _ in })
+        self.hold(connection, from: next, end: end, trickle: trickle)
       }
     }
 
@@ -113,12 +129,14 @@ final class AudioCacheStallTests: XCTestCase {
       let start = bounds.first.flatMap { Int($0) } ?? 0
       let end = min(bounds.count > 1 ? Int(bounds[1]) ?? .max : .max, data.count - 1)
       let name = fields["x-playback-session-id"] ?? "unnamed"
-      let item = lock.withLock {
+      let (item, released) = lock.withLock {
         state.ranges.append(range)
         if !state.items.contains(name) { state.items.append(name) }
-        return state.items.firstIndex(of: name) ?? 0
+        return (state.items.firstIndex(of: name) ?? 0, state.released)
       }
-      let through = min((item == 0 ? fault.first : fault.later) ?? .max, end + 1)
+      let limit = released ? nil : item == 0 ? fault.first : fault.later
+      let sent = min(limit ?? .max, end + 1) - start
+      let through = start + max(0, min(sent, fault.eachConnection))
       var response = "HTTP/1.1 206 Partial Content\r\n"
       response += "Content-Type: audio/ogg\r\n"
       response += "Accept-Ranges: bytes\r\n"
@@ -127,12 +145,12 @@ final class AudioCacheStallTests: XCTestCase {
       response += "Connection: close\r\n\r\n"
       var out = Data(response.utf8)
       if through > start { out.append(data.subdata(in: start..<through)) }
-      if through > end {
+      if through > end || fault.closes || fault.eachConnection < .max {
         connection.send(content: out, completion: .contentProcessed { _ in connection.cancel() })
       } else {
         lock.withLock { state.held.append(connection) }
         connection.send(content: out, completion: .contentProcessed { _ in })
-        if through > start { trickle(connection, from: through, end: end) }
+        hold(connection, from: through, end: end, trickle: through > start ? 16 : 0)
       }
     }
   }
@@ -255,6 +273,73 @@ final class AudioCacheStallTests: XCTestCase {
       XCTAssertEqual(
         try events(of: player).filter { $0 != "stalled" },
         ["stallUnrecovered", "reload", "stallUnrecovered", "reload"])
+    }
+  }
+
+  func testAStartThatDropsBeforeAnyAudioLoadsTheSetAgain() async throws {
+    let fault = Fault(first: 15_000, closes: true)
+    try await withPlayer(requestTimeout: 1, fault: fault) { player, server in
+      try await wait("the Set to sound", for: player) {
+        player.state == .playing && player.elapsed > 0.2
+      }
+      XCTAssertEqual(try events(of: player), ["failed.url", "reload"])
+      XCTAssertEqual(server.items, 2)
+    }
+  }
+
+  func testABodyThatDropsAtOnePlaceLoadsTheSetAgain() async throws {
+    let fault = Fault(first: Self.tenSeconds, closes: true)
+    try await withPlayer(requestTimeout: 1, fault: fault) { player, server in
+      try await wait("sound", for: player) { player.elapsed > 0.2 }
+      try await wait("the sound to run out", for: player) { player.state == .loading }
+      let place = player.elapsed
+      XCTAssertEqual(server.items, 1)
+      try await wait("sound past the drop", for: player) {
+        player.state == .playing && player.elapsed > place + 0.5
+      }
+      XCTAssertEqual(try events(of: player).filter { $0 != "stalled" }, ["failed.url", "reload"])
+      XCTAssertEqual(server.items, 2)
+    }
+  }
+
+  func testConnectionsThatDropWithinAPageStillPlayTheSet() async throws {
+    try await withPlayer(fault: Fault(eachConnection: 100_000)) { player, server in
+      try await wait("sound past the first page", for: player) { player.elapsed > 11 }
+      XCTAssertEqual(try events(of: player), [])
+      XCTAssertEqual(server.items, 1)
+    }
+  }
+
+  func testConnectionsThatDropBeforeOnePieceStillStartTheSet() async throws {
+    let fault = Fault(eachConnection: AudioResourceLoader.deliveryBytes - 1_000)
+    try await withPlayer(fault: fault) { player, server in
+      // About one connection a second, so some 23 of them until AVPlayer has enough to start.
+      try await wait("sound", for: player, timeout: 40) { player.elapsed > 0.2 }
+      XCTAssertEqual(try events(of: player).filter { $0 != "stalled" }, [])
+      XCTAssertEqual(server.items, 1)
+    }
+  }
+
+  func testBytesThatComeBackInTimeLoadNothingAgain() async throws {
+    try await withPlayer(fault: Fault(first: Self.tenSeconds)) { player, server in
+      try await wait("sound", for: player) { player.elapsed > 0.2 }
+      player.pause()
+      try await wait("the pause", for: player) { player.state == .paused }
+      player.resume()
+      try await wait("sound after the pause", for: player) {
+        player.state == .playing && player.elapsed > 1.5
+      }
+      XCTAssertEqual(try events(of: player), [])
+      // AVPlayer's clock can stand still for some ten seconds after a seek inside a body that
+      // stopped, on the direct URL too, and that counts as a stall. It goes on by itself.
+      player.seek(to: 5)
+      try await wait("sound after the seek", for: player) {
+        player.state == .playing && player.elapsed > 5.2
+      }
+      server.release()
+      try await wait("sound past the held bytes", for: player) { player.elapsed > 14 }
+      XCTAssertEqual(try events(of: player).filter { $0 != "stalled" }, [])
+      XCTAssertEqual(server.items, 1)
     }
   }
 }

@@ -111,7 +111,15 @@ final class PlaybackRecoveryUITests: LibraryJourney {
       labels.filter { $0 == "command.reload.automatic" }.count >= 2
     }
     findings["events"] = events
-    XCTAssertEqual(events.filter(steps.contains), steps + steps, "\(events)")
+    if cached {
+      // The reloaded item gets nothing it can play, so AVPlayer times it out before the longer
+      // stall window ends, and the second reload can follow that network failure instead.
+      XCTAssertEqual(Array(events.filter(steps.contains).prefix(2)), steps, "\(events)")
+      XCTAssertEqual(events.filter { $0 == "command.reload.automatic" }.count, 2, "\(events)")
+      XCTAssertFalse(events.contains("state.failed"), "\(events)")
+    } else {
+      XCTAssertEqual(events.filter(steps.contains), steps + steps, "\(events)")
+    }
     XCTAssertFalse(app.staticTexts["The audio stopped loading."].exists)
     XCTAssertEqual(app.buttons["now-playing-play-toggle"].label, "Pause")
     capture("stall-keeps-trying")
