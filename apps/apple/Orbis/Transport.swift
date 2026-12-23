@@ -22,6 +22,8 @@ struct Transport: View {
   /// Play as the tinted glass disc, or, on Now Playing, as a large plain glyph over the artwork's
   /// colour.
   var prominentPlay = true
+  /// How much wider the plain glyph's round target is than the glyph.
+  var playMargin: CGFloat = 28
   /// Previous and next track beside Play, the way a music player lays them out; the skips
   /// move outward. Only Now Playing asks for it.
   var showsCueSkips = false
@@ -129,7 +131,7 @@ struct Transport: View {
       }
     }
     .orbisSymbolReplace()
-    .playStyle(prominent: prominentPlay)
+    .playStyle(prominent: prominentPlay, margin: playMargin)
     .accessibilityShowsLargeContentViewer()
     .sensoryFeedback(.impact(weight: .medium), trigger: isPlaying)
     .accessibilityIdentifier("\(identifierPrefix)-play-toggle")
@@ -275,13 +277,13 @@ private struct PlaybackProgress: View {
 }
 
 extension View {
-  @ViewBuilder fileprivate func playStyle(prominent: Bool) -> some View {
+  @ViewBuilder fileprivate func playStyle(prominent: Bool, margin: CGFloat) -> some View {
     if prominent {
       buttonStyle(.glassProminent)
         .tint(Color.orbis.tint)
         .controlSize(.extraLarge)
     } else {
-      modifier(PlainPlayGlyph())
+      modifier(PlainPlayGlyph(margin: margin))
     }
   }
 }
@@ -308,11 +310,12 @@ private struct CueSkipGlyph: ViewModifier {
 
 /// Play's plain glyph and its round target, which grow with the text size of the row they are in.
 private struct PlainPlayGlyph: ViewModifier {
+  let margin: CGFloat
   @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 48
 
   func body(content: Content) -> some View {
     content.font(.system(size: size))
-      .frame(width: size + 28, height: size + 28)
+      .frame(width: size + margin, height: size + margin)
       .contentShape(.circle)
   }
 }

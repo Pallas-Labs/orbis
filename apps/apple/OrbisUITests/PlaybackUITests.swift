@@ -282,6 +282,54 @@ final class PlaybackUITests: LibraryJourney {
     try assertControlsInReach("landscape-artwork", in: app)
   }
 
+  /// On its side the player stands in two columns with every control on the screen, and a turn of the
+  /// phone keeps the Tracklist and the pause. The Tracklist button, the only way back to the artwork
+  /// there, says that it is on (PAL-4546).
+  func testThePlayerFitsOnItsSide() throws {
+    let service = try LaneService()
+    let seeded = try service.saveReadySet(
+      title: "Landscape journey", url: "https://www.youtube.com/watch?v=landscape01")
+    try service.seedTracklist(seeded.id)
+    XCUIDevice.shared.orientation = .portrait
+    defer { XCUIDevice.shared.orientation = .portrait }
+    let app = launchOrbis(address: service.address, token: service.token)
+    openLibrary(in: app)
+    let row = app.descendants(matching: .any)["set-row-\(seeded.id)"]
+    XCTAssertTrue(row.waitForExistence(timeout: 60))
+    tapAtCentre(of: row, in: app)
+    let play = app.buttons["detail-play-toggle"]
+    XCTAssertTrue(play.waitForExistence(timeout: 30))
+    play.tap()
+    XCTAssertTrue(waitUntil(play, NSPredicate(format: "label == %@", "Pause"), timeout: 8))
+    play.tap()
+    _ = openNowPlaying(seeded.title, in: app)
+    let tracklist = app.buttons["now-playing-tracklist"]
+    XCTAssertFalse(tracklist.isSelected)
+    tracklist.tap()
+    let cue = app.buttons["now-playing-cue-1"]
+    XCTAssertTrue(cue.waitForExistence(timeout: 10))
+
+    XCUIDevice.shared.orientation = .landscapeLeft
+    let window = app.windows.firstMatch
+    let isOnItsSide = NSPredicate { _, _ in window.frame.width > window.frame.height }
+    XCTAssertTrue(waitUntil(window, isOnItsSide, timeout: 10))
+    XCTAssertTrue(cue.exists)
+    XCTAssertTrue(tracklist.isSelected)
+    XCTAssertEqual(app.buttons["now-playing-play-toggle"].label, "Play")
+    XCTAssertTrue(app.staticTexts["now-playing-title"].isHittable)
+    capture("landscape-tracklist")
+    try assertControlsInReach("landscape-tracklist", in: app)
+    let playFrame = app.buttons["now-playing-play-toggle"].frame
+
+    tracklist.tap()
+    XCTAssertTrue(cue.waitForNonExistence(timeout: 10))
+    XCTAssertFalse(tracklist.isSelected)
+    XCTAssertEqual(app.buttons["now-playing-play-toggle"].frame, playFrame)
+    XCTAssertTrue(app.buttons["now-playing-next-cue-bar"].isHittable)
+    capture("landscape-artwork")
+    try assertControlsInReach("landscape-artwork", in: app)
+  }
+
   private func assertControlsInReach(
     _ name: String, in app: XCUIApplication, line: UInt = #line
   ) throws {
@@ -290,11 +338,12 @@ final class PlaybackUITests: LibraryJourney {
     ]
     let frames = controls.map { app.buttons["now-playing-\($0)"].frame }
     try record(
-      "largest-text-\(name)",
+      "controls-\(name)",
       Dictionary(uniqueKeysWithValues: zip(controls, frames.map { "\($0)" })))
     XCTAssertTrue(app.buttons["now-playing-play-toggle"].isHittable, line: line)
-    XCTAssertGreaterThanOrEqual(
-      app.sliders["now-playing-seek"].frame.minY, frames[0].maxY - 0.5, "seek under close", line: line)
+    XCTAssertFalse(
+      app.sliders["now-playing-seek"].frame.intersects(frames[0].insetBy(dx: 0.5, dy: 0.5)),
+      "seek under close", line: line)
     let window = app.windows.firstMatch.frame
     for (index, frame) in frames.enumerated() {
       XCTAssertTrue(window.contains(frame), "\(controls[index]) \(frame)", line: line)

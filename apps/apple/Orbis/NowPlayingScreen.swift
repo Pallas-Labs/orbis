@@ -11,7 +11,8 @@ import SwiftUI
 /// Given room on both sides, as on an iPad or an unfolded iPhone Duo, the player shares the screen
 /// with a panel that shows the Tracklist or Up Next: stacked when the window stands upright, side
 /// by side when it lies on its side. What the panel shows is the model's, so a fold carries it to
-/// the column, where the Tracklist is in the artwork's place and Up Next is a sheet.
+/// the column, where the Tracklist is in the artwork's place and Up Next is a sheet. A phone on its
+/// side is too short for the column, so its parts stand in two columns there.
 struct NowPlayingScreen: View {
   @Bindable var model: AppModel
   @Environment(\.dismiss) private var dismiss
@@ -22,14 +23,10 @@ struct NowPlayingScreen: View {
   /// What the column showed before Up Next opened as a sheet, which closing the sheet goes back
   /// to.
   @State private var panelBeforeQueue: NowPlayingPanel?
-  /// True when the window has room for the player and the panel together.
-  @State private var isSplit = false
-  /// True when that room lies side by side rather than stacked.
-  @State private var isSideBySide = false
+  @State private var pose = Pose.column
   /// The player column's width, which the artwork takes three quarters of in the split.
   @State private var playerWidth: CGFloat = 0
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-  @Environment(\.verticalSizeClass) private var verticalSizeClass
   /// The title's first line and the first line of the Set's name under it.
   @ScaledMetric(relativeTo: .title3) private var titleHeight: CGFloat = 52
 
@@ -70,9 +67,11 @@ struct NowPlayingScreen: View {
     #if os(iOS)
       // The swipe down is invisible, so the chevron where a grabber would sit is the way out
       // anyone can see.
-      // Side by side, the middle of the window is the fold, so the chevron tops the player.
-      .overlay(alignment: isSideBySide ? .topLeading : .top) {
-        closeButton(systemImage: "chevron.down").padding(.leading, isSideBySide ? 24 : 0)
+      // Side by side, the middle of the window is the fold, so the chevron tops the player. On its
+      // side, a phone's controls take the whole height, so the chevron tops the artwork.
+      .overlay(alignment: isSideBySide || isLandscape ? .topLeading : .top) {
+        closeButton(systemImage: "chevron.down")
+        .padding(.leading, isSideBySide || isLandscape ? 24 : 0)
       }
     #elseif os(macOS)
       // A Mac sheet has no grabber to pull down and no swipe, so Now Playing closes from a button
@@ -107,7 +106,22 @@ struct NowPlayingScreen: View {
     isSplit ? min(Self.splitPlayerWidth, playerWidth * 0.75) : Self.columnArtworkWidth
   }
 
-  private var isStacked: Bool { isSplit && !isSideBySide }
+  /// How the window's room is used.
+  private enum Pose {
+    /// The player alone, one part under the other.
+    case column
+    /// The player alone on a phone on its side: what plays on the left, its controls on the right.
+    case landscape
+    /// Room for the player and the panel together, the panel below.
+    case stacked
+    /// Room for both, the panel beside the player.
+    case sideBySide
+  }
+
+  private var isLandscape: Bool { pose == .landscape }
+  private var isStacked: Bool { pose == .stacked }
+  private var isSideBySide: Bool { pose == .sideBySide }
+  private var isSplit: Bool { isStacked || isSideBySide }
 
   /// The Tracklist takes the artwork's place in the column, and stays there under Up Next.
   private var showsTracklistInPlace: Bool {
@@ -136,15 +150,14 @@ struct NowPlayingScreen: View {
   /// changes the layout at once: the window's own resize is the only motion, and the Up Next
   /// sheet closes without animation as the panel takes it.
   private func resize(to size: CGSize) {
-    let split = min(size.width, size.height) >= Self.splitMinimum
-    let beside = split && size.width > size.height
-    guard split != isSplit || beside != isSideBySide else { return }
+    let isWide = size.width > size.height
+    let next: Pose =
+      min(size.width, size.height) >= Self.splitMinimum
+      ? (isWide ? .sideBySide : .stacked) : (isWide ? .landscape : .column)
+    guard next != pose else { return }
     var transaction = Transaction()
     transaction.disablesAnimations = true
-    withTransaction(transaction) {
-      isSplit = split
-      isSideBySide = beside
-    }
+    withTransaction(transaction) { pose = next }
   }
 
   private func closeButton(systemImage: String) -> some View {
@@ -251,34 +264,21 @@ struct NowPlayingScreen: View {
   /// controls keep their place there, so Play is always in reach, and what is above them scrolls.
   private var isLargeText: Bool { dynamicTypeSize.isAccessibilitySize && !isSplit }
 
-  /// A phone on its side is too short for both at those sizes, so the controls stand beside the rest.
-  private var standsControlsBeside: Bool { isLargeText && verticalSizeClass == .compact }
+  /// True in landscape up to XXXL, where the title fits over the controls.
+  private var showsTitleBeside: Bool { isLandscape && !isLargeText }
 
   private func playerColumn(
     _ set: SavedSet, cues: [Cue], showsTracklistInPlace: Bool, includesBottomRow: Bool = true
   ) -> some View {
-    Group {
-      if standsControlsBeside {
-        HStack(alignment: .bottom, spacing: 24) {
-          VStack(spacing: 0) {
-            nowPlaying(set, cues: cues, showsTracklistInPlace: showsTracklistInPlace)
-          }
-          .frame(maxWidth: .infinity)
-          VStack(spacing: 0) {
-            controls(
-              set, cues: cues, showsTracklistInPlace: showsTracklistInPlace,
-              includesBottomRow: includesBottomRow)
-          }
-          .frame(maxWidth: .infinity)
-        }
-      } else {
-        VStack(spacing: 0) {
-          nowPlaying(set, cues: cues, showsTracklistInPlace: showsTracklistInPlace)
-          controls(
-            set, cues: cues, showsTracklistInPlace: showsTracklistInPlace,
-            includesBottomRow: includesBottomRow)
-        }
-      }
+    // One tree in both, so a turn of the phone moves the parts and keeps them.
+    let layout =
+      isLandscape ? AnyLayout(LandscapeColumns()) : AnyLayout(VStackLayout(spacing: 0))
+    return layout {
+      Group { nowPlaying(set, cues: cues, showsTracklistInPlace: showsTracklistInPlace) }
+        .layoutValue(key: LandscapeColumns.IsLeading.self, value: true)
+      controls(
+        set, cues: cues, showsTracklistInPlace: showsTracklistInPlace,
+        includesBottomRow: includesBottomRow)
     }
     .padding(.horizontal, 24)
     .padding(.bottom, includesBottomRow ? 12 : 0)
@@ -293,33 +293,19 @@ struct NowPlayingScreen: View {
     }
   }
 
-  /// The artwork and the title, or the Tracklist in their place.
+  /// The artwork, or the Tracklist in its place. At the largest text sizes the title and the next
+  /// track scroll with the artwork.
   @ViewBuilder private func nowPlaying(
     _ set: SavedSet, cues: [Cue], showsTracklistInPlace: Bool
   ) -> some View {
     if showsTracklistInPlace, !cues.isEmpty {
-      Button {
-        model.nowPlayingPanel = nil
-      } label: {
-        HStack(spacing: 12) {
-          Artwork(url: SetPresentation.pageArtwork(set), seed: set.title, size: .row)
-          VStack(alignment: .leading, spacing: 1) {
-            Text(set.shownName.title)
-              .font(.headline)
-              .lineLimit(1)
-            Text(cues.count == 1 ? "1 track · tap one to jump" : "\(cues.count) tracks · tap one to jump")
-              .font(.subheadline)
-              .foregroundStyle(.secondary)
-              .lineLimit(isLargeText ? 1 : nil)
-          }
-          Spacer(minLength: 0)
-        }
-        .contentShape(.rect)
+      // With the title beside the Tracklist, the bottom row leads back to the artwork.
+      if !showsTitleBeside {
+        tracklistHeader(set, cues: cues)
+          .padding(.top, Self.closeClearance)
       }
-      .buttonStyle(.plain)
-      .accessibilityHint("Shows the artwork again")
-      .padding(.top, Self.closeClearance)
       LyricsTracklist(model: model, set: set, cues: cues)
+        .padding(.top, showsTitleBeside ? Self.closeClearance : 0)
     } else if isLargeText {
       ScrollView {
         VStack(spacing: Self.largeTextSpacing) {
@@ -338,9 +324,32 @@ struct NowPlayingScreen: View {
     } else {
       Spacer(minLength: Self.closeClearance)
       artwork(set)
-      Spacer(minLength: 28)
-      titleRow(set)
+      Spacer(minLength: isLandscape ? 16 : 28)
     }
+  }
+
+  /// The Set over its Tracklist, which goes back to the artwork.
+  private func tracklistHeader(_ set: SavedSet, cues: [Cue]) -> some View {
+    Button {
+      model.nowPlayingPanel = nil
+    } label: {
+      HStack(spacing: 12) {
+        Artwork(url: SetPresentation.pageArtwork(set), seed: set.title, size: .row)
+        VStack(alignment: .leading, spacing: 1) {
+          Text(set.shownName.title)
+            .font(.headline)
+            .lineLimit(1)
+          Text(cues.count == 1 ? "1 track · tap one to jump" : "\(cues.count) tracks · tap one to jump")
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .lineLimit(isLargeText ? 1 : nil)
+        }
+        Spacer(minLength: 0)
+      }
+      .contentShape(.rect)
+    }
+    .buttonStyle(.plain)
+    .accessibilityHint("Shows the artwork again")
   }
 
   /// The artwork gives way to the words at the largest text sizes: it takes what the title and the
@@ -382,26 +391,32 @@ struct NowPlayingScreen: View {
     .frame(minHeight: holdsBar ? NextCueBar.height : 0)
   }
 
-  /// The seek bar, the transport and the bottom row.
+  /// The title, the seek bar, the transport, the next track and the bottom row.
   @ViewBuilder private func controls(
     _ set: SavedSet, cues: [Cue], showsTracklistInPlace: Bool, includesBottomRow: Bool
   ) -> some View {
     let player = model.audioPlayer
+    let showsTracklist = showsTracklistInPlace && !cues.isEmpty
+    if isLandscape { Spacer(minLength: 0) }
+    if showsTitleBeside || !(isLargeText || showsTracklist) { titleRow(set) }
     Transport(
       player: player,
       fallbackDuration: set.durationSeconds.map(TimeInterval.init),
       identifierPrefix: "now-playing",
       prominentPlay: false,
+      playMargin: isLandscape ? 12 : 28,
       showsCueSkips: true,
       cueStarts: cues.compactMap(\.startSeconds)
     )
-    .padding(.top, standsControlsBeside ? Self.closeClearance : 20)
+    .padding(.top, isLandscape ? 12 : 20)
     if !showsTracklistInPlace, !isLargeText {
       nextCueBar(set, cues: cues)
-        .padding(.top, 16)
+        .padding(.top, isLandscape ? 0 : 16)
+        // Under the artwork in landscape, where the controls need the height.
+        .layoutValue(key: LandscapeColumns.IsLeading.self, value: true)
     }
     if includesBottomRow {
-      Spacer(minLength: 20)
+      Spacer(minLength: isLandscape ? 8 : 20)
       bottomRow(cues: cues)
     }
   }
@@ -413,6 +428,8 @@ struct NowPlayingScreen: View {
     let showsTracklist = isSplit ? shown == .tracklist : showsTracklistInPlace
     return HStack {
       #if os(iOS)
+        // In landscape this button is the only way back to the artwork, so it stands out while on.
+        let isMarked = isLandscape && showsTracklist && !cues.isEmpty
         Button("Tracklist", systemImage: showsTracklist ? "quote.bubble.fill" : "quote.bubble") {
           if isSplit {
             model.nowPlayingPanel = .tracklist
@@ -420,8 +437,12 @@ struct NowPlayingScreen: View {
             model.nowPlayingPanel = showsTracklist ? nil : .tracklist
           }
         }
+        .foregroundStyle(isMarked ? Color.black : .primary)
+        .background(isMarked ? Color.white : .clear, in: .circle)
         .disabled(cues.isEmpty)
         .accessibilityShowsLargeContentViewer()
+        .accessibilityAddTraits(showsTracklist ? .isSelected : [])
+        .accessibilityHint(showsTracklist && !isSplit ? "Shows the artwork again" : "")
         .accessibilityIdentifier("now-playing-tracklist")
         Spacer()
       #endif
@@ -441,6 +462,41 @@ struct NowPlayingScreen: View {
     // Grows no further than a toolbar, like the transport.
     .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     .padding(.horizontal, 12)
+  }
+}
+
+/// The player on a phone on its side: the parts marked for it stand in the left column, one under
+/// the other, and the rest in the right.
+private struct LandscapeColumns: Layout {
+  struct IsLeading: LayoutValueKey {
+    static let defaultValue = false
+  }
+
+  /// A `Spacer` in a column takes height and no width.
+  static var layoutProperties: LayoutProperties {
+    var properties = LayoutProperties()
+    properties.stackOrientation = .vertical
+    return properties
+  }
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    proposal.replacingUnspecifiedDimensions()
+  }
+
+  func placeSubviews(
+    in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+  ) {
+    let size = CGSize(width: (bounds.width - 24) / 2, height: bounds.height)
+    let column = VStackLayout(spacing: 0)
+    for isLeading in [true, false] {
+      let parts = subviews[subviews.indices.filter { subviews[$0][IsLeading.self] == isLeading }]
+      var cache = column.makeCache(subviews: parts)
+      column.placeSubviews(
+        in: CGRect(
+          origin: CGPoint(x: isLeading ? bounds.minX : bounds.maxX - size.width, y: bounds.minY),
+          size: size),
+        proposal: ProposedViewSize(size), subviews: parts, cache: &cache)
+    }
   }
 }
 
