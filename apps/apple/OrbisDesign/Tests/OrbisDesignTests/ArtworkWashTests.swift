@@ -78,6 +78,18 @@ import Testing
     }
   }
 
+  /// `ListingLabel`, such as the Library's count. In dark, 0.37 of the cover is left at its height
+  /// on an iPhone.
+  @Test func `a quiet line clears 4.5 to 1 on a page lit by any cover`() {
+    let light = luminance(rgb(GeneratedColor.quiet.light)) + 0.05
+    let dark = luminance(rgb(GeneratedColor.quiet.dark)) + 0.05
+    for pixel in [red, yellow, brown, (r: 1, g: 1, b: 1), (r: 0, g: 0, b: 0)] {
+      #expect((luminance(ArtworkWash.color(pixel)) + 0.05) / light >= 4.5, "\(pixel) in light")
+      let page = mix(rgb(GeneratedColor.paper.dark), pixel, 0.37)
+      #expect(dark / (luminance(page) + 0.05) >= 4.5, "\(pixel) in dark")
+    }
+  }
+
   @Test func `a picture's wash keeps its colours in their places`() throws {
     let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
     let context = try #require(
@@ -89,11 +101,14 @@ import Testing
     context.setFillColor(CGColor(srgbRed: 0.53, green: 0.28, blue: 0.84, alpha: 1))
     context.fill(CGRect(x: 0, y: 20, width: 40, height: 10))
     let cover = try #require(context.makeImage())
-    let wash = try #require(ArtworkLight.wash.image(of: cover))
-    let pixels = try #require(ArtworkField.pixels(of: wash, width: 4, height: 3))
+    let wash = try #require(CoverLight.wash.image(of: cover))
+    let pixels = ArtworkField.pixels(of: wash, width: 4, height: 3)
+    try #require(pixels.count == 12)
     #expect(chroma(pixels[1]) > 0.07, "the violet along the top stays at the top")
     #expect(chroma(pixels[9]) < 0.01, "the grey below it is paper")
   }
+
+  private func rgb(_ color: P3) -> Pixel { (r: color.red, g: color.green, b: color.blue) }
 
   private func mix(_ under: Pixel, _ over: Pixel, _ opacity: Double) -> Pixel {
     func blend(_ a: Double, _ b: Double) -> Double { a + (b - a) * opacity }

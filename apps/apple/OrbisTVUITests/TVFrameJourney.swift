@@ -165,6 +165,40 @@ final class TVFrameJourney: XCTestCase {
     XCTAssertEqual(bar.allElementsBoundByIndex.map { $0.label }, Self.tabs)
   }
 
+  /// A person presses Down as soon as the page is there, before it has faded in. Earlier, while the
+  /// system still shows the page before it, a press does nothing.
+  func testDownRightAfterAChangeOfTabsLandsOnThePage() throws {
+    let service = try LaneService.settingsPerson()
+    let set = try service.saveReadySet(title: "Early ferry", url: "https://www.youtube.com/watch?v=tvframe0004")
+    addTeardownBlock { _ = try? service.removeSet(set.id) }
+    let app = launchOrbis(address: service.address, token: service.token, arguments: ["-flags", "all-on"])
+    self.app = app
+    let remote = XCUIRemote.shared
+    let bar = app.tabBars.buttons
+    let lead = app.buttons["home-lead-play"]
+    XCTAssertTrue(waitUntil(timeout: 30) { lead.exists && lead.hasFocus }, app.debugDescription)
+    remote.press(.menu)
+    XCTAssertTrue(waitUntil { bar["Home"].hasFocus })
+
+    let steps: [(XCUIRemote.Button, String, String)] = [
+      (.right, "Library", "tv-library"), (.right, "People", "tv-people"), (.left, "Library", "tv-library"),
+      (.left, "Home", "tv-home"),
+    ]
+    for (direction, name, page) in steps {
+      remote.press(direction)
+      // Asked without a pause, because `waitForExistence` asks once a second.
+      let limit = Date().addingTimeInterval(15)
+      while !app.descendants(matching: .any)[page].exists, Date() < limit {}
+      remote.press(.down)
+      guard waitUntil({ !bar.allElementsBoundByIndex.contains { $0.hasFocus } }) else {
+        // Menu on the bar would leave the app.
+        return XCTFail("The first Down must leave the bar on \(name)")
+      }
+      remote.press(.menu)
+      XCTAssertTrue(waitUntil { bar[name].hasFocus }, "Menu must return to \(name)")
+    }
+  }
+
   private func focusedTile(in app: XCUIApplication) -> XCUIElement? {
     app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'library-set-'"))
       .allElementsBoundByIndex.first { $0.hasFocus }

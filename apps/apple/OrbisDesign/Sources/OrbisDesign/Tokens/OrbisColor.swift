@@ -21,6 +21,9 @@ public enum OrbisColor {
   /// Secondary text on a page, which `ArtworkGlow` can light: there `.secondary` falls under 4.5:1.
   /// Prefer `.secondary` on glass and on the system's own surfaces.
   public static let muted = GeneratedColor.muted.color
+  /// `muted` for a quiet line near the top of a page, a step brighter in dark: `ArtworkGlow` is
+  /// bright enough there to put `muted` under 4.5:1.
+  public static let quiet = GeneratedColor.quiet.color
 
   /// The app tint: the orange-coral corona of the eclipse, at the edge of Display P3. A control
   /// color, not body text: it clears Lc 59 on light paper and Lc 54 on dark, enough for fills,

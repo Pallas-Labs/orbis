@@ -1,23 +1,28 @@
 import SwiftUI
 
-/// The vocabulary of a listing: the Library, the Queue, a Set's rows.
-///
+// The vocabulary of a listing: the Library, the Queue, a Set's rows.
 
+/// A quiet line about a listing: a count, a date, what a search could not reach. Never heavy, so
+/// it does not read as a heading.
 public struct ListingLabel: View {
   public let text: String
-  public let tint: Color?
 
-  public init(_ text: String, tint: Color? = nil) {
+  public init(_ text: String) {
     self.text = text
-    self.tint = tint
   }
 
   public var body: some View {
     Text(text)
-      .font(.orbis.label)
-      .foregroundStyle(tint ?? Color.orbis.muted)
+      .font(Self.font)
+      .foregroundStyle(Color.orbis.quiet)
       .accessibilityLabel(text)
   }
+
+  #if os(tvOS)
+    private static let font = Font.orbis.label
+  #else
+    private static let font = Font.orbis.detail
+  #endif
 }
 
 /// The heading a group of rows sits under, such as the day they were filed.

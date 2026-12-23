@@ -446,8 +446,8 @@ struct PersonScreen: View {
       }
       sharing(see: person.see, appear: person.appear)
     }
-    .font(.subheadline.weight(.medium))
-    .foregroundStyle(Color.orbis.muted)
+    .font(.orbis.detail)
+    .foregroundStyle(Color.orbis.quiet)
     .imageScale(.small)
     .monospacedDigit()
   }

@@ -17,7 +17,7 @@ final class ArtworkImages {
   /// of them goes away, because another may still be waiting on it.
   private var loads: [URL: Task<Image?, any Error>] = [:]
   /// Twelve pixels each, so they are never dropped.
-  private var lights: [ArtworkLight: [URL: Image]] = [:]
+  private var lights: [CoverLight: [URL: Image]] = [:]
 
   /// Bounded by decoded bytes as well as count, because a full-size picture decodes to several
   /// megabytes.
@@ -27,7 +27,7 @@ final class ArtworkImages {
   }
 
   /// The image in memory, or the light it lends a surface.
-  func image(_ url: URL, as light: ArtworkLight? = nil) -> Image? {
+  func image(_ url: URL, as light: CoverLight? = nil) -> Image? {
     guard let light else { return cache.object(forKey: url as NSURL).map(Image.init) }
     if let known = lights[light]?[url] { return known }
     guard let picture = cache.object(forKey: url as NSURL), let cover = Self.cgImage(picture),
@@ -113,7 +113,7 @@ public struct CachedImage<Content: View, Placeholder: View>: View {
   let url: URL
   var standIn: URL?
   /// Draws this light of the image instead of the image.
-  let light: ArtworkLight?
+  let light: CoverLight?
   @ViewBuilder let content: (Image) -> Content
   @ViewBuilder let placeholder: () -> Placeholder
   /// The image on the screen, held here because the cache drops images when memory runs short,
@@ -121,7 +121,7 @@ public struct CachedImage<Content: View, Placeholder: View>: View {
   @State private var drawn: (url: URL, image: Image)?
 
   public init(
-    url: URL, standIn: URL? = nil, light: ArtworkLight? = nil, @ViewBuilder content: @escaping (Image) -> Content,
+    url: URL, standIn: URL? = nil, light: CoverLight? = nil, @ViewBuilder content: @escaping (Image) -> Content,
     @ViewBuilder placeholder: @escaping () -> Placeholder
   ) {
     self.url = url

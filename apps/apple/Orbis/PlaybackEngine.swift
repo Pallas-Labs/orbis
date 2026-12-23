@@ -64,6 +64,8 @@ enum PlaybackEngineEvent {
   /// `AudioPlayer` heard nothing of the press.
   case pausedBySystem
   case stalled
+  /// The network has given the engine nothing for a long time. Sound it already holds plays on.
+  case starved(PlaybackDiagnostics.NormalizedError)
   /// The stream logged an error; playback may continue.
   case streamError(PlaybackDiagnostics.NormalizedError?)
   case timeJumped

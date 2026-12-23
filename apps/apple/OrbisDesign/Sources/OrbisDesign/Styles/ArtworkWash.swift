@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 
 /// What a surface takes from a cover in place of the cover itself.
-nonisolated public enum ArtworkLight: Sendable {
+nonisolated public enum CoverLight: Sendable {
   /// `ArtworkWash`, under the dark text of a light page.
   case wash
   /// `ArtworkShade`, under the white text of a card.
@@ -12,7 +12,8 @@ nonisolated public enum ArtworkLight: Sendable {
   /// cover averages to counts as dull.
   @MainActor func image(of cover: CGImage) -> CGImage? {
     let (width, height) = (4, 3)
-    guard let pixels = ArtworkField.pixels(of: cover, width: width, height: height) else { return nil }
+    let pixels = ArtworkField.pixels(of: cover, width: width, height: height)
+    guard !pixels.isEmpty else { return nil }
     let patches = pixels.map { self == .wash ? ArtworkWash.color($0) : ArtworkShade.color($0) }
     let bytes = patches.flatMap { pixel in
       [pixel.r, pixel.g, pixel.b, 1].map { UInt8(($0 * 255).rounded()) }
