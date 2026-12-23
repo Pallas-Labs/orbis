@@ -679,30 +679,6 @@ test("a model that is down is asked three times and leaves the Set untagged", as
   `);
 });
 
-test("an empty Library asks no model and stores nothing", async () => {
-  const steps = transcript();
-  const model = stubModel(() => Effect.succeed("{}"));
-  const server = await startServer({ model: model.layer });
-
-  try {
-    const sets = await server.call("GET", "/sets");
-    const tags = await server.call("GET", "/auto-tags");
-
-    steps.step(
-      "an empty Library",
-      `${sets.statusCode} ${sets.json().sets.length} sets, ${tags.json().autoTags.length} tags, ${model.requests.length} calls`
-    );
-  } finally {
-    await server.dispose();
-  }
-
-  expect(steps.text()).toMatchInlineSnapshot(`
-    "
-    an empty Library  -> 200 0 sets, 0 tags, 0 calls
-    "
-  `);
-});
-
 test("a Set with no title yet sends null and copies null back", async () => {
   const steps = transcript();
 

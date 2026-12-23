@@ -8,6 +8,8 @@ The client draws the large image when it has one and falls back to the listing's
 
 Either image can be a 4:3 canvas with a 16:9 picture letterboxed inside it. YouTube documents those bars, and the sizes are fixed per name: `hqdefault` is 480x360 with 45 rows of black above and below the picture. The design system crops whatever it is handed into a 16:9 box, so a 4:3 size can still be chosen for its pixels.
 
+The Apple app keeps the images it has drawn on the device (PAL-4389), so a weak signal does not turn them back into placeholders. `ArtworkStore` holds one file per address, so the two sizes are two files, up to 200 MB with the least recently used dropped first. The files are in Caches, readable on a locked iPhone after its first unlock, because CarPlay draws them there. A kept image is used whatever its age: when a provider puts a new picture under an old address, the old one stays until it is dropped or the person signs out.
+
 Rejected alternatives:
 
 - **One image, the largest.** Never soft and never a guess, but every row in a scrolling library fetches 65KB to fill 264 pixels.

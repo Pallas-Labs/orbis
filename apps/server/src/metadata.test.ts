@@ -90,6 +90,7 @@ test("fills title, creator, artwork, and duration from the provider when the sav
       finishCount: 0,
       id: expect.any(String),
       lastListenedAt: null,
+      leadSuggestions: [],
       listenCount: 0,
       metadataState: "enriched",
       playbackPositionSeconds: 0,

@@ -9,8 +9,8 @@ extension TagFilter {
   }
 }
 
-/// What leads the Library's list: the most used vibes while nothing is filtered, or the choice in
-/// words with Play and Shuffle for exactly the Sets under it.
+/// What leads the Library's list: the most used vibes and the Person's own Tags while nothing is
+/// filtered, or the choice in words with Play and Shuffle for exactly the Sets under it.
 struct LibraryFilterHeader: View {
   @Bindable var model: AppModel
   /// The Sets on screen, in their order.
@@ -31,7 +31,7 @@ struct LibraryFilterHeader: View {
         if !model.libraryFilter.tags.isEmpty { choice }
         playButtons
       } else {
-        vibes
+        tagRow
       }
     }
     .confirmationDialog(
@@ -44,11 +44,13 @@ struct LibraryFilterHeader: View {
     }
   }
 
-  private var vibes: some View {
-    let options = model.tagOptions.offered.filter { $0.choice.facet == .vibe && !$0.isCommon }
+  private var tagRow: some View {
+    let options = model.tagOptions
+    let vibes = Array(
+      options.offered.filter { $0.choice.facet == .vibe && !$0.isCommon }.prefix(Self.vibeLimit))
     return ScrollView(.horizontal, showsIndicators: false) {
       HStack(spacing: 8) {
-        ForEach(options.prefix(Self.vibeLimit)) { option in
+        ForEach(vibes) { option in
           Button {
             model.toggleAutoTag(option.choice)
           } label: {
@@ -58,6 +60,18 @@ struct LibraryFilterHeader: View {
           .accessibilityLabel("\(option.choice.name), \(option.setCount) sets")
           .accessibilityHint("Shows only these sets")
           .accessibilityIdentifier("library-vibe-\(option.id)")
+        }
+        ForEach(options.ownTags(after: vibes), id: \.self) { tag in
+          let count = options.tagCounts[tag] ?? 0
+          Button {
+            model.toggleTagFilter(tag)
+          } label: {
+            TagCapsule(tag, count: count)
+          }
+          .buttonStyle(.plain)
+          .accessibilityLabel("Your Tag, \(tag), \(count == 1 ? "1 set" : "\(count) sets")")
+          .accessibilityHint("Shows only these sets")
+          .accessibilityIdentifier("library-tag-\(tag)")
         }
       }
       .padding(.horizontal, 16)
@@ -183,8 +197,8 @@ struct LibraryFilterSheet: View {
 
     /// The order of the row under the first tags.
     static let all: [Page] =
-      [.facet(.vibe), .facet(.sound), .facet(.artist), .facet(.series), .facet(.scene)]
-      + [.facet(.tempo), .facet(.kind), .own]
+      [.own, .facet(.vibe), .facet(.sound), .facet(.artist), .facet(.series), .facet(.scene)]
+      + [.facet(.tempo), .facet(.kind)]
 
     var title: String {
       switch self {

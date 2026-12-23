@@ -6,9 +6,9 @@
       "issue": "PAL-4130",
       "owner": "Parth",
       "purpose": "The Host pastes a Set's Tracklist from the web Set page's More menu, with a preview before Save.",
-      "state": "off",
-      "onAt": null,
-      "removeBy": null
+      "state": "on",
+      "onAt": "2026-12-19",
+      "removeBy": "2026-12-26"
     },
     {
       "key": "audio-cache",

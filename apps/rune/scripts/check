@@ -20,5 +20,9 @@ step pins scripts/check-pins
 step shape python3 -I scripts/code-shape.py
 step rules python3 -I scripts/check-rules.py
 step scenes scripts/check-scenes
-step clippy cargo clippy --all-targets --quiet -- -D warnings
-step test cargo test --quiet
+step clippy cargo clippy --locked --all-targets --quiet -- -D warnings
+if command -v cargo-nextest >/dev/null 2>&1; then
+  step test cargo nextest run --locked
+else
+  step test cargo test --locked --quiet
+fi

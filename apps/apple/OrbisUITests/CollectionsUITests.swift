@@ -23,9 +23,7 @@ final class CollectionsUITests: LibraryJourney {
 
     let app = try launch()
     selectTab("Playlists", in: app, sidebarIdentifier: "sidebar-playlists")
-    let create = app.buttons["collection-create"]
-    XCTAssertTrue(create.waitForExistence(timeout: 15), "Playlists offers a new collection")
-    create.tap()
+    chooseFromPlaylistsMenu("collection-create", in: app)
 
     let field = app.textFields["collection-name"]
     XCTAssertTrue(field.waitForExistence(timeout: 10), "the editor opens\n\(app.debugDescription)")

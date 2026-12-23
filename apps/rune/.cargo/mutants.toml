@@ -1,0 +1,4 @@
+# cargo-mutants: the pure state modules, through nextest and the lean mutants profile.
+test_tool = "nextest"
+profile = "mutants"
+examine_globs = ["src/queue.rs", "src/sets.rs", "src/playing/finish.rs"]
