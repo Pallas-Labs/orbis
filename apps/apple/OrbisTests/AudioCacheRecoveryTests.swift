@@ -263,12 +263,15 @@ final class AudioCacheRecoveryTests: XCTestCase {
         assertNotFailed(player, cache: cache)
         server.setMode(.ok)
         try await wait("a 206 after the 502 with cache \(cache)", timeout: 30) {
-          server.recoveries > 0
+          // Look for the player's watchdog while it waits, so a stall that outlasts the buffer
+          // ends its 20-look window here rather than after 20 real seconds.
+          if player.state == .loading { player.look() }
+          return server.recoveries > 0
         }
         let landed = player.elapsed
-        await pause(ms: 1_100)
-        XCTAssertEqual(player.state, .playing, "cache \(cache)")
-        XCTAssertGreaterThan(player.elapsed, landed + 0.1, "cache \(cache)")
+        try await wait("the Set to play again with cache \(cache)") {
+          player.state == .playing && player.elapsed > landed + 0.1
+        }
         XCTAssertGreaterThan(player.elapsed, before, "cache \(cache)")
       }
     }
