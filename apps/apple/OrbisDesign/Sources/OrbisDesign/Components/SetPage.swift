@@ -291,10 +291,17 @@ private struct HeroArtwork: View {
     .clipped()
     // The system's scroll edge effect shows only once the page has scrolled. Until then the white
     // symbols of a dark bar stand on the cover itself, so a light cover gives way there.
+    // It keeps its strength behind the bar and ends in a curve, as a straight fade shows an edge.
     .overlay(alignment: .top) {
       if colorScheme == .dark {
         LinearGradient(
-          colors: [Color.orbis.paper.opacity(0.6), Color.orbis.paper.opacity(0)],
+          stops: [
+            .init(color: Color.orbis.paper.opacity(0.5), location: 0.45),
+            .init(color: Color.orbis.paper.opacity(0.42), location: 0.59),
+            .init(color: Color.orbis.paper.opacity(0.25), location: 0.725),
+            .init(color: Color.orbis.paper.opacity(0.08), location: 0.86),
+            .init(color: Color.orbis.paper.opacity(0), location: 1),
+          ],
           startPoint: .top, endPoint: .bottom
         )
         .frame(height: size.height * wordsTop * 2 / 3)
