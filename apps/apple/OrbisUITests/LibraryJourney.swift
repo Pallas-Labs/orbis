@@ -93,16 +93,12 @@ class LibraryJourney: XCTestCase {
     return seek
   }
 
-  /// Closes Now Playing and waits until it has folded into the mini player. The player takes
-  /// taps until the fold ends, so a tap during it lands on the player, not the page below
-  /// (PAL-2609). Its close button turns disabled and leaves the accessibility tree only when the
-  /// fold ends, together with the player's hit testing.
+  /// Closes Now Playing and waits until its sheet is gone. The sheet takes taps until it has left,
+  /// so a tap before that lands on the player, not the page below (PAL-2609).
   func closeNowPlaying(in app: XCUIApplication) {
     let close = app.buttons["now-playing-close"]
     tapClose(close)
-    XCTAssertTrue(
-      waitUntil(close, NSPredicate(format: "exists == false OR enabled == false"), timeout: 5),
-      "Now Playing must fold into the mini player")
+    XCTAssertTrue(close.waitForNonExistence(timeout: 5), "Now Playing must close")
   }
 
   /// Taps the chevron, which sits at the top of its frame. The simulator has reported the button
