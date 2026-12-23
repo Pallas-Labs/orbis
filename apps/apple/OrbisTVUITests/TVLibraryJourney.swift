@@ -559,8 +559,8 @@ final class TVLibraryJourney: XCTestCase {
     if !isFiltering { capture("library-filter-kinds") }
     let kinds = app.descendants(matching: .any)
       .matching(NSPredicate(format: "identifier BEGINSWITH 'library-menu-'")).allElementsBoundByIndex
-    let above = Set(kinds.filter { $0.frame.minY < opener.frame.minY }.map(\.identifier)).count
-    for _ in 0...Set(kinds.map(\.identifier)).count { remote.press(.up) }
+    let above = Set(kinds.filter { $0.frame.minY < opener.frame.minY }.map { $0.identifier }).count
+    for _ in 0...Set(kinds.map { $0.identifier }).count { remote.press(.up) }
     for _ in 0..<(above + (isFiltering ? 1 : 0)) { remote.press(.down) }
     remote.press(.select)
   }
