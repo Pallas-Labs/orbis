@@ -119,6 +119,8 @@ final class AppModel {
   private(set) var analyses: [String: SetAnalysis] = [:]
   /// Each Set's suggested Automatic Tags that this Person may decide on, once its page was read.
   private(set) var suggestedTags: [String: [AutoTag]] = [:]
+  /// The ids of each Set's refused Automatic Tags, once its page was read.
+  private(set) var refusedTags: [String: Set<String>] = [:]
   /// Whether the Host is signed in here, who decides on the Group's Automatic Tags. Nil until the
   /// service says.
   private(set) var isHost: Bool?
@@ -896,6 +898,7 @@ final class AppModel {
     tracklists.removeAll()
     analyses.removeAll()
     suggestedTags.removeAll()
+    refusedTags.removeAll()
     isHost = nil
     settings.store(deviceToken: nil)
     forgetKeptCopy()
@@ -1862,12 +1865,32 @@ final class AppModel {
     guard let client, readsTags || analyses[id] == nil else { return }
     // A sign-out moves the generation on, so it drops an answer that arrives after it.
     let generation = tracklistGeneration
+    let known = suggestedTags[id]
     guard let page = try? await client.setPage(id) else { return }
     let host = readsTags && isHost == nil ? try? await client.me().host : isHost
     guard generation == tracklistGeneration else { return }
     if let analysis = page.analysis { analyses[id] = analysis }
     isHost = host
-    if readsTags { suggestedTags[id] = page.suggestedAutoTags.filter(mayDecide) }
+    // A tag decided on while the page was read is newer than what the page says.
+    guard readsTags, host != nil, suggestedTags[id] == known else { return }
+    takeTags(from: page, of: id)
+    guard var set = savedSet(id) else { return }
+    set.autoTags = page.set.autoTags
+    set.leadSuggestions = page.set.leadSuggestions
+    // The Library learns it too, so the next opening does not ask what is answered elsewhere.
+    if set != savedSet(id) { replace(set) }
+  }
+
+  private func takeTags(from page: OrbisKit.SetPage, of id: String) {
+    suggestedTags[id] = page.suggestedAutoTags.filter(mayDecide)
+    refusedTags[id] = Set(page.rejectedAutoTags.map(\.id))
+  }
+
+  /// What a Set's page asks about when it opens. The Library brings it, so it is there from the
+  /// first frame and with no network; an older service says it only once the page was read.
+  func leadSuggestions(of set: SavedSet) -> [AutoTag] {
+    guard Flags.client.getBooleanValue(.automaticTags) else { return [] }
+    return set.leadSuggestions ?? AutoTag.strongest(suggestedTags[set.id] ?? [], limit: 3)
   }
 
   /// The Host decides on every Automatic Tag, and each Person on those their own Playlists gave.
@@ -1892,8 +1915,11 @@ final class AppModel {
     guard self.client?.token == client.token else { return false }
     do {
       let page = try await client.decideAutoTags(id, decisions)
+      // The page can be answered before the service said who asks.
+      let host = isHost == nil ? try? await client.me().host : isHost
       guard self.client?.token == client.token else { return false }
-      suggestedTags[id] = page.suggestedAutoTags.filter(mayDecide)
+      isHost = host
+      takeTags(from: page, of: id)
       await publish(page.set)
       return true
     } catch {

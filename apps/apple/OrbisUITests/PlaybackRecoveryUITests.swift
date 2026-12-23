@@ -126,6 +126,46 @@ final class PlaybackRecoveryUITests: LibraryJourney {
     if cached { try assertTheCacheServed(seeded, service: service) }
   }
 
+  /// A Set that played once starts again from the audio this device kept: in a new launch, while
+  /// the service answers everything but sends no more audio. A play still needs the service's
+  /// answer to its queue request, so this is not a start with no network.
+  func testASetHeardBeforeStartsFromItsKeptAudio() throws {
+    let service = try LaneService()
+    let seeded = try service.saveReadySet(
+      title: "Kept audio", url: "https://www.youtube.com/watch?v=keptaudio01")
+    try service.recordAudio(of: seeded.id)
+    let app = try launchThroughProxy(service, cached: true)
+    var findings: [String: Any] = ["setId": seeded.id]
+    defer { keep("kept-audio", findings, service: service, setId: seeded.id) }
+    let first = startPlaying(seeded, in: app)
+    XCTAssertTrue(waitForSound(on: first.seek, beyond: 2, seconds: 30) {}, "The Set must play")
+    XCTAssertFalse(try audioRequests(of: seeded, service: service).isEmpty)
+
+    app.terminate()
+    // From here on the record starts again, and no item gets a byte of the audio.
+    try service.fault(seeded.id, with: .heldBody, everySession: true, ogg: true)
+    app.launch()
+    let second = startPlaying(seeded, in: app)
+    let from = Self.elapsedSeconds(second.seek.value as? String) ?? 0
+    XCTAssertTrue(
+      waitForSound(on: second.seek, beyond: from + 2, seconds: 10) {},
+      "The Set must play from the kept audio\n\(app.debugDescription)")
+    capture("kept-audio-playing")
+
+    let asked = try audioRequests(of: seeded, service: service)
+    findings["askedInTheSecondStart"] = asked.count
+    XCTAssertEqual(asked.compactMap { $0["sent"] as? Int }.reduce(0, +), 0)
+    XCTAssertFalse(
+      asked.contains { $0["range"] as? String == "bytes=0-262143" },
+      "The start of the Set must come from the kept audio: \(asked)")
+  }
+
+  private func audioRequests(of set: LaneService.Set, service: LaneService) throws
+    -> [[String: Any]]
+  {
+    try XCTUnwrap(service.faultState(of: set.id)["requests"] as? [[String: Any]])
+  }
+
   /// A service that stops answering: the mini player shows the wait, then the reason, and keeps the
   /// tapped Set. The card on Home can be closed, and its Try Again plays the Set again.
   func testTheMiniPlayerShowsAPlayThatWaitsAndWhyItFailed() throws {
@@ -198,8 +238,7 @@ final class PlaybackRecoveryUITests: LibraryJourney {
   /// Every request asked for a whole page of the file, as the cache's loader does. AVPlayer asks
   /// the direct URL for two bytes first, so a fall back to it shows here.
   private func assertTheCacheServed(_ set: LaneService.Set, service: LaneService) throws {
-    let requests = try service.faultState(of: set.id)["requests"] as? [[String: Any]]
-    let ranges = try XCTUnwrap(requests).map { $0["range"] as? String ?? "none" }
+    let ranges = try audioRequests(of: set, service: service).map { $0["range"] as? String ?? "none" }
     XCTAssertEqual(ranges.first, "bytes=0-262143")
     XCTAssertFalse(ranges.contains("bytes=0-1"), "The direct URL served the audio: \(ranges)")
   }
