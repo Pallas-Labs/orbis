@@ -27,10 +27,15 @@ export const libraryGroup = ({ announceForCaller, presence }: RouteDeps) =>
             const saved = yield* personal.setPlaybackPosition(
               params.id,
               input.seconds,
-              input.timeZone
+              input
             );
 
-            if (caller.keyId !== null) {
+            // A place the service left out says nothing about what this Person hears now.
+            const isLeftOut =
+              input.savedAt !== undefined &&
+              (saved.playbackPositionSavedAt ?? 0) > input.savedAt;
+
+            if (caller.keyId !== null && !isLeftOut) {
               yield* presence.recordLegacyReport(
                 { keyId: caller.keyId, personId: caller.person.id },
                 params.id

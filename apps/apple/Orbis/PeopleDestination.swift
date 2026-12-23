@@ -265,8 +265,8 @@ private struct ListeningCard: View {
 }
 
 extension View {
-  /// Sets the view on a blur of a Set's artwork, in white text, so the card takes the colour of
-  /// its Set in light and dark mode alike.
+  /// Sets the view on the shade of a Set's artwork, in white text. The card is dark in light mode
+  /// too, as Now Playing is, so it stands clear of the page whatever the cover.
   fileprivate func artworkCard(_ artwork: URL?, cornerRadius: CGFloat) -> some View {
     foregroundStyle(.white)
       .background { ArtworkBackdrop(url: artwork) }
@@ -285,12 +285,11 @@ private struct ArtworkBackdrop: View {
     ZStack {
       Color.black
       if let url {
-        CachedImage(url: url) { image in
+        CachedImage(url: url, light: .shade) { image in
           image
             .resizable()
             .aspectRatio(contentMode: .fill)
             .blur(radius: 40, opaque: true)
-            .saturation(1.6)
             .scaleEffect(1.4)
         } placeholder: {
           Color.orbis.tint.opacity(0.5)
@@ -299,7 +298,7 @@ private struct ArtworkBackdrop: View {
         Color.orbis.tint.opacity(0.5)
       }
       LinearGradient(
-        colors: [.black.opacity(0.15), .black.opacity(0.55)], startPoint: .top, endPoint: .bottom)
+        colors: [.clear, .black.opacity(0.4)], startPoint: .top, endPoint: .bottom)
     }
   }
 }
@@ -334,6 +333,10 @@ struct PersonScreen: View {
   /// A Playlist's sheet zooms out of its folder.
   @Namespace private var playlistZoom
   @State private var showsTitle = false
+  /// The counts and the switches of a friend not seen before wait for the first read, since what it
+  /// brings would push them aside. They wait a second at most, because the switches need none of it.
+  @State private var hasWaited = false
+  private var isOpening: Bool { !hasWaited && !friend.state.isSettled }
   @ScaledMetric(relativeTo: .body) private var switchGlyphSize: CGFloat = 14
   @ScaledMetric(relativeTo: .body) private var switchBadgeSide: CGFloat = 30
 
@@ -352,11 +355,14 @@ struct PersonScreen: View {
           } else {
             Text("Turn See on to see \(person.username)’s Library, Playlists and listening.")
               .font(.orbis.body)
-              .foregroundStyle(.secondary)
+              .foregroundStyle(Color.orbis.muted)
               .frame(maxWidth: .infinity)
               .multilineTextAlignment(.center)
           }
           switches(person)
+            .opacity(isOpening ? 0 : 1)
+            .disabled(isOpening)
+            .accessibilityHidden(isOpening)
         }
         .padding(.horizontal)
         .padding(.bottom, 32)
@@ -376,8 +382,15 @@ struct PersonScreen: View {
     .staleNotice(friend.notice)
     .toolbarTitleDisplayMode(.inline)
     .task(id: person?.see) {
-      guard person?.see == true else { return }
+      guard person?.see == true else {
+        hasWaited = true
+        return
+      }
       await friend.load()
+    }
+    .task {
+      try? await Task.sleep(for: .seconds(1))
+      hasWaited = true
     }
     .sheet(item: $openedPlaylist) { playlist in
       FriendPlaylistSheet(model: model, playlist: playlist)
@@ -402,6 +415,7 @@ struct PersonScreen: View {
           }
       }
       stats(person)
+        .opacity(isOpening ? 0 : 1)
     }
     .frame(maxWidth: .infinity)
     .padding(.top, 8)
@@ -432,8 +446,8 @@ struct PersonScreen: View {
       }
       sharing(see: person.see, appear: person.appear)
     }
-    .font(.subheadline.weight(.medium))
-    .foregroundStyle(.secondary)
+    .font(.orbis.detail)
+    .foregroundStyle(Color.orbis.quiet)
     .imageScale(.small)
     .monospacedDigit()
   }
@@ -513,7 +527,7 @@ struct PersonScreen: View {
     if model.savedSet(set.id) != nil || friend.savedIds.contains(set.id) {
       Label("In Library", systemImage: "checkmark")
         .font(.subheadline.weight(.semibold))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(.white.opacity(0.7))
         .padding(.horizontal, 12)
         .accessibilityIdentifier("person-save-now")
     } else {
@@ -574,10 +588,11 @@ struct PersonScreen: View {
               } label: {
                 PlaylistSleeve(
                   name: playlist.name, count: playlist.setCount,
-                  artwork: playlist.sets.prefix(3).map { SetPresentation.row($0).artwork },
+                  covers: SetPresentation.covers(playlist.sets),
                   category: SetPresentation.category(for: playlist.name)
                 )
-                .zoomSource(playlist.id, in: playlistZoom, cornerRadius: 20)
+                .environment(
+                  \.artworkTransition, ArtworkTransition(id: playlist.id, namespace: playlistZoom))
               }
               .buttonStyle(.orbisPressable)
             }
@@ -587,7 +602,7 @@ struct PersonScreen: View {
       if recent.isEmpty && content.playlists.isEmpty && library.isEmpty && playingId == nil {
         Text("\(person.username) hasn’t saved or played anything yet.")
           .font(.orbis.body)
-          .foregroundStyle(.secondary)
+          .foregroundStyle(Color.orbis.muted)
           .frame(maxWidth: .infinity)
           .multilineTextAlignment(.center)
       }
@@ -711,7 +726,7 @@ private struct FriendSetRow: View {
             .lineLimit(1)
           Text(detail)
             .font(.subheadline)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.orbis.muted)
             .lineLimit(1)
         }
         Spacer(minLength: 0)

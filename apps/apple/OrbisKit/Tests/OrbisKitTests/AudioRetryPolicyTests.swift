@@ -29,6 +29,15 @@ import Testing
         AudioRangeError(domain: NSURLErrorDomain, code: -99999, message: "")))
   }
 
+  @Test func retriesOnlyTransientStatuses() {
+    for code in [408, 429, 502, 503, 504] {
+      #expect(AudioRetryPolicy.shouldRetry(statusCode: code), "\(code)")
+    }
+    for code in [200, 206, 301, 400, 401, 403, 404, 416, 500, 501, 505] {
+      #expect(!AudioRetryPolicy.shouldRetry(statusCode: code), "\(code)")
+    }
+  }
+
   @Test func backoffStartsAtOneSecondAndCapsAtFive() {
     #expect(
       [0, 1, 2, 3, 4, 9].map(AudioRetryPolicy.backoffDelay(attempt:)) == [1, 2, 4, 5, 5, 5])

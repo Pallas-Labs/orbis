@@ -136,6 +136,25 @@ final class PlaybackRecoveryTests: XCTestCase {
     }
   }
 
+  /// PAL-4462: the player looks between the engine's notice of a stall and its word that it waits.
+  func testAStallSeenWhileTheSetStillShowsPlayingGetsItsReload() async throws {
+    let player = try await playing()
+    defer { player.stop() }
+    let engine = try XCTUnwrap(engines.last)
+    sound(player, engine, seconds: 5)
+    engine.time += 0.6
+    engine.send(.stalled)
+    player.look()
+    XCTAssertEqual(player.state, .playing)
+    engine.waiting = true
+    engine.send(.timeControlChanged)
+    XCTAssertEqual(player.state, .loading)
+
+    let made = engines.count
+    for _ in 1..<PlaybackWatch.windowLooks { player.look() }
+    XCTAssertEqual(engines.count, made + 1, "the audio must be asked for again")
+  }
+
   /// A network with bars and no data: the path says it is up, and nothing arrives. Every item that
   /// the player loads fails, or hangs, until the data comes back.
   func testASetThatHasSoundedKeepsTryingThroughADeadStretch() async throws {
@@ -174,6 +193,28 @@ final class PlaybackRecoveryTests: XCTestCase {
     }
   }
 
+  /// PAL-4463: the audio cache tells of a network that gives nothing, which AVPlayer cannot see.
+  func testAStarvedSetLoadsAgainOnlyOnceItIsSilent() async throws {
+    let player = try await playing()
+    defer { player.stop() }
+    let engine = try XCTUnwrap(engines.last)
+    sound(player, engine, seconds: 5)
+    engine.send(.starved(lost))
+    XCTAssertEqual(player.state, .playing, "the sound it holds must play on")
+
+    engine.waiting = true
+    engine.send(.timeControlChanged)
+    engine.send(.starved(lost))
+    engine.send(.starved(lost))
+    XCTAssertEqual(player.state, .loading)
+    for _ in 0..<PlaybackWatch.reloadLooks { player.look() }
+    XCTAssertEqual(engines.count, 2)
+
+    player.pause()
+    engines.last?.send(.starved(lost))
+    XCTAssertEqual(player.state, .paused, "a paused Set wants no sound")
+  }
+
   func testADeadStretchOfFiveMinutesEndsTheSet() async throws {
     let player = try await playing()
     defer { player.stop() }
@@ -200,6 +241,57 @@ final class PlaybackRecoveryTests: XCTestCase {
     engines.last?.send(.failed(lost))
     XCTAssertEqual(player.state, .failed("The audio stopped loading."))
     XCTAssertEqual(engines.count, 2)
+  }
+
+  func testAnHTTPFailureAfterSoundEndsTheSetAtOnce() async throws {
+    for failure in [
+      PlaybackDiagnostics.NormalizedError(
+        domain: NSURLErrorDomain, code: URLError.Code.fileDoesNotExist.rawValue),
+      PlaybackDiagnostics.NormalizedError(
+        domain: NSURLErrorDomain, code: URLError.Code.noPermissionsToReadFile.rawValue),
+      PlaybackDiagnostics.NormalizedError(
+        domain: NSURLErrorDomain, code: URLError.Code.userAuthenticationRequired.rawValue),
+      PlaybackDiagnostics.NormalizedError(
+        domain: NSURLErrorDomain, code: URLError.Code.badURL.rawValue),
+      PlaybackDiagnostics.NormalizedError(
+        domain: NSURLErrorDomain, code: URLError.Code.unsupportedURL.rawValue),
+      PlaybackDiagnostics.NormalizedError(
+        domain: AVFoundationErrorDomain, code: -11850),
+    ] {
+      let player = try await playing()
+      defer { player.stop() }
+      sound(player, try XCTUnwrap(engines.last), seconds: 5)
+      let engine = try XCTUnwrap(engines.last)
+      engine.status = .failed
+      engine.failure = failure
+      engine.send(.statusChanged)
+      XCTAssertEqual(player.state, .failed("This audio would not play."))
+      XCTAssertEqual(engines.count, 1, "a refusal or bad URL is not a dead stretch of the road")
+    }
+  }
+
+  func testAnHTTPServerErrorAfterSoundKeepsTrying() async throws {
+    for code in [
+      URLError.Code.resourceUnavailable.rawValue,
+      URLError.Code.badServerResponse.rawValue,
+    ] {
+      let player = try await playing()
+      defer { player.stop() }
+      sound(player, try XCTUnwrap(engines.last), seconds: 5)
+      let engine = try XCTUnwrap(engines.last)
+      engine.status = .failed
+      engine.failure = PlaybackDiagnostics.NormalizedError(
+        domain: NSURLErrorDomain, code: code)
+      engine.send(.statusChanged)
+      XCTAssertEqual(player.state, .loading)
+      for _ in 0..<PlaybackWatch.reloadLooks { player.look() }
+      XCTAssertEqual(engines.count, 2)
+      let second = try XCTUnwrap(engines.last)
+      second.ready(duration: 5400)
+      await player.sessionWork?.value
+      XCTAssertEqual(second.time, 5)
+      XCTAssertEqual(player.state, .playing)
+    }
   }
 
   func testABrokenFileFailsAtOnceThoughTheSetHasSounded() async throws {
