@@ -598,7 +598,7 @@ struct DestinationView: View {
   }
 
   private func setPage(_ id: String) -> some View {
-    SetDetailScreen(model: model, setId: id)
+    SetDetailScreen(model: model, setId: id, place: destination)
       .zoomTransition(from: SetZoom.sourceID(id, place: setZoomOrigin), in: setZoomNamespace)
   }
 

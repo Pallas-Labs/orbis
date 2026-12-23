@@ -7,7 +7,7 @@
   /// circle and the energy card; pulled up to `.large`, the sections show below.
   struct AboutThisSetSheet: View {
     let analysis: SetAnalysis
-    /// Where the Set was left, which picks the section the sheet opens on.
+    /// Where the Set plays now, or was left, which picks the section the sheet opens on.
     let position: TimeInterval
     let artwork: URL?
 
@@ -103,6 +103,7 @@
               .foregroundStyle(.secondary)
               .frame(width: 30, height: 30)
               .background(.quaternary, in: .circle)
+              .contentShape(TouchTarget())
           }
           .accessibilityLabel("Close")
           .accessibilityIdentifier("about-this-set-close")

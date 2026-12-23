@@ -2554,7 +2554,12 @@ final class AppModel {
 
   // MARK: - One Set's page
 
-  var openedSets: [Destination: String] = [:]
+  var openedSets: [Destination: String] = [:] {
+    // The Sets opened from a Set's page go with it.
+    didSet { setsAbove = setsAbove.filter { openedSets[$0.key] == oldValue[$0.key] } }
+  }
+  /// The Sets opened from the page of the tab's open Set, and from theirs, the last one on top.
+  private(set) var setsAbove: [Destination: [String]] = [:]
 
   /// The mini player stands aside while the page on screen is the Set it would show.
   var showsMiniPlayer: Bool {
@@ -2562,9 +2567,23 @@ final class AppModel {
     return openedSetId != current
   }
 
+  /// The Set whose page is on top in the tab on screen. Setting it closes the pages above the first.
   var openedSetId: String? {
-    get { openedSets[destination] }
-    set { openedSets[destination] = newValue }
+    get { setsAbove[destination]?.last ?? openedSets[destination] }
+    set {
+      setsAbove[destination] = nil
+      openedSets[destination] = newValue
+    }
+  }
+
+  /// The Set opened from the page that has `depth` Set pages under it.
+  func setAbove(_ depth: Int, in place: Destination) -> String? {
+    setsAbove[place]?.dropFirst(depth).first
+  }
+
+  func closeSets(above depth: Int, in place: Destination) {
+    guard let above = setsAbove[place], above.count > depth else { return }
+    setsAbove[place] = Array(above.prefix(depth))
   }
 
   /// What the last change from the page said. The Set stays where it is and the message stays
@@ -2598,8 +2617,18 @@ final class AppModel {
   }
 
   func openSet(_ id: String) {
-    setFailure = nil
     openedSetId = id
+    prepareSetPage(id)
+  }
+
+  /// Opens a Set from the page of another, which stays under it with its place.
+  func openSet(_ id: String, above depth: Int, in place: Destination) {
+    setsAbove[place] = Array((setsAbove[place] ?? []).prefix(depth)) + [id]
+    prepareSetPage(id)
+  }
+
+  private func prepareSetPage(_ id: String) {
+    setFailure = nil
     // Asked for at the tap rather than when the page appears, so the Tracklist is usually in
     // before the page finishes zooming open, instead of pushing the page down once it lands.
     if let set = savedSet(id), followsTracklist(set) {
@@ -2870,6 +2899,19 @@ final class AppModel {
     playlists = .loaded(items)
   }
 
+  /// Closes the pages of a Set that is gone. One that lay under another goes too, so Back never
+  /// lands on it.
+  private func closePages(of id: String) {
+    for (place, first) in openedSets {
+      let pages = [first] + (setsAbove[place] ?? [])
+      guard pages.contains(id) else { continue }
+      let left = pages.filter { $0 != id }
+      setFailure = nil
+      openedSets[place] = left.first
+      setsAbove[place] = left.count > 1 ? Array(left.dropFirst()) : nil
+    }
+  }
+
   func nameAgain(_ id: String) async {
     await change(id) { try await $0.retryMetadata(id) }
   }
@@ -2890,10 +2932,7 @@ final class AppModel {
       }
       // Nor may a Playlist opened next show it from what it held last time.
       lastPlaylistMembers = lastPlaylistMembers.mapValues { $0.filter { $0.id != removed.id } }
-      if openedSets.values.contains(removed.id) {
-        setFailure = nil
-        openedSets = openedSets.filter { $0.value != removed.id }
-      }
+      closePages(of: removed.id)
       // Its audio goes with it, so the player lets it go rather than play on with no Set.
       if audioPlayer.currentSetId == removed.id {
         audioPlayer.stop()
