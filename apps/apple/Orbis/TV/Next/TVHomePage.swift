@@ -65,7 +65,7 @@ import OrbisKit
               withAnimation { scroll.scrollTo(edge: .top) }
             }
           }
-          VStack(alignment: .leading, spacing: TVSpace.section) { shelves(home) }
+          VStack(alignment: .leading, spacing: TVSpace.shelf) { shelves(home) }
             .padding(.bottom, TVSpace.controls)
         }
         .tvNotice(model.libraryNotice)

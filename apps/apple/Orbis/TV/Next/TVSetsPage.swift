@@ -44,6 +44,7 @@ import OrbisKit
       }
       .scrollClipDisabled()
       .tvPage(first)
+      .toolbar(.hidden, for: .tabBar)
       .defaultFocus($isOnPlay, true)
       .confirmationDialog(
         "Play \(title)?",

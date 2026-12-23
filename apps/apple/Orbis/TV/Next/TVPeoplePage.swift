@@ -123,7 +123,7 @@
 
   /// A Person as a circle with their name under it, one button, like `TVLockup`.
   private struct TVPersonLockup: View {
-    private static let columns = 6
+    private static let diameter: CGFloat = 220
 
     let name: String
     let isListening: Bool
@@ -131,7 +131,7 @@
 
     var body: some View {
       Button(action: action) {
-        PersonAvatar(name, diameter: 220)
+        PersonAvatar(name, diameter: Self.diameter)
           .hoverEffect(.highlight)
         VStack(spacing: TVSpace.words) {
           Text(name)
@@ -141,10 +141,11 @@
             .foregroundStyle(.secondary)
         }
         .lineLimit(1, reservesSpace: true)
-        .containerRelativeFrame(.horizontal, count: Self.columns, spacing: TVColumns.gap)
+        .frame(width: Self.diameter)
       }
       .buttonStyle(.borderless)
       .buttonBorderShape(.circle)
+      .padding(.trailing, TVSpace.column)
     }
   }
 #endif

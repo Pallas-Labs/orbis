@@ -217,8 +217,7 @@ final class TVLibraryJourney: XCTestCase {
     XCTAssertFalse(play.exists)
     XCTAssertTrue(waitUntilSettled(screen["playlist-empty"].firstMatch))
     XCTAssertGreaterThan(
-      app.staticTexts["playlist-title"].frame.minY, app.tabBars.firstMatch.frame.maxY,
-      "The page must not open scrolled down")
+      app.staticTexts["playlist-title"].frame.minY, 100, "The page must not open scrolled down")
     capture("library-playlist-empty")
     remote.press(.menu)
     XCTAssertTrue(

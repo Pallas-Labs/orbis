@@ -236,30 +236,33 @@ import OrbisKit
       if !cues.isEmpty {
         list(cues)
       } else {
-        switch tracklist?.state ?? self.set.tracklistState {
-        case .pending:
-          HStack(spacing: TVSpace.item) {
-            ProgressView()
-            Text("Finding tracklist…")
-          }
-          .foregroundStyle(.white.opacity(0.7))
-          .accessibilityElement(children: .combine)
-          .accessibilityIdentifier("tracklist-pending")
-        case .none:
-          Text("No tracklist found")
+        Group {
+          switch tracklist?.state ?? self.set.tracklistState {
+          case .pending:
+            HStack(spacing: TVSpace.item) {
+              ProgressView()
+              Text("Finding tracklist…")
+            }
             .foregroundStyle(.white.opacity(0.7))
-            .accessibilityIdentifier("tracklist-none")
-        case .failed:
-          VStack(alignment: .leading, spacing: TVSpace.heading) {
-            Text("Tracklist unavailable")
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("tracklist-pending")
+          case .none:
+            Text("No tracklist found")
               .foregroundStyle(.white.opacity(0.7))
-            Button("Try again") { Task { await model.retryTracklist(self.set.id) } }
-              .buttonBorderShape(.capsule)
+              .accessibilityIdentifier("tracklist-none")
+          case .failed:
+            VStack(alignment: .leading, spacing: TVSpace.heading) {
+              Text("Tracklist unavailable")
+                .foregroundStyle(.white.opacity(0.7))
+              Button("Try again") { Task { await model.retryTracklist(self.set.id) } }
+                .buttonBorderShape(.capsule)
+            }
+            .accessibilityIdentifier("tracklist-retry")
+          case .ready:
+            EmptyView()
           }
-          .accessibilityIdentifier("tracklist-retry")
-        case .ready:
-          EmptyView()
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
       }
     }
 

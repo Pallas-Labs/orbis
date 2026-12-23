@@ -9,11 +9,15 @@ import OrbisKit
     /// `.library` for the Sets or `.playlists`.
     @Binding var place: Destination
     @FocusState private var isOnFilter: Bool
+    @State private var isPastControls = false
 
     var body: some View {
       ScrollView {
         VStack(alignment: .leading, spacing: TVSpace.controls) {
           controls
+            // Gone rather than cut in half by the top edge. Not 0, which would take the remote off it.
+            .opacity(isPastControls ? 0.01 : 1)
+            .animation(.easeOut(duration: 0.2), value: isPastControls)
           if place == .playlists {
             TVPlaylistGrid(model: model)
           } else {
@@ -24,10 +28,17 @@ import OrbisKit
               .tvSetDetail(model, in: .library)
           }
         }
-        .padding(.vertical, TVSpace.controls)
+        .padding(.top, TVSpace.controls)
+        // Enough for the tab bar to leave the screen when the second row is the last.
+        .padding(.bottom, TVSpace.section)
         .tvNotice(model.libraryNotice)
       }
       .scrollClipDisabled()
+      .onScrollGeometryChange(for: Bool.self) { geometry in
+        geometry.contentOffset.y + geometry.contentInsets.top > 150
+      } action: { _, isPast in
+        isPastControls = isPast
+      }
       .tvPage(nil)
       .accessibilityElement(children: .contain)
       .accessibilityIdentifier(place == .playlists ? "tv-playlists" : "tv-library")
@@ -127,13 +138,8 @@ import OrbisKit
         })
     }
 
-    /// Each Playlist's newest Set, in one pass over the Library.
-    private var covers: [String: SavedSet] {
-      guard case .loaded(let sets) = model.library else { return [:] }
-      return sets.reduce(into: [:]) { covers, set in
-        for id in set.playlistIds where covers[id] == nil { covers[id] = set }
-      }
-    }
+    /// Each Playlist's first Set, whose cover its page shows too.
+    @State private var firstSets: [String: SavedSet] = [:]
 
     var body: some View {
       content
@@ -172,7 +178,6 @@ import OrbisKit
     }
 
     private func grid(_ playlists: [Playlist]) -> some View {
-      let covers = covers
       // Heavy Rotation alone would leave the rest of its row empty, so it leads the Playlists until a
       // Collection is saved.
       let hasCollections = !model.collectionItems.isEmpty
@@ -193,10 +198,17 @@ import OrbisKit
           section(playlists.count == 1 ? "1 Playlist" : "\(playlists.count) Playlists") {
             if !hasCollections { rotation }
             ForEach(playlists) { playlist in
-              tile(playlist.name, tvSetCount(playlist.setCount), cover: covers[playlist.id]) {
+              tile(
+                playlist.name, tvSetCount(playlist.setCount),
+                cover: firstSets[playlist.id] ?? model.lastMembers(playlist.id)?.first
+              ) {
                 model.openPlaylist(playlist.id)
               }
               .accessibilityIdentifier("tv-playlist-\(playlist.id)")
+              .task(id: playlist) {
+                guard case .loaded(let sets) = await model.playlistSets(playlist.id) else { return }
+                firstSets[playlist.id] = sets.first
+              }
             }
           }
         }

@@ -20,6 +20,9 @@
     static let row: CGFloat = 48
     /// Between two sections.
     static let section: CGFloat = 64
+    /// Between two shelves. The system rests a tile at one height, and with less than this the heading
+    /// of the shelf above would lie half over the top edge.
+    static let shelf: CGFloat = 80
     /// Between the two halves of a page.
     static let halves: CGFloat = 80
   }
