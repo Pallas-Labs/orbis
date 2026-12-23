@@ -122,6 +122,10 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
   private var starvingSince: ContinuousClock.Instant?
   private var invalidated = false
   private var failed = false
+  private let handedLock = NSLock()
+  /// The bytes AVPlayer was given, and of how many. The one state read off the queue, under
+  /// `handedLock`.
+  private var handed = (bytes: RangeSet<Int64>(), fileSize: Int64(0))
   init(
     set: SavedSet, baseURL: URL, token: String, store: SparseAudioStore,
     queue: DispatchQueue = DispatchQueue(label: "app.orbis.audio-cache"),
@@ -187,6 +191,18 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
       guard let self, !self.invalidated, !self.failed else { return }
       self.playheadSeconds = seconds
       self.pumpRequests()
+    }
+  }
+  /// The audio AVPlayer was given, in seconds of the Set, or of the item's `duration` when the service
+  /// knows no length. AVPlayer's own figure for an Ogg file is an estimate that runs far past what it
+  /// holds (PAL-4515).
+  func handedRanges(duration: TimeInterval) -> [(start: TimeInterval, duration: TimeInterval)] {
+    let duration = durationSeconds ?? duration
+    let (bytes, fileSize) = handedLock.withLock { handed }
+    guard duration.isFinite, duration > 0, fileSize > 0 else { return [] }
+    let seconds = duration / Double(fileSize)
+    return bytes.ranges.map {
+      (start: Double($0.lowerBound) * seconds, duration: Double($0.count) * seconds)
     }
   }
   func invalidate() {
@@ -411,7 +427,12 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
         {
           data.respond(with: slice)
           starvingSince = nil
-          request.cursor += Int64(slice.count)
+          let next = request.cursor + Int64(slice.count)
+          handedLock.withLock {
+            handed.bytes.insert(contentsOf: request.cursor..<next)
+            handed.fileSize = fileSize
+          }
+          request.cursor = next
           state?.lastUsed = nextTick
           nextTick += 1
           continue

@@ -187,6 +187,24 @@ final class AudioCacheReadAheadTests: XCTestCase {
     }
   }
 
+  func testKnowsWhatItHandedOver() async throws {
+    try await withSet(ofMinutes: 120) { set in
+      let loader = set.loader
+      let handed: @Sendable () -> [[Int]] = {
+        loader.handedRanges(duration: 7200).map {
+          [Int(($0.start / 60).rounded()), Int((($0.start + $0.duration) / 60).rounded())]
+        }
+      }
+      for (minute, ranges) in [(0.0, [[0, 30]]), (11, [[0, 41]]), (120, [[0, 120]])] {
+        loader.updatePlayhead(minute * 60)
+        let met = XCTNSPredicateExpectation(
+          predicate: NSPredicate { _, _ in handed() == ranges }, object: nil)
+        await fulfillment(of: [met], timeout: 20)
+        XCTAssertEqual(handed(), ranges)
+      }
+    }
+  }
+
   func testASeekPastTheAudioHeldAsksThereAtOnce() async throws {
     try await withSet(ofMinutes: 120) { set in
       let held = set.page(before: 30)
