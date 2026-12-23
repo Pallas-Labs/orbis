@@ -6,6 +6,7 @@ import Testing
   @Test func `increase contrast raises every color that can be raised`() {
     let raisable: [DynamicColor] = [
       GeneratedColor.paper, GeneratedColor.paperRaised, GeneratedColor.field, GeneratedColor.muted,
+      GeneratedColor.quiet,
       GeneratedColor.categoryPinkText, GeneratedColor.categoryYellowText,
       GeneratedColor.categoryCyanText, GeneratedColor.categoryGreenText,
       GeneratedColor.categoryPurpleText, GeneratedColor.categoryTealText,
@@ -69,7 +70,7 @@ import Testing
   @Test func `every generated color resolves through all four appearance values`() {
     let colors: [DynamicColor] = [
       GeneratedColor.paper, GeneratedColor.paperRaised, GeneratedColor.field,
-      GeneratedColor.ink, GeneratedColor.muted,
+      GeneratedColor.ink, GeneratedColor.muted, GeneratedColor.quiet,
       GeneratedColor.categoryPinkText, GeneratedColor.categoryYellowText,
       GeneratedColor.categoryCyanText, GeneratedColor.categoryGreenText,
       GeneratedColor.categoryPurpleText, GeneratedColor.categoryTealText,
