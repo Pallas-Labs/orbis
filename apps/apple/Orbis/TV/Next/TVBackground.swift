@@ -244,7 +244,6 @@ import OrbisKit
           if saysFailure, let reason = stage.asked.line(above: id) {
             // On the page and not in what scrolls, so it is there wherever the remote is.
             TVPlayFailure(reason: reason)
-              .lineLimit(1)
               .offset(y: -20)
           }
         }

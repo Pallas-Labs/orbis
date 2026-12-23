@@ -38,7 +38,6 @@ import OrbisKit
       .overlay(alignment: .topTrailing) {
         if let reason = stage.asked.line(above: stage.top) {
           TVPlayFailure(reason: reason)
-            .lineLimit(1)
             .offset(y: -20)
         }
       }

@@ -85,6 +85,9 @@ import Observation
       Label(reason, systemImage: "exclamationmark.triangle.fill")
         .font(.callout)
         .foregroundStyle(.white)
+        // The service's own words can be long, and what to do stands at their end.
+        .lineLimit(2)
+        .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, TVSpace.item)
         .padding(.vertical, TVSpace.words)
         .background(.black.opacity(0.75), in: .rect(cornerRadius: Radius.cover))
@@ -109,8 +112,6 @@ import Observation
         .overlay(alignment: .leading) {
           if let reason = stage.asked.beside(keys, on: stage.top) {
             TVPlayFailure(reason: reason)
-              .lineLimit(2)
-              .fixedSize(horizontal: false, vertical: true)
           }
         }
         .onAppear {
