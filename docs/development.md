@@ -246,6 +246,30 @@ $f lease release <lease>
 - A wait over 30 min exits 75 and prints why; report that reason on the issue.
 - For a UI check by hand, hold the simulator: [Verify the Apple UI](agents/ui-verification.md).
 
+### Background refresh
+
+iOS may wake the iPhone app while it is closed, so that a change made on another device is there the next time it opens (PAL-4561). `apps/apple/Orbis/System/Background/Refresh.swift` books the wake-up and does the work: `AppModel.readFirstScreens(listsOnly:)`, which keeps its answers in the library copy the next launch opens on, and then covers.
+
+- The app books one request, `app.orbis.client.refresh`, when it leaves the screen with somebody signed in, and again at the start of each wake-up. A new booking replaces the pending one. Never rename the id; it is also in `Info.plist`.
+- A wake-up comes 4 hours after the booking at the soonest, so there are at most 6 a day. iOS decides, from how the app is used, and may give none. It gives none while Background App Refresh is off, or after the person swipes the app away in the app switcher until they open it again.
+- A wake-up has about 30 seconds. When iOS stops it, a list that has not arrived stays as it was.
+- It never fetches audio, touches the player or writes to the service. Signing out cancels the request and drops what a wake-up still has in flight.
+- A wake-up that starts the app also records a cold `appOpened` in the playback diagnostics, as any launch does, and the sender can deliver it if the wake-up lasts 5 seconds.
+
+| Network | Read |
+| --- | --- |
+| Low Data Mode, or none | Nothing |
+| Mobile data, a hotspot, or one the system does not name | Library, Heavy Rotation, Playlists, queue and Collections |
+| Wi-Fi or a cable | The same lists, then the small covers of at most 20 Sets that have none on the device, newest first, 4 at a time |
+
+`OrbisTests/BackgroundRefreshTests` covers the work with a stand-in for iOS, whose scheduler refuses every request on a simulator. To see a real wake-up, run the app on an iPhone from Xcode, sign in, go to the Home Screen so that the app books, pause in the debugger, and enter this, then continue:
+
+```text
+e -l objc -- (void)[[BGTaskScheduler sharedScheduler] _simulateLaunchForTaskWithIdentifier:@"app.orbis.client.refresh"]
+```
+
+`_simulateExpirationForTaskWithIdentifier:` with the same id stops it early. Both are private calls for the debugger only: never put them in the app. A refused booking is logged under subsystem `app.orbis`, category `refresh`, with its error code.
+
 ### Playback reports
 
 On iPhone or Mac, open Settings and choose Copy Playback Report after a playback problem. The action builds JSON at tap time, including a fresh player snapshot and recent typed playback events from the current app run. Closing Orbis loses the report. Signing out clears it.

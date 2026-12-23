@@ -441,6 +441,8 @@ final class AppModel {
   @ObservationIgnored private var readingFor: String?
   /// Whether the first screens were asked for again while they were being read.
   @ObservationIgnored private var isAskedAgain = false
+  /// Whether a wake-up in the background is what reads them.
+  @ObservationIgnored private var isWakeUpReading = false
   /// Whether the last read of the Heavy Rotation shelf failed, which no screen says.
   @ObservationIgnored private var hasRotationFailed = false
 
@@ -451,6 +453,11 @@ final class AppModel {
   @ObservationIgnored private var hasOpened = false
   /// Openings to record once the system has named the network, which their snapshots carry.
   @ObservationIgnored private var unrecordedOpenings: [PlaybackDiagnostics.AppOpenedEvent] = []
+
+  #if os(iOS)
+    /// Reads the library again while the app is closed.
+    @ObservationIgnored lazy var backgroundRefresh = BackgroundRefresh(model: self)
+  #endif
 
   init(
     settings: any ClientSettingsStore = ClientSettings.forCurrentProcess(),
@@ -730,13 +737,25 @@ final class AppModel {
   /// What is on screen stays there until its own answer arrives. The window and the car both ask as
   /// they open, and share the reads. If the library or the shelf then fails, whoever asked second
   /// gets a read of their own.
-  func readFirstScreens() async {
+  ///
+  /// A wake-up in the background asks for `listsOnly`: a link and Settings wait for a window. iOS
+  /// suspends the app once a wake-up returns, so it waits for reads already out. iOS can also stop
+  /// it halfway, so a window that opens meanwhile waits for it and then reads for itself.
+  func readFirstScreens(listsOnly: Bool = false) async {
     guard let client else { return }
     guard readingFor != client.token else {
-      isAskedAgain = true
+      guard listsOnly || isWakeUpReading else {
+        isAskedAgain = true
+        return
+      }
+      while readingFor == client.token {
+        guard (try? await Task.sleep(for: .milliseconds(50))) != nil else { return }
+      }
+      if !listsOnly { await readFirstScreens() }
       return
     }
     readingFor = client.token
+    isWakeUpReading = listsOnly
     defer { if readingFor == client.token { readingFor = nil } }
     repeat {
       isAskedAgain = false
@@ -747,6 +766,7 @@ final class AppModel {
       _ = await (library, playlists, queue, collections)
     } while isAskedAgain && (hasLibraryFailed || hasRotationFailed) && !Task.isCancelled
       && self.client?.token == client.token
+    guard !listsOnly else { return }
     await readOpenedLink()
     #if !os(tvOS)
       // Once on a device, so that Settings has its rows in place the first time it opens.
@@ -909,6 +929,9 @@ final class AppModel {
     isHost = nil
     settings.store(deviceToken: nil)
     forgetKeptCopy()
+    #if os(iOS)
+      backgroundRefresh.cancel()
+    #endif
     AudioCache.clear()
     client = nil
     signInFailure = nil
@@ -969,12 +992,18 @@ final class AppModel {
     library = waiting(for: client)
     do {
       let sets = try await client.library(playlistId: selectedPlaylistId)
-      guard generation == libraryGeneration, !Task.isCancelled else { return }
+      guard generation == libraryGeneration else { return }
+      guard !Task.isCancelled else { throw OrbisError.cancelled }
       publishRead(sets)
       reloadsAfterCancellation = 0
       await readOpenedLink()
     } catch OrbisError.cancelled {
-      guard generation == libraryGeneration, !Task.isCancelled else { return }
+      guard generation == libraryGeneration else { return }
+      guard !Task.isCancelled else {
+        // Left as loading, every later quiet refresh would wait for an answer nobody asked for.
+        if case .loading = library { library = .idle }
+        return
+      }
       // The screen that asked for this went away, which is not a failure. The retry runs
       // in a task that is not a child of this one, because a cancelled task cancels
       // everything it waits on, and it is bounded so a screen that keeps vanishing cannot

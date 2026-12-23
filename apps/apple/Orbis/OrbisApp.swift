@@ -36,6 +36,9 @@ struct OrbisApp: App {
           .modifier(JourneyAppearance())
       }
       .windowResizability(.contentMinSize)
+      .backgroundTask(.appRefresh(BackgroundRefresh.taskID)) {
+        await OrbisSession.model.backgroundRefresh.wake()
+      }
     #else
       WindowGroup {
         RootView(model: model)
@@ -147,7 +150,12 @@ struct RootView: View {
     }
     // Not part of the task above, which leaving the app cancels: a load that starts here finishes.
     .onChange(of: scenePhase, initial: true) { previous, phase in
-      if phase == .background, previous != phase { wasInBackground = true }
+      if phase == .background, previous != phase {
+        wasInBackground = true
+        #if os(iOS)
+          Task { await model.backgroundRefresh.scheduleNext() }
+        #endif
+      }
       if phase == .active, wasInBackground {
         wasInBackground = false
         model.returnedToApp()

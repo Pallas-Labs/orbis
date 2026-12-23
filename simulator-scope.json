@@ -197,6 +197,11 @@
       "tests": ["OrbisUITests/ApprovalUITests"]
     },
     {
+      "paths": ["apps/apple/Orbis/System/Background/Refresh.swift"],
+      "platform": "ios",
+      "tests": ["OrbisUITests/SignInUITests"]
+    },
+    {
       "paths": ["apps/apple/Orbis/CollectionViews.swift"],
       "platform": "ios",
       "tests": [
