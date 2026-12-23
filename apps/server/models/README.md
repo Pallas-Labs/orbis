@@ -20,6 +20,7 @@ A pass covers the model at the bounds in its `.cfg`, not the code. The conform t
 | --- | --- | --- |
 | `SetDownload.cfg` | pass | The Download moves keep every rule. |
 | `SetDownloadBroken.cfg` | `ReadyHasAudio` breaks | Negative check: `finish` without its state check, so a finish after a release marks a Set ready with no file. |
+| `SetDownloadUnread.cfg` | `NoOrphanAudio` breaks | Negative check: an inventory that leaves out a file the node holds but could not read. `Lose` then moves a ready Set whose file is there, and the next pass would delete the file (PAL-4585). |
 | `SetDownloadReleaseGap.cfg` | pass | Any step may run between a finish or a removal and the release that follows it. The inventory pass releases an unkept ready row before it drops the file. Closed finding 1; see [Findings](#findings). |
 | `PlaybackPosition.cfg` | pass | On a network that delivers every request, a resume finds the other device's pause. |
 | `PlaybackPositionLossy.cfg` | pass | A device can go offline, so a request or its answer is lost. A report with no answer is sent again, so a resume still finds the other device's pause. Closed finding 2; see [Findings](#findings). |
@@ -43,12 +44,13 @@ One Set's Download (`sets.download_state`) and its Retained Audio on the audio n
 | `FailLate`, `Discard` | `fail` or `finish` changes no row because a cancel, drop or release landed first. `Discard` removes the stored file. |
 | `RemoveFiles` | `releaseAudio`'s `removeFiles`, after its transaction. |
 | `Restart`, `Boot` | The node process dies; on start, `resetStuckDownloads` runs. |
+| `Unread` | The inventory names a file the node holds but could not read, so `reconcile` runs neither `Lose` nor `NodeRelease` for it. When ffprobe cannot run at all, the node sends no inventory, and the pass does not happen. |
 | `NodeRelease`, `Reconciled` | The Group's inventory pass (`reconcile` in `apps/api/src/node.ts`) sends `release`, or changes nothing. For a ready row that nobody keeps, the pass runs `Library.release` instead: its transaction moves the row (`Release`), then it sends `release`. |
 
 Rules:
 
 - `ReadyHasAudio`: a Set the Group calls ready has its file on the node.
-- `NoOrphanAudio`: a file without a ready Download exists only while a step that settles it is still to come.
+- `NoOrphanAudio`: a file without a ready Download exists only while a step that settles it is still to come, or while the node cannot read it.
 - `ReadyIsNeverFetched`: a retry never fetches a ready Download again.
 
 Assumptions:
@@ -102,4 +104,4 @@ Neither finding is reproduced on the running service. Each is a counterexample i
 
 `SetDownload.mmd`, `PlaybackPosition.mmd` and `PlayNextQueue.mmd` are drawn from each model's full state graph (`everystate -dump dot`) by `src/models.ts`. Each chart state groups the model states that look the same to a reader. Steps that stay inside one chart state are not drawn.
 
-Last confirmed against the code at the commit that added these models (PAL-3179), for `PlayNextQueue.tla` and the Position trace, PAL-3193, and for `NodeRelease`, PAL-3194.
+Last confirmed against the code at the commit that added these models (PAL-3179), for `PlayNextQueue.tla` and the Position trace, PAL-3193, for `NodeRelease`, PAL-3194, and for `Unread`, PAL-4585.
