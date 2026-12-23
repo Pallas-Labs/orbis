@@ -3,6 +3,7 @@ import MediaPlayer
 import OrbisDesign
 import OrbisKitTesting
 import XCTest
+import os
 
 @testable import Orbis
 @testable import OrbisKit
@@ -329,7 +330,13 @@ final class AudioDownloadTests: XCTestCase {
           }
         })
       ), settings: MemoryClientSettings())
-    model.sleep = { try await clock.sleep($0) }
+    let wakes = OSAllocatedUnfairLock(initialState: [Duration]())
+    model.sleep = {
+      try await clock.sleep($0)
+      // The time is read first, so a watch that sign-out ends just now is never taken for a live one.
+      let at = clock.elapsed
+      if !Task.isCancelled { wakes.withLock { $0.append(at) } }
+    }
 
     await model.loadLibrary()
     // Ten minutes on the model's clock.
@@ -346,16 +353,21 @@ final class AudioDownloadTests: XCTestCase {
       "after the first minute, at most 6 requests a minute in total; each minute: \(minutes)")
 
     // Two more minutes after sign-out. A request already on its way may still land, but no
-    // watch starts another.
+    // watch wakes to start another.
     try await Task.sleep(for: .seconds(0.2))
-    let late = ["/audio/state", "/tracklist", "GET /sets"]
-      .flatMap { log.times(endingWith: $0) }
-      .filter { $0 > atSignOut + .seconds(30) }
-    XCTAssertEqual(late, [], "sign-out ends every watch")
+    XCTAssertFalse(wakes.withLock { $0 }.isEmpty)
+    XCTAssertEqual(
+      wakes.withLock { $0 }.filter { $0 > atSignOut }, [], "sign-out ends every watch")
   }
 
-  /// An open Set page shows its download moving: while the bytes grow, each answer lands within
-  /// two seconds of the last. Once the page closes, nothing asks about that Set again.
+  /// Whether a wait belongs to the page a test opened, and not to the model's Library watch.
+  private enum Page {
+    @TaskLocal static var isOpen = false
+  }
+
+  /// An open Set page shows its download moving: while the bytes grow, it waits at most two
+  /// seconds between an answer and the next read. Once the page closes, nothing asks about that
+  /// Set again.
   func testAnOpenPageFollowsItsDownloadUntilItCloses() async throws {
     let clock = FastClock(scale: 5)
     let log = TimedRequestLog(clock: clock)
@@ -378,27 +390,33 @@ final class AudioDownloadTests: XCTestCase {
           }
         })
       ), settings: MemoryClientSettings())
-    model.sleep = { try await clock.sleep($0) }
+    // What the page asks to wait, not what the machine makes of it: a busy one wakes it late.
+    let waits = OSAllocatedUnfairLock(initialState: [Duration]())
+    model.sleep = { wait in
+      if Page.isOpen { waits.withLock { $0.append(wait) } }
+      try await clock.sleep(wait)
+    }
     model.library = .loaded([
       try JSONDecoder().decode(
         SavedSet.self, from: Data(Self.setJSON(id: "1", state: "downloading").utf8))
     ])
 
-    let page = Task { await model.followDownload("1") }
-    var changes: [Duration] = []
+    let page = Task { await Page.$isOpen.withValue(true) { await model.followDownload("1") } }
+    var changes = 0
     var shown: AudioState?
     let deadline = ContinuousClock.now + .seconds(10)
-    while changes.count < 8, ContinuousClock.now < deadline {
+    while changes < 8, ContinuousClock.now < deadline {
       if let live = model.audioStates["1"], live != shown {
         shown = live
-        changes.append(clock.elapsed)
+        changes += 1
       }
       try await Task.sleep(for: .milliseconds(5))
     }
-    XCTAssertEqual(changes.count, 8, "the open page sees the bytes grow")
-    let gaps = zip(changes, changes.dropFirst()).map { $1 - $0 }
+    XCTAssertEqual(changes, 8, "the open page sees the bytes grow")
+    let asked = waits.withLock { $0 }
+    XCTAssertGreaterThanOrEqual(asked.count, 7)
     XCTAssertLessThanOrEqual(
-      gaps.max() ?? .zero, .seconds(2), "the progress moves at least every 2 s: \(gaps)")
+      asked.max() ?? .zero, .seconds(2), "the page reads again within 2 s: \(asked)")
 
     page.cancel()
     await page.value

@@ -369,6 +369,14 @@ export const queueEntries = sqliteTable(
   ]
 );
 
+/** The newest play taken from each key, so one that lands after a newer one changes nothing. */
+export const playOrders = sqliteTable("play_orders", {
+  keyId: text("key_id").primaryKey(),
+  number: integer("number").notNull(),
+  personId: text("person_id").notNull(),
+  run: text("run").notNull(),
+});
+
 export const playbackPositions = sqliteTable(
   "playback_positions",
   {

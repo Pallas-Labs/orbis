@@ -41,7 +41,7 @@
       "paths": [
         "apps/apple/OrbisTVUITests/TVPlayerJourney.swift",
         "apps/apple/Orbis/TV/Next/TVPlayerPage.swift",
-        "apps/apple/Orbis/TV/Next/TVArtworkBackdrop.swift",
+        "apps/apple/Orbis/TV/Next/TVBackground.swift",
         "apps/apple/Orbis/TV/Next/TVTape.swift",
         "apps/apple/Orbis/TV/Next/TVTapeCursor.swift",
         "apps/apple/Orbis/TV/Next/TVTapeRemote.swift",
@@ -53,6 +53,7 @@
     {
       "paths": [
         "apps/apple/OrbisTVUITests/TVHomeJourney.swift",
+        "apps/apple/Orbis/TV/Next/TVBackground.swift",
         "apps/apple/Orbis/TV/Next/TVHomePage.swift"
       ],
       "platform": "tvos",
@@ -211,7 +212,8 @@
       "platform": "ios",
       "tests": [
         "OrbisUITests/PlaylistEditingUITests",
-        "OrbisUITests/PlaylistMembershipUITests"
+        "OrbisUITests/PlaylistMembershipUITests",
+        "OrbisUITests/PlaylistScreensUITests"
       ]
     },
     {
@@ -222,6 +224,15 @@
       ],
       "platform": "ios",
       "tests": ["OrbisUITests/SetPageUITests", "OrbisUITests/SetPageV2UITests"]
+    },
+    {
+      "paths": ["apps/apple/Orbis/SetDetailScreen.swift"],
+      "platform": "ios",
+      "tests": [
+        "OrbisUITests/LayoutUITests",
+        "OrbisUITests/PlaybackRecoveryUITests",
+        "OrbisUITests/PlaybackUITests"
+      ]
     },
     {
       "paths": [
@@ -259,6 +270,7 @@
         "OrbisUITests/PlaylistEditingUITests",
         "OrbisUITests/PlaylistImportUITests",
         "OrbisUITests/PlaylistMembershipUITests",
+        "OrbisUITests/PlaylistScreensUITests",
         "OrbisUITests/TagsUITests"
       ]
     },
@@ -301,6 +313,7 @@
         "OrbisUITests/PlaylistEditingUITests",
         "OrbisUITests/PlaylistImportUITests",
         "OrbisUITests/PlaylistMembershipUITests",
+        "OrbisUITests/PlaylistScreensUITests",
         "OrbisUITests/TagsUITests"
       ]
     },
@@ -326,7 +339,8 @@
       "platform": "ios",
       "tests": [
         "OrbisUITests/PlaylistEditingUITests",
-        "OrbisUITests/PlaylistMembershipUITests"
+        "OrbisUITests/PlaylistMembershipUITests",
+        "OrbisUITests/PlaylistScreensUITests"
       ]
     },
     {
@@ -369,6 +383,7 @@
         "OrbisUITests/AppleMusicUITests",
         "OrbisUITests/PlaylistEditingUITests",
         "OrbisUITests/PlaylistMembershipUITests",
+        "OrbisUITests/PlaylistScreensUITests",
         "OrbisUITests/TagsUITests"
       ]
     },
@@ -380,6 +395,7 @@
         "OrbisUITests/AppleMusicUITests",
         "OrbisUITests/PlaylistEditingUITests",
         "OrbisUITests/PlaylistMembershipUITests",
+        "OrbisUITests/PlaylistScreensUITests",
         "OrbisUITests/TagsUITests"
       ]
     },
@@ -409,10 +425,14 @@
       "paths": ["apps/apple/Orbis/ZoomTransition.swift"],
       "platform": "ios",
       "tests": [
+        "OrbisUITests/AutoTagsUITests",
         "OrbisUITests/CollectionsUITests",
         "OrbisUITests/HeavyRotationUITests",
         "OrbisUITests/PlaylistEditingUITests",
-        "OrbisUITests/PlaylistMembershipUITests"
+        "OrbisUITests/PlaylistMembershipUITests",
+        "OrbisUITests/PlaylistScreensUITests",
+        "OrbisUITests/SetPageUITests",
+        "OrbisUITests/SetPageV2UITests"
       ]
     },
     {
@@ -475,6 +495,7 @@
         "apps/apple/Orbis/FactsView.swift",
         "apps/apple/Orbis/Flags.swift",
         "apps/apple/Orbis/LibraryFilter.swift",
+        "apps/apple/Orbis/LibrarySearch.swift",
         "apps/apple/Orbis/MusicKitEngine.swift",
         "apps/apple/Orbis/OrbisApp.swift",
         "apps/apple/Orbis/OrbisClient+Failure.swift",
@@ -511,6 +532,7 @@
         "apps/apple/Orbis/SignedOutKeychain.swift",
         "apps/apple/Orbis/Flags.swift",
         "apps/apple/Orbis/LibraryFilter.swift",
+        "apps/apple/Orbis/LibrarySearch.swift",
         "apps/apple/Orbis/OrbisApp.swift",
         "apps/apple/Orbis/OrbisClient+Failure.swift",
         "apps/apple/Orbis/OrbisService+Address.swift",

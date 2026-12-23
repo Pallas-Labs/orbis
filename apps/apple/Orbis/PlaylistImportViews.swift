@@ -35,12 +35,11 @@ struct PlaylistImportSheet: View {
           Section {
             LinkField(
               link: $link, state: model.playlistImport.fieldState ?? .idle, action: "Import",
-              focusRequest: $focusLink
+              isFormRow: true, focusRequest: $focusLink
             ) {
               Task { await model.importPlaylist(link: link) }
             }
             .disabled(model.playlistImport.isImporting)
-            .listRowBackground(Color.clear)
             .listRowInsets(EdgeInsets())
           } footer: {
             VStack(alignment: .leading, spacing: 10) {
@@ -61,8 +60,7 @@ struct PlaylistImportSheet: View {
         }
       }
       .formStyle(.grouped)
-      .scrollContentBackground(.hidden)
-      .background(Color.orbis.paper.ignoresSafeArea())
+      .formSheet()
       .task { focusLink = true }
       .navigationTitle(model.playlistImport.importedPlaylistId == nil ? "Import Playlist" : "Playlist Imported")
       .toolbarTitleDisplayMode(.inline)

@@ -31,6 +31,7 @@ import OrbisKit
             }
           }
       }
+      .background { ArtworkLightField() }
       .preferredColorScheme(.dark)
       // On the stack rather than the first page, so the TV keeps asking while a form is open.
       // Keyed to the attempt, so Show a New Code starts the limit again.
@@ -67,7 +68,6 @@ import OrbisKit
           .accessibilityIdentifier("signin-other-ways")
           .frame(maxWidth: .infinity)
       }
-      .background { SignInField(moves: requests.phase != .stopped) }
       .accessibilityElement(children: .contain)
       .accessibilityIdentifier("tv-sign-in")
     }
@@ -323,7 +323,6 @@ import OrbisKit
       }
       .frame(maxWidth: 720)
       .frame(maxWidth: .infinity, maxHeight: .infinity)
-      .background { SignInField() }
       .navigationTitle("Other Ways to Sign In")
     }
   }

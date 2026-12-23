@@ -30,7 +30,7 @@ kit-root	group	kit-root	-	-	0,0,1180,780	#00000000	-	1.00
         #2	group	-	-	-	410,274,360,156	#00000000	-	1.00
          #0	text	-	-	On a signed-in iPhone, Mac or browser, open Settings, choose Approve a Device, and type this code.	410,274,360,40	#00000000	#a3a0acff	1.00
          #1	group	-	-	-	410,328,360,102	#14111aff	-	1.00
-          approval-code	text	approval-code	-	482 719	504.4,348,171.3,40	#00000000	#eeeaf7ff	1.00
+          approval-code	text	approval-code	-	482 719	511.1,348,157.9,40	#00000000	#eeeaf7ff	1.00
           #1	group	-	-	-	527.9,398,124.3,12	#00000000	-	1.00
            #0	progressbar	-	Loading	-	527.9,398,12,12	#00000000	-	1.00
            #1	text	-	-	Waiting for approval	547.9,398,104.3,12	#00000000	#a3a0acff	1.00

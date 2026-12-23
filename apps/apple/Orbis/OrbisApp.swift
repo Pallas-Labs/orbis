@@ -284,7 +284,6 @@ struct RootView: View {
 struct NowPlayingBar: View {
   @Bindable var model: AppModel
   var surface: MiniPlayer.Surface = .accessory
-  var transition: Namespace.ID?
   let open: () -> Void
 
   private var failure: String? {
@@ -304,7 +303,6 @@ struct NowPlayingBar: View {
       failure: failure,
       progress: player.duration.map { $0 > 0 ? player.elapsed / $0 : 0 },
       surface: surface,
-      transition: transition,
       toggle: { model.togglePlayback() },
       next: player.nextCue == nil ? nil : { player.skipToNextCue() },
       open: open
@@ -407,8 +405,9 @@ extension View {
     #endif
   }
 
-  /// Searches as the query is typed, once typing pauses for 300 ms. A new keystroke cancels the
-  /// wait, so only the query the person stopped on is sent.
+  /// Searches as the query is typed. This device's matches show on each key press; the service is
+  /// asked once typing pauses for 300 ms. A new keystroke cancels the wait, so only the query the
+  /// person stopped on is sent.
   func searchesAsTyped(_ model: AppModel) -> some View {
     task(id: model.searchQuery) {
       let query = model.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -416,9 +415,10 @@ extension View {
         model.clearSearch()
         return
       }
+      model.searchDevice()
       try? await Task.sleep(for: .milliseconds(300))
       // A submit or a tapped suggestion may already have run this query.
-      guard !Task.isCancelled, query != model.searchResultsFor else { return }
+      guard !Task.isCancelled, !model.hasAskedSearch else { return }
       await model.runSearch()
     }
   }

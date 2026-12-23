@@ -6,6 +6,7 @@ import type { ComponentProps } from "react";
 import { buttonLook } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { fade, zoom } from "@/components/ui/surface";
+import { useVisibleArea } from "@/lib/visible-area";
 import { layout } from "@/styles/layout";
 import {
   colors,
@@ -39,7 +40,10 @@ const modal = stylex.create({
     gap: space[6],
     insetBlockStart: "50%",
     insetInlineStart: "50%",
+    // Taller than the window, a centred panel loses both ends, and nothing scrolls to them.
+    maxHeight: `calc(100dvh - ${space[8]})`,
     outlineStyle: "none",
+    overflowY: "auto",
     padding: space[6],
     position: "fixed",
     translate: "-50% -50%",
@@ -83,7 +87,13 @@ const styles = stylex.create({
     fontSize: text.base,
     fontWeight: weights.medium,
     lineHeight: text.leadingNone,
+    // The close button's place.
+    paddingInlineEnd: space[8],
   },
+  visible: (top: number, height: number) => ({
+    insetBlockStart: top + height / 2,
+    maxHeight: `calc(${height}px - ${space[8]})`,
+  }),
   wide: {
     maxWidth: {
       "@media (min-width: 40rem)": widths.xl,
@@ -107,40 +117,47 @@ const DialogContent = ({
 }: Omit<DialogPrimitive.Popup.Props, "className" | "style"> & {
   /** Grows to `widths.xl` rather than `widths.md`, for a dialog that shows more than a form. */
   readonly wide?: boolean;
-}) => (
-  <DialogPrimitive.Portal data-slot="dialog-portal">
-    <DialogPrimitive.Backdrop
-      className={(state) =>
-        stylex.props(modal.backdrop, fade(state.open)).className ?? ""
-      }
-      data-slot="dialog-overlay"
-    />
-    <DialogPrimitive.Popup
-      className={(state) =>
-        stylex.props(
-          modal.popup,
-          styles.popup,
-          wide && styles.wide,
-          zoom(state.open)
-        ).className ?? ""
-      }
-      data-slot="dialog-content"
-      {...props}
-    >
-      {children}
-      <DialogPrimitive.Close
-        data-slot="dialog-close"
-        {...stylex.props(
-          buttonLook({ size: "icon-sm", variant: "ghost" }),
-          styles.close
-        )}
+}) => {
+  const area = useVisibleArea();
+  const visible = area && styles.visible(area.top, area.height);
+
+  return (
+    <DialogPrimitive.Portal data-slot="dialog-portal">
+      <DialogPrimitive.Backdrop
+        className={(state) =>
+          stylex.props(modal.backdrop, fade(state.open)).className ?? ""
+        }
+        data-slot="dialog-overlay"
+      />
+      <DialogPrimitive.Popup
+        className={(state) =>
+          stylex.props(
+            modal.popup,
+            styles.popup,
+            wide && styles.wide,
+            visible,
+            zoom(state.open)
+          ).className ?? ""
+        }
+        data-slot="dialog-content"
+        style={stylex.props(visible).style}
+        {...props}
       >
-        <Icon glyph={XIcon} />
-        <span {...stylex.props(layout.srOnly)}>Close</span>
-      </DialogPrimitive.Close>
-    </DialogPrimitive.Popup>
-  </DialogPrimitive.Portal>
-);
+        {children}
+        <DialogPrimitive.Close
+          data-slot="dialog-close"
+          {...stylex.props(
+            buttonLook({ size: "icon-sm", variant: "ghost" }),
+            styles.close
+          )}
+        >
+          <Icon glyph={XIcon} />
+          <span {...stylex.props(layout.srOnly)}>Close</span>
+        </DialogPrimitive.Close>
+      </DialogPrimitive.Popup>
+    </DialogPrimitive.Portal>
+  );
+};
 
 type Div = Omit<ComponentProps<"div">, "className" | "style">;
 

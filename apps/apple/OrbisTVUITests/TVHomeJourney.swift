@@ -73,6 +73,89 @@ final class TVHomeJourney: XCTestCase {
     XCTAssertTrue(play.hasFocus)
   }
 
+  func testAPlayThatWaitsShowsAsLoadingAndAPressTakesItBack() throws {
+    let service = try LaneService.settingsPerson()
+    let set = try service.saveReadySet(
+      title: "Unanswered play", url: "https://www.youtube.com/watch?v=tvhomepag12")
+    addTeardownBlock { _ = try? service.removeSet(set.id) }
+    try service.setPosition(of: set.id, to: 12)
+    let name = "tv-play-waits"
+    let app = launchOrbis(
+      address: try LaneService.quietableAddress(name), token: service.token, arguments: ["-flags", "all-on"])
+    self.app = app
+    let remote = XCUIRemote.shared
+    let lead = app.buttons["home-lead-play"]
+    XCTAssertTrue(waitUntil(timeout: 30) { lead.exists && lead.hasFocus }, app.debugDescription)
+    XCTAssertEqual(lead.label, "Resume")
+    XCTAssertTrue(waitUntilSettled(lead))
+    let size = lead.frame.height
+    try service.silence(name)
+
+    // The app waits 15 s for an answer, so each look comes soon after the press.
+    remote.press(.select)
+    XCTAssertTrue(waitUntil(timeout: 5) { lead.label == "Pause" }, "The press must show at once")
+    XCTAssertEqual(lead.value as? String, "Loading audio")
+    XCTAssertEqual(lead.frame.height, size, accuracy: 1, "The spinner must not change the button's size")
+    XCTAssertTrue(lead.hasFocus, "The remote must stay on the button")
+    capture("home-play-waits")
+    remote.press(.select)
+    XCTAssertTrue(waitUntil(timeout: 5) { lead.label == "Resume" }, "A press must take the play back")
+    remote.press(.select)
+    XCTAssertTrue(waitUntil(timeout: 5) { lead.label == "Pause" })
+
+    // The Set's page shows the same wait, and why it ended.
+    XCTAssertTrue(moveFocus(to: app.buttons["home-lead-open"], pressing: .right, limit: 1))
+    remote.press(.select)
+    let play = app.buttons["detail-play-toggle"]
+    XCTAssertTrue(play.waitForExistence(timeout: 5), app.debugDescription)
+    XCTAssertEqual(play.label, "Pause")
+    XCTAssertEqual(play.value as? String, "Loading audio")
+    capture("set-page-play-waits")
+    XCTAssertTrue(app.staticTexts["detail-error"].waitForExistence(timeout: 40), app.debugDescription)
+    XCTAssertNotEqual(play.label, "Pause", "Play must be offered again")
+    capture("set-page-play-failed")
+  }
+
+  /// The bar has the remote while the Library loads, and Home takes it when the Library arrives. The
+  /// label then took the app's purple on about half the launches, so this opens the app three times.
+  func testTheSelectedTabStaysWhiteWhenTheLibraryIsLate() throws {
+    let service = try LaneService.settingsPerson()
+    let set = try service.saveReadySet(title: "Pier 26", url: "https://www.youtube.com/watch?v=tvhomelate1")
+    addTeardownBlock { _ = try? service.removeSet(set.id) }
+    for launch in 1...3 {
+      let app = launchOrbis(
+        address: "\(try LaneService.proxyAddress())-late", token: service.token, arguments: ["-flags", "all-on"])
+      self.app = app
+      let home = app.tabBars.buttons["Home"]
+      let lead = app.buttons["home-lead-play"]
+      XCTAssertTrue(waitUntil(timeout: 15) { home.exists && home.hasFocus }, app.debugDescription)
+      XCTAssertTrue(waitUntil(timeout: 30) { lead.exists && lead.hasFocus }, app.debugDescription)
+      // The label fades to its new colour.
+      XCTAssertFalse(waitUntil(timeout: 2.5) { Self.isColoured(home) }, "Home must stay white, launch \(launch)")
+      capture("home-tab-late-\(launch)")
+      app.terminate()
+    }
+  }
+
+  /// Whether the element shows more than greys.
+  private static func isColoured(_ element: XCUIElement) -> Bool {
+    guard let image = element.screenshot().image.cgImage else { return false }
+    var pixels = [UInt8](repeating: 0, count: image.width * image.height * 4)
+    let isDrawn = pixels.withUnsafeMutableBytes { bytes in
+      let context = CGContext(
+        data: bytes.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8,
+        bytesPerRow: image.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+      context?.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+      return context != nil
+    }
+    let coloured = stride(from: 0, to: pixels.count, by: 4).count { start in
+      let channels = pixels[start..<start + 3]
+      return (channels.max() ?? 0) - (channels.min() ?? 0) > 80
+    }
+    return isDrawn && coloured > 100
+  }
+
   func testWithNothingStartedHomeLeadsWithTheNewestSet() throws {
     let service = try LaneService.settingsPerson()
     let set = try service.saveReadySet(

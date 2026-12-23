@@ -13,7 +13,7 @@ struct AppleMusicSearchSection: View {
     Section {
       HStack(spacing: 8) {
         Image(systemName: "magnifyingglass")
-          .foregroundStyle(.secondary)
+          .foregroundStyle(Color.orbis.muted)
           .accessibilityHidden(true)
         TextField("DJ, mix series, or label", text: $model.appleMusicWords)
           .autocorrectionDisabled()
@@ -45,7 +45,7 @@ struct AppleMusicSearchSection: View {
       WorkingRow(title: "Searching Apple Music…")
     case .failed(let message):
       Label(message, systemImage: "exclamationmark.triangle")
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Color.orbis.muted)
         .accessibilityIdentifier("apple-music-failure")
     case .found(let albums):
       let shown = model.showsAllAlbums ? albums : albums.filter(\.djMix)
@@ -59,12 +59,12 @@ struct AppleMusicSearchSection: View {
             ? "Apple Music has no albums for these words."
             : "No DJ mixes. Turn on All Albums to see the other \(albums.count)."
         )
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Color.orbis.muted)
         .accessibilityIdentifier("apple-music-none")
       }
       if let failure = model.appleMusicSaveFailure {
         Label(failure, systemImage: "exclamationmark.triangle")
-          .foregroundStyle(.secondary)
+          .foregroundStyle(Color.orbis.muted)
           .accessibilityIdentifier("apple-music-save-failure")
       }
       ForEach(shown) { album in
@@ -92,7 +92,7 @@ private struct AppleMusicResultRow: View {
             .lineLimit(2)
           Text(detail)
             .font(.orbis.detail)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.orbis.muted)
             .lineLimit(1)
         }
         Spacer(minLength: 8)

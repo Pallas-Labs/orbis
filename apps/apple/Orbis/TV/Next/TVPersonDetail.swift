@@ -47,6 +47,7 @@ import OrbisKit
       .task(id: person?.see) {
         if person?.see == true { await friend.load() }
       }
+      .tvPage(presence?.set)
       .tvSetDetail(model, in: .people)
       .saveAlert(friend.saveFailure) { friend.saveFailure = nil }
       .accessibilityElement(children: .contain)
@@ -55,10 +56,10 @@ import OrbisKit
 
     private func page(_ person: PersonFilters) -> some View {
       ScrollView {
-        VStack(alignment: .leading, spacing: 60) {
+        VStack(alignment: .leading, spacing: TVSpace.section) {
           header(person)
           if person.see {
-            VStack(alignment: .leading, spacing: 60) { library(person) }
+            VStack(alignment: .leading, spacing: TVSpace.section) { library(person) }
               .frame(maxWidth: .infinity, alignment: .leading)
               .overlay(alignment: .top) { waitHolder }
           } else {
@@ -67,17 +68,10 @@ import OrbisKit
               "Turn See on from Orbis on your iPhone or Mac to see their Library and listening here.")
           }
         }
-        .padding(.vertical, 40)
+        .padding(.vertical, TVSpace.controls)
         .tvNotice(friend.notice)
       }
       .scrollClipDisabled()
-      .background {
-        if let presence {
-          TVSetBackdrop(url: SetPresentation.pageArtwork(presence.set))
-        } else {
-          TintGlow()
-        }
-      }
       .defaultFocus($focus, presence.map { $0.set.downloadState == "ready" ? .play : .save } ?? .waiting)
       .onChange(of: focus) { old, new in
         if new == .waiting {
@@ -98,19 +92,19 @@ import OrbisKit
     }
 
     private func header(_ person: PersonFilters) -> some View {
-      HStack(spacing: 60) {
+      HStack(spacing: TVSpace.section) {
         if let set = presence?.set {
           TVPicture(
             url: SetPresentation.pageArtwork(set), isSquare: set.hasSquareArtwork, nameplate: set.creator ?? set.title
           )
-          .containerRelativeFrame(.horizontal, count: 3, spacing: 60)
+          .containerRelativeFrame(.horizontal, count: 3, spacing: TVSpace.section)
           .shadow(color: .black.opacity(0.45), radius: 36, y: 20)
           .accessibilityHidden(true)
         } else {
           PersonAvatar(person.username, diameter: 220)
         }
-        VStack(alignment: .leading, spacing: 32) {
-          VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: TVSpace.controls) {
+          VStack(alignment: .leading, spacing: TVSpace.words) {
             Text(person.username)
               .font(.orbis.largeTitle)
               .lineLimit(1)
@@ -146,9 +140,8 @@ import OrbisKit
     }
 
     private func nowPlaying(_ set: SavedSet) -> some View {
-      let isPlaying = model.playbackWantsSound(for: set.id)
-      return VStack(alignment: .leading, spacing: 24) {
-        VStack(alignment: .leading, spacing: 4) {
+      VStack(alignment: .leading, spacing: TVSpace.heading) {
+        VStack(alignment: .leading, spacing: TVSpace.words) {
           Text("Listening now")
             .font(.caption)
             .foregroundStyle(.white.opacity(0.7))
@@ -156,9 +149,9 @@ import OrbisKit
             .font(.headline)
             .lineLimit(2)
         }
-        HStack(spacing: 24) {
+        HStack(spacing: TVSpace.heading) {
           if set.downloadState == "ready" {
-            Button(isPlaying ? "Pause" : "Play Here", systemImage: isPlaying ? "pause.fill" : "play.fill") {
+            TVPlayButton(model: model, setId: set.id, word: "Play Here") {
               model.togglePlayback(set)
             }
             .focused($focus, equals: .play)
@@ -294,10 +287,8 @@ import OrbisKit
         }
         ForEach(shelves) { shelf in
           if shelf.id == Shelf.library {
-            VStack(alignment: .leading, spacing: 28) {
-              Text(shelf.title)
-                .font(.headline.bold())
-                .accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: TVSpace.heading) {
+              TVHeading(shelf.title)
               TVGrid { tiles(shelf) }
             }
           } else {
@@ -321,9 +312,7 @@ import OrbisKit
     private var isReady: Bool { self.set.downloadState == "ready" }
 
     private var status: TVLockup.Status? {
-      if model.audioPlayer.currentSetId == set.id {
-        return model.audioPlayer.state == .playing ? .playing : .paused
-      }
+      if let status = TVLockup.Status(playing: set.id, in: model) { return status }
       return isReady ? nil : .unavailable("Not downloaded")
     }
 

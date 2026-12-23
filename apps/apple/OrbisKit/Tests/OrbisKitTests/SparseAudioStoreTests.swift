@@ -31,6 +31,28 @@ struct SparseAudioStoreTests {
     #expect(directory.lastPathComponent == "OrbisAudio")
   }
 
+  /// A Set read from its start to its end, as far ahead as the store has room for: the page the
+  /// playhead is in and every page ahead of it stay.
+  @Test func keepsEveryPageWithinItsReadAheadRoom() async throws {
+    let directory = StoreTestFixtures.temporaryDirectory()
+    defer { StoreTestFixtures.cleanup(directory) }
+    let page = StoreTestFixtures.page
+    let source = StoreTestFixtures.source(page * 24)
+    let key = SparseAudioStore.Key(setId: "set-a", fileSize: Int64(page * 24), fingerprint: "fp")
+    let store = try SparseAudioStore(
+      directory: directory,
+      limits: .init(
+        maximumTotalBytes: page * 20, maximumBytesPerSet: page * 10 + page / 2, pinnedHeadPages: 2))
+    #expect(store.readAheadRoom(for: key) == Int64(page * 7))
+
+    for index in 0..<24 {
+      let range = Int64(index * page)..<Int64((index + 1) * page)
+      _ = try await store.write(page: index, of: key, data: StoreTestFixtures.slice(source, range))
+      let ahead = Int64(max(0, index - 7) * page)..<range.upperBound
+      #expect(try await store.read(key: key, range: ahead) == StoreTestFixtures.slice(source, ahead))
+    }
+  }
+
   @Test func writesPagesAndCachedBytesStopsAtFirstMissingPage() async throws {
     let directory = StoreTestFixtures.temporaryDirectory()
     defer { StoreTestFixtures.cleanup(directory) }

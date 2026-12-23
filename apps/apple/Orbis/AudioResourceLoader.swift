@@ -16,7 +16,7 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
   static let contentType = "org.xiph.ogg-audio"
   static let scheme = "orbis-audio-cache"
   static let pageBytes = Int64(SparseAudioStore.pageBytes)
-  static let readAheadSeconds: TimeInterval = 15 * 60
+  static let readAheadSeconds: TimeInterval = 30 * 60
   static let constrainedReadAheadSeconds: TimeInterval = 2 * 60
   /// Fixed byte rate used only when the Set has no duration, so the window advances with playback.
   static let fallbackBytesPerSecond: Double = 16_000
@@ -34,6 +34,13 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
     "duration:\(set.durationSeconds.map(String.init) ?? "unknown")"
   }
 
+  /// The least AVPlayer is given of a page still on its way. Fed an Ogg body in small pieces, it
+  /// takes it for far more audio than it is, and its clock runs on over silence with no stall. With
+  /// 4 KB it still did so at 1,000 bytes a second; with this it stalls (PAL-4463).
+  static let deliveryBytes = 16 * 1024
+  /// How long a fetch may go without a byte.
+  static let requestTimeout: TimeInterval = 30
+
   let queue: DispatchQueue
 
   private let setId: String
@@ -43,8 +50,14 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
   private let durationSeconds: TimeInterval?
   private let store: SparseAudioStore
   private let onFailure: @Sendable () -> Void
+  /// Told when the network has given the player nothing for about `requestTimeout`. The loader goes
+  /// on trying, since the player may still have sound to play.
+  private let onStarved: @Sendable (URLError.Code) -> Void
+  private let requestTimeout: TimeInterval
+  /// Names this item's requests, as AVPlayer names those it makes itself.
+  private let playbackSessionId = UUID().uuidString
   private let fetcher: AudioRangeFetcher
-  private let monitor: NWPathMonitor
+  let monitor: NWPathMonitor
 
   private final class LoadingRequest {
     let id: ObjectIdentifier
@@ -96,16 +109,21 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
   private var key: SparseAudioStore.Key?
   private var resolvedURL: URL?
   private var playheadSeconds: TimeInterval = 0
+  private var burstEnd: Int64 = 0
   private var isConstrained = false
   private var pathSatisfied = true
   private var retryWorkItem: DispatchWorkItem?
   private var retryAttempt = 0
+  /// When the first fetch since the player last got bytes began.
+  private var starvingSince: ContinuousClock.Instant?
   private var invalidated = false
   private var failed = false
   init(
     set: SavedSet, baseURL: URL, token: String, store: SparseAudioStore,
     queue: DispatchQueue = DispatchQueue(label: "app.orbis.audio-cache"),
     configuration: URLSessionConfiguration = .ephemeral,
+    requestTimeout: TimeInterval,
+    onStarved: @escaping @Sendable (URLError.Code) -> Void,
     onFailure: @escaping @Sendable () -> Void
   ) {
     self.setId = set.id
@@ -115,6 +133,8 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
     self.durationSeconds = set.durationSeconds.flatMap { $0 > 0 ? TimeInterval($0) : nil }
     self.store = store
     self.queue = queue
+    self.requestTimeout = requestTimeout
+    self.onStarved = onStarved
     self.onFailure = onFailure
     self.fetcher = AudioRangeFetcher(configuration: configuration, callbackQueue: queue)
     let monitor = NWPathMonitor()
@@ -182,7 +202,7 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
       fetcher.invalidate()
     }
   }
-  private func applyPath(satisfied: Bool, constrained: Bool) {
+  func applyPath(satisfied: Bool, constrained: Bool) {
     guard !invalidated, !failed else { return }
     let wasSatisfied = pathSatisfied
     let wasConstrained = isConstrained
@@ -198,6 +218,7 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
         pumpRequests()
       }
     } else if wasSatisfied {
+      starvingSince = nil
       cancelAllFetches()
     }
   }
@@ -214,7 +235,11 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
     retryWorkItem = item
     queue.asyncAfter(deadline: .now() + delay, execute: item)
   }
-  private func retryAfterFailure(_ index: Int, _ state: PageState) {
+  private func retryAfterFailure(_ index: Int, _ state: PageState, _ code: URLError.Code) {
+    // A fetch that times out has starved for a little less than its limit by this clock.
+    if let starvingSince, ContinuousClock.now - starvingSince >= .seconds(requestTimeout * 0.8) {
+      onStarved(code)
+    }
     resetFetch(index, state)
     state.authRetried = false
     scheduleRetry()
@@ -289,6 +314,9 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
     guard value < limit else { return limit }
     return value + min(max(0, addition), limit - value)
   }
+  /// The playhead, and how far ahead of it AVPlayer is fed. That end stands still until half of the
+  /// read-ahead is left, so the audio comes in bursts and the radio rests between them. A Set with
+  /// less room than the read-ahead gets its next burst sooner, so that most of its room stays full.
   private func window(fileSize: Int64) -> (playhead: Int64, limit: Int64) {
     let rate =
       durationSeconds.map { Double(fileSize) / $0 } ?? Self.fallbackBytesPerSecond
@@ -296,8 +324,14 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
     let playhead = min(fileSize, playheadRaw.isFinite && playheadRaw > 0 ? Int64(playheadRaw) : 0)
     let seconds = isConstrained ? Self.constrainedReadAheadSeconds : Self.readAheadSeconds
     let aheadRaw = (seconds * rate).rounded(.up)
-    let ahead = aheadRaw.isFinite && aheadRaw > 0 ? Int64(aheadRaw) : 0
-    return (playhead, Self.clampedAdd(playhead, ahead, limit: fileSize))
+    let wanted = aheadRaw.isFinite && aheadRaw > 0 ? Int64(aheadRaw) : 0
+    let ahead = min(wanted, key.map(store.readAheadRoom) ?? 0)
+    let least = min(wanted / 2, max(ahead / 2, ahead - Self.minimumRequestReadAheadBytes))
+    let end = Self.clampedAdd(playhead, ahead, limit: fileSize)
+    if burstEnd < Self.clampedAdd(playhead, least, limit: fileSize) || burstEnd > end {
+      burstEnd = end
+    }
+    return (playhead, burstEnd)
   }
   private func targetEnd(_ request: LoadingRequest, fileSize: Int64) -> Int64 {
     guard !request.allToEnd else { return fileSize }
@@ -359,10 +393,14 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
         let available = state?.buffer.count ?? 0
         let offsetInPage = Int(request.cursor - pageStart)
         let count = min(available - offsetInPage, Int(deliverEnd - request.cursor))
-        if available > offsetInPage,
+        let tooSmall =
+          state?.phase != .ready && count < Self.deliveryBytes
+          && request.cursor + Int64(max(0, count)) < deliverEnd
+        if !tooSmall, available > offsetInPage,
           let slice = state?.buffer.subdata(in: offsetInPage..<(offsetInPage + count))
         {
           data.respond(with: slice)
+          starvingSince = nil
           request.cursor += Int64(slice.count)
           state?.lastUsed = nextTick
           nextTick += 1
@@ -419,12 +457,12 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
     {
       state.phase = .ready
       state.buffer = data
+      state.assembler = nil
       state.stored = true
       state.lastUsed = nextTick
       nextTick += 1
     } else {
       state.phase = .idle
-      state.buffer = Data()
     }
     pumpRequests()
   }
@@ -433,26 +471,27 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
       return
     }
     activeFetchIndex = index
+    starvingSince = starvingSince ?? .now
     state.phase = .fetching
     state.generation += 1
-    state.buffer = Data()
-    state.assembler = nil
     state.task = nil
     let generation = state.generation
-    let start = Int64(index) * Self.pageBytes
-    let end = fileSize.map { min(start + Self.pageBytes, $0) } ?? (start + Self.pageBytes)
+    let pageStart = Int64(index) * Self.pageBytes
+    let start = pageStart + Int64(state.buffer.count)
+    let end = fileSize.map { min(pageStart + Self.pageBytes, $0) } ?? (pageStart + Self.pageBytes)
     guard end > start else {
       activeFetchIndex = nil
       state.phase = .idle
       return
     }
     let url = resolvedURL ?? originURL
-    var headers: [String: String] = [:]
+    var headers = ["X-Playback-Session-Id": playbackSessionId]
     if resolvedURL == nil, !token.isEmpty {
       headers["Authorization"] = "Bearer \(token)"
     }
     let task = fetcher.fetch(
-      AudioRangeFetchRequest(url: url, headers: headers, byteRange: start..<end, timeout: 30),
+      AudioRangeFetchRequest(
+        url: url, headers: headers, byteRange: start..<end, timeout: requestTimeout),
       onResponse: { [weak self] response in
         self?.fetchResponse(
           index: index, generation: generation, response: response, start: start, requestedEnd: end)
@@ -479,8 +518,8 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
       retryAfterAuthFailure(index, state)
       return
     }
-    if response.statusCode == 408 || response.statusCode == 429 || (500...599).contains(response.statusCode) {
-      retryAfterFailure(index, state)
+    if AudioRetryPolicy.shouldRetry(statusCode: response.statusCode) {
+      retryAfterFailure(index, state, .badServerResponse)
       return
     }
     guard response.statusCode == 206, Self.isOggContentType(response.headers["content-type"]),
@@ -501,8 +540,8 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
     guard let fileSize else { return }
     let pageEnd = min(requestedEnd, fileSize)
     guard pageEnd > start,
-      let assembler = try? AudioPageAssembler(
-        index: index, fileSize: fileSize, deliver: start..<pageEnd)
+      let assembler = state.assembler
+        ?? (try? AudioPageAssembler(index: index, fileSize: fileSize, deliver: start..<pageEnd))
     else {
       fail()
       return
@@ -537,7 +576,7 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
     else { return }
     if let error {
       if AudioRetryPolicy.isRetryable(error) {
-        retryAfterFailure(index, state)
+        retryAfterFailure(index, state, URLError.Code(rawValue: error.code))
       } else {
         fail()
       }
@@ -548,7 +587,7 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
       return
     }
     state.earlyEndRetries += 1
-    retryAfterFailure(index, state)
+    retryAfterFailure(index, state, .networkConnectionLost)
   }
   private func pageCompleted(index: Int, state: PageState, data: Data) {
     state.phase = .ready
@@ -579,13 +618,13 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
     state.writePending = false
     state.stored = held
   }
+  /// Ends the fetch and keeps the bytes that came. The next one goes on from there, so a page
+  /// completes on connections that each drop within it.
   private func resetFetch(_ index: Int, _ state: PageState) {
     state.task?.cancel()
     state.task = nil
     state.generation += 1
     state.phase = .idle
-    state.assembler = nil
-    state.buffer = Data()
     if activeFetchIndex == index { activeFetchIndex = nil }
   }
   private func cancelAllFetches() {
@@ -616,5 +655,7 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
     else { return }
     resetFetch(index, state)
     state.authRetried = false
+    state.assembler = nil
+    state.buffer = Data()
   }
 }

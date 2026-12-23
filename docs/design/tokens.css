@@ -5,6 +5,7 @@
   --orbis-field: light-dark(oklch(1 0 0), oklch(0.13 0.010 300));
   --orbis-ink: light-dark(oklch(0.22 0.030 300), oklch(0.945 0.018 300));
   --orbis-muted: light-dark(oklch(0.45 0.050 300), oklch(0.86 0.050 300));
+  --orbis-quiet: light-dark(oklch(0.45 0.050 300), oklch(0.91 0.035 300));
   --orbis-tint: light-dark(oklch(0.54 0.27 304), oklch(0.62 0.25 302));
   --orbis-categoryPinkText: light-dark(oklch(0.474 0.204 16), oklch(0.876 0.086 16));
   --orbis-categoryYellowText: light-dark(oklch(0.464 0.110 95), oklch(0.884 0.181 95));
@@ -32,6 +33,7 @@
     --orbis-field: light-dark(oklch(1 0 0), oklch(0.10 0.010 300));
     --orbis-ink: light-dark(oklch(0.22 0.030 300), oklch(0.945 0.018 300));
     --orbis-muted: light-dark(oklch(0.41 0.050 300), oklch(0.89 0.045 300));
+    --orbis-quiet: light-dark(oklch(0.41 0.050 300), oklch(0.93 0.030 300));
     --orbis-tint: light-dark(oklch(0.46 0.25 304), oklch(0.78 0.14 302));
     --orbis-categoryPinkText: light-dark(oklch(0.442 0.196 16), oklch(0.908 0.062 16));
     --orbis-categoryYellowText: light-dark(oklch(0.428 0.100 95), oklch(0.896 0.181 95));

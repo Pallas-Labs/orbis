@@ -4,8 +4,7 @@
   /// Apple's four-column tvOS grid, which shelves share so a tile is one size on every screen.
   enum TVColumns {
     static let count = 4
-    static let gap: CGFloat = 40
-    static let rowGap: CGFloat = 100
+    static let gap = TVSpace.column
   }
 
   /// A titled row of `TVLockup`s that scrolls sideways.
@@ -14,14 +13,10 @@
     @ViewBuilder let items: () -> Items
 
     var body: some View {
-      VStack(alignment: .leading, spacing: 0) {
-        Text(title)
-          .font(.headline.bold())
-          .accessibilityAddTraits(.isHeader)
+      VStack(alignment: .leading, spacing: TVSpace.heading) {
+        TVHeading(title)
         ScrollView(.horizontal) {
           LazyHStack(alignment: .top, spacing: TVColumns.gap) { items() }
-            // Room for the focus lift, which `scrollClipDisabled` lets escape.
-            .padding(.vertical, 28)
         }
         .scrollClipDisabled()
         .scrollIndicators(.hidden)
@@ -39,7 +34,7 @@
       LazyVGrid(
         columns: Array(
           repeating: GridItem(.flexible(), spacing: TVColumns.gap, alignment: .top), count: TVColumns.count),
-        alignment: .leading, spacing: TVColumns.rowGap
+        alignment: .leading, spacing: TVSpace.row
       ) { items() }
       .focusSection()
     }

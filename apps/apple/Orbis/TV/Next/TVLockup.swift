@@ -20,6 +20,8 @@ import OrbisKit
     var isSquare = false
     /// The words on the tile while it has no picture. The title when nil.
     var nameplate: String?
+    /// How many lines the title may take, and keeps free in each tile of a row.
+    var titleLines = 2
     /// How far listening got, from 0 to 1.
     var progress: Double?
     var status: Status?
@@ -60,11 +62,20 @@ import OrbisKit
       }
     }
 
+    /// The detail stands right under the title, and what a short title leaves free lies below
+    /// both, so the rows of a grid stay even.
     private var words: some View {
-      VStack(alignment: .leading, spacing: 4) {
+      ZStack(alignment: .topLeading) {
+        words(reservesSpace: true).hidden()
+        words(reservesSpace: false)
+      }
+    }
+
+    private func words(reservesSpace: Bool) -> some View {
+      VStack(alignment: .leading, spacing: TVSpace.words) {
         Text(title)
           .font(.body.weight(.medium))
-          .lineLimit(2, reservesSpace: true)
+          .lineLimit(titleLines, reservesSpace: reservesSpace)
         Group {
           if case .unavailable(let reason) = status {
             Text("\(Image(systemName: "arrow.down.circle")) \(reason)")
@@ -152,7 +163,46 @@ import OrbisKit
         .lineLimit(3)
         .multilineTextAlignment(.leading)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .padding(28)
+        .padding(TVSpace.heading)
+    }
+  }
+
+  extension TVLockup.Status {
+    /// What the player does with this Set, from the press on, or nil when it has another.
+    @MainActor init?(playing id: String, in model: AppModel) {
+      if model.playbackWantsSound(for: id) {
+        self = .playing
+      } else if model.audioPlayer.currentSetId == id {
+        self = .paused
+      } else {
+        return nil
+      }
+    }
+  }
+
+  /// Plays a Set, or takes the press back while the service has not answered: Pause, with a spinner
+  /// for its glyph until the sound starts.
+  struct TVPlayButton: View {
+    let model: AppModel
+    let setId: String
+    /// What it says while no sound is wanted.
+    let word: String
+    let action: () -> Void
+
+    var body: some View {
+      let isLoading = model.isPlaybackLoading(for: setId)
+      let isPlaying = model.playbackWantsSound(for: setId)
+      Button(action: action) {
+        Label {
+          Text(isPlaying ? "Pause" : word)
+            .monospacedDigit()
+        } icon: {
+          // A symbol, not a `ProgressView`: with one in its label the button reports no focus.
+          Image(systemName: isLoading ? "progress.indicator" : isPlaying ? "pause.fill" : "play.fill")
+            .symbolEffect(.variableColor.iterative, isActive: isLoading)
+        }
+      }
+      .accessibilityValue(isLoading ? "Loading audio" : "")
     }
   }
 
@@ -171,9 +221,7 @@ import OrbisKit
     var action: (() -> Void)?
 
     private var status: TVLockup.Status? {
-      if model.audioPlayer.currentSetId == set.id {
-        return model.audioPlayer.state == .playing ? .playing : .paused
-      }
+      if let status = TVLockup.Status(playing: set.id, in: model) { return status }
       guard !set.isPlayable else { return nil }
       let phase = model.downloadPhase(set)
       return switch phase {

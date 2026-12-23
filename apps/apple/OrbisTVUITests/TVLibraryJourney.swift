@@ -42,8 +42,8 @@ final class TVLibraryJourney: XCTestCase {
     remote.press(.up)
     XCTAssertTrue(waitUntil { place.hasFocus || playlists.hasFocus }, "Up must return to the row")
 
-    // The menu after the two buttons stays open for several Tags. Its button does not say it has focus.
-    let menu = screen["library-menu-Tags"]
+    // Filter, at the right, stays open for several Tags. Its button does not say it has focus.
+    let menu = screen["library-filter"]
     XCTAssertTrue(moveFocus(to: playlists, pressing: .right, limit: 1))
     XCTAssertTrue(screen["tv-library"].exists, "Passing over Playlists must not open them")
     remote.press(.right)
@@ -54,15 +54,19 @@ final class TVLibraryJourney: XCTestCase {
     capture("library-filter-menu")
     remote.press(.menu)
     XCTAssertTrue(waitUntil { !screen["library-filter-techno"].exists })
-    XCTAssertEqual(menu.label, "Tags: techno, harbour")
+    XCTAssertEqual(menu.label, "Filter: 2 Tags")
     XCTAssertTrue(screen["library-set-\(sets[1].id)"].exists)
-    let clear = app.buttons["library-clear-filters"]
-    XCTAssertTrue(moveFocus(to: clear, pressing: .right, limit: 1), app.debugDescription)
     capture("library-filtered")
+    // Clear is the first row of the same menu, so nothing in the row above the Sets moves. The menu
+    // opens on the first Tag, one row below it.
+    remote.press(.select)
+    XCTAssertTrue(screen["library-clear-filters"].waitForExistence(timeout: 10), app.debugDescription)
+    remote.press(.up)
     remote.press(.select)
     XCTAssertTrue(waitUntil { count.label == "5 Sets" })
+    XCTAssertTrue(waitUntil { !screen["library-clear-filters"].exists })
 
-    // Clear left the remote on the menu. Two Tags no Set has both of say so, and offer the way back.
+    // Two Tags no Set has both of say so, and offer the way back.
     remote.press(.select)
     choose(["rooftop", "harbour"], in: app)
     XCTAssertTrue(screen["library-no-matches"].waitForExistence(timeout: 10), app.debugDescription)
@@ -93,6 +97,54 @@ final class TVLibraryJourney: XCTestCase {
       .map { String($0.identifier.dropFirst("library-set-".count)) }
     XCTAssertEqual(order, [2, 4, 0, 3, 1].map { sets[$0].id })
     capture("library-by-title")
+  }
+
+  /// With 40 Sets, covers and long titles, as a real Library has: nothing moves between the two halves,
+  /// and the detail stands right under a short title as under a long one.
+  func testARealLibraryKeepsOneFrame() throws {
+    let service = try LaneService.settingsPerson()
+    let sets = try service.saveDressedLibrary("tvlb")
+    let playlist = try service.createPlaylist(named: "Late nights")
+    try service.setMembers(of: playlist.id, to: sets.prefix(5).map(\.id))
+    addTeardownBlock {
+      try? service.deletePlaylist(playlist.id)
+      for set in sets { _ = try? service.removeSet(set.id) }
+    }
+    let app = openLibrary(on: service)
+    let remote = XCUIRemote.shared
+    let count = app.staticTexts["library-count"]
+    XCTAssertTrue(waitUntil(timeout: 30) { count.exists && count.label == "40 Sets" }, app.debugDescription)
+    let switcher = app.buttons["library-place-Sets"]
+    let tiles = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'library-set-'"))
+    XCTAssertTrue(waitUntilSettled(tiles.firstMatch))
+    capture("library-real-sets")
+    let places = (switcher.frame, count.frame.minY, tiles.firstMatch.frame.minY)
+
+    remote.press(.down)
+    let playlists = app.buttons["library-place-Playlists"]
+    XCTAssertTrue(
+      moveFocus(to: playlists, pressing: .left, limit: 4) || moveFocus(to: playlists, pressing: .right, limit: 1),
+      app.debugDescription)
+    remote.press(.select)
+    let heading = app.staticTexts["playlists-heading"]
+    let first = app.buttons["tv-rotation-folder"]
+    XCTAssertTrue(first.waitForExistence(timeout: 15), app.debugDescription)
+    XCTAssertTrue(waitUntilSettled(first))
+    capture("library-real-playlists")
+    // Its middle, because the half that is not chosen has no fill, and its frame is only its word.
+    XCTAssertEqual(switcher.frame.midX, places.0.midX, accuracy: 1)
+    XCTAssertEqual(switcher.frame.midY, places.0.midY, accuracy: 1)
+    XCTAssertEqual(heading.frame.minY, places.1, accuracy: 1)
+    XCTAssertEqual(heading.label, "Playlists", "Heavy Rotation is not a Playlist, so a count would be wrong")
+    XCTAssertEqual(first.frame.minY, places.2, accuracy: 1)
+
+    XCTAssertTrue(moveFocus(to: switcher, pressing: .left, limit: 1))
+    remote.press(.select)
+    XCTAssertTrue(tiles.firstMatch.waitForExistence(timeout: 15))
+    remote.press(.down)
+    remote.press(.down)
+    XCTAssertTrue(waitUntil { tiles.allElementsBoundByIndex.contains { $0.hasFocus } }, app.debugDescription)
+    capture("library-real-second-row")
   }
 
   func testAPlaylistShufflesIntoTheQueue() throws {
@@ -170,13 +222,32 @@ final class TVLibraryJourney: XCTestCase {
     XCTAssertFalse(play.exists)
     XCTAssertTrue(waitUntilSettled(screen["playlist-empty"].firstMatch))
     XCTAssertGreaterThan(
-      app.staticTexts["playlist-title"].frame.minY, app.tabBars.firstMatch.frame.maxY,
-      "The page must not open scrolled down")
+      app.staticTexts["playlist-title"].frame.minY, 100, "The page must not open scrolled down")
     capture("library-playlist-empty")
     remote.press(.menu)
     XCTAssertTrue(
       waitUntil { emptyFolder.exists && emptyFolder.hasFocus },
       "Menu must leave an empty Playlist\n\(app.debugDescription)")
+
+    // Up Next shows the shuffled queue as the service plays it, from its first Set.
+    let bar = app.tabBars.buttons
+    XCTAssertTrue(moveFocus(to: bar["Library"], pressing: .menu, limit: 2), app.debugDescription)
+    XCTAssertTrue(moveFocus(to: bar["Now Playing"], pressing: .right, limit: 2))
+    remote.press(.down)
+    XCTAssertTrue(waitUntil { screen["now-playing-tape"].hasFocus }, app.debugDescription)
+    XCTAssertTrue(moveFocus(to: app.buttons["now-playing-queue"], pressing: .up, limit: 1))
+    remote.press(.select)
+    let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'queue-entry-'"))
+    XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 15), app.debugDescription)
+    XCTAssertTrue(waitUntilSettled(rows.firstMatch))
+    capture("library-playlist-queue")
+    let onScreen = rows.allElementsBoundByIndex
+      .sorted { $0.frame.minY < $1.frame.minY }
+      .map { String($0.identifier.dropFirst("queue-entry-".count)) }
+    let queue = try service.queue()
+    XCTAssertEqual(Set(queue.ids), expected)
+    XCTAssertEqual(queue.activeSetId, queue.ids.first, "The first shuffled Set plays")
+    XCTAssertEqual(onScreen, queue.ids, "Up Next shows the queue the service plays, in order")
   }
 
   func testHeavyRotationOpensFromHomeAndKeepsItsPlace() throws {

@@ -29,13 +29,39 @@
     },
     "@orbis/web#e2e": {
       "dependsOn": ["^build"],
-      "cache": false
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        ".env*",
+        ".cache/journey-tools.json",
+        "$TURBO_ROOT$/.env*",
+        "$TURBO_ROOT$/apps/server/drizzle/**",
+        "$TURBO_ROOT$/apps/server/package.json",
+        "$TURBO_ROOT$/apps/server/src/**",
+        "$TURBO_ROOT$/apps/server/tsconfig.json",
+        "$TURBO_ROOT$/bun.lock",
+        "$TURBO_ROOT$/bunfig.toml",
+        "$TURBO_ROOT$/package.json",
+        "$TURBO_ROOT$/scripts/fixtures/**"
+      ],
+      "env": [
+        "CI",
+        "DYLD_*",
+        "LANG",
+        "LD_*",
+        "NODE_OPTIONS",
+        "ORBIS_DATA_DIR",
+        "TZ"
+      ],
+      "outputs": []
     },
     "diagnostics": {
       "dependsOn": ["^build"],
       "outputs": []
     },
     "doctor": {
+      "cache": false
+    },
+    "//#journey-tools": {
       "cache": false
     },
     "//#lint": {
@@ -81,9 +107,11 @@
       "outputs": []
     },
     "//#test:scripts": {
+      "dependsOn": ["@orbis/contracts#build", "@orbis/mcp#build"],
       "outputs": []
     }
   },
+  "envMode": "strict",
   "globalPassThroughEnv": ["ORBIS_DATA_DIR"],
   "globalDependencies": ["tsconfig.base.json"]
 }
