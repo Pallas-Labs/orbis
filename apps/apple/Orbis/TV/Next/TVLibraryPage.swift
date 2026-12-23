@@ -15,8 +15,8 @@ import OrbisKit
       ScrollView {
         VStack(alignment: .leading, spacing: TVSpace.controls) {
           controls
-            // Gone rather than cut in half by the top edge. Not 0, which would take the remote off it.
-            .opacity(isPastControls ? 0.01 : 1)
+            // Gone rather than cut in half by the top edge. The remote can still go to it.
+            .opacity(isPastControls ? TVStage.unseen : 1)
             .animation(.easeOut(duration: 0.2), value: isPastControls)
           if place == .playlists {
             TVPlaylistGrid(model: model)

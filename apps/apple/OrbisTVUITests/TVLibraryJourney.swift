@@ -57,9 +57,11 @@ final class TVLibraryJourney: XCTestCase {
     XCTAssertEqual(menu.label, "Filter: 2 Tags")
     XCTAssertTrue(screen["library-set-\(sets[1].id)"].exists)
     capture("library-filtered")
-    // Clear is the first row of the same menu, so nothing in the row above the Sets moves.
+    // Clear is the first row of the same menu, so nothing in the row above the Sets moves. The menu
+    // opens on the first Tag, one row below it.
     remote.press(.select)
     XCTAssertTrue(screen["library-clear-filters"].waitForExistence(timeout: 10), app.debugDescription)
+    remote.press(.up)
     remote.press(.select)
     XCTAssertTrue(waitUntil { count.label == "5 Sets" })
     XCTAssertTrue(waitUntil { !screen["library-clear-filters"].exists })
@@ -129,7 +131,9 @@ final class TVLibraryJourney: XCTestCase {
     XCTAssertTrue(first.waitForExistence(timeout: 15), app.debugDescription)
     XCTAssertTrue(waitUntilSettled(first))
     capture("library-real-playlists")
-    XCTAssertEqual(switcher.frame, places.0)
+    // Its middle, because the half that is not chosen has no fill, and its frame is only its word.
+    XCTAssertEqual(switcher.frame.midX, places.0.midX, accuracy: 1)
+    XCTAssertEqual(switcher.frame.midY, places.0.midY, accuracy: 1)
     XCTAssertEqual(heading.frame.minY, places.1, accuracy: 1)
     XCTAssertEqual(first.frame.minY, places.2, accuracy: 1)
 
