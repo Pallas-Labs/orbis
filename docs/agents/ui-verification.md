@@ -40,6 +40,8 @@ Read the control's frame, enabled state, and hittability before reporting clippi
 
 For a control that appears unresponsive, exercise a known working control on the same build and screen. For a toggle, test both states and the return transition. When XCUITest cannot compute a hit point, compare its element frame with a manual tap before concluding the layout is broken.
 
+Judge a UI change with real covers, long titles and a real count of Sets, and with a clip of each transition it touches. The repository is public, so pictures and clips of the live library stay on your machines; a PR shows the fixture's.
+
 Use screenshots to show the state and geometry reads to support the claim. Record which scroll position and playback state the measurement covers.
 
 ## Preserve the result

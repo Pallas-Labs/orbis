@@ -49,6 +49,18 @@ import Testing
     }
   }
 
+  @Test func `a stack is as tall with no Sets as with three, so nothing under it moves`() {
+    let cover = Cover(url: URL(string: "https://pictures.example.test/1"), seed: "Set")
+    let empty = measured(SleeveStack(covers: []), width: 178, textSize: .large)
+    #expect(abs(empty.height - (178 * 9 / 16 + 14)) < 1)
+    for count in 1...4 {
+      let waiting = SleeveStack(covers: [], count: count)
+      let shown = SleeveStack(covers: Array(repeating: cover, count: count), count: count)
+      #expect(measured(waiting, width: 178, textSize: .large) == empty)
+      #expect(measured(shown, width: 178, textSize: .large) == empty)
+    }
+  }
+
   /// A provider's thumbnail can arrive letterboxed: YouTube's `high` image is 480x360 with the
   /// picture inside a 16:9 window and black bars above and below it. The box has to keep its own
   /// 16:9 shape and crop them away, or every Set a provider sends that way is drawn 4:3, taller
@@ -100,6 +112,31 @@ import Testing
         direction: direction)
       #expect(wrapped.width <= 120, "the chip overflowed towards \(direction)")
       #expect(wrapped.height > oneRow.height, "the chip ran off the edge instead of wrapping")
+    }
+  }
+
+  /// An answer must not move what stands under the row, so no answer may change where the row
+  /// breaks. The glyphs do not grow here, so the narrow widths stand for a phone at large text.
+  @Test func `a row of suggestions keeps its height through every answer`() {
+    let looks: [TagCapsule.Look] = [.suggested, .added, .refused]
+    let answers = looks.flatMap { first in
+      looks.flatMap { second in looks.map { third in [first, second, third] } }
+    }
+    for width in stride(from: CGFloat(100), through: 440, by: 10) {
+      let asked = measured(suggestions(answers[0]), width: width, textSize: .large)
+      for answer in answers.dropFirst() {
+        let answered = measured(suggestions(answer), width: width, textSize: .large)
+        #expect(answered.height == asked.height, "\(answer) moves the page at \(width)")
+      }
+    }
+  }
+
+  @Test func `a tag keeps its width when it is said to be wrong`() {
+    for (before, after) in [(TagCapsule.Look.suggested, TagCapsule.Look.refused), (.plain, .wrong)] {
+      let widths = [before, after].map { look in
+        measured(TagCapsule("Warehouse", look: look).fixedSize(), width: 440, textSize: .large).width
+      }
+      #expect(widths[0] == widths[1], "\(before) to \(after)")
     }
   }
 
@@ -173,6 +210,16 @@ import Testing
   private func longChip(_ name: String) -> some View {
     ChipFlow {
       TagChip(name, category: .pink)
+    }
+  }
+
+  /// What a Set might also be, as its page asks it: the tags and the word that refuses them.
+  private func suggestions(_ looks: [TagCapsule.Look]) -> some View {
+    ChipFlow(spacing: 4, alignment: .center) {
+      ForEach(Array(zip(["Duskjrtj", "Bassjrtj", "Depotjrtj"], looks)), id: \.0) { name, look in
+        TagCapsule(name, look: look)
+      }
+      Text("None").font(.subheadline.weight(.medium)).padding(.horizontal, 14).frame(minHeight: 44)
     }
   }
 

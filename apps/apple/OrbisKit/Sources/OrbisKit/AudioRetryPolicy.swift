@@ -25,6 +25,16 @@ public enum AudioRetryPolicy {
     }
   }
 
+  /// Whether a server status is worth retrying while the loader waits for the network to return.
+  /// A 500 is an answer from the service, not a lost connection; it falls back to the direct URL
+  /// like a 403 or 404 does.
+  public static func shouldRetry(statusCode: Int) -> Bool {
+    switch statusCode {
+    case 408, 429, 502, 503, 504: true
+    default: false
+    }
+  }
+
   /// Exponential backoff capped at five seconds, because a satisfied network path may not notify
   /// the loader when a weak signal returns.
   public static func backoffDelay(attempt: Int) -> TimeInterval {

@@ -8,20 +8,23 @@ import SwiftUI
 private struct StateMessage: View {
   let title: String
   let message: String
-  let symbol: String
+  /// Nil on a page that shows a picture of its own over the message.
+  let symbol: String?
   let recoveryLabel: String
   let prominent: Bool
   let recover: () -> Void
 
   var body: some View {
     ContentUnavailableView {
-      Label(title, systemImage: symbol)
+      if let symbol { Label(title, systemImage: symbol) } else { Text(title) }
     } description: {
-      Text(message)
+      Text(message).foregroundStyle(Color.orbis.muted)
     } actions: {
       if prominent {
+        // Set here, because `actions` sets a small size of its own.
         Button(recoveryLabel, action: recover)
           .buttonStyle(OrbisPrimaryButtonStyle())
+          .controlSize(.large)
       } else {
         // Neutral, because the screen this state sits on already carries the one tinted
         // action: the paste field above it.
@@ -83,7 +86,6 @@ public struct NoPlaylistsState: View {
 public struct EmptyPlaylistState: View {
   public static let title = "This Playlist is empty"
   public static let message = "Add Sets from your Library to fill it."
-  public static let symbol = "rectangle.stack.badge.plus"
   public static let recoveryLabel = "Add Sets"
 
   private let recover: () -> Void
@@ -94,7 +96,7 @@ public struct EmptyPlaylistState: View {
 
   public var body: some View {
     StateMessage(
-      title: Self.title, message: Self.message, symbol: Self.symbol,
+      title: Self.title, message: Self.message, symbol: nil,
       recoveryLabel: Self.recoveryLabel, prominent: true, recover: recover
     )
   }
@@ -183,11 +185,37 @@ public struct UnavailableState: View {
   }
 }
 
-/// Rows that have not arrived yet.
+/// Rows that have not arrived yet, for a list that already shows what stands over them.
 ///
 /// The real `SetRow` layout is drawn with placeholder content and then redacted, so the
 /// silhouette on screen is the one the Sets will take. A bare spinner would say the same thing
 /// with less truth, and the list would jump when the content landed.
+public struct LoadingRows: View {
+  let count: Int
+
+  public init(count: Int) {
+    self.count = count
+  }
+
+  public var body: some View {
+    ForEach(0..<count, id: \.self) { index in
+      SetRow(
+        title: "A Set title the row will hold when it arrives",
+        source: "Source",
+        creator: "Whoever made it",
+        length: "1h 00m",
+        tags: [.init("tag", .pink), .init("another", .teal)]
+      )
+      .redacted(reason: .placeholder)
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel(LoadingState.announcement)
+      // Heard once, however many rows wait.
+      .accessibilityHidden(index > 0)
+    }
+  }
+}
+
+/// A page of rows that have not arrived yet.
 public struct LoadingState: View {
   /// A state that is still coming has nothing to recover from, so it states no action.
   public static let recoveryLabel: String? = nil
@@ -202,19 +230,10 @@ public struct LoadingState: View {
   public var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 8) {
-        ForEach(0..<rows, id: \.self) { _ in
-          SetRow(
-            title: "A Set title the row will hold when it arrives",
-            source: "Source",
-            creator: "Whoever made it",
-            length: "1h 00m",
-            tags: [.init("tag", .pink), .init("another", .teal)]
-          )
-        }
+        LoadingRows(count: rows)
       }
       .padding()
     }
-    .redacted(reason: .placeholder)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(Self.announcement)
   }

@@ -1,5 +1,6 @@
 import Foundation
 import OrbisKitTesting
+import SwiftUI
 import XCTest
 
 @testable import Orbis
@@ -226,4 +227,23 @@ final class SetPageTests: XCTestCase {
 
     XCTAssertEqual(model.tracklists["1"], Tracklist(state: .failed, cues: []))
   }
+
+  #if os(iOS)
+    /// About This Set opens at the part that plays. The Library's copy holds the last pause.
+    func testASetInThePlayerIsWhereThePlayerSays() throws {
+      let engine = FakeEngine(source: .youtube)
+      let player = AudioPlayer(session: OwnSession().session, engines: { _ in engine })
+      let playing = set(id: "a")
+      let paused = set(id: "b")
+      player.play(
+        set: playing, baseURL: try XCTUnwrap(URL(string: "https://orbis.example.test")), token: "t",
+        startAt: 600)
+      engine.ready(duration: 5400)
+
+      XCTAssertEqual(SetPageV2<EmptyView>.position(in: playing, player: player), player.elapsed)
+      XCTAssertEqual(player.elapsed, 600)
+      XCTAssertEqual(SetPageV2<EmptyView>.position(in: paused, player: player), 0)
+      player.stop()
+    }
+  #endif
 }

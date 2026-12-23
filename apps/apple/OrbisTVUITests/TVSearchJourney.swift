@@ -83,4 +83,37 @@ final class TVSearchJourney: XCTestCase {
     XCTAssertTrue(screen["search-untouched"].waitForExistence(timeout: 10), app.debugDescription)
     XCTAssertFalse((field.value as? String ?? "").contains("zzz"), "The field must empty too")
   }
+
+  /// A service that takes the search and never answers: the Sets this TV holds show, and one line
+  /// says that they may not be all.
+  func testAWeakSignalStillFindsWhatThisTVHolds() throws {
+    let service = try LaneService.settingsPerson()
+    let set = try service.saveReadySet(
+      title: "Quayside at dusk", url: "https://www.youtube.com/watch?v=tvsearch010")
+    addTeardownBlock { _ = try? service.removeSet(set.id) }
+    let app = launchOrbis(
+      address: try LaneService.quietableAddress("tv-search"), token: service.token,
+      arguments: ["-flags", "all-on"])
+    self.app = app
+    let bar = app.tabBars.buttons
+    let lead = app.buttons["home-lead-play"]
+    XCTAssertTrue(waitUntil(timeout: 30) { lead.exists && lead.hasFocus }, app.debugDescription)
+    try service.silence("tv-search")
+    XCTAssertTrue(moveFocus(to: bar["Home"], pressing: .menu, limit: 1))
+    XCTAssertTrue(moveFocus(to: bar["Search"], pressing: .right, limit: 5))
+    XCTAssertTrue(
+      app.descendants(matching: .any)["search-untouched"].waitForExistence(timeout: 15), app.debugDescription)
+    let keyboard = app.keyboards.firstMatch
+    XCTAssertTrue(pressUntil(.down, limit: 3) { keyboard.hasFocus }, app.debugDescription)
+    app.typeText("quayside")
+
+    let result = app.buttons["search-result-\(set.id)"]
+    XCTAssertTrue(result.waitForExistence(timeout: 10), app.debugDescription)
+    let place = result.frame
+    capture("search-weak-signal")
+    let notice = app.descendants(matching: .any)["library-notice"].firstMatch
+    XCTAssertTrue(notice.waitForExistence(timeout: 90), app.debugDescription)
+    XCTAssertEqual(result.frame, place, "The line must not move the page")
+    capture("search-weak-signal-failed")
+  }
 }

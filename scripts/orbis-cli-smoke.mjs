@@ -9,10 +9,11 @@ import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+
+import { forwardTo, freePort, runInOrder } from "../apps/web/e2e/helpers.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
 const kit = path.join(root, "apps/apple/OrbisKit");
@@ -20,17 +21,6 @@ const kit = path.join(root, "apps/apple/OrbisKit");
 const out = process.argv.includes("--out")
   ? process.argv[process.argv.indexOf("--out") + 1]
   : undefined;
-
-const freePort = async () => {
-  const listener = createServer();
-  listener.listen(0, "127.0.0.1");
-  await once(listener, "listening");
-  const { port } = listener.address();
-  listener.close();
-  await once(listener, "close");
-
-  return port;
-};
 
 const waitFor = async (url) => {
   for (let attempt = 0; attempt < 100; attempt += 1) {
@@ -50,6 +40,8 @@ const waitFor = async (url) => {
 
 const data = mkdtempSync(path.join(tmpdir(), "orbis-cli-smoke-"));
 const token = randomBytes(32).toString("base64url");
+
+// This process holds both ports until it exits; each server binds port 0 behind its own.
 const port = await freePort();
 const seedPort = await freePort();
 const address = `http://127.0.0.1:${port}`;
@@ -87,7 +79,7 @@ const service = spawn("bun", ["scripts/fixture.ts"], {
     ORBIS_COBALT_API_KEY: "lane",
     ORBIS_COBALT_URL: `${seed}/cobalt`,
     ORBIS_FIXTURE_DATA_DIR: data,
-    ORBIS_FIXTURE_PORT: String(port),
+    ORBIS_FIXTURE_PORT: "0",
     ORBIS_FIXTURE_SETTINGS_TOKEN: randomBytes(32).toString("base64url"),
     ORBIS_FIXTURE_TOKEN: token,
     ORBIS_ANTHROPIC_API_KEY: "",
@@ -99,22 +91,24 @@ const service = spawn("bun", ["scripts/fixture.ts"], {
 
 children.push(service);
 
-await once(service.stdout, "data");
+await forwardTo(port, service);
 
 await waitFor(`${address}/queue`);
 
-children.push(
-  spawn(
-    "bun",
-    [
-      "scripts/seed-lane-audio.mjs",
-      data,
-      path.join(root, "scripts/fixtures/ready-set.m4a"),
-      String(seedPort),
-    ],
-    { cwd: root, stdio: ["ignore", "ignore", "inherit"] }
-  )
+const seedServer = spawn(
+  "bun",
+  [
+    "scripts/seed-lane-audio.mjs",
+    data,
+    path.join(root, "scripts/fixtures/ready-set.m4a"),
+    "0",
+  ],
+  { cwd: root, stdio: ["ignore", "pipe", "inherit"] }
 );
+
+children.push(seedServer);
+
+void forwardTo(seedPort, seedServer);
 
 await waitFor(seed);
 
@@ -156,34 +150,45 @@ for (const [title, video] of [
 const transcript = [];
 let failed = false;
 
-const orbis = (args, expected, status = 0) => {
-  const result = spawnSync(path.join(binary, "orbis"), args, {
-    encoding: "utf-8",
+// Not `spawnSync`: this process forwards the service's port, so it must not block.
+const orbis = async ([args, expected, status = 0]) => {
+  const child = spawn(path.join(binary, "orbis"), args, {
     env: { ...process.env, ORBIS_ADDRESS: address, ORBIS_TOKEN: token },
+    stdio: ["ignore", "pipe", "pipe"],
   });
 
-  const text = `${result.stdout}${result.stderr}`.trimEnd();
+  let output = "";
+
+  const hear = (chunk) => {
+    output += chunk;
+  };
+
+  child.stdout.setEncoding("utf-8").on("data", hear);
+  child.stderr.setEncoding("utf-8").on("data", hear);
+
+  const [exit] = await once(child, "close");
+  const text = output.trimEnd();
   const wanted = expected.replace("<0>", ids[0]).replace("<1>", ids[1]);
-  const ok = text.includes(wanted) && result.status === status;
+  const ok = text.includes(wanted) && exit === status;
   failed ||= !ok;
   transcript.push(
     `$ orbis ${args.join(" ")}`,
     ...text.split("\n").map((line) => `  ${line}`),
-    `  -> exit ${result.status}${ok ? "" : ` (wanted exit ${status} and: ${wanted})`}`
+    `  -> exit ${exit}${ok ? "" : ` (wanted exit ${status} and: ${wanted})`}`
   );
 };
 
-orbis(["queue"], "The queue is empty.");
-
-orbis(["play", ids[0]], "> <0>  Night session");
-
-orbis(["add", ids[1]], "Added to the queue");
-
-orbis(["queue"], "  <1>  Morning session");
-
-orbis(["finish", ids[0]], "> <1>  Morning session");
-
-orbis(["playlist", "missing"], "The service reported 404.", 1);
+await runInOrder(
+  [
+    [["queue"], "The queue is empty."],
+    [["play", ids[0]], "> <0>  Night session"],
+    [["add", ids[1]], "Added to the queue"],
+    [["queue"], "  <1>  Morning session"],
+    [["finish", ids[0]], "> <1>  Morning session"],
+    [["playlist", "missing"], "The service reported 404.", 1],
+  ],
+  orbis
+);
 
 const text = `${transcript.join("\n")}\n`;
 
