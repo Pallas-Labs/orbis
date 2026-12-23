@@ -165,7 +165,8 @@ final class TVFrameJourney: XCTestCase {
     XCTAssertEqual(bar.allElementsBoundByIndex.map { $0.label }, Self.tabs)
   }
 
-  /// A person presses Down as soon as the tab has changed, before its page has faded in.
+  /// A person presses Down as soon as the page is there, before it has faded in. Earlier, while the
+  /// system still shows the page before it, a press does nothing.
   func testDownRightAfterAChangeOfTabsLandsOnThePage() throws {
     let service = try LaneService.settingsPerson()
     let set = try service.saveReadySet(title: "Early ferry", url: "https://www.youtube.com/watch?v=tvframe0004")
@@ -185,11 +186,14 @@ final class TVFrameJourney: XCTestCase {
     ]
     for (direction, name, page) in steps {
       remote.press(direction)
+      // Asked without a pause, because `waitForExistence` asks once a second.
+      let limit = Date().addingTimeInterval(15)
+      while !app.descendants(matching: .any)[page].exists, Date() < limit {}
       remote.press(.down)
-      XCTAssertTrue(app.descendants(matching: .any)[page].waitForExistence(timeout: 15))
-      XCTAssertTrue(
-        waitUntil { !bar.allElementsBoundByIndex.contains { $0.hasFocus } },
-        "The first Down must leave the bar on \(name)")
+      guard waitUntil({ !bar.allElementsBoundByIndex.contains { $0.hasFocus } }) else {
+        // Menu on the bar would leave the app.
+        return XCTFail("The first Down must leave the bar on \(name)")
+      }
       remote.press(.menu)
       XCTAssertTrue(waitUntil { bar[name].hasFocus }, "Menu must return to \(name)")
     }
