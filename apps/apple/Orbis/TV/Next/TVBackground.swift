@@ -12,6 +12,9 @@ import OrbisKit
       /// The page artwork, sharp over the light, on a page that leads with it.
       var picture: URL?
       var isSquare = false
+      /// Where the page's words begin, as a part of the screen's height. The picture goes into the
+      /// light behind them.
+      var words = 0.44
       /// Whether the picture goes as the page scrolls.
       var scrolls = false
     }
@@ -97,7 +100,7 @@ import OrbisKit
         if showsPicture {
           ForEach(stage.pictures, id: \.url) { picture in
             TVLeadPicture(
-              url: picture.url, isSquare: picture.scene.isSquare,
+              url: picture.url, isSquare: picture.scene.isSquare, words: picture.scene.words,
               left: picture.scene.scrolls ? stage.homePicture : 1
             )
             .opacity(picture.opacity)
@@ -114,63 +117,61 @@ import OrbisKit
     }
   }
 
-  /// A Set's artwork: sharp at the upper right, soft around it, gone into the light under the words.
+  /// A Set's artwork: soft behind the tab bar, sharp under it, gone into the light behind the words.
   /// Square artwork is shown whole, at the right.
   private struct TVLeadPicture: View {
     let url: URL
     let isSquare: Bool
+    let words: Double
     /// How much the scroll of its page leaves of it, from 0 to 1.
     let left: Double
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var opacity: Double { reduceMotion ? left.rounded() : left }
 
-    /// Where the picture is sharp: at the upper right, clear of the tab bar and of the page's title. A
-    /// cover often has large words of its own, and nobody should read two titles at once. In points,
-    /// because a TV has one size.
-    private static var sharp: some View {
-      EllipticalGradient(
+    /// Where the picture is sharp: under the tab bar. A cover often has large words of its own, and
+    /// nobody should read them cut in half behind the tabs.
+    private static let sharp = LinearGradient(
+      stops: [
+        .init(color: .clear, location: 0.15),
+        .init(color: .black.opacity(0.1), location: 0.18),
+        .init(color: .black.opacity(0.45), location: 0.22),
+        .init(color: .black.opacity(0.82), location: 0.27),
+        .init(color: .black, location: 0.32),
+      ],
+      startPoint: .top, endPoint: .bottom)
+
+    /// How strong the picture is over the light: less behind the tabs, less to the left, where the
+    /// words are, and gone soon after they begin. Long slopes, so it has no edge anywhere.
+    private var strength: some View {
+      LinearGradient(
         stops: [
-          .init(color: .black, location: 0.4),
-          .init(color: .black.opacity(0.84), location: 0.55),
-          .init(color: .black.opacity(0.5), location: 0.7),
-          .init(color: .black.opacity(0.16), location: 0.85),
-          .init(color: .clear, location: 1),
-        ]
+          .init(color: .black.opacity(0.38), location: 0),
+          .init(color: .black.opacity(0.46), location: 0.1),
+          .init(color: .black.opacity(0.6), location: 0.2),
+          .init(color: .black.opacity(0.74), location: 0.28),
+          .init(color: .black.opacity(0.8), location: 0.36),
+        ],
+        startPoint: .top, endPoint: .bottom
       )
-      .frame(width: 2995, height: 626)
-      .position(x: 1498, y: 259)
       .mask {
         LinearGradient(
           stops: [
-            .init(color: .clear, location: 0.15),
-            .init(color: .black.opacity(0.1), location: 0.18),
-            .init(color: .black.opacity(0.45), location: 0.22),
-            .init(color: .black.opacity(0.82), location: 0.27),
-            .init(color: .black, location: 0.32),
-            .init(color: .black.opacity(0.8), location: 0.35),
-            .init(color: .black.opacity(0.3), location: 0.39),
-            .init(color: .clear, location: 0.43),
+            .init(color: .black, location: 0),
+            .init(color: .black.opacity(0.85), location: 0.33),
+            .init(color: .black.opacity(0.35), location: 0.68),
+            .init(color: .clear, location: 1),
           ],
-          startPoint: .top, endPoint: .bottom)
+          startPoint: UnitPoint(x: 0.5, y: words - 0.16), endPoint: UnitPoint(x: 0.5, y: words + 0.24))
       }
+      .mask {
+        EllipticalGradient(
+          colors: [.black, .clear], center: UnitPoint(x: 0.72, y: 0.05),
+          startRadiusFraction: 0.3, endRadiusFraction: 0.82)
+      }
+      // From Home to Now Playing the same picture stays, and only its end moves.
+      .animation(.easeInOut(duration: TVStage.going + TVStage.coming), value: words)
     }
-
-    /// How strong the picture is over the light, in one long slope, so it has no edge anywhere.
-    private static let strength = LinearGradient(
-      stops: [
-        .init(color: .black.opacity(0.38), location: 0),
-        .init(color: .black.opacity(0.46), location: 0.1),
-        .init(color: .black.opacity(0.62), location: 0.2),
-        .init(color: .black.opacity(0.76), location: 0.29),
-        .init(color: .black.opacity(0.76), location: 0.36),
-        .init(color: .black.opacity(0.6), location: 0.43),
-        .init(color: .black.opacity(0.42), location: 0.5),
-        .init(color: .black.opacity(0.25), location: 0.57),
-        .init(color: .black.opacity(0.11), location: 0.64),
-        .init(color: .clear, location: 0.72),
-      ],
-      startPoint: .top, endPoint: .bottom)
 
     var body: some View {
       CachedImage(url: url) { image in
@@ -195,7 +196,7 @@ import OrbisKit
               .clipped()
               .mask { Self.sharp }
           }
-          .mask { Self.strength }
+          .mask { strength }
         }
       } placeholder: {
         Color.clear
@@ -251,13 +252,16 @@ import OrbisKit
     /// Makes this a page of the TV: it comes after the page before it has gone, and while it is on
     /// screen the background has the light of this Set's artwork, or of none, and the artwork itself
     /// where the page leads with it.
-    func tvPage(_ set: SavedSet?, leads: Bool = false, scrolls: Bool = false) -> some View {
+    func tvPage(
+      _ set: SavedSet?, leads: Bool = false, words: Double = 0.44, scrolls: Bool = false
+    ) -> some View {
       modifier(
         TVPage(
           scene: TVStage.Scene(
             light: set.flatMap { ($0.artworkUrl ?? $0.artworkLargeUrl).flatMap(URL.init(string:)) },
             picture: leads ? set.flatMap(SetPresentation.pageArtwork) : nil,
             isSquare: set?.hasSquareArtwork ?? false,
+            words: words,
             scrolls: scrolls)))
     }
   }

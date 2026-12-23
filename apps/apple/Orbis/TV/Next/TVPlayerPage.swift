@@ -87,7 +87,7 @@ import OrbisKit
           .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
       }
-      .tvPage(home.lead, leads: true)
+      .tvPage(home.lead, leads: true, words: 0.6)
       .accessibilityElement(children: .contain)
       .accessibilityIdentifier("now-playing-rest")
     }
