@@ -5,10 +5,13 @@ final class FilterUITests: LibraryJourney {
   /// A control that turns a filter off but never on looks alive while leaving the Library
   /// unfilterable, so both directions are tapped.
   func testFiltersTheLibraryByTag() throws {
+    let service = try LaneService()
     // An untagged Set, so the filter has something to hide.
-    _ = try LaneService().saveSet(
+    let untagged = try service.saveSet(
       title: "Untagged set", url: "https://www.youtube.com/watch?v=untagged001")
+    addTeardownBlock { _ = try? service.removeSet(untagged.id) }
     let own = try saveOwnSet("Filtered")
+    addTeardownBlock { _ = try? service.removeSet(own.set.id) }
     try seedVibe()
     let app = try launch()
     openLibrary(in: app)
@@ -38,7 +41,9 @@ final class FilterUITests: LibraryJourney {
   }
 
   func testHomeTagOpensFilteredLibraryAfterOpeningASet() throws {
+    let service = try LaneService()
     let own = try saveOwnSet("Home tag")
+    addTeardownBlock { _ = try? service.removeSet(own.set.id) }
     try seedVibe()
     let app = try launch()
     openLibrary(in: app)

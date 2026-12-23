@@ -241,7 +241,7 @@ public struct SetDetail: View {
         ForEach(lines, id: \.self) { Text($0) }
       }
       .font(.orbis.detail)
-      .foregroundStyle(.secondary)
+      .foregroundStyle(Color.orbis.muted)
       .frame(maxWidth: .infinity, alignment: .leading)
       .accessibilityElement(children: .combine)
       .accessibilityIdentifier("detail-facts")
@@ -283,13 +283,13 @@ public struct SetDetail: View {
       }
       Text(Self.eyebrow(source: source, length: length, dates: dates))
         .font(.caption.weight(.semibold))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Color.orbis.muted)
         .padding(.top, 4)
       if failedToName {
         HStack(spacing: 6) {
           Text("Orbis could not name this set.")
             .font(.orbis.detail)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.orbis.muted)
           Button("Try again", action: retryName)
             .buttonStyle(.plain)
             .font(.orbis.detail.weight(.semibold))

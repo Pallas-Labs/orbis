@@ -5,7 +5,7 @@ import SwiftUI
 /// Liquid Glass refracts what is under it, and a flat page gives it nothing to bend. The glow
 /// is what the glass reads: a Set's picture, out of focus, so every control floating over it
 /// takes that Set's colours. Dark is where it is strongest, the eclipse the icon draws; light
-/// keeps a wash of it.
+/// takes only a tint of the paper from it, and nothing from a dull cover.
 public struct ArtworkGlow: View {
   public let url: URL?
   /// A smaller copy of the same picture, drawn while `url` loads. Blurred, the two look alike.
@@ -26,19 +26,21 @@ public struct ArtworkGlow: View {
         Color.orbis.paper
         Group {
           if let url {
-            CachedImage(url: url, standIn: standIn) { image in
+            CachedImage(url: url, standIn: standIn, isWash: colorScheme == .light) { image in
               image
                 .resizable()
                 .aspectRatio(contentMode: .fill)
                 .frame(width: proxy.size.width * 1.6, height: proxy.size.height * reach * 1.1)
                 .blur(radius: 70, opaque: true)
-                .saturation(1.5)
-                .opacity(colorScheme == .dark ? 0.85 : 0.5)
+                .saturation(colorScheme == .dark ? 1.5 : 1)
+                .opacity(colorScheme == .dark ? 0.6 : 1)
                 .frame(width: proxy.size.width, height: proxy.size.height * reach)
                 .clipped()
             } placeholder: {
               Color.clear
             }
+            // Each appearance holds an image of its own: the picture in dark, its wash in light.
+            .id(colorScheme)
           } else {
             TintGlow()
           }

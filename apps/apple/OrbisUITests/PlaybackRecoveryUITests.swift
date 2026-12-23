@@ -11,14 +11,17 @@ final class PlaybackRecoveryUITests: LibraryJourney {
 
   /// A path that holds the audio body: the first item times out before it plays, and the player
   /// loads it again on its own, so the Set plays with no tap.
-  func testHeldAudioRetriesOnItsOwn() throws {
+  func testHeldAudioRetriesOnItsOwn() throws { try retryHeldAudio(cached: false) }
+  func testHeldAudioRetriesOnItsOwnWithTheAudioCache() throws { try retryHeldAudio(cached: true) }
+
+  private func retryHeldAudio(cached: Bool) throws {
     let service = try LaneService()
     let seeded = try service.saveReadySet(
-      title: "Held audio", url: "https://www.youtube.com/watch?v=heldbody001")
-    try service.fault(seeded.id, with: .heldBody)
-    let app = launchOrbis(address: try LaneService.proxyAddress(), token: service.token)
+      title: "Held audio", url: "https://www.youtube.com/watch?v=heldbody00\(cached ? 2 : 1)")
+    try service.fault(seeded.id, with: .heldBody, ogg: cached)
+    let app = try launchThroughProxy(service, cached: cached)
     var findings: [String: Any] = ["setId": seeded.id]
-    defer { keep("held-body-retry", findings, service: service, setId: seeded.id) }
+    defer { keep("held-body-retry\(cached ? "-cache" : "")", findings, service: service, setId: seeded.id) }
     let (play, seek) = startPlaying(seeded, in: app) { play in
       XCTAssertTrue(
         waitUntil(play, NSPredicate(format: "value == %@", "Loading audio"), timeout: 5),
@@ -42,18 +45,22 @@ final class PlaybackRecoveryUITests: LibraryJourney {
       events.filter { $0.hasPrefix("item.failed") || $0 == "command.reload.automatic" },
       ["item.failed.url", "command.reload.automatic"],
       "One failed item, then one automatic reload: \(events)")
+    if cached { try assertTheCacheServed(seeded, service: service) }
   }
 
   /// A path that sends the first part of the body and then pauses: the stall outlasts the window,
   /// so the player records it, loads the item again once, and plays on.
-  func testStallReloadsOnItsOwn() throws {
+  func testStallReloadsOnItsOwn() throws { try reloadAStall(cached: false) }
+  func testStallReloadsOnItsOwnWithTheAudioCache() throws { try reloadAStall(cached: true) }
+
+  private func reloadAStall(cached: Bool) throws {
     let service = try LaneService()
     let seeded = try service.saveReadySet(
-      title: "Paused audio", url: "https://www.youtube.com/watch?v=pausedbody1")
-    try service.fault(seeded.id, with: .pausedBody)
-    let app = launchOrbis(address: try LaneService.proxyAddress(), token: service.token)
+      title: "Paused audio", url: "https://www.youtube.com/watch?v=pausedbody\(cached ? 3 : 1)")
+    try service.fault(seeded.id, with: .pausedBody, ogg: cached)
+    let app = try launchThroughProxy(service, cached: cached)
     var findings: [String: Any] = ["setId": seeded.id]
-    defer { keep("stall-reload", findings, service: service, setId: seeded.id) }
+    defer { keep("stall-reload\(cached ? "-cache" : "")", findings, service: service, setId: seeded.id) }
     let (_, seek) = startPlaying(seeded, in: app)
     let stalled = try diagnostics(of: seeded.id, service: service, seconds: 60) {
       $0.contains("stalled")
@@ -79,36 +86,51 @@ final class PlaybackRecoveryUITests: LibraryJourney {
     let window = (unrecoveredAt - stalledAt) / 1_000
     findings["secondsFromStallToUnrecovered"] = window
     XCTAssertTrue((0...30).contains(window), "The stall must be acted on within 30 s: \(window)")
+    if cached { try assertTheCacheServed(seeded, service: service) }
   }
 
   /// A pause that outlasts the reload too: a Set that has sounded loads again after a longer gap
   /// and still shows that sound is wanted. `PlaybackRecoveryTests` covers how it ends, five minutes
   /// on.
-  func testStallThatOutlastsItsReloadKeepsTrying() throws {
+  func testStallThatOutlastsItsReloadKeepsTrying() throws { try outlastAReload(cached: false) }
+  func testStallThatOutlastsItsReloadKeepsTryingWithTheAudioCache() throws {
+    try outlastAReload(cached: true)
+  }
+
+  private func outlastAReload(cached: Bool) throws {
     let service = try LaneService()
     let seeded = try service.saveReadySet(
-      title: "Stopped audio", url: "https://www.youtube.com/watch?v=pausedbody2")
-    try service.fault(seeded.id, with: .pausedBody, everySession: true)
-    let app = launchOrbis(address: try LaneService.proxyAddress(), token: service.token)
+      title: "Stopped audio", url: "https://www.youtube.com/watch?v=pausedbody\(cached ? 4 : 2)")
+    try service.fault(seeded.id, with: .pausedBody, everySession: true, ogg: cached)
+    let app = try launchThroughProxy(service, cached: cached)
     var findings: [String: Any] = ["setId": seeded.id]
-    defer { keep("stall-keeps-trying", findings, service: service, setId: seeded.id) }
+    defer { keep("stall-keeps-trying\(cached ? "-cache" : "")", findings, service: service, setId: seeded.id) }
     _ = startPlaying(seeded, in: app)
     let steps = ["stallUnrecovered", "command.reload.automatic"]
     let events = try diagnostics(of: seeded.id, service: service, seconds: 150) { labels in
       labels.filter { $0 == "command.reload.automatic" }.count >= 2
     }
     findings["events"] = events
-    XCTAssertEqual(events.filter(steps.contains), steps + steps, "\(events)")
+    if cached {
+      // The reloaded item gets nothing it can play, so AVPlayer times it out before the longer
+      // stall window ends, and the second reload can follow that network failure instead.
+      XCTAssertEqual(Array(events.filter(steps.contains).prefix(2)), steps, "\(events)")
+      XCTAssertEqual(events.filter { $0 == "command.reload.automatic" }.count, 2, "\(events)")
+      XCTAssertFalse(events.contains("state.failed"), "\(events)")
+    } else {
+      XCTAssertEqual(events.filter(steps.contains), steps + steps, "\(events)")
+    }
     XCTAssertFalse(app.staticTexts["The audio stopped loading."].exists)
     XCTAssertEqual(app.buttons["now-playing-play-toggle"].label, "Pause")
     capture("stall-keeps-trying")
+    if cached { try assertTheCacheServed(seeded, service: service) }
   }
 
   /// A service that stops answering: the mini player shows the wait, then the reason, and keeps the
   /// tapped Set. The card on Home can be closed, and its Try Again plays the Set again.
   func testTheMiniPlayerShowsAPlayThatWaitsAndWhyItFailed() throws {
-    // Home must lead with this Set. The host's Home leads with whatever another journey, on the
-    // other simulator of this run, left part-way, so the lane's second Person plays this one.
+    // Home must lead with this Set. The host's Home leads with whatever an earlier journey on
+    // this simulator left part-way, so the lane's second Person plays this one.
     let service = try LaneService.settingsPerson()
     let seeded = try service.saveReadySet(
       title: "Unanswered play", url: "https://www.youtube.com/watch?v=unanswered1")
@@ -152,23 +174,34 @@ final class PlaybackRecoveryUITests: LibraryJourney {
         mini, NSPredicate(format: "value == %@", "Orbis did not answer."),
         timeout: 30), "the mini player must say why\n\(app.debugDescription)")
     XCTAssertEqual(toggle.label, "Play")
-    // Now Playing, folded behind the mini player, holds the same card, disabled.
-    let onScreen = { (query: XCUIElementQuery, id: String) in
-      query.matching(NSPredicate(format: "identifier == %@ AND enabled == true", id)).firstMatch
-    }
-    let card = onScreen(app.staticTexts, "detail-error")
+    let card = app.staticTexts["detail-error"].firstMatch
     XCTAssertTrue(card.exists)
     capture("mini-player-failed-with-card")
-    onScreen(app.buttons, "detail-error-retry").tap()
+    app.buttons["detail-error-retry"].firstMatch.tap()
     XCTAssertTrue(
       waitUntil(toggle, NSPredicate(format: "value == %@", "Loading audio"), timeout: 5),
       "Try Again must play the Set again")
     XCTAssertFalse(card.exists, "the card must go when a play starts")
 
     XCTAssertTrue(card.waitForExistence(timeout: 30))
-    onScreen(app.buttons, "detail-error-close").tap()
+    app.buttons["detail-error-close"].firstMatch.tap()
     XCTAssertTrue(card.waitForNonExistence(timeout: 5))
     capture("mini-player-failed")
+  }
+
+  private func launchThroughProxy(_ service: LaneService, cached: Bool) throws -> XCUIApplication {
+    launchOrbis(
+      address: try LaneService.proxyAddress(), token: service.token,
+      arguments: cached ? ["-flags", "audio-cache"] : [])
+  }
+
+  /// Every request asked for a whole page of the file, as the cache's loader does. AVPlayer asks
+  /// the direct URL for two bytes first, so a fall back to it shows here.
+  private func assertTheCacheServed(_ set: LaneService.Set, service: LaneService) throws {
+    let requests = try service.faultState(of: set.id)["requests"] as? [[String: Any]]
+    let ranges = try XCTUnwrap(requests).map { $0["range"] as? String ?? "none" }
+    XCTAssertEqual(ranges.first, "bytes=0-262143")
+    XCTAssertFalse(ranges.contains("bytes=0-1"), "The direct URL served the audio: \(ranges)")
   }
 
   /// Opens the Set's detail and presses Play once, then opens Now Playing, whose seek bar shows
@@ -287,7 +320,7 @@ final class PlaybackRecoveryUITests: LibraryJourney {
     detailPlay.tap()
     let failure = app.staticTexts["This audio would not play."]
     XCTAssertTrue(failure.waitForExistence(timeout: 30), "The unavailable file must fail playback")
-    // The page itself says why, not only the player folded behind it.
+    // The page itself says why, not only the player.
     XCTAssertTrue(app.staticTexts["detail-playback-failure"].waitForExistence(timeout: 5))
     capture("\(surface.rawValue)-retry-failed-item")
 

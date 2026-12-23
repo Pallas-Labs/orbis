@@ -34,7 +34,6 @@ import {
 import {
   addToQueue,
   complete,
-  messageIn,
   order,
   play,
   playNext,
@@ -130,33 +129,6 @@ test("transcript: play, Play Next, Add to Queue, a refusal, and completion", asy
   );
 });
 
-test("tapping a playable Set replaces the Set playing now and keeps what lies ahead", async () => {
-  await withSeededApp(ready(["a", "b", "c"]), async (app) => {
-    await play(app, "b");
-    await addToQueue(app, "c");
-
-    const { queue, response } = await play(app, "a");
-
-    expect(response.statusCode).toBe(200);
-    expect<string | null>(queue.activeSetId).toBe("a");
-    expect(queue.entries.map((entry): string => entry.id)).toEqual(["a", "c"]);
-  });
-});
-
-test("a Set already in the queue takes the active place without moving, and the Sets before it leave", async () => {
-  await withSeededApp(ready(["a", "b", "c", "d"]), async (app) => {
-    await play(app, "a");
-    await addToQueue(app, "b");
-    await addToQueue(app, "c");
-    await addToQueue(app, "d");
-
-    const { queue } = await play(app, "c");
-
-    expect<string | null>(queue.activeSetId).toBe("c");
-    expect(queue.entries.map((entry): string => entry.id)).toEqual(["c", "d"]);
-  });
-});
-
 test("transcript: the queue holds only what lies ahead as Sets start and stop unfinished", async () => {
   await withSeededApp(ready(["a", "b", "c", "d", "e"]), async (app) => {
     const t = transcript();
@@ -192,40 +164,6 @@ test("transcript: the queue holds only what lies ahead as Sets start and stop un
       play d  -> 200 [d*]
       "
     `);
-  });
-});
-
-test("a queued action with nothing playing queues the Set and starts nothing", async () => {
-  await withSeededApp(ready(["a", "b"]), async (app) => {
-    await playNext(app, "a");
-    await addToQueue(app, "b");
-
-    const queue = await queueOf(app);
-    expect(queue.activeSetId).toBeNull();
-    expect(queue.entries.map((entry): string => entry.id)).toEqual(["a", "b"]);
-  });
-});
-
-test("Play Next inserts directly after the active Set", async () => {
-  await withSeededApp(ready(["a", "b", "c"]), async (app) => {
-    await play(app, "a");
-    await playNext(app, "c");
-    await playNext(app, "b");
-
-    expect(await order(app)).toEqual(["a", "b", "c"]);
-    const queue = await queueOf(app);
-    expect<string | null>(queue.activeSetId).toBe("a");
-  });
-});
-
-test("Play Next moves a Set that is already queued", async () => {
-  await withSeededApp(ready(["a", "b", "c"]), async (app) => {
-    await play(app, "a");
-    await addToQueue(app, "b");
-    await addToQueue(app, "c");
-    await playNext(app, "c");
-
-    expect(await order(app)).toEqual(["a", "c", "b"]);
   });
 });
 
@@ -331,30 +269,6 @@ test("shuffling a Playlist replaces the whole queue with its playable members in
   );
 });
 
-test("a Set without Retained Audio cannot enter the queue", async () => {
-  await withSeededApp([{ downloadState: "none", id: "d" }], async (app) => {
-    const activated = await request(app, {
-      method: "PUT",
-      payload: { setId: "d" },
-      url: "/queue/active",
-    });
-
-    expect(activated.statusCode).toBe(400);
-    expect(messageIn(activated)).toBe(
-      "Only sets with audio can be added to the queue."
-    );
-
-    const queued = await request(app, {
-      method: "POST",
-      payload: { placement: "end", setId: "d" },
-      url: "/queue/entries",
-    });
-
-    expect(queued.statusCode).toBe(400);
-    expect(await queueOf(app)).toEqual({ activeSetId: null, entries: [] });
-  });
-});
-
 test("a Download state other than ready cannot enter the queue", async () => {
   await withSeededApp(
     [
@@ -378,50 +292,6 @@ test("a Download state other than ready cannot enter the queue", async () => {
       }
     }
   );
-});
-
-test("completion removes the finished Set, resets its position, and starts the next", async () => {
-  await withSeededApp(ready(["a", "b"]), async (app) => {
-    await play(app, "a");
-    await addToQueue(app, "b");
-    await putPosition(app, "a", 120);
-
-    const { queue, response } = await complete(app, "a");
-
-    expect(response.statusCode).toBe(200);
-    expect(queue.entries.map((entry): string => entry.id)).toEqual(["b"]);
-    expect<string | null>(queue.activeSetId).toBe("b");
-    const sets = await request(app, { method: "GET", url: "/sets" });
-
-    const finished = sets
-      .json()
-      .sets.find((set: { id: string }) => set.id === "a");
-
-    expect(finished.playbackPositionSeconds).toBe(0);
-  });
-});
-
-test("an empty queue stops with nothing active", async () => {
-  await withSeededApp(ready(["a"]), async (app) => {
-    await play(app, "a");
-    await complete(app, "a");
-
-    expect(await queueOf(app)).toEqual({ activeSetId: null, entries: [] });
-  });
-});
-
-test("a completion for a Set that is not active leaves the queue alone", async () => {
-  await withSeededApp(ready(["a", "b"]), async (app) => {
-    await play(app, "a");
-    await addToQueue(app, "b");
-    await putPosition(app, "b", 60);
-
-    const { queue, response } = await complete(app, "b");
-
-    expect(response.statusCode).toBe(200);
-    expect<string | null>(queue.activeSetId).toBe("a");
-    expect(queue.entries.map((entry): string => entry.id)).toEqual(["a", "b"]);
-  });
 });
 
 test("removing a Library Entry keeps its queue reference", async () => {

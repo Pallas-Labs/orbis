@@ -13,10 +13,10 @@ class LibraryJourney: XCTestCase {
   }
 
   /// A Set this journey saves for itself, with a word in its title and a Tag that no other Set
-  /// carries. The full run tests on two simulators that share one Person, and the Library lists
-  /// the newest Set first and draws only the rows near the screen. A Set seeded once at the
-  /// start of the run sinks out of the tree while the other simulator saves its own (PAL-2443),
-  /// so a journey that looks for a Set saves one just before it launches.
+  /// carries. The journeys on one simulator share one Person, and the Library lists the newest
+  /// Set first and draws only the rows near the screen. A Set seeded once at the start of the
+  /// run sinks out of the tree while later journeys save their own (PAL-2443), so a journey that
+  /// looks for a Set saves one just before it launches.
   struct OwnSet {
     let set: LaneService.Set
     /// The lowercase word that only this Set's title holds, so a search finds this Set alone.
@@ -109,16 +109,12 @@ class LibraryJourney: XCTestCase {
     return seek
   }
 
-  /// Closes Now Playing and waits until it has folded into the mini player. The player takes
-  /// taps until the fold ends, so a tap during it lands on the player, not the page below
-  /// (PAL-2609). Its close button turns disabled and leaves the accessibility tree only when the
-  /// fold ends, together with the player's hit testing.
+  /// Closes Now Playing and waits until its sheet is gone. The sheet takes taps until it has left,
+  /// so a tap before that lands on the player, not the page below (PAL-2609).
   func closeNowPlaying(in app: XCUIApplication) {
     let close = app.buttons["now-playing-close"]
     tapClose(close)
-    XCTAssertTrue(
-      waitUntil(close, NSPredicate(format: "exists == false OR enabled == false"), timeout: 5),
-      "Now Playing must fold into the mini player")
+    XCTAssertTrue(close.waitForNonExistence(timeout: 5), "Now Playing must close")
   }
 
   /// Taps the chevron, which sits at the top of its frame. The simulator has reported the button
@@ -325,6 +321,17 @@ class LibraryJourney: XCTestCase {
 }
 
 extension XCTestCase {
+  /// Chooses an action from the "…" menu of the Playlists screen.
+  func chooseFromPlaylistsMenu(_ identifier: String, in app: XCUIApplication) {
+    let more = app.buttons["playlists-more"].firstMatch
+    XCTAssertTrue(more.waitForExistence(timeout: 30), "Playlists must offer More\n\(app.debugDescription)")
+    more.tap()
+    let action = app.buttons[identifier].firstMatch
+    XCTAssertTrue(
+      action.waitForExistence(timeout: 10), "More must offer \(identifier)\n\(app.debugDescription)")
+    action.tap()
+  }
+
   /// Scrolls until the centre of an element is above the tab bar. Another journey can save newer
   /// Sets at any time, and a row they pushed under the bar would open a tab instead.
   func uncover(_ element: XCUIElement, in app: XCUIApplication) {
