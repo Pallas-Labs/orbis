@@ -334,6 +334,10 @@ struct PersonScreen: View {
   /// A Playlist's sheet zooms out of its folder.
   @Namespace private var playlistZoom
   @State private var showsTitle = false
+  /// The counts and the switches of a friend not seen before wait for the first read, since what it
+  /// brings would push them aside. They wait a second at most, because the switches need none of it.
+  @State private var hasWaited = false
+  private var isOpening: Bool { !hasWaited && !friend.state.isSettled }
   @ScaledMetric(relativeTo: .body) private var switchGlyphSize: CGFloat = 14
   @ScaledMetric(relativeTo: .body) private var switchBadgeSide: CGFloat = 30
 
@@ -357,6 +361,9 @@ struct PersonScreen: View {
               .multilineTextAlignment(.center)
           }
           switches(person)
+            .opacity(isOpening ? 0 : 1)
+            .disabled(isOpening)
+            .accessibilityHidden(isOpening)
         }
         .padding(.horizontal)
         .padding(.bottom, 32)
@@ -376,8 +383,15 @@ struct PersonScreen: View {
     .staleNotice(friend.notice)
     .toolbarTitleDisplayMode(.inline)
     .task(id: person?.see) {
-      guard person?.see == true else { return }
+      guard person?.see == true else {
+        hasWaited = true
+        return
+      }
       await friend.load()
+    }
+    .task {
+      try? await Task.sleep(for: .seconds(1))
+      hasWaited = true
     }
     .sheet(item: $openedPlaylist) { playlist in
       FriendPlaylistSheet(model: model, playlist: playlist)
@@ -402,6 +416,7 @@ struct PersonScreen: View {
           }
       }
       stats(person)
+        .opacity(isOpening ? 0 : 1)
     }
     .frame(maxWidth: .infinity)
     .padding(.top, 8)

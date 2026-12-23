@@ -16,13 +16,19 @@ public struct PersonAvatar: View {
     self.isListening = isListening
   }
 
+  @Environment(\.redactionReasons) private var redactionReasons
+
   private var initial: String {
     username.first.map { String($0).uppercased() } ?? "?"
   }
 
   public var body: some View {
     Circle()
-      .fill(OrbisColor.Category.forTag(username).dot.gradient)
+      .fill(
+        redactionReasons.contains(.placeholder)
+          ? AnyShapeStyle(.quaternary)
+          : AnyShapeStyle(OrbisColor.Category.forTag(username).dot.gradient)
+      )
       .overlay {
         Text(initial)
           .font(.system(size: diameter * 0.42, weight: .bold, design: .rounded))

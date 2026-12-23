@@ -440,8 +440,15 @@ struct TracklistSection: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tracklist")
       } else if Self.isReading(tracklist, saved: set.tracklistState) {
-        progressRow("Loading tracklist…")
+        // A screen tall on the iPhone page, so what follows the Tracklist is out of sight when the
+        // Cues push it down.
+        let row = progressRow("Loading tracklist…")
           .accessibilityIdentifier("tracklist-loading")
+        if hidesNone {
+          row.containerRelativeFrame(.vertical, alignment: .top)
+        } else {
+          row
+        }
       } else if state == .ready {
         refreshButton
       }
