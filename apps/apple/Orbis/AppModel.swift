@@ -24,6 +24,10 @@ enum Loadable<Value: Equatable>: Equatable {
     case .loaded, .failed: true
     }
   }
+
+  var isLoaded: Bool {
+    if case .loaded = self { true } else { false }
+  }
 }
 
 @MainActor
@@ -47,6 +51,16 @@ final class AppModel {
   /// iOS presents Settings as a sheet from the gear on Home and Library. The Mac has a Settings
   /// scene instead.
   var isShowingSettings = false
+  /// What Settings showed last, so it opens on that. Gone at sign-out, with the Person it names.
+  @ObservationIgnored var keptSettings: SettingsModel?
+  /// The rows Settings had when this device last read them. Nil until it has.
+  var settingsLayout: SettingsLayout? {
+    get {
+      recentStore?.data(forKey: Self.settingsLayoutKey)
+        .flatMap { try? JSONDecoder().decode(SettingsLayout.self, from: $0) }
+    }
+    set { recentStore?.set(try? JSONEncoder().encode(newValue), forKey: Self.settingsLayoutKey) }
+  }
 
   /// Another device this Person was asked to approve (ADR 0022), from a link or a typed code.
   var approval: Approval?
@@ -59,7 +73,7 @@ final class AppModel {
   var library: Loadable<[SavedSet]> = .idle {
     didSet {
       refreshDerivedState()
-      refreshPlaylistArtwork()
+      refreshPlaylistCovers()
       refreshCueMatches()
       // Whatever brought a running download into the list, a read, a download asked for here, or
       // an import, the Library watch follows it from here.
@@ -105,6 +119,8 @@ final class AppModel {
   private(set) var analyses: [String: SetAnalysis] = [:]
   /// Each Set's suggested Automatic Tags that this Person may decide on, once its page was read.
   private(set) var suggestedTags: [String: [AutoTag]] = [:]
+  /// The ids of each Set's refused Automatic Tags, once its page was read.
+  private(set) var refusedTags: [String: Set<String>] = [:]
   /// Whether the Host is signed in here, who decides on the Group's Automatic Tags. Nil until the
   /// service says.
   private(set) var isHost: Bool?
@@ -121,8 +137,14 @@ final class AppModel {
   /// back from the field, so the heading never names results with a query that was typed
   /// but not submitted.
   private(set) var searchResultsFor: String? {
-    didSet { refreshCueMatches() }
+    // New words wait for `runSearch`: this reads every Cue, which is too slow for each key press.
+    didSet { if searchResultsFor == nil { refreshCueMatches() } }
   }
+  /// How far the search on screen got: this device's matches show first, then the service's join
+  /// them.
+  private(set) var searchReach = SearchReach.device
+
+  enum SearchReach { case device, asking, service, failed }
 
   /// What the Library is filtered by, and this device's recent Tags and filters. The recent
   /// ones are written to the device as they change.
@@ -176,6 +198,29 @@ final class AppModel {
   var collectionItems: [ListeningCollection] {
     if case .loaded(let items) = collections { items } else { [] }
   }
+  /// Whether the Playlists show without the Collections: this device kept them, or they have
+  /// waited long enough.
+  private var showsPlaylistsAlone = false
+  /// Whether the Playlists wait for the Collections drawn before them, which would push every
+  /// Playlist along.
+  var isWaitingForCollections: Bool { !showsPlaylistsAlone && collections == .loading }
+
+  /// Lets the Playlists wait one second for the Collections, and no longer on a weak signal.
+  func waitForCollections() async {
+    guard (try? await sleep(.seconds(1))) != nil else { return }
+    showsPlaylistsAlone = true
+  }
+
+  /// Reads what the Playlists page shows and has not read yet, all at once: the folders show their
+  /// Sets' artwork, which the Library holds.
+  func readPlaylistsPage() async {
+    let unread = (playlists == .idle, collections == .idle, library == .idle)
+    async let playlists: Void = unread.0 ? loadPlaylists() : ()
+    async let collections: Void = unread.1 ? loadCollections() : ()
+    async let library: Void = unread.2 ? loadLibrary() : ()
+    _ = await (playlists, collections, library)
+  }
+
   /// Each saved Collection's Sets, read when its page shows it.
   private(set) var collectionMembers: [String: Loadable<[SavedSet]>] = [:]
   /// What the last Collection change refused, kept where the change was asked for.
@@ -189,36 +234,65 @@ final class AppModel {
   /// Where Search and the Add to Playlist sheet keep their recent entries.
   static let recentSearchesKey = "orbis.recentSearches"
   static let recentPlaylistIdsKey = "orbis.recentPlaylistIds"
+  private static let settingsLayoutKey = "orbis.settingsLayout"
 
   /// How the Library orders the Sets the filter admits. Held here rather than on the screen, so
   /// leaving the tab and coming back keeps the order a person chose.
   var librarySort: LibrarySort = .newest
+
+  /// The Set at the top of the Library as it is ordered and filtered now. The Library and the
+  /// Playlists take their light from it, so the page keeps its colour from one tab to the other.
+  var libraryLead: SavedSet? {
+    guard case .loaded(let sets) = visibleSets else { return nil }
+    return librarySort.ordered(sets).first
+  }
 
   /// Every change to the library or the filter lands here, so the Library cannot drift from it.
   private func refreshDerivedState() {
     libraryView = libraryFilter.derive(from: library)
   }
 
-  /// The artwork of the first three Sets in each Playlist, in Library order, keyed by Playlist.
-  /// Built once per library change, because every Playlist folder on screen reads it.
-  private(set) var playlistArtwork: [String: [URL?]] = [:]
+  /// The covers of the first three Sets in each Playlist, keyed by Playlist: in the Playlist's own
+  /// order once its members are known, as its page shows them, and in Library order until then.
+  /// Built once per change, because every Playlist folder on screen reads it.
+  private(set) var playlistCovers: [String: [Cover]] = [:]
 
-  private func refreshPlaylistArtwork() {
+  private func refreshPlaylistCovers() {
     guard case .loaded(let sets) = library else {
-      playlistArtwork = [:]
+      playlistCovers = [:]
       return
     }
-    var artwork: [String: [URL?]] = [:]
-    for set in sets {
-      for id in set.playlistIds where artwork[id, default: []].count < 3 {
-        artwork[id, default: []].append(set.artworkUrl.flatMap(URL.init(string:)))
-      }
-    }
-    playlistArtwork = artwork
+    let order = (kept.playlistMembers ?? [:])
+      .merging(lastPlaylistMembers.mapValues { $0.map(\.id) }) { $1 }
+    let covers = Self.folderCovers(sets, order: order)
+    if covers != playlistCovers { playlistCovers = covers }
   }
 
+  static func folderCovers(_ sets: [SavedSet], order: [String: [String]]) -> [String: [Cover]] {
+    let byId = Dictionary(sets.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
+    var leads = order.reduce(into: [String: [SavedSet]]()) { leads, playlist in
+      // The Library is read more often than each Playlist, so it says which Sets are still in one.
+      leads[playlist.key] = Array(
+        playlist.value.lazy.compactMap { byId[$0] }
+          .filter { $0.playlistIds.contains(playlist.key) }.prefix(3))
+    }
+    for set in sets {
+      for id in set.playlistIds {
+        let known = leads[id, default: []]
+        guard known.count < 3, !known.contains(where: { $0.id == set.id }) else { continue }
+        leads[id, default: []].append(set)
+      }
+    }
+    return leads.mapValues { SetPresentation.covers($0) }
+  }
+
+  func covers(ofPlaylist id: String) -> [Cover] {
+    playlistCovers[id] ?? []
+  }
+
+  /// The covers as the Apple TV's pages draw them, without their tones.
   func artwork(ofPlaylist id: String) -> [URL?] {
-    playlistArtwork[id] ?? []
+    covers(ofPlaylist: id).map(\.url)
   }
 
   /// How many times a cancelled load has been restarted without a success in between.
@@ -628,7 +702,10 @@ final class AppModel {
       heavyRotation = sets
       rotationSets[.month] = .loaded(sets)
     }
-    if let items = copy.playlists { playlists = .loaded(items) }
+    if let items = copy.playlists {
+      playlists = .loaded(items)
+      showsPlaylistsAlone = true
+    }
     if let items = copy.collections { collections = .loaded(items) }
     if let queue = copy.queue { queueStore.showSaved(queue) }
     if let sets = copy.sets {
@@ -641,9 +718,11 @@ final class AppModel {
   /// Call it while `client` still holds the key being let go, so that key's reads are cancelled.
   private func forgetKeptCopy() {
     kept = LibraryCopy()
+    showsPlaylistsAlone = false
     hasReadLibrary = false
     libraryRefreshError = nil
     copies?.erase()
+    ArtworkStore.shared.empty()
     (client ?? signedOutClient).forgetAnswers()
   }
 
@@ -669,6 +748,12 @@ final class AppModel {
     } while isAskedAgain && (hasLibraryFailed || hasRotationFailed) && !Task.isCancelled
       && self.client?.token == client.token
     await readOpenedLink()
+    #if !os(tvOS)
+      // Once on a device, so that Settings has its rows in place the first time it opens.
+      if recentStore != nil, settingsLayout == nil, keptSettings == nil {
+        await SettingsModel(app: self).load()
+      }
+    #endif
   }
 
   private var hasLibraryFailed: Bool {
@@ -820,6 +905,7 @@ final class AppModel {
     tracklists.removeAll()
     analyses.removeAll()
     suggestedTags.removeAll()
+    refusedTags.removeAll()
     isHost = nil
     settings.store(deviceToken: nil)
     forgetKeptCopy()
@@ -828,6 +914,7 @@ final class AppModel {
     signInFailure = nil
     refusedCode = nil
     isShowingSettings = false
+    keptSettings = nil
     approval = nil
     linkNotice = nil
     // The next sign-in starts on Home, so the first Set opened lands in the stack on screen.
@@ -864,6 +951,7 @@ final class AppModel {
     libraryFilter.forgetRecents()
     recentStore?.removeObject(forKey: Self.recentSearchesKey)
     recentStore?.removeObject(forKey: Self.recentPlaylistIdsKey)
+    recentStore?.removeObject(forKey: Self.settingsLayoutKey)
   }
 
   /// Reads the library behind a loading state, for a screen with nothing to show, and Heavy
@@ -1784,12 +1872,32 @@ final class AppModel {
     guard let client, readsTags || analyses[id] == nil else { return }
     // A sign-out moves the generation on, so it drops an answer that arrives after it.
     let generation = tracklistGeneration
+    let known = suggestedTags[id]
     guard let page = try? await client.setPage(id) else { return }
     let host = readsTags && isHost == nil ? try? await client.me().host : isHost
     guard generation == tracklistGeneration else { return }
     if let analysis = page.analysis { analyses[id] = analysis }
     isHost = host
-    if readsTags { suggestedTags[id] = page.suggestedAutoTags.filter(mayDecide) }
+    // A tag decided on while the page was read is newer than what the page says.
+    guard readsTags, host != nil, suggestedTags[id] == known else { return }
+    takeTags(from: page, of: id)
+    guard var set = savedSet(id) else { return }
+    set.autoTags = page.set.autoTags
+    set.leadSuggestions = page.set.leadSuggestions
+    // The Library learns it too, so the next opening does not ask what is answered elsewhere.
+    if set != savedSet(id) { replace(set) }
+  }
+
+  private func takeTags(from page: OrbisKit.SetPage, of id: String) {
+    suggestedTags[id] = page.suggestedAutoTags.filter(mayDecide)
+    refusedTags[id] = Set(page.rejectedAutoTags.map(\.id))
+  }
+
+  /// What a Set's page asks about when it opens. The Library brings it, so it is there from the
+  /// first frame and with no network; an older service says it only once the page was read.
+  func leadSuggestions(of set: SavedSet) -> [AutoTag] {
+    guard Flags.client.getBooleanValue(.automaticTags) else { return [] }
+    return set.leadSuggestions ?? AutoTag.strongest(suggestedTags[set.id] ?? [], limit: 3)
   }
 
   /// The Host decides on every Automatic Tag, and each Person on those their own Playlists gave.
@@ -1814,8 +1922,11 @@ final class AppModel {
     guard self.client?.token == client.token else { return false }
     do {
       let page = try await client.decideAutoTags(id, decisions)
+      // The page can be answered before the service said who asks.
+      let host = isHost == nil ? try? await client.me().host : isHost
       guard self.client?.token == client.token else { return false }
-      suggestedTags[id] = page.suggestedAutoTags.filter(mayDecide)
+      isHost = host
+      takeTags(from: page, of: id)
       await publish(page.set)
       return true
     } catch {
@@ -2444,7 +2555,12 @@ final class AppModel {
 
   // MARK: - One Set's page
 
-  var openedSets: [Destination: String] = [:]
+  var openedSets: [Destination: String] = [:] {
+    // The Sets opened from a Set's page go with it.
+    didSet { setsAbove = setsAbove.filter { openedSets[$0.key] == oldValue[$0.key] } }
+  }
+  /// The Sets opened from the page of the tab's open Set, and from theirs, the last one on top.
+  private(set) var setsAbove: [Destination: [String]] = [:]
 
   /// The mini player shows on every page while a Set is in the player. On the Mac it stands aside
   /// on that Set's own page, which has the seek bar.
@@ -2457,9 +2573,23 @@ final class AppModel {
     #endif
   }
 
+  /// The Set whose page is on top in the tab on screen. Setting it closes the pages above the first.
   var openedSetId: String? {
-    get { openedSets[destination] }
-    set { openedSets[destination] = newValue }
+    get { setsAbove[destination]?.last ?? openedSets[destination] }
+    set {
+      setsAbove[destination] = nil
+      openedSets[destination] = newValue
+    }
+  }
+
+  /// The Set opened from the page that has `depth` Set pages under it.
+  func setAbove(_ depth: Int, in place: Destination) -> String? {
+    setsAbove[place]?.dropFirst(depth).first
+  }
+
+  func closeSets(above depth: Int, in place: Destination) {
+    guard let above = setsAbove[place], above.count > depth else { return }
+    setsAbove[place] = Array(above.prefix(depth))
   }
 
   /// What the last change from the page said. The Set stays where it is and the message stays
@@ -2493,8 +2623,18 @@ final class AppModel {
   }
 
   func openSet(_ id: String) {
-    setFailure = nil
     openedSetId = id
+    prepareSetPage(id)
+  }
+
+  /// Opens a Set from the page of another, which stays under it with its place.
+  func openSet(_ id: String, above depth: Int, in place: Destination) {
+    setsAbove[place] = Array((setsAbove[place] ?? []).prefix(depth)) + [id]
+    prepareSetPage(id)
+  }
+
+  private func prepareSetPage(_ id: String) {
+    setFailure = nil
     // Asked for at the tap rather than when the page appears, so the Tracklist is usually in
     // before the page finishes zooming open, instead of pushing the page down once it lands.
     if let set = savedSet(id), followsTracklist(set) {
@@ -2765,6 +2905,19 @@ final class AppModel {
     playlists = .loaded(items)
   }
 
+  /// Closes the pages of a Set that is gone. One that lay under another goes too, so Back never
+  /// lands on it.
+  private func closePages(of id: String) {
+    for (place, first) in openedSets {
+      let pages = [first] + (setsAbove[place] ?? [])
+      guard pages.contains(id) else { continue }
+      let left = pages.filter { $0 != id }
+      setFailure = nil
+      openedSets[place] = left.first
+      setsAbove[place] = left.count > 1 ? Array(left.dropFirst()) : nil
+    }
+  }
+
   func nameAgain(_ id: String) async {
     await change(id) { try await $0.retryMetadata(id) }
   }
@@ -2785,10 +2938,7 @@ final class AppModel {
       }
       // Nor may a Playlist opened next show it from what it held last time.
       lastPlaylistMembers = lastPlaylistMembers.mapValues { $0.filter { $0.id != removed.id } }
-      if openedSets.values.contains(removed.id) {
-        setFailure = nil
-        openedSets = openedSets.filter { $0.value != removed.id }
-      }
+      closePages(of: removed.id)
       // Its audio goes with it, so the player lets it go rather than play on with no Set.
       if audioPlayer.currentSetId == removed.id {
         audioPlayer.stop()
@@ -2860,6 +3010,7 @@ final class AppModel {
     didSet {
       let ids = lastPlaylistMembers.mapValues { $0.map(\.id) }
       keep { $0.playlistMembers = ($0.playlistMembers ?? [:]).merging(ids) { $1 } }
+      refreshPlaylistCovers()
     }
   }
   /// Whether the service has answered with the opened Playlist's members since it was opened.
@@ -3121,43 +3272,83 @@ final class AppModel {
     library = .loaded(librarySets.map { returned[$0.id] ?? $0 })
   }
 
+  /// Whether the service was asked for the words in the field, or needs no asking.
+  var hasAskedSearch: Bool {
+    searchResultsFor == trimmedSearchQuery && searchReach != .device
+  }
+
+  /// One line for results that lack what only the service could find, or nil.
+  var searchNotice: String? {
+    guard case .loaded = search else { return nil }
+    let isCut = searchReach == .failed || (searchReach == .asking && network?.path == .offline)
+    return isCut ? "Could not search the rest of your library" : nil
+  }
+
+  /// Read again only for a library that changed; comparing the same array costs nothing.
+  @ObservationIgnored private var librarySearch = LibrarySearch([])
+
+  private var trimmedSearchQuery: String {
+    searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
+  /// Shows what the loaded library holds for the words in the field, with no request, so every key
+  /// press has its answer. When it holds nothing, the screen waits for `runSearch`.
+  func searchDevice() {
+    let query = trimmedSearchQuery
+    guard !query.isEmpty, query != searchResultsFor else { return }
+    // The Tags come from the library already loaded, so a Tag search asks the service nothing.
+    let isTagQuery = SetPresentation.isTagQuery(query)
+    var found: [SavedSet] = []
+    if !isTagQuery, case .loaded(let sets) = library {
+      if librarySearch.library != sets { librarySearch = LibrarySearch(sets) }
+      found = librarySearch.sets(query)
+    }
+    guard isTagQuery || !found.isEmpty else { return }
+    searchGeneration += 1
+    searchReach = isTagQuery ? .service : .device
+    searchResultsFor = query
+    search = .loaded(found)
+  }
+
   func runSearch() async {
     guard let client else { return }
-    let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+    let query = trimmedSearchQuery
     guard !query.isEmpty else {
       clearSearch()
       return
     }
-    searchGeneration += 1
-    let generation = searchGeneration
-    // The Tags come from the library already loaded, so a Tag search asks the service nothing.
+    searchDevice()
     guard !SetPresentation.isTagQuery(query) else {
-      searchResultsFor = query
-      search = .loaded([])
+      refreshCueMatches()
       return
     }
-    // Results already on screen stay until the next ones arrive, so typing does not flash the
-    // list to placeholders at every pause.
-    let isShowing = if case .loaded = search { true } else { false }
-    if !isShowing {
-      searchResultsFor = query
-      search = .loading
-    }
+    searchGeneration += 1
+    let generation = searchGeneration
+    let isShowing = if case .loaded = search { searchResultsFor == query } else { false }
+    searchReach = .asking
+    searchResultsFor = query
+    refreshCueMatches()
+    if !isShowing { search = cueMatches.isEmpty ? waiting(for: client) : .loaded([]) }
+
+    let answer: Result<[SavedSet], OrbisError>
     do {
-      let sets = try await client.library(query: query)
-      guard generation == searchGeneration, !Task.isCancelled else { return }
-      searchResultsFor = query
-      search = .loaded(sets)
-    } catch OrbisError.cancelled {
-      guard generation == searchGeneration else { return }
-      search = .idle
-      searchResultsFor = nil
-    } catch let error as OrbisError {
-      guard generation == searchGeneration else { return }
-      search = .failed(error.failure(at: client.address))
+      answer = .success(try await client.library(query: query))
     } catch {
-      guard generation == searchGeneration else { return }
-      search = .failed(OrbisError.unreachable.failure(at: client.address))
+      answer = .failure(error as? OrbisError ?? .unreachable)
+    }
+    guard generation == searchGeneration else { return }
+    let shown: [SavedSet]? = if case .loaded(let sets) = search { sets } else { nil }
+    switch answer {
+    case .success(let sets) where !Task.isCancelled:
+      searchReach = .service
+      search = .loaded(LibrarySearch.merge(sets, into: shown ?? [], for: query))
+    case .success, .failure(.cancelled):
+      // The page went away or the typing went on. What is on screen stays, and the page asks again
+      // when it is back.
+      searchReach = .device
+    case .failure(let error):
+      searchReach = .failed
+      if shown == nil { search = .failed(error.failure(at: client.address)) }
     }
   }
 

@@ -321,6 +321,16 @@ final class QueueTests: XCTestCase {
     #else
       XCTAssertTrue(model.showsMiniPlayer)
     #endif
+
+    // Another Set's page lies over it, until Back.
+    model.openSet("b", above: 0, in: model.destination)
+    XCTAssertTrue(model.showsMiniPlayer)
+    model.closeSets(above: 0, in: model.destination)
+    #if os(macOS)
+      XCTAssertFalse(model.showsMiniPlayer)
+    #else
+      XCTAssertTrue(model.showsMiniPlayer)
+    #endif
   }
 
   /// The card of a failed play offers the play again, and goes when a play starts.

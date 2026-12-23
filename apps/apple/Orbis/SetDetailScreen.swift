@@ -9,9 +9,13 @@ import SwiftUI
 struct SetDetailScreen: View {
   @Bindable var model: AppModel
   let setId: String
+  /// The tab the page is in, and how many Set pages lie under it there.
+  let place: Destination
+  var depth = 0
   @State private var isRenaming = false
   /// Whether the mini player has shown over this page.
   @State private var hadMiniPlayer = false
+  @Namespace private var railZoom
   @Environment(\.openURL) private var openURL
   @Environment(\.reducesMotion) private var reduceMotion
 
@@ -61,6 +65,20 @@ struct SetDetailScreen: View {
       }
     #endif
     .setChangeStatus(model)
+    // The rail of this page pushes the next Set from here, so Back returns to this one. It stands
+    // outside the states above: a Set removed elsewhere must not take the page over it along.
+    .environment(\.setZoom, SetZoom(namespace: railZoom, origin: .constant(nil)))
+    .navigationDestination(item: setAbove) { id in
+      SetDetailScreen(model: model, setId: id, place: place, depth: depth + 1)
+        .zoomTransition(from: SetZoom.sourceID(id, place: nil), in: railZoom)
+    }
+  }
+
+  private var setAbove: Binding<String?> {
+    Binding(
+      get: { model.setAbove(depth, in: place) },
+      set: { if $0 == nil { model.closeSets(above: depth, in: place) } }
+    )
   }
 
   /// A little more than the tab bar grows by for the mini player, about 56 points. Spare room at the
@@ -71,9 +89,11 @@ struct SetDetailScreen: View {
   @ViewBuilder
   private func page(_ set: SavedSet) -> some View {
     if Self.usesPageV2 {
-      SetPageV2(model: model, set: set, isRenaming: $isRenaming) {
+      SetPageV2(model: model, set: set, place: place, depth: depth, isRenaming: $isRenaming) {
         audioSection(set, layout: .thumbReach)
       }
+      // A link can put another Set on this page, which then opens at its top.
+      .id(set.id)
     } else {
       SetDetail(
         title: set.shownName.title,
@@ -173,13 +193,13 @@ struct SetDetailScreen: View {
           // The seek bar says this on the other layout.
           Text(message)
             .font(.orbis.detail)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.orbis.muted)
             .accessibilityIdentifier("detail-playback-failure")
         }
         if let notice = model.queueNotice {
           Text(notice)
             .font(.orbis.detail)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.orbis.muted)
             .accessibilityIdentifier("detail-queue-notice")
         }
       }
@@ -232,7 +252,7 @@ struct SetDetailScreen: View {
           : "Orbis needs access to Apple Music to play this Set. You can allow it in Settings."
       )
       .font(.orbis.detail)
-      .foregroundStyle(.secondary)
+      .foregroundStyle(Color.orbis.muted)
       .multilineTextAlignment(.center)
       .accessibilityIdentifier("detail-apple-music-note")
     }
@@ -446,7 +466,7 @@ struct TracklistSection: View {
           HStack {
             Text(cues.count == 1 ? "1 track" : "\(cues.count) tracks")
               .font(.subheadline)
-              .foregroundStyle(.secondary)
+              .foregroundStyle(Color.orbis.muted)
             Spacer()
             if state == .ready { refreshButton }
           }
@@ -456,8 +476,15 @@ struct TracklistSection: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tracklist")
       } else if Self.isReading(tracklist, saved: set.tracklistState) {
-        progressRow("Loading tracklist…")
+        // A screen tall on the iPhone page, so what follows the Tracklist is out of sight when the
+        // Cues push it down.
+        let row = progressRow("Loading tracklist…")
           .accessibilityIdentifier("tracklist-loading")
+        if hidesNone {
+          row.containerRelativeFrame(.vertical, alignment: .top)
+        } else {
+          row
+        }
       } else if state == .ready {
         refreshButton
       }
@@ -469,7 +496,7 @@ struct TracklistSection: View {
       if !hidesNone {
         HStack(spacing: 8) {
           Text("No tracklist found")
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.orbis.muted)
           refreshButton
         }
         .font(.orbis.detail)
@@ -477,8 +504,12 @@ struct TracklistSection: View {
     case .failed:
       HStack(spacing: 8) {
         Text("Tracklist unavailable")
-          .foregroundStyle(.secondary)
-        Button("Try again") { Task { await model.retryTracklist(set.id) } }
+          .foregroundStyle(Color.orbis.muted)
+        Button {
+          Task { await model.retryTracklist(set.id) }
+        } label: {
+          Text("Try again").contentShape(TouchTarget())
+        }
       }
       .font(.orbis.detail)
       .accessibilityIdentifier("tracklist-retry")
@@ -496,7 +527,7 @@ struct TracklistSection: View {
       ProgressView()
         .controlSize(.small)
       Text(text)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Color.orbis.muted)
     }
     .font(.orbis.detail)
     .accessibilityElement(children: .combine)
@@ -504,9 +535,13 @@ struct TracklistSection: View {
 
   /// Asks Versos to scan the Set again, for a tracklist the upload gained after it was saved.
   private var refreshButton: some View {
-    Button("Refresh tracklist") { Task { await model.retryTracklist(set.id) } }
-      .font(.orbis.detail)
-      .accessibilityIdentifier("tracklist-refresh")
+    Button {
+      Task { await model.retryTracklist(set.id) }
+    } label: {
+      Text("Refresh tracklist").contentShape(TouchTarget())
+    }
+    .font(.orbis.detail)
+    .accessibilityIdentifier("tracklist-refresh")
   }
 
   /// The cue a paused Set will resume inside, so the page shows where the person stopped.
@@ -551,7 +586,7 @@ struct TracklistSection: View {
           Text(cue.position + 1, format: .number)
             .font(.body)
             .monospacedDigit()
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.orbis.muted)
         }
       }
       .frame(width: 24)
@@ -564,7 +599,7 @@ struct TracklistSection: View {
         )
         .font(.footnote)
         .monospacedDigit()
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Color.orbis.muted)
       }
       .lineLimit(1)
       Spacer(minLength: 0)

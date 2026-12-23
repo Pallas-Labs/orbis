@@ -70,8 +70,12 @@ nonisolated public struct ArtworkField: Equatable, Sendable {
 
 nonisolated extension ArtworkField {
   public static func from(cgImage image: CGImage) -> ArtworkField {
-    let width = 16
-    let height = 9
+    from(pixels: pixels(of: image, width: 16, height: 9))
+  }
+
+  /// The image reduced to `width` by `height` pixels, row by row from the top left. Empty when it
+  /// could not be drawn.
+  static func pixels(of image: CGImage, width: Int, height: Int) -> [(r: Double, g: Double, b: Double)] {
     var bytes = [UInt8](repeating: 0, count: width * height * 4)
     let drawn = bytes.withUnsafeMutableBytes { buffer -> Bool in
       guard
@@ -85,30 +89,28 @@ nonisolated extension ArtworkField {
       context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
       return true
     }
-    guard drawn else { return brand }
-    let pixels: [(r: Double, g: Double, b: Double)] = stride(
-      from: 0, to: bytes.count, by: 4
-    ).map { index in
+    guard drawn else { return [] }
+    return stride(from: 0, to: bytes.count, by: 4).map { index in
       let red = Double(bytes[index]) / 255
       let green = Double(bytes[index + 1]) / 255
       let blue = Double(bytes[index + 2]) / 255
       return (r: red, g: green, b: blue)
     }
-    return from(pixels: pixels)
   }
 
-  /// Reads a small thumbnail rather than the whole image, because the field is drawn from 16 by 9
-  /// pixels.
   public static func from(imageData data: Data) -> ArtworkField? {
+    thumbnail(of: data).map(from(cgImage:))
+  }
+
+  /// A small thumbnail rather than the whole image, because only a few pixels of it are read.
+  static func thumbnail(of data: Data) -> CGImage? {
     let options: [CFString: Any] = [
       kCGImageSourceCreateThumbnailFromImageAlways: true,
       kCGImageSourceThumbnailMaxPixelSize: 64,
       kCGImageSourceShouldCacheImmediately: true,
     ]
-    guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-      let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
-    else { return nil }
-    return from(cgImage: image)
+    return CGImageSourceCreateWithData(data as CFData, nil)
+      .flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, options as CFDictionary) }
   }
 }
 
@@ -155,6 +157,11 @@ final class ArtworkFieldCache {
   /// One read per image, shared by every view that asks while it runs. Not cancelled when one of
   /// them goes away, because another may still be waiting on it.
   private var reads: [URL: Task<ArtworkField?, Never>] = [:]
+  private let store: ArtworkStore
+
+  init(store: ArtworkStore = .shared) {
+    self.store = store
+  }
 
   func field(for url: URL) -> ArtworkField? { fields[url] }
 
@@ -165,7 +172,7 @@ final class ArtworkFieldCache {
     let read =
       reads[url]
       ?? Task {
-        let field = await Self.read(url)
+        let field = await Self.read(url, from: store)
         reads[url] = nil
         if let field { fields[url] = field }
         return field
@@ -175,13 +182,8 @@ final class ArtworkFieldCache {
   }
 
   @concurrent
-  private static func read(_ url: URL) async -> ArtworkField? {
-    guard
-      let (data, response) = try? await URLSession.shared.data(
-        for: URLRequest(url: url, timeoutInterval: 15)),
-      let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode)
-    else { return nil }
-    return ArtworkField.from(imageData: data)
+  private static func read(_ url: URL, from store: ArtworkStore) async -> ArtworkField? {
+    try? await store.picture(for: url) { ArtworkField.from(imageData: $0) }
   }
 }
 
