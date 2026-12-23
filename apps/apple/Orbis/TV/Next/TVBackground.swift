@@ -28,6 +28,9 @@ import OrbisKit
     /// How long a page takes to go, and the next one to come after it.
     static let going = 0.12
     static let coming = 0.2
+    /// The opacity of something nobody should see but the remote must still reach. UIKit passes over a
+    /// view below 0.01, and 0.01 itself is a little less than that once a layer holds it as a `Float`.
+    static let unseen = 0.02
 
     /// The pages that have appeared and not gone yet, the newest last. During a transition there are
     /// two, in either order of coming and going.
@@ -242,8 +245,8 @@ import OrbisKit
 
     func body(content: Content) -> some View {
       content
-        // Not 0, which would take the remote off a page.
-        .opacity(max(shown, 0.01))
+        // Never 0: a press of the remote right after a change of tabs would find nothing to go to.
+        .opacity(max(shown, TVStage.unseen))
         .onChange(of: shown, initial: true) { stage.fade(id, shown) }
     }
   }
