@@ -7,6 +7,7 @@ import {
   declaredTypes,
   globPattern,
   scopeProblems,
+  sourceOn,
   testsOf,
 } from "./check-simulator-scope.mjs";
 
@@ -170,6 +171,48 @@ test("asks nothing for a use in a file whose named rule names the fallback's tes
     scopeProblems({ rules: [arrive, shell, fallback] }, used),
     []
   );
+});
+
+const conditional = (condition, line) =>
+  `import SwiftUI\n${condition}\n  ${line}\n#endif\n`;
+
+const shelfIn = (condition) =>
+  new Map([
+    [
+      "apps/apple/Orbis/TV/TVShelf.swift",
+      conditional(condition, "struct TVShelf: View {}"),
+    ],
+    [
+      "apps/apple/Orbis/TV/TVHome.swift",
+      conditional("#if os(tvOS)", "struct TVHome { let shelf: TVShelf }"),
+    ],
+  ]);
+
+test("sees a type inside #if, on the platforms that compile it", () => {
+  const home = {
+    paths: ["apps/apple/Orbis/TV/TVHome.swift"],
+    platform: "tvos",
+    tests: ["OrbisTVUITests/TVHomeJourney"],
+  };
+
+  assert.deepEqual(
+    scopeProblems({ rules: [home, fallback] }, shelfIn("#if canImport(UIKit)")),
+    [
+      "apps/apple/Orbis/TV/TVShelf.swift needs OrbisTVUITests/TVHomeJourney: TVShelf in apps/apple/Orbis/TV/TVHome.swift uses a type it declares",
+    ]
+  );
+  assert.deepEqual(
+    scopeProblems({ rules: [home, fallback] }, shelfIn("#if os(iOS)")),
+    []
+  );
+});
+
+test("reads a file as each platform compiles it", () => {
+  const source =
+    "#if os(iOS)\n  phone\n#elseif os(tvOS)\n  tv\n#else\n  mac\n#endif\n#if DEBUG && !os(tvOS)\n  debugPhone\n#endif\n#if DEBUG\n  debug\n#else\n  release\n#endif";
+
+  assert.equal(sourceOn("ios", source), "phone\ndebugPhone\ndebug\nrelease");
+  assert.equal(sourceOn("tvos", source), "tv\ndebug\nrelease");
 });
 
 test("reports a glob that matches no file", () => {

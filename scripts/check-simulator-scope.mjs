@@ -14,6 +14,9 @@
 // and asking every type it uses for every test would undo the map. A file that `ignore` drops from the
 // fallback runs no test of its own, so the tests its types reach must come from a named rule. It also
 // fails on a glob that matches no tracked file, such as one a rename left behind.
+//
+// It reads each file as the rule's platform compiles it: a type inside `#if os(tvOS)` counts for tvOS
+// tests only, and one inside `#if os(macOS)` for none, since no simulator test runs on the Mac.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 
@@ -97,6 +100,72 @@ export const deadGlobs = (scope, paths) =>
     ]),
   ].filter((glob) => !paths.some((path) => globPattern(glob).test(path)));
 
+const platformOs = { ios: "iOS", tvos: "tvOS" };
+
+/** Whether an `#if` condition holds on `platform`; undefined when the platform does not decide it. */
+const conditionHolds = (condition, platform) => {
+  if (condition.includes("||")) {
+    return;
+  }
+
+  const terms = condition.split("&&").map((part) => {
+    const { name, negated, value } =
+      /^\s*(?<negated>!?)(?<name>os|canImport)\((?<value>\w+)\)\s*$/u.exec(part)
+        ?.groups ?? {};
+
+    if (name === "os") {
+      return (value === platformOs[platform]) !== (negated === "!");
+    }
+
+    return value === "UIKit" || value === "AppKit"
+      ? (value === "UIKit") !== (negated === "!")
+      : undefined;
+  });
+
+  if (terms.some((term) => term === false)) {
+    return false;
+  }
+
+  return terms.every((term) => term === true) ? true : undefined;
+};
+
+/**
+ * The lines of a Swift file that `platform` compiles, without the indent that swift-format gives the
+ * lines inside `#if`. A condition the platform does not decide, such as `DEBUG`, keeps every branch.
+ */
+export const sourceOn = (platform, source) => {
+  const blocks = [];
+  const lines = [];
+
+  for (const line of source.split("\n")) {
+    const { condition = "", directive } =
+      /^\s*#(?<directive>if|elseif|else|endif)\b(?<condition>[^\n]*)$/u.exec(
+        line
+      )?.groups ?? {};
+
+    if (directive === undefined) {
+      if (blocks.every((block) => block.compiled)) {
+        const indent = "  ".repeat(blocks.length);
+        lines.push(line.startsWith(indent) ? line.slice(indent.length) : line);
+      }
+    } else if (directive === "endif") {
+      blocks.pop();
+    } else {
+      const before = directive === "if" ? undefined : blocks.pop();
+
+      const holds =
+        directive === "else" ? true : conditionHolds(condition, platform);
+
+      blocks.push({
+        compiled: before?.decided !== true && holds !== false,
+        decided: before?.decided === true || holds === true,
+      });
+    }
+  }
+
+  return lines.join("\n");
+};
+
 // Top-level only: a nested type is named through its outer type, which this finds.
 const declaration =
   /^(?:@\w+(?:\([^)\n]*\))?\s+)*(?<modifiers>(?:(?:public|private|fileprivate|internal|final|open|nonisolated|indirect)\s+)*)(?:struct|class|enum|protocol|actor|typealias)\s+(?<name>[A-Z]\w*)/gmu;
@@ -132,37 +201,51 @@ export const scopeProblems = (scope, files) => {
       )
   );
 
+  const views = Object.keys(platformOs).map((platform) => ({
+    files: new Map(
+      [...files].map(([path, source]) => {
+        const text = sourceOn(platform, source);
+
+        return [
+          path,
+          { declared: declaredTypes(text), text: withoutComments(text) },
+        ];
+      })
+    ),
+    rules: consumerRules.filter((rule) => rule.platform === platform),
+  }));
+
   const problems = [];
 
-  for (const [path, source] of files) {
+  for (const path of files.keys()) {
     const own = rulesOf(scope, path);
     const tests = own.flatMap((rule) => rule.tests);
-    const names = declaredTypes(source);
     const missing = new Map();
 
-    for (const [other, otherSource] of files) {
-      const consumers = consumerRules.filter(
-        (rule) => !own.includes(rule) && matches(rule, other)
-      );
+    for (const view of views) {
+      const { declared: names } = view.files.get(path);
 
-      if (other === path || consumers.length === 0) {
-        continue;
-      }
+      for (const [other, used] of view.files) {
+        const consumers = view.rules.filter(
+          (rule) => !own.includes(rule) && matches(rule, other)
+        );
 
-      const declaredThere = new Set(declaredTypes(otherSource));
-      const text = withoutComments(otherSource);
-
-      for (const name of names) {
-        if (
-          declaredThere.has(name) ||
-          !new RegExp(`\\b${name}\\b`, "u").test(text)
-        ) {
+        if (other === path || consumers.length === 0) {
           continue;
         }
 
-        for (const test of consumers.flatMap((rule) => rule.tests)) {
-          if (!(covers(tests, test) || missing.has(test))) {
-            missing.set(test, `${name} in ${other}`);
+        for (const name of names) {
+          if (
+            used.declared.includes(name) ||
+            !new RegExp(`\\b${name}\\b`, "u").test(used.text)
+          ) {
+            continue;
+          }
+
+          for (const test of consumers.flatMap((rule) => rule.tests)) {
+            if (!(covers(tests, test) || missing.has(test))) {
+              missing.set(test, `${name} in ${other}`);
+            }
           }
         }
       }

@@ -324,6 +324,7 @@
       ],
       "platform": "ios",
       "tests": [
+        "OrbisUITests/AutoTagsUITests",
         "OrbisUITests/PlaybackReportUITests",
         "OrbisUITests/SetPageUITests",
         "OrbisUITests/SetPageV2UITests"
