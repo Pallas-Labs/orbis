@@ -16,6 +16,8 @@ final class ArtworkImages {
   /// One download per image, shared by every view that asks while it runs. Not cancelled when one
   /// of them goes away, because another may still be waiting on it.
   private var loads: [URL: Task<Image?, any Error>] = [:]
+  /// Twelve pixels each, so they are never dropped.
+  private var washes: [URL: Image] = [:]
 
   /// Bounded by decoded bytes as well as count, because a full-size picture decodes to several
   /// megabytes.
@@ -26,6 +28,25 @@ final class ArtworkImages {
 
   func image(_ url: URL) -> Image? {
     cache.object(forKey: url as NSURL).map(Image.init)
+  }
+
+  /// The light an image in memory lends a light page.
+  func wash(_ url: URL) -> Image? {
+    if let wash = washes[url] { return wash }
+    guard let picture = cache.object(forKey: url as NSURL), let cover = Self.cgImage(picture),
+      let wash = ArtworkWash.image(of: cover)
+    else { return nil }
+    let image = Image(decorative: wash, scale: 1)
+    washes[url] = image
+    return image
+  }
+
+  private static func cgImage(_ image: PlatformImage) -> CGImage? {
+    #if canImport(UIKit)
+      image.cgImage
+    #else
+      image.cgImage(forProposedRect: nil, context: nil, hints: nil)
+    #endif
   }
 
   /// Drops every image, as memory pressure does.
@@ -94,6 +115,8 @@ extension Image {
 public struct CachedImage<Content: View, Placeholder: View>: View {
   let url: URL
   var standIn: URL?
+  /// Draws the light the image lends a light page, `ArtworkWash`, instead of the image.
+  let isWash: Bool
   @ViewBuilder let content: (Image) -> Content
   @ViewBuilder let placeholder: () -> Placeholder
   /// The image on the screen, held here because the cache drops images when memory runs short,
@@ -101,20 +124,22 @@ public struct CachedImage<Content: View, Placeholder: View>: View {
   @State private var drawn: (url: URL, image: Image)?
 
   public init(
-    url: URL, standIn: URL? = nil, @ViewBuilder content: @escaping (Image) -> Content,
+    url: URL, standIn: URL? = nil, isWash: Bool = false, @ViewBuilder content: @escaping (Image) -> Content,
     @ViewBuilder placeholder: @escaping () -> Placeholder
   ) {
     self.url = url
     self.standIn = standIn
+    self.isWash = isWash
     self.content = content
     self.placeholder = placeholder
   }
 
   public var body: some View {
     let images = ArtworkImages.shared
+    let kept = isWash ? images.wash : images.image
     let held = drawn?.url == url ? drawn?.image : nil
     Group {
-      if let image = held ?? images.image(url) ?? standIn.flatMap(images.image) {
+      if let image = held ?? kept(url) ?? standIn.flatMap(kept) {
         content(image)
       } else {
         placeholder()
@@ -126,7 +151,8 @@ public struct CachedImage<Content: View, Placeholder: View>: View {
       var wait = 2
       while !Task.isCancelled {
         do {
-          if let image = try await images.load(url) { drawn = (url, image) }
+          let loaded = try await images.load(url)
+          drawn = (isWash ? images.wash(url) : loaded).map { (url, $0) }
           return
         } catch {
           try? await Task.sleep(for: .seconds(wait))

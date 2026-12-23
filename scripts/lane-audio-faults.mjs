@@ -1,6 +1,7 @@
 import { copyFileSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
+import { setTimeout } from "node:timers/promises";
 
 import { decodePlaybackDiagnosticsBatch } from "../packages/contracts/dist/playback-diagnostics.js";
 
@@ -9,9 +10,9 @@ import { decodePlaybackDiagnosticsBatch } from "../packages/contracts/dist/playb
 // seed server answers itself: the Set audio a journey has faulted, and the app's playback
 // diagnostics, which it keeps so the journey can read them back.
 //
-// A fault applies to whole player sessions. AVPlayer names each item's requests with
-// `X-Playback-Session-Id`, so the first `sessions` items the app loads get the fault, and a
-// reload, which is a new item, gets the file once that count is spent.
+// A fault applies to whole player sessions. AVPlayer and the audio cache's loader name each
+// item's requests with `X-Playback-Session-Id`, so the first `sessions` items the app loads get
+// the fault, and a reload, which is a new item, gets the file once that count is spent.
 //
 // Both faults answer AVPlayer's two-byte probe (`bytes=0-1`) in full, as the node did in the
 // Sets that failed through the Funnel; holding the probe too makes AVFoundation fail the item
@@ -22,8 +23,11 @@ import { decodePlaybackDiagnosticsBatch } from "../packages/contracts/dist/playb
 // `paused-body` swaps the Set's audio for the lane's five-minute 64 kbit/s AAC file, then sends
 // it at 16 KB/s, twice its bitrate, for the first 8 s of the first item's session, and at 16
 // bytes a second after that: the item starts, plays what arrived (about 15 s), then stalls
-// until it is replaced. A later item of the same fault gets no fast start. The last 256 KB
-// always come at the fast rate, for a file that keeps its `moov` box at the end.
+// until it is replaced. `format=ogg` spoils the lane's ten-minute Ogg file instead, because the
+// audio cache hands any other format to the direct URL. AVPlayer itself never stalls on a trickled
+// Ogg body, so a journey with the cache off keeps the AAC file. A later item of the same fault
+// gets no fast start. The last 256 KB always come at the fast rate, for a file that keeps its
+// `moov` box at the end.
 // AVPlayer starts a short file on a slow path only once the whole rest of it has arrived, so
 // the 30 s fixture never started and never stalled; the long file starts as a real Set does.
 // With no trickle, the loader's idle timeout (url -1001) fails the item instead of a stall.
@@ -31,6 +35,9 @@ import { decodePlaybackDiagnosticsBatch } from "../packages/contracts/dist/playb
 // `<seed>/quiet/<name>` is `/via` for one journey, until it posts to `/silence/<name>`. From then
 // on every request is taken and never answered, as on a weak signal. The app keeps its service
 // address across the launches on each side of that, and no other journey is touched.
+//
+// `<seed>/via-late` is `/via` with each request passed on five seconds late, so a journey sees the
+// app load: a UI test looks for the first time about three seconds after a launch.
 //
 // `<seed>/down` answers every request with a 502 at once, as a proxy in front of a stopped
 // service does.
@@ -43,6 +50,7 @@ const PROBE_BYTES = 2;
 const TICK_MS = 100;
 const FAST_BYTES_PER_TICK = 1600;
 const FAST_FOR_MS = 8000;
+const LATE_MS = 5000;
 const TRICKLE_BYTES = 16;
 const TICKS_PER_TRICKLE = 10;
 const MAX_KEPT_ENTRIES = 512;
@@ -77,6 +85,7 @@ const isFast = (position, size, sessionStartedAt) =>
 export const makeAudioFaults = ({
   audioDirectory,
   longAudio,
+  seedOgg,
   serviceAddress,
 }) => {
   const faults = new Map();
@@ -84,7 +93,10 @@ export const makeAudioFaults = ({
   const silenced = new Set();
 
   const serveFaulted = (fault, setId, request, response) => {
-    const bytes = readFileSync(path.join(audioDirectory, `${setId}.m4a`));
+    const bytes = readFileSync(
+      path.join(audioDirectory, `${setId}.${fault.format}`)
+    );
+
     const range = parseRange(request.headers.range, bytes.length);
 
     if (!range) {
@@ -124,7 +136,7 @@ export const makeAudioFaults = ({
       "accept-ranges": "bytes",
       "cache-control": "no-store",
       "content-length": String(range.end - range.start + 1),
-      "content-type": "audio/mp4",
+      "content-type": fault.format === "ogg" ? "audio/ogg" : "audio/mp4",
     };
 
     if (range.ranged) {
@@ -288,7 +300,11 @@ export const makeAudioFaults = ({
       )?.groups;
 
     if (seed && request.method === "POST") {
-      if (seed.kind === "paused-body") {
+      const format = url.searchParams.get("format") === "ogg" ? "ogg" : "m4a";
+
+      if (format === "ogg") {
+        seedOgg(seed.setId);
+      } else if (seed.kind === "paused-body") {
         try {
           copyFileSync(
             longAudio(),
@@ -304,6 +320,7 @@ export const makeAudioFaults = ({
       }
 
       faults.set(seed.setId, {
+        format,
         kind: seed.kind,
         limit:
           url.searchParams.get("sessions") === "all"
@@ -392,7 +409,15 @@ export const makeAudioFaults = ({
       return true;
     }
 
-    const pathname = quiet ? `/via${quiet.rest}` : requested;
+    const isLate = requested.startsWith("/via-late/");
+
+    if (isLate) {
+      await setTimeout(LATE_MS);
+    }
+
+    const pathname = quiet
+      ? `/via${quiet.rest}`
+      : requested.replace(/^\/via-late\//u, "/via/");
 
     if (pathname !== "/via" && !pathname.startsWith("/via/")) {
       return false;

@@ -138,6 +138,7 @@ struct LaneService {
   /// and never the body, as a path that holds the bytes does. `pausedBody` sends at 16 KB/s
   /// for the item's first 8 s, then at 16 bytes a second, so the item starts, plays about 15
   /// seconds and stalls; with `everySession`, a later item gets no fast start.
+  /// `ogg` spoils the lane's Ogg file, the only format the audio cache serves.
   enum AudioFault: String {
     case heldBody = "held-body"
     case pausedBody = "paused-body"
@@ -145,8 +146,11 @@ struct LaneService {
 
   /// Spoils the audio of the first item the app loads for `id`, or of every item when
   /// `everySession` is set, so a reload meets the same fault.
-  func fault(_ id: String, with fault: AudioFault, everySession: Bool = false) throws {
-    try seed("\(fault.rawValue)/\(id)\(everySession ? "?sessions=all" : "")")
+  func fault(
+    _ id: String, with fault: AudioFault, everySession: Bool = false, ogg: Bool = false
+  ) throws {
+    let sessions = everySession ? "all" : "1"
+    try seed("\(fault.rawValue)/\(id)?sessions=\(sessions)&format=\(ogg ? "ogg" : "m4a")")
   }
 
   /// The service address through the seed server, which answers faulted audio itself, keeps the

@@ -67,10 +67,14 @@ final class AVPlayerEngine: PlaybackEngine {
     let item: AVPlayerItem
     if AudioCache.isEnabled, let store = AudioCache.store {
       let loader = AudioResourceLoader(
-        set: set, baseURL: baseURL, token: token, store: store
-      ) { [weak self] in
-        Task { @MainActor in self?.audioCacheFailed() }
-      }
+        set: set, baseURL: baseURL, token: token, store: store,
+        requestTimeout: AudioCache.requestTimeout,
+        onStarved: { [weak self] code in
+          Task { @MainActor in self?.audioCacheStarved(code) }
+        },
+        onFailure: { [weak self] in
+          Task { @MainActor in self?.audioCacheFailed() }
+        })
       resourceLoader = loader
       let asset = AVURLAsset(url: AudioResourceLoader.assetURL(setID: set.id))
       cacheAsset = asset
@@ -144,6 +148,13 @@ final class AVPlayerEngine: PlaybackEngine {
       }
     }
     report(.statusChanged)
+  }
+
+  /// AVPlayer learns nothing of a network fault behind the loader, and fails the item minutes later
+  /// with an error of its own that names no network, so the loader's own code is told.
+  private func audioCacheStarved(_ code: URLError.Code) {
+    guard resourceLoader != nil else { return }
+    report(.starved(.init(domain: NSURLErrorDomain, code: code.rawValue)))
   }
 
   /// A loader fault falls back to today's direct URL once, at the same position and with the

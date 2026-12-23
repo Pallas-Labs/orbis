@@ -287,7 +287,7 @@ struct GroupLibraryScreen: View {
           if !content.missing.isEmpty {
             Text(missingNote(content.missing))
               .font(.footnote)
-              .foregroundStyle(.secondary)
+              .foregroundStyle(Color.orbis.muted)
           }
           if only == nil, query.isEmpty, !inCommon.isEmpty {
             savedByMore
@@ -369,7 +369,7 @@ struct GroupLibraryScreen: View {
       if entries.isEmpty {
         Text(query.isEmpty ? "Nothing saved yet." : "No Sets match “\(query)”.")
           .font(.orbis.body)
-          .foregroundStyle(.secondary)
+          .foregroundStyle(Color.orbis.muted)
           .padding(.vertical, 12)
       }
       LazyVStack(spacing: 0) {
@@ -421,7 +421,7 @@ private struct GroupSetRow: View {
               AvatarStack(people: entry.savers, diameter: saverSide)
               Text(detail)
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.orbis.muted)
                 .lineLimit(1)
             }
           }

@@ -73,8 +73,8 @@ test("every text token clears the body-text floor in every appearance", () => {
     assertContrast(tokens);
   });
   const checks = contrastChecks(tokens);
-  // ink, muted, and one shade per category, against both surfaces, in four appearances.
-  assert.equal(checks.length, 12 * 2 * 4);
+  // ink, muted, quiet, and one shade per category, against both surfaces, in four appearances.
+  assert.equal(checks.length, 13 * 2 * 4);
 
   for (const check of checks) {
     assert.ok(

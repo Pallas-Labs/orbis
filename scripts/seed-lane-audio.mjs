@@ -85,12 +85,6 @@ const longM4a = () => {
   return m4a;
 };
 
-const audioFaults = makeAudioFaults({
-  audioDirectory,
-  longAudio: longM4a,
-  serviceAddress,
-});
-
 const slowSets = new Map();
 const downloads = new Map();
 const audio = readFileSync(fixture);
@@ -126,6 +120,24 @@ const longOgg = () => {
 
   return ogg;
 };
+
+/** Makes a Set ready with an Ogg file as its audio. */
+const seedOgg = (setId, bytes, seconds) => {
+  mkdirSync(audioDirectory, { recursive: true });
+  writeFileSync(path.join(audioDirectory, `${setId}.ogg`), bytes);
+  db.query(
+    "UPDATE sets SET download_state = 'ready', retained_audio_format = 'ogg', retained_audio_bytes = ?, duration_seconds = ? WHERE id = ?"
+  ).run(bytes.length, seconds, setId);
+};
+
+const audioFaults = makeAudioFaults({
+  audioDirectory,
+  longAudio: longM4a,
+  seedOgg: (setId) => {
+    seedOgg(setId, longOgg(), 600);
+  },
+  serviceAddress,
+});
 
 const streamState = (setId) => {
   if (!streams.has(setId)) {
@@ -287,7 +299,6 @@ const handleStream = (route, request, response) => {
       return true;
     }
 
-    mkdirSync(audioDirectory, { recursive: true });
     const audioBytes = longOgg();
 
     const bytes = overstated
@@ -297,10 +308,7 @@ const handleStream = (route, request, response) => {
         ])
       : audioBytes;
 
-    writeFileSync(path.join(audioDirectory, `${setId}.ogg`), bytes);
-    db.query(
-      "UPDATE sets SET download_state = 'ready', retained_audio_format = ?, retained_audio_bytes = ?, duration_seconds = ? WHERE id = ?"
-    ).run("ogg", bytes.length, overstated ? 607 : 600, setId);
+    seedOgg(setId, bytes, overstated ? 607 : 600);
     respond(response, 204);
 
     return true;

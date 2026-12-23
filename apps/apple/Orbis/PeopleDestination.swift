@@ -356,7 +356,7 @@ struct PersonScreen: View {
           } else {
             Text("Turn See on to see \(person.username)’s Library, Playlists and listening.")
               .font(.orbis.body)
-              .foregroundStyle(.secondary)
+              .foregroundStyle(Color.orbis.muted)
               .frame(maxWidth: .infinity)
               .multilineTextAlignment(.center)
           }
@@ -447,8 +447,8 @@ struct PersonScreen: View {
       }
       sharing(see: person.see, appear: person.appear)
     }
-    .font(.subheadline.weight(.medium))
-    .foregroundStyle(.secondary)
+    .font(.orbis.detail)
+    .foregroundStyle(Color.orbis.quiet)
     .imageScale(.small)
     .monospacedDigit()
   }
@@ -589,10 +589,11 @@ struct PersonScreen: View {
               } label: {
                 PlaylistSleeve(
                   name: playlist.name, count: playlist.setCount,
-                  artwork: playlist.sets.prefix(3).map { SetPresentation.row($0).artwork },
+                  covers: SetPresentation.covers(playlist.sets),
                   category: SetPresentation.category(for: playlist.name)
                 )
-                .zoomSource(playlist.id, in: playlistZoom, cornerRadius: 20)
+                .environment(
+                  \.artworkTransition, ArtworkTransition(id: playlist.id, namespace: playlistZoom))
               }
               .buttonStyle(.orbisPressable)
             }
@@ -602,7 +603,7 @@ struct PersonScreen: View {
       if recent.isEmpty && content.playlists.isEmpty && library.isEmpty && playingId == nil {
         Text("\(person.username) hasn’t saved or played anything yet.")
           .font(.orbis.body)
-          .foregroundStyle(.secondary)
+          .foregroundStyle(Color.orbis.muted)
           .frame(maxWidth: .infinity)
           .multilineTextAlignment(.center)
       }
@@ -726,7 +727,7 @@ private struct FriendSetRow: View {
             .lineLimit(1)
           Text(detail)
             .font(.subheadline)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.orbis.muted)
             .lineLimit(1)
         }
         Spacer(minLength: 0)
