@@ -16,30 +16,63 @@ import OrbisKit
       var scrolls = false
     }
 
+    struct Picture {
+      let url: URL
+      let scene: Scene
+      let opacity: Double
+    }
+
+    /// How long a page takes to go, and the next one to come after it.
+    static let going = 0.12
+    static let coming = 0.2
+
     /// The pages that have appeared and not gone yet, the newest last. During a transition there are
     /// two, in either order of coming and going.
     private var pages: [(id: UUID, scene: Scene)] = []
+    /// How much of each page's words shows now, from 0 to 1, frame by frame.
+    private var words: [UUID: Double] = [:]
+    private(set) var top: UUID?
     private(set) var scene = Scene()
     /// How much of the picture Home shows, from 1 at the top of its page to 0.
     var homePicture = 1.0
 
-    var top: UUID? { pages.last?.id }
+    /// Each picture comes and goes with the words of its page. One that both pages of a transition
+    /// lead with stays.
+    var pictures: [Picture] {
+      pages.reduce(into: []) { pictures, page in
+        guard let url = page.scene.picture else { return }
+        if let same = pictures.firstIndex(where: { $0.url == url }) {
+          pictures[same] = Picture(url: url, scene: page.scene, opacity: 1)
+        } else {
+          pictures.append(Picture(url: url, scene: page.scene, opacity: words[page.id, default: 0]))
+        }
+      }
+    }
 
     func show(_ id: UUID, _ scene: Scene) {
       pages.removeAll { $0.id == id }
       pages.append((id, scene))
-      self.scene = scene
+      settle()
     }
 
     /// The same page shows something else. A page that is covered says so when it is back.
     func change(_ id: UUID, to scene: Scene) {
       guard let index = pages.firstIndex(where: { $0.id == id }) else { return }
-      pages[index].scene = scene
-      if top == id { self.scene = scene }
+      withAnimation(.easeInOut(duration: 0.6)) { pages[index].scene = scene }
+      settle()
     }
 
     func hide(_ id: UUID) {
-      pages.removeAll { $0.id == id }
+      // Its picture has gone with its words by now, or fades here if the system was quicker.
+      withAnimation(.easeIn(duration: Self.going)) { pages.removeAll { $0.id == id } }
+      words[id] = nil
+      settle()
+    }
+
+    func fade(_ id: UUID, _ shown: Double) { words[id] = shown }
+
+    private func settle() {
+      top = pages.last?.id
       // With none left, the light stays as it was until the next page comes.
       if let last = pages.last { scene = last.scene }
     }
@@ -54,21 +87,25 @@ import OrbisKit
     @State private var light = ArtworkLight.plain
 
     var body: some View {
-      let scene = stage.scene
-      let shown = scene.light.map { ArtworkLightCache.shared.light(for: $0) ?? light } ?? .plain
+      let url = stage.scene.light
+      let shown = url.map { ArtworkLightCache.shared.light(for: $0) ?? light } ?? .plain
       ZStack {
         ArtworkLightField(shown)
-          // Not a movement, so Reduce Motion keeps it.
-          .animation(.easeInOut(duration: 0.9), value: shown)
-        if showsPicture, let picture = scene.picture {
-          TVLeadPicture(stage: stage, url: picture, isSquare: scene.isSquare)
-            .id(picture)
-            .transition(.opacity)
+          // As long as the change of pages, or one page would lie in the light of the other. Not a
+          // movement, so Reduce Motion keeps it.
+          .animation(.easeInOut(duration: TVStage.going + TVStage.coming), value: shown)
+        if showsPicture {
+          ForEach(stage.pictures, id: \.url) { picture in
+            TVLeadPicture(
+              url: picture.url, isSquare: picture.scene.isSquare,
+              left: picture.scene.scrolls ? stage.homePicture : 1
+            )
+            .opacity(picture.opacity)
+          }
         }
       }
-      .animation(.easeInOut(duration: 0.6), value: scene)
-      .task(id: scene.light) {
-        guard let url = scene.light, let loaded = await ArtworkLightCache.shared.load(url), !Task.isCancelled
+      .task(id: url) {
+        guard let url, let loaded = await ArtworkLightCache.shared.load(url), !Task.isCancelled
         else { return }
         light = loaded
       }
@@ -80,15 +117,13 @@ import OrbisKit
   /// A Set's artwork, sharp from the top of the screen, gone into the light where the words begin.
   /// Square artwork is shown whole, at the right.
   private struct TVLeadPicture: View {
-    let stage: TVStage
     let url: URL
     let isSquare: Bool
+    /// How much the scroll of its page leaves of it, from 0 to 1.
+    let left: Double
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var opacity: Double {
-      guard stage.scene.scrolls else { return 1 }
-      return reduceMotion ? stage.homePicture.rounded() : stage.homePicture
-    }
+    private var opacity: Double { reduceMotion ? left.rounded() : left }
 
     var body: some View {
       CachedImage(url: url) { image in
@@ -103,12 +138,19 @@ import OrbisKit
           Color.clear
             .overlay { image.resizable().aspectRatio(contentMode: .fill) }
             .clipped()
-            // For the tab bar.
-            .overlay { LinearGradient(colors: [.black.opacity(0.45), .clear], startPoint: .top, endPoint: .center) }
-            // Gone where the words are, at the lower left: a cover often has large words of its own.
+            // Gone behind the tab bar and where the words are, at the lower left: a cover often has
+            // large words of its own.
             .mask {
               LinearGradient(
-                stops: [.init(color: .black, location: 0.28), .init(color: .clear, location: 0.68)],
+                stops: [
+                  .init(color: .clear, location: 0.15),
+                  .init(color: .black.opacity(0.3), location: 0.2),
+                  .init(color: .black.opacity(0.75), location: 0.26),
+                  .init(color: .black, location: 0.34),
+                  .init(color: .black.opacity(0.9), location: 0.41),
+                  .init(color: .black.opacity(0.35), location: 0.55),
+                  .init(color: .clear, location: 0.68),
+                ],
                 startPoint: .top, endPoint: .bottom)
             }
             .mask {
@@ -135,14 +177,35 @@ import OrbisKit
       let isTop = stage.top == id
       content
         // The system fades two pages over each other, and their words with them. So the old page goes
-        // first and the new one comes after it. Not to 0, which would take the remote off a page.
-        .animation(isTop ? .easeOut(duration: 0.2).delay(0.12) : .easeIn(duration: 0.12)) {
+        // first and the new one comes after it.
+        .animation(
+          isTop ? .easeOut(duration: TVStage.coming).delay(TVStage.going) : .easeIn(duration: TVStage.going)
+        ) {
           // Only this, or the page would slide its contents into place as it comes.
-          $0.opacity(isTop ? 1 : 0.01)
+          $0.modifier(TVPageFade(stage: stage, id: id, shown: isTop ? 1 : 0))
         }
         .onAppear { stage.show(id, scene) }
         .onDisappear { stage.hide(id) }
         .onChange(of: scene) { stage.change(id, to: scene) }
+    }
+  }
+
+  /// Fades a page's words, and tells the stage in each frame how far they are, for the picture.
+  private struct TVPageFade: ViewModifier, Animatable {
+    let stage: TVStage
+    let id: UUID
+    var shown: Double
+
+    nonisolated var animatableData: Double {
+      get { shown }
+      set { shown = newValue }
+    }
+
+    func body(content: Content) -> some View {
+      content
+        // Not 0, which would take the remote off a page.
+        .opacity(max(shown, 0.01))
+        .onChange(of: shown, initial: true) { stage.fade(id, shown) }
     }
   }
 
