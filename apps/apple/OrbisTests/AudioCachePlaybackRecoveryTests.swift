@@ -18,7 +18,7 @@ final class AudioCachePlaybackRecoveryTests: XCTestCase {
       case hold
       case full
       case stop(at: Int)
-      case drop(after: Int)
+      case drop(at: Int)
     }
 
     struct RecordedRequest: Sendable {
@@ -187,12 +187,15 @@ final class AudioCachePlaybackRecoveryTests: XCTestCase {
             Held(connection: connection, start: requestedStart, end: requestedEnd, record: index, sent: sent))
           lock.unlock()
         }
-      case .drop(let after):
-        let sent = min(max(0, after), requestedEnd - requestedStart + 1)
+      case .drop(let cutoff):
+        let endExclusive = min(requestedEnd + 1, cutoff)
+        let sent = max(0, endExclusive - requestedStart)
         var response = headers
         if sent > 0 { response.append(data.subdata(in: requestedStart..<(requestedStart + sent))) }
         markSent(index, sent)
-        connection.send(content: response, completion: .contentProcessed { _ in connection.cancel() })
+        connection.send(content: response, completion: .contentProcessed { _ in
+          self.queue.asyncAfter(deadline: .now() + 0.1) { connection.cancel() }
+        })
       }
     }
 
@@ -309,6 +312,22 @@ final class AudioCachePlaybackRecoveryTests: XCTestCase {
     }
   }
 
+  private func automaticReloads(_ report: PlaybackDiagnostics.Report) -> Int {
+    report.entries.filter {
+      if case .command(let command) = $0.event {
+        return command.kind == .reload && command.origin == .automatic
+      }
+      return false
+    }.count
+  }
+
+  private func stallUnrecovered(_ report: PlaybackDiagnostics.Report) -> Int {
+    report.entries.filter {
+      if case .stallUnrecovered = $0.event { return true }
+      return false
+    }.count
+  }
+
   private func withPlayer(
     server: FaultServer, duration: Int,
     _ body: (AudioPlayer, FaultServer) async throws -> Void
@@ -328,74 +347,12 @@ final class AudioCachePlaybackRecoveryTests: XCTestCase {
       try? FileManager.default.removeItem(at: directory)
     }
     let player = AudioPlayer()
-    player.player?.volume = 0
-    player.player?.isMuted = true
     defer { player.stop() }
     let base = try XCTUnwrap(URL(string: "http://127.0.0.1:\(server.port)"))
     player.play(set: set(duration: duration), baseURL: base, token: "token", startAt: 0)
+    player.player?.volume = 0
+    player.player?.isMuted = true
     try await body(player, server)
-  }
-
-  private func eventName(_ event: PlaybackDiagnostics.Event) -> String {
-    switch event {
-    case .command(let command):
-      return "command.\(command.kind.rawValue).\(command.origin.rawValue)"
-    case .state(let state):
-      return "state.\(state.from.rawValue)->\(state.to.rawValue)"
-    case .sample:
-      return "sample"
-    case .waiting(let waiting):
-      return "waiting.\(waiting.reason.rawValue)"
-    case .stalled:
-      return "stalled"
-    case .stallUnrecovered:
-      return "stallUnrecovered"
-    case .item(let item):
-      let error = item.error.map { ".\($0.domain.rawValue):\($0.code)" } ?? ""
-      return "item.\(item.phase.rawValue)\(error)"
-    case .buffer(let buffer):
-      return "buffer.\(buffer.reason.rawValue)"
-    case .access:
-      return "access"
-    case .error(let error):
-      return "error.\(error.domain.rawValue):\(error.code)"
-    case .session(let session):
-      return "session.\(session.phase.rawValue)"
-    default:
-      return String(describing: event)
-    }
-  }
-
-  private func dumpLive(_ name: String, _ player: AudioPlayer) {
-    guard let av = player.player, let item = av.currentItem else { return }
-    let ranges = item.loadedTimeRanges.map {
-      "\(String(format: "%.2f", $0.timeRangeValue.start.seconds))+\(String(format: "%.2f", $0.timeRangeValue.duration.seconds))"
-    }.joined(separator: ",")
-    let time = av.currentTime().seconds
-    let waiting = av.reasonForWaitingToPlay?.rawValue ?? "nil"
-    print(
-      "PAL4463 \(name) LIVE state=\(player.state) t=\(String(format: "%.2f", time)) itemDuration=\(String(format: "%.2f", item.duration.seconds)) status=\(item.status.rawValue) timeControl=\(av.timeControlStatus.rawValue) waiting=\(waiting) empty=\(item.isPlaybackBufferEmpty) full=\(item.isPlaybackBufferFull) likely=\(item.isPlaybackLikelyToKeepUp) ranges=[\(ranges)] error=\(String(describing: item.error))"
-    )
-  }
-
-  private func dumpSamples(_ name: String, _ player: AudioPlayer) {
-    guard let report = try? report(player) else { return }
-    let current = report.current
-    let currentActual = current.actualTime.value.map { String(format: "%.2f", $0) } ?? "nil"
-    print(
-      "PAL4463 \(name) CURRENT state=\(current.state.rawValue) item=\(current.itemState.rawValue) wait=\(current.waitingReason.rawValue) actual=\(currentActual) empty=\(current.bufferEmpty) full=\(current.bufferFull) likely=\(current.likelyToKeepUp)"
-    )
-    for entry in report.entries {
-      let s = entry.snapshot
-      let actual = s.actualTime.value.map { String(format: "%.2f", $0) } ?? "nil"
-      let rate = s.rate.value.map { String(format: "%.2f", $0) } ?? "nil"
-      let ranges = s.bufferRanges.map {
-        "\(String(format: "%.1f", $0.start.value ?? -1))+\(String(format: "%.1f", $0.duration.value ?? -1))"
-      }.joined(separator: ",")
-      print(
-        "PAL4463 \(name) seq=\(entry.sequence) event=\(eventName(entry.event)) state=\(s.state.rawValue) item=\(s.itemState.rawValue) wait=\(s.waitingReason.rawValue) actual=\(actual) rate=\(rate) empty=\(s.bufferEmpty) full=\(s.bufferFull) likely=\(s.likelyToKeepUp) ranges=[\(ranges)]"
-      )
-    }
   }
 
   private func assertPageRequests(
@@ -434,7 +391,6 @@ final class AudioCachePlaybackRecoveryTests: XCTestCase {
         if failure != nil { break }
         await pause(ms: 100)
       }
-      dumpSamples("held", player)
       let error = try XCTUnwrap(failure, "the held body must fail the item, not hang it")
       XCTAssertEqual(error.domain, .url, "a held body is a URL network failure")
       XCTAssertEqual(error.code, URLError.timedOut.rawValue)
@@ -442,10 +398,13 @@ final class AudioCachePlaybackRecoveryTests: XCTestCase {
       try await waitFor("the automatic reload to play", timeout: 10) {
         player.state == .playing && player.elapsed > 0.5
       }
-      XCTAssertTrue(try report(player).entries.contains {
-        if case .item(let item) = $0.event, item.phase == .failed { return true }
-        return false
-      })
+      let reloaded = try report(player)
+      XCTAssertTrue(hasAutomaticReload(reloaded), "the failed held item must reload automatically")
+      XCTAssertEqual(
+        reloaded.entries.filter {
+          if case .item(let item) = $0.event, item.phase == .failed { return true }
+          return false
+        }.count, 1, "one failed item, then one automatic reload")
       assertPageRequests(server, data: heldAudio)
     }
   }
@@ -470,7 +429,6 @@ final class AudioCachePlaybackRecoveryTests: XCTestCase {
       XCTAssertEqual(player.state, .playing)
       XCTAssertGreaterThan(player.elapsed, before + 1.5, "sound still comes from the buffer")
       XCTAssertFalse(hasStalled(try report(player)), "bytes stopped, but 30 s of audio is still buffered")
-      dumpSamples("buffered", player)
 
       player.pause()
       await pause(ms: 1200)
@@ -483,17 +441,9 @@ final class AudioCachePlaybackRecoveryTests: XCTestCase {
       XCTAssertFalse(hasStalled(try report(player)), "a seek is not a stall")
       XCTAssertEqual(player.state, .playing)
 
-      let stallDeadline = Date().addingTimeInterval(45)
-      var waited = 0.0
-      while Date() < stallDeadline, !hasStalled(try report(player)) {
-        await pause(ms: 250)
-        waited += 0.25
-        if waited.truncatingRemainder(dividingBy: 2) < 0.25 {
-          dumpLive("stall-wait", player)
-        }
+      try await waitFor("a stall once the buffered audio runs out", timeout: 45) {
+        hasStalled(try! report(player))
       }
-      dumpSamples("stall-wait-end", player)
-      print("PAL4463 stall-wait requests=\(server.requests())")
       let stalled = try report(player)
       let sample = try XCTUnwrap(
         stalled.entries.first {
@@ -510,9 +460,62 @@ final class AudioCachePlaybackRecoveryTests: XCTestCase {
       }
       await pause(ms: 1500)
       let final = try report(player)
-      dumpSamples("returned", player)
       XCTAssertFalse(hasStallUnrecovered(final), "bytes returned before the window ended")
       XCTAssertFalse(hasAutomaticReload(final), "bytes returning must not reload the item")
+      assertPageRequests(server, data: audio)
+    }
+  }
+
+  /// A body that drops every time it reaches the same place makes the player stall again after each
+  /// automatic reload. Each stall window must still get its own reload, the way a dead stretch of
+  /// road keeps retrying (PAL-4462).
+  func testEachStallGetsItsReloadWhenTheBodyDropsAgain() async throws {
+    let cutoff = oggBoundary(in: audio, atOrBefore: 10_000)
+    XCTAssertGreaterThan(cutoff, 0)
+    let server = FaultServer(data: audio, mode: .drop(at: cutoff))
+    try await withPlayer(server: server, duration: 45) { player, server in
+      // Playback must reach the renderer for AVPlayer to stall on a dropped body. Volume stays zero.
+      player.player?.volume = 0
+      player.player?.isMuted = false
+      try await waitFor("the Set to play", timeout: 10) {
+        player.state == .playing && player.elapsed > 0.3
+      }
+      try await waitFor("the loader to stop at the dropped body", timeout: 10) {
+        server.requests().contains { $0.start <= cutoff && cutoff <= $0.end }
+      }
+      try await waitFor("a stall once the buffered audio runs out", timeout: 35) {
+        hasStalled(try! report(player))
+      }
+      XCTAssertTrue(hasStalled(try report(player)))
+      XCTAssertFalse(hasAutomaticReload(try report(player)), "a stall alone does not reload")
+
+      for _ in 0..<PlaybackWatch.windowLooks { player.look() }
+      try await waitFor("the first stall reload", timeout: 5) {
+        automaticReloads(try! report(player)) == 1
+      }
+      let first = try report(player)
+      XCTAssertEqual(stallUnrecovered(try report(player)), 1)
+      XCTAssertEqual(automaticReloads(first), 1)
+      XCTAssertEqual(player.state, .loading, "the reload waits for audio")
+
+      for _ in 0..<(PlaybackWatch.windowLooks * 2) { player.look() }
+      try await waitFor("the second stall reload", timeout: 5) {
+        automaticReloads(try! report(player)) == 2
+      }
+      let second = try report(player)
+      XCTAssertEqual(stallUnrecovered(second), 2, "each stall is recorded before its reload")
+      XCTAssertEqual(automaticReloads(second), 2)
+      XCTAssertEqual(player.state, .loading, "the Set keeps trying for sound")
+      XCTAssertFalse(
+        second.entries.contains {
+          if case .item(let item) = $0.event, item.phase == .failed { return true }
+          return false
+        }, "a stall that keeps trying does not fail the item")
+      server.release()
+      try await waitFor("sound to come back after the reloads", timeout: 15) {
+        player.state == .playing && player.elapsed > 0.5
+      }
+      XCTAssertEqual(automaticReloads(try report(player)), 2, "returning bytes do not reload again")
       assertPageRequests(server, data: audio)
     }
   }
