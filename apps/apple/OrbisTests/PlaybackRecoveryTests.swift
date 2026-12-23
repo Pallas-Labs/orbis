@@ -138,6 +138,25 @@ final class PlaybackRecoveryTests: XCTestCase {
 
   /// A network with bars and no data: the path says it is up, and nothing arrives. Every item that
   /// the player loads fails, or hangs, until the data comes back.
+  /// PAL-4462: the player looks between the engine's notice of a stall and its word that it waits.
+  func testAStallSeenWhileTheSetStillShowsPlayingGetsItsReload() async throws {
+    let player = try await playing()
+    defer { player.stop() }
+    let engine = try XCTUnwrap(engines.last)
+    sound(player, engine, seconds: 5)
+    engine.time += 0.6
+    engine.send(.stalled)
+    player.look()
+    XCTAssertEqual(player.state, .playing)
+    engine.waiting = true
+    engine.send(.timeControlChanged)
+    XCTAssertEqual(player.state, .loading)
+
+    let made = engines.count
+    for _ in 1..<PlaybackWatch.windowLooks { player.look() }
+    XCTAssertEqual(engines.count, made + 1, "the audio must be asked for again")
+  }
+
   func testASetThatHasSoundedKeepsTryingThroughADeadStretch() async throws {
     for hangs in [false, true] {
       let player = try await playing()
