@@ -10,6 +10,7 @@ import { chromium } from "playwright";
 
 import {
   freePort,
+  runTimesInOrder,
   signInWithKey,
   startApi,
   startPreview,
@@ -18,10 +19,29 @@ import {
 } from "./helpers.mjs";
 
 // Answers a Tracklist read as pending, as the service does while Versos scans.
+let pendingReads = 0;
+
 const answerPending = async (route) => {
+  pendingReads += 1;
   const response = await route.fetch();
   const body = await response.json();
   await route.fulfill({ json: { ...body, state: "pending" }, response });
+};
+
+/** Follows a page's requests, but for its live stream, which never ends. */
+const followRequests = (page) => {
+  const open = new Set();
+  page.on("request", (sent) => {
+    if (new URL(sent.url()).pathname !== "/events") {
+      open.add(sent);
+    }
+  });
+
+  for (const ended of ["requestfinished", "requestfailed"]) {
+    page.on(ended, (sent) => open.delete(sent));
+  }
+
+  return open;
 };
 
 const root = path.resolve(import.meta.dirname, "../../..");
@@ -245,6 +265,8 @@ try {
     // and the player bar both read the Tracklist, so one routed read is not enough.
     const tracklistRoute = `**/sets/${saved.id}/tracklist`;
     await page.route(tracklistRoute, answerPending);
+    // From here the journey can move the page's clock on; it still runs by itself.
+    await page.clock.install();
 
     const refreshed = page.waitForResponse(
       (response) =>
@@ -265,7 +287,27 @@ try {
       fullPage: true,
       path: path.join(artifacts, "tracklist-refreshing.png"),
     });
+    // A scan can take minutes, so an open page reads less and less often.
+    pendingReads = 0;
+
+    const openRequests = followRequests(page);
+    await runTimesInOrder(30, async () => {
+      await page.clock.runFor(2000);
+      await waitUntil(async () => {
+        // The page answers once it has sent what its last answer led to.
+        await page.evaluate(() => document.readyState);
+
+        return openRequests.size === 0;
+      }, "the page's reads did not end");
+    });
+
+    // A read every two seconds would be about 60, since the page and the player both read.
+    assert.ok(
+      pendingReads > 0 && pendingReads <= 15,
+      `${pendingReads} reads in a minute`
+    );
     await page.unroute(tracklistRoute, answerPending);
+    await page.clock.runFor("00:30");
     await page
       .getByRole("status")
       .filter({ hasText: "Finding tracklist…" })
@@ -277,7 +319,8 @@ try {
       path: path.join(artifacts, "tracklist-refresh.png"),
     });
     steps.push(
-      "a ready Tracklist refreshes, keeps its Cues while pending, and stays ready when the scan finds none"
+      "a ready Tracklist refreshes, keeps its Cues while pending, and stays ready when the scan finds none",
+      "an open page reads a pending Tracklist less and less often"
     );
 
     await page.route(

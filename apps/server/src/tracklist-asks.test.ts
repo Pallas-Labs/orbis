@@ -618,6 +618,49 @@ test("PAL-4575: a failed ask repeats by itself with growing gaps, across a resta
   }
 });
 
+test.each([429, 503])(
+  "PAL-4575: a request that Versos answers with one %d is sent again by itself",
+  async (status) => {
+    const group = await makeGroup();
+    group.moveTo(START);
+    let requests = 0;
+
+    const app = group.start(
+      Versos.layer({
+        fetch: (_url, init) => {
+          if (init.method !== "POST") {
+            return Promise.resolve(Response.json(READY));
+          }
+
+          requests += 1;
+
+          return Promise.resolve(
+            requests === 1
+              ? Response.json({ error: "Not now" }, { status })
+              : Response.json({ requestId: "job-2" })
+          );
+        },
+        key: Redacted.make("private-key"),
+        url: "https://versos.example.test",
+      })
+    );
+
+    try {
+      const id = await save(app);
+      await until(async () => (await listed(app, id)) === "failed");
+      expect(group.sql("SELECT due_at FROM tracklist_asks")).toEqual([
+        { due_at: new Date(START + 5 * MINUTE).toISOString() },
+      ]);
+      await runAlarms(group, app, 1);
+      await until(async () => (await listed(app, id)) === "ready");
+      expect(requests).toBe(2);
+    } finally {
+      await app.dispose();
+      await group.remove();
+    }
+  }
+);
+
 test("PAL-4575: a success after a failure starts the gaps anew", async () => {
   const group = await makeGroup();
   group.moveTo(START);
@@ -772,6 +815,37 @@ test("PAL-4575: Sets that were never asked about take turns, five minutes apart,
     // The third is the person's own ask; the next turn is five minutes after it.
     expect(minutesOf(asks)).toEqual([0, 5, 5, 10, 15]);
     expect(asks.every(({ force }) => force)).toBe(true);
+  } finally {
+    await app.dispose();
+    await group.remove();
+  }
+});
+
+test("PAL-4575: an old Set whose details and Tracklist both failed gets its turn", async () => {
+  const group = await makeGroup();
+  const first = group.start(Versos.unconfigured(), unreadable);
+  const id = await save(first);
+  await until(
+    () =>
+      group.sql("SELECT 1 FROM sets WHERE details_state = 'failed'").length ===
+      1
+  );
+  await settle(group, first);
+  await first.dispose();
+  group.sql("DELETE FROM tracklist_asks");
+  group.sql("UPDATE sets SET tracklist_state = 'failed'");
+  group.moveTo(START);
+  group.wakes.length = 0;
+  const { asks, versos } = recording(group, () => READY);
+  const app = group.start(versos, unreadable);
+
+  try {
+    await app.initialize();
+    // Nobody opens the Set: the service plans its turn when it starts.
+    expect(group.wakes).toEqual([expect.any(Number)]);
+    await runAlarms(group, app);
+    expect(asks.map(({ url }) => url)).toEqual([YOUTUBE]);
+    expect(await listed(app, id)).toBe("ready");
   } finally {
     await app.dispose();
     await group.remove();
