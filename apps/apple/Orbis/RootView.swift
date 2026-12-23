@@ -43,7 +43,26 @@ import SwiftUI
     /// True when the window is wide and lies on its side, where a grid of cards takes an even
     /// count of columns so the middle gap, not a card, meets the fold.
     @State private var prefersEvenColumns = false
+    /// Whether the mini player has shown since the person last changed tab.
+    @State private var hadMiniPlayer = false
     @Environment(\.horizontalSizeClass) private var sizeClass
+
+    /// The room at the end of every page that the mini player took before the last Set ended. It
+    /// stays, or a page near its end would drop by that much in one frame, until a Set plays again
+    /// or the person changes tab. It is a little more than the 56 points or so that the tab bar
+    /// grows by: spare room moves nothing, and too little would.
+    private var keptMiniPlayerRoom: CGFloat {
+      hadMiniPlayer && !model.showsMiniPlayer ? 64 : 0
+    }
+
+    /// The bar gets small as a page scrolls down. A journey that needs it at full size at a page's
+    /// very end launches with `-orbisKeepsTabBar`.
+    private static var tabBarMinimizes: TabBarMinimizeBehavior {
+      #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-orbisKeepsTabBar") { return .never }
+      #endif
+      return .onScrollDown
+    }
 
     var body: some View {
       TabView(selection: tabSelection) {
@@ -55,6 +74,7 @@ import SwiftUI
             NavigationStack {
               DestinationView(model: model, destination: destination)
             }
+            .safeAreaPadding(.bottom, keptMiniPlayerRoom)
           }
         }
         // The sidebar lists every Playlist, so a person moves between them without going back
@@ -78,7 +98,7 @@ import SwiftUI
       }
       .tabViewStyle(.sidebarAdaptable)
       .sidebarWhereThereIsRoom()
-      .tabBarMinimizeBehavior(.onScrollDown)
+      .tabBarMinimizeBehavior(Self.tabBarMinimizes)
       // `isEnabled` is why the target is iOS 26.1: 26.0 reserves an empty pill for an empty
       // accessory, and the only way round it there is to rebuild the tab view.
       .tabViewBottomAccessory(isEnabled: model.showsMiniPlayer) {
@@ -105,6 +125,10 @@ import SwiftUI
         if sizeClass != .regular { prefersEvenColumns = false }
       }
       .environment(\.prefersEvenColumns, prefersEvenColumns)
+      .onChange(of: model.showsMiniPlayer, initial: true) { _, shows in
+        if shows { hadMiniPlayer = true }
+      }
+      .onChange(of: model.destination) { hadMiniPlayer = model.showsMiniPlayer }
       // The player goes with the last Set, so the next one played starts closed. The panel stays
       // until then, so the page does not change while its sheet leaves.
       .onChange(of: model.audioPlayer.currentSetId == nil) { _, isEmpty in

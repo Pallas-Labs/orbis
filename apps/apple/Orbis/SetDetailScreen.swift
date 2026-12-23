@@ -10,8 +10,6 @@ struct SetDetailScreen: View {
   @Bindable var model: AppModel
   let setId: String
   @State private var isRenaming = false
-  /// Whether the mini player has shown over this page.
-  @State private var hadMiniPlayer = false
   @Environment(\.openURL) private var openURL
   @Environment(\.reducesMotion) private var reduceMotion
 
@@ -50,22 +48,8 @@ struct SetDetailScreen: View {
         }
       }
     }
-    #if os(iOS)
-      // The mini player goes when the last Set ends. The page keeps the room it took, or a page near
-      // its end would drop by that much in one frame.
-      .safeAreaPadding(
-        .bottom, hadMiniPlayer && !model.showsMiniPlayer ? Self.miniPlayerRoom : 0
-      )
-      .onChange(of: model.showsMiniPlayer, initial: true) { _, shows in
-        if shows { hadMiniPlayer = true }
-      }
-    #endif
     .setChangeStatus(model)
   }
-
-  /// A little more than the tab bar grows by for the mini player, about 56 points. Spare room at the
-  /// end moves nothing; too little would.
-  private static let miniPlayerRoom: CGFloat = 64
 
   /// The redesigned page on an iPhone (PAL-2060), or today's page everywhere else.
   @ViewBuilder

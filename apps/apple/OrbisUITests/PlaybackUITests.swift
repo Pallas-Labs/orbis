@@ -532,43 +532,76 @@ final class PlaybackUITests: LibraryJourney {
     XCTAssertTrue(notice.waitForNonExistence(timeout: 6))
   }
 
-  /// The last Set ends while its page is near its end, with the mini player at full size: the bar
-  /// goes and the page stays where it is (PAL-4387).
-  func testAPageNearItsEndStaysPutWhenTheLastSetEnds() throws {
+  /// The last Set ends while its page is at its end, with the mini player at full size: the bar goes
+  /// and the page stays where it is (PAL-4387).
+  func testAPageAtItsEndStaysPutWhenTheLastSetEnds() throws {
     let service = try LaneService()
-    // The page is a little longer than the screen. A longer one lets the scroll make the bar small,
-    // and then nothing moves when it goes.
+    // A title of several lines makes the page longer than the screen.
+    let title = "Page end journey" + String(repeating: ", with a name as long as many have", count: 4)
     let seeded = try service.saveReadySet(
-      title: "Page end journey", url: "https://www.youtube.com/watch?v=pageendmini")
+      title: title, url: "https://www.youtube.com/watch?v=pageendmini")
     try service.seedTracklist(seeded.id)
-    try service.setPosition(of: seeded.id, to: 12)
-    let app = try launch()
+    let app = try launchAndPlay(seeded, at: 8, service: service)
+    assertStaysPut(app.descendants(matching: .any)["detail-facts"], in: app)
+    capture("set-page-end-after-last-set")
+  }
+
+  /// The same for the Library, the first page of a tab: every page keeps the room (PAL-4451).
+  func testTheLibraryAtItsEndStaysPutWhenTheLastSetEnds() throws {
+    let service = try LaneService()
+    let word = String((0..<7).map { _ in "abcdefghijklmnopqrstuvwxyz".randomElement() ?? "a" })
+    let sets = try (0..<14).map { index in
+      try service.saveReadySet(
+        title: "Library end \(index) \(word)",
+        url: "https://www.youtube.com/watch?v=\(word)e\(String(format: "%03d", index))")
+    }
+    addTeardownBlock { for set in sets { _ = try? service.removeSet(set.id) } }
+    let app = try launchAndPlay(sets[13], at: 4, service: service)
+    app.navigationBars.buttons.firstMatch.tap()
+    XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 10))
+
+    // The first one saved is near the end of the list, which starts with the newest.
+    assertStaysPut(app.descendants(matching: .any)["set-row-\(sets[0].id)"], in: app)
+    capture("library-end-after-last-set")
+  }
+
+  /// Plays a Set from its page, `seconds` into the lane's 30, with a tab bar that keeps its size.
+  private func launchAndPlay(
+    _ set: LaneService.Set, at seconds: Int, service: LaneService
+  ) throws -> XCUIApplication {
+    try service.setPosition(of: set.id, to: seconds)
+    let app = launchOrbis(
+      address: service.address, token: service.token, arguments: ["-orbisKeepsTabBar"])
     openLibrary(in: app)
-    let row = app.descendants(matching: .any)["set-row-\(seeded.id)"]
+    let row = app.descendants(matching: .any)["set-row-\(set.id)"]
     XCTAssertTrue(row.waitForExistence(timeout: 60))
     tapAtCentre(of: row, in: app)
     let play = app.buttons["detail-play-toggle"]
     XCTAssertTrue(play.waitForExistence(timeout: 30))
     play.tap()
-    let miniPlayer = app.buttons.matching(identifier: "mini-player").firstMatch
-    XCTAssertTrue(miniPlayer.waitForExistence(timeout: 10))
+    return app
+  }
 
-    for _ in 0..<2 { app.swipeUp(velocity: .fast) }
-    // Back up a little, so the bar opens out again.
-    let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-    middle.press(
-      forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: 34)),
-      withVelocity: .slow, thenHoldForDuration: 0.3)
-    let tabs = app.tabBars.firstMatch
+  /// Scrolls to the end of the page, then looks at one line of it while the last Set ends.
+  private func assertStaysPut(
+    _ line: XCUIElement, in app: XCUIApplication, file: StaticString = #filePath,
+    at sourceLine: UInt = #line
+  ) {
+    let miniPlayer = app.buttons.matching(identifier: "mini-player").firstMatch
+    XCTAssertTrue(miniPlayer.waitForExistence(timeout: 10), file: file, line: sourceLine)
+    for _ in 0..<4 { app.swipeUp(velocity: .fast) }
+    XCTAssertTrue(line.waitForExistence(timeout: 5), file: file, line: sourceLine)
+    let resting = line.frame.minY
+    XCTAssertTrue(miniPlayer.exists, "the Set must still play", file: file, line: sourceLine)
+    XCTAssertLessThanOrEqual(
+      miniPlayer.frame.maxY, app.tabBars.firstMatch.frame.minY, "the bar must be at full size",
+      file: file, line: sourceLine)
     XCTAssertTrue(
-      waitUntil(
-        miniPlayer, NSPredicate { _, _ in miniPlayer.frame.maxY <= tabs.frame.minY }, timeout: 5),
-      "the mini player must be at full size\n\(app.debugDescription)")
-    let facts = app.descendants(matching: .any)["detail-facts"]
-    let resting = facts.frame.minY
-    XCTAssertTrue(miniPlayer.waitForNonExistence(timeout: 25), "the bar goes with the last Set")
-    XCTAssertEqual(facts.frame.minY, resting, accuracy: 1, "the page must stay where it is")
-    capture("set-page-end-after-last-set")
+      miniPlayer.waitForNonExistence(timeout: 30), "the bar goes with the last Set", file: file,
+      line: sourceLine)
+    XCTAssertEqual(
+      line.frame.minY, resting, accuracy: 1, "the page must stay where it is", file: file,
+      line: sourceLine)
   }
 
   func testMiniPlayerNowPlayingAndStoredPosition() throws {
