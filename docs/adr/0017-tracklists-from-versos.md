@@ -1,6 +1,8 @@
 # Read one Tracklist per Set from Versos
 
-A Set has one Tracklist shared by everyone who can see it, as Artwork is shared. Orbis asks Versos for that Tracklist after source details are read because Versos needs the source description. This work runs after the save response, and a failed request leaves the Set saved and offers a retry. Existing Sets can be filled by a backfill.
+A Set has one Tracklist shared by everyone who can see it, as Artwork is shared. Orbis asks Versos for that Tracklist once the source details are read or cannot be read. This work runs after the save response, and a failed request leaves the Set saved and offers a retry. Existing Sets can be filled by a backfill.
+
+**When Orbis asks (PAL-4552).** Versos reads a YouTube Set's description and comments itself, so Orbis asks with or without a description. Versos keeps its answer, `none` too, and repeats it until a request has `force`; every ask by a person sends it. A run waits 20 seconds. After that the request stays open in `tracklist_asks`, and the Group's alarm looks for its answer every 30 seconds until Versos's own 15 minutes are over, also after a restart. The four states mean: `pending`, Orbis is looking now; `none`, it looked and there is none; `failed`, it could not look; `ready`. Each finished ask logs one line, `set Tracklist asked`, with the state, the reason of a failure, and the time.
 
 Orbis uses one server key for Versos rather than a key for each Person. Versos owns identification of Cues and their start times; Orbis stores the result and serves it through the Set's visibility rules. A Cue without a start time remains visible, but it has no seek action. Orbis does not create a Versos or Apple Music playlist. iOS, macOS, and web show the Tracklist; CarPlay does not yet.
 

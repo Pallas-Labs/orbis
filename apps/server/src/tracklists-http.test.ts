@@ -894,8 +894,10 @@ test("backfill skips a live HTTP run and an expired run cannot replace newer Cue
     expect(backfillRequests).toBe(1);
 
     const staleClaim = {
+      askedAt: 0,
       description: DETAILS.description,
       id,
+      requestId: null,
       source: "youtube" as const,
       token: staleToken,
       url: "https://www.youtube.com/watch?v=abcdefghijk",
@@ -1120,9 +1122,10 @@ test("a Versos failure after the save response is logged in its own event", asyn
     expect(run.logs).toEqual([
       expect.objectContaining({
         level: "warn",
-        message: "set Tracklist request failed",
+        message: "set Tracklist asked",
         reason: "rejected",
         set: id,
+        state: "failed",
       }),
     ]);
   } finally {
@@ -1337,13 +1340,12 @@ test("transcript: a pending Tracklist whose run was lost is found again when som
   }
 });
 
-// Versos scans a Set's description, so a Tracklist run starts only once the details are read.
+// A Tracklist run starts once the details are read or cannot be.
 //
 // Ways it could fail:
-// - The details read fails and the Tracklist stays pending, which every client shows as
-//   "Finding tracklist…" with no retry.
+// - The details read fails and Versos is never asked, so the Tracklist stays pending or failed.
 // - Try again after that does not read the details again.
-test("transcript: a Set whose details read failed shows a failed Tracklist, and a retry finds it", async () => {
+test("transcript: a Set whose details read failed still finds its Tracklist, and Try again reads the details", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-tracklists-"));
   const databasePath = path.join(directory, "library.sqlite");
   let down = true;
@@ -1401,6 +1403,7 @@ test("transcript: a Set whose details read failed shows a failed Tracklist, and 
     await eventually(() =>
       Promise.resolve(detailsState(id) === "failed" ? true : null)
     );
+    await waitForState(app, id, "ready");
     t.step("save a Set while its source cannot be read", await line(id));
 
     down = false;
@@ -1410,6 +1413,9 @@ test("transcript: a Set whose details read failed shows a failed Tracklist, and 
       url: `/sets/${id}/tracklist/retry`,
     });
 
+    await eventually(() =>
+      Promise.resolve(detailsState(id) === "filled" ? true : null)
+    );
     await waitForState(app, id, "ready");
     t.step(
       `the source answers again, Try again (${retried.statusCode})`,
@@ -1418,7 +1424,7 @@ test("transcript: a Set whose details read failed shows a failed Tracklist, and 
 
     expect(t.text()).toMatchInlineSnapshot(`
       "
-      save a Set while its source cannot be read  -> failed, 0 Cues | details failed, 1 reads
+      save a Set while its source cannot be read  -> ready, 2 Cues | details failed, 1 reads
       the source answers again, Try again (200)  -> ready, 2 Cues | details filled, 2 reads
       "
     `);
@@ -1434,8 +1440,7 @@ test("transcript: a Set whose details read failed shows a failed Tracklist, and 
 // Ways it could fail:
 // - A read of the Tracklist starts nothing, so it shows "Finding tracklist…" for good.
 // - Reads or a Try again during a running details read start a second yt-dlp read.
-// - A details read that fails leaves the Tracklist pending, or a later read reads again.
-// - A read of a Set whose details failed reads the source again.
+// - A details read that fails never asks Versos, or a later read reads the source again.
 test("transcript: a Set whose details read was lost to a restart reads its details again when someone reads its Tracklist", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-tracklists-"));
   const databasePath = path.join(directory, "library.sqlite");
@@ -1567,7 +1572,7 @@ test("transcript: a Set whose details read was lost to a restart reads its detai
     t.step("the source answers, read again", await line("held"));
 
     await read(app, ids.fails);
-    await waitForState(app, ids.fails, "failed");
+    await waitForState(app, ids.fails, "ready");
     t.step("read a Set whose source fails, read again", await line("fails"));
     // This read's round trip outlasts the start of any details read the last one forked.
     t.step("read once more", await line("fails"));
@@ -1581,8 +1586,8 @@ test("transcript: a Set whose details read was lost to a restart reads its detai
       read again  -> pending | details pending, Tracklist pending, 1 reads
       Try again (200), read again  -> pending | details pending, Tracklist pending, 1 reads
       the source answers, read again  -> ready | details filled, Tracklist ready, 1 reads
-      read a Set whose source fails, read again  -> failed | details failed, Tracklist failed, 1 reads
-      read once more  -> failed | details failed, Tracklist failed, 1 reads
+      read a Set whose source fails, read again  -> ready | details failed, Tracklist ready, 1 reads
+      read once more  -> ready | details failed, Tracklist ready, 1 reads
       "
     `);
   } finally {

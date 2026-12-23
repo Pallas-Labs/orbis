@@ -16,7 +16,7 @@ export { VersosError } from "./versos-error.js";
 
 export interface TracklistRequest {
   readonly description: string | null;
-  /** Asks Versos to scan the Set again instead of returning its stored answer. */
+  /** Asks Versos to scan the Set again. Without it, Versos repeats its stored answer, `none` too. */
   readonly force?: true;
   readonly source: SetSource;
   readonly url: string;
@@ -25,6 +25,8 @@ export interface TracklistRequest {
 export type TracklistPoll =
   | { readonly state: "pending" }
   | { readonly state: "none" }
+  /** Versos could not finish; its next request starts a new run. */
+  | { readonly state: "failed"; readonly reason: string }
   | { readonly state: "ready"; readonly cues: readonly Cue[] };
 
 export interface VersosService {
@@ -45,6 +47,7 @@ const RequestResponse = Schema.Struct({ requestId: Schema.String });
 const PollResponse = Schema.Union([
   Schema.Struct({ state: Schema.Literal("pending") }),
   Schema.Struct({ state: Schema.Literal("none") }),
+  Schema.Struct({ reason: Schema.String, state: Schema.Literal("failed") }),
   Schema.Struct({
     cues: Schema.Array(CueSchema),
     state: Schema.Literal("ready"),
@@ -94,7 +97,11 @@ export class Versos extends Context.Service<Versos, VersosService>()(
         if (!response.ok) {
           return yield* Effect.fail(
             new VersosError({
-              reason: response.status >= 500 ? "unavailable" : "rejected",
+              // 429 is Versos's own limit of requests a minute, so a later one succeeds.
+              reason:
+                response.status >= 500 || response.status === 429
+                  ? "unavailable"
+                  : "rejected",
             })
           );
         }

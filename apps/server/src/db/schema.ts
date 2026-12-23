@@ -253,6 +253,18 @@ export const setJobs = sqliteTable(
   (table) => [primaryKey({ columns: [table.setId, table.job] })]
 );
 
+/** What Orbis last asked Versos about a Set (`tracklists.ts`). */
+export const tracklistAsks = sqliteTable("tracklist_asks", {
+  askedAt: text("asked_at").notNull(),
+  /** When the service looks at this Set again by itself. Null when nothing is left to do. */
+  dueAt: text("due_at"),
+  /** The Versos request that has no answer yet. */
+  requestId: text("request_id"),
+  setId: text("set_id")
+    .primaryKey()
+    .references(() => sets.id, { onDelete: "cascade" }),
+});
+
 export const libraryEntries = sqliteTable(
   "library_entries",
   {
@@ -593,6 +605,7 @@ export const schema = {
   setCues,
   setJobs,
   sets,
+  tracklistAsks,
 };
 
 export const people = sqliteTable("people", {

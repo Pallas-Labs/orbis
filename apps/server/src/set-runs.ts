@@ -546,10 +546,10 @@ export const makeSetRuns = Effect.fn("App.setRuns")(
 
     /**
      * Starts a Set's unfinished runs after the answer that called it. A read calls it too, so a run
-     * a restart stopped starts again. `facts-read` says nothing more about the Set is on its way.
+     * a restart stopped starts again.
      */
     const startRuns = Effect.fn("SetRuns.start")(
-      function* startRuns(id: string, known?: "facts-read") {
+      function* startRuns(id: string) {
         if (
           (!proposer.configured && !reviser.configured) ||
           running.has(id) ||
@@ -560,11 +560,7 @@ export const makeSetRuns = Effect.fn("App.setRuns")(
 
         const read = yield* readFacts(id);
 
-        if (
-          read?.ready !== true ||
-          (read.waiting && known !== "facts-read") ||
-          running.has(id)
-        ) {
+        if (read?.ready !== true || read.waiting || running.has(id)) {
           return;
         }
 
