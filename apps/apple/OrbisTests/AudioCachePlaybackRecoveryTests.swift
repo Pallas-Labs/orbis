@@ -178,6 +178,7 @@ final class AudioCachePlaybackRecoveryTests: XCTestCase {
           markSent(index, sent)
           connection.send(content: response, completion: .contentProcessed { _ in connection.cancel() })
         } else {
+          markSent(index, sent)
           connection.send(content: response, completion: .contentProcessed { _ in })
           lock.lock()
           held.append(
@@ -227,6 +228,28 @@ final class AudioCachePlaybackRecoveryTests: XCTestCase {
 
   private let audio = AudioCacheTestAudio.longOgg(audioPages: 180)
   private let pageBytes = Int(SparseAudioStore.pageBytes)
+
+  /// The last complete Ogg page boundary at or before `limit`, so the body stops between Ogg pages
+  /// and AVFoundation sees a clean end to the audio it has.
+  private func oggBoundary(atOrBefore limit: Int) -> Int {
+    var offset = 0
+    var last = 0
+    let signature = Data("OggS".utf8)
+    while offset + 27 <= audio.count, offset < limit,
+      audio[offset..<(offset + 4)] == signature
+    {
+      let segments = Int(audio[offset + 26])
+      guard offset + 27 + segments <= audio.count else { break }
+      let body = audio[(offset + 27)..<(offset + 27 + segments)].reduce(0) {
+        $0 + Int($1)
+      }
+      let next = offset + 27 + segments + body
+      guard next <= limit else { break }
+      last = next
+      offset = next
+    }
+    return last
+  }
 
   private func set(duration: Int) -> SavedSet {
     SavedSet(
@@ -409,14 +432,17 @@ final class AudioCachePlaybackRecoveryTests: XCTestCase {
   }
 
   func testBufferedBodyStopsWithoutStallUntilDryAndBytesReturningEndIt() async throws {
-    let cutoff = 8 * pageBytes
+    let cutoff = oggBoundary(atOrBefore: 8 * pageBytes)
+    XCTAssertGreaterThan(cutoff, 0)
     let server = FaultServer(data: audio, mode: .stop(at: cutoff))
     try await withPlayer(server: server, duration: 37) { player, server in
       try await waitFor("the Set to play", timeout: 10) {
         player.state == .playing && player.elapsed > 0.3
       }
       try await waitFor("the loader to stop at the held page", timeout: 10) {
-        server.requests().contains { $0.start == cutoff }
+        server.requests().contains {
+          $0.start <= cutoff && cutoff <= $0.end && $0.sent >= cutoff - $0.start
+        }
       }
       let before = player.elapsed
       await pause(ms: 2500)
