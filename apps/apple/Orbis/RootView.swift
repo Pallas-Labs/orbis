@@ -1106,6 +1106,7 @@ private struct HomeHero: View {
   let isResume: Bool
   @Environment(\.horizontalSizeClass) private var sizeClass
   @Environment(\.setZoom) private var zoom
+  @Environment(\.colorScheme) private var colorScheme
 
   private var hero: HeroLayout { HeroLayout(sizeClass) }
   /// The artwork spans a phone's width; beside the words in a wide window it is a cover's size.
@@ -1133,7 +1134,7 @@ private struct HomeHero: View {
           progress: SetPresentation.progress(of: set)
         )
         .zoomsSetPage(set.id)
-        .shadow(color: .black.opacity(0.45), radius: 28, y: 16)
+        .shadow(color: .black.opacity(HeroShadow.opacity(dark: colorScheme == .dark)), radius: 28, y: 16)
         .frame(maxWidth: maxArtworkWidth)
       }
       .buttonStyle(.orbisPressable)

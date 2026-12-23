@@ -22,3 +22,9 @@ public enum Radius {
   public static let list: CGFloat = 16
   public static let hero: CGFloat = 22
 }
+
+/// The shadow of the large cover that leads Home.
+public enum HeroShadow {
+  /// Fainter in light, where the caption under the cover stands in it.
+  public static func opacity(dark: Bool) -> Double { dark ? 0.45 : 0.2 }
+}
