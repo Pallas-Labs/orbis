@@ -11,13 +11,15 @@ import OrbisKit
     /// automatic Tags cannot fill the page.
     private static let tagShelfMinimum = 6
     private static let tagShelfLimit = 3
+    /// How far the page scrolls until the picture is gone, which is before the second shelf shows.
+    private static let pictureScroll = 180.0
 
     @Bindable var model: AppModel
     let people: PeopleModel
     /// Whether the remote goes to Resume, or to Try again, when it appears.
     @Binding var takesFocus: Bool
     @State private var scroll = ScrollPosition(edge: .top)
-    @State private var isPastLead = false
+    @Environment(TVStage.self) private var stage
     @FocusState private var isOnFailure: Bool
 
     private var library: [SavedSet] {
@@ -69,19 +71,13 @@ import OrbisKit
       }
       .scrollPosition($scroll)
       .scrollClipDisabled()
-      .onScrollGeometryChange(for: Bool.self) { geometry in
-        geometry.contentOffset.y + geometry.contentInsets.top > 200
-      } action: { _, isPast in
-        withAnimation { isPastLead = isPast }
+      .onScrollGeometryChange(for: Double.self) { geometry in
+        let scrolled = geometry.contentOffset.y + geometry.contentInsets.top
+        return 1 - min(max(scrolled / Self.pictureScroll, 0), 1)
+      } action: { _, left in
+        stage.homePicture = left
       }
-      .background {
-        if let lead = home.lead {
-          TVArtworkBackdrop(set: lead)
-            .overlay { Color.black.opacity(isPastLead ? 0.7 : 0).ignoresSafeArea() }
-        } else {
-          TintGlow()
-        }
-      }
+      .tvPage(home.lead, leads: true, scrolls: true)
       .tvSetOrCollectionDetail(model, in: .home)
       .accessibilityElement(children: .contain)
       .accessibilityIdentifier("tv-home")

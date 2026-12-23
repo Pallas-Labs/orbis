@@ -28,7 +28,7 @@
         .tvNotice(people.notice)
       }
       .scrollClipDisabled()
-      .background { TintGlow() }
+      .tvPage(nil)
       .navigationDestination(item: $route) { route in
         switch route {
         case .you: TVAccountPage(model: model)
