@@ -93,6 +93,13 @@ final class AudioPlayerTests: XCTestCase {
     player.player?.rate ?? 0
   }
 
+  /// The Mac that runs the tests has speakers, and a person beside it.
+  func testAnEngineMadeUnderTestIsMuted() throws {
+    let engine = AVPlayerEngine()
+    engine.load(set(), baseURL: try silentAddress, token: "t", onEvent: { _ in })
+    XCTAssertTrue(try XCTUnwrap(engine.player).isMuted)
+  }
+
   /// AVPlayer hops each rate to the main actor, so the rise of a play can land after the pause
   /// that followed it. That late rise must not read as playing while the Set is quiet.
   func testALateRateRiseAfterAPauseKeepsTheSetPaused() async throws {
