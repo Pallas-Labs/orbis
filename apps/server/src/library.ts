@@ -13,7 +13,11 @@ import { Clock, Context, DateTime, Effect, Layer, Schema } from "effect";
 
 import { albumCues, appleMusicDownloadRefused } from "./apple-music.js";
 import { releaseAudio } from "./audio-release.js";
-import { answersSearch, filterByAutoTags } from "./auto-tag-rules.js";
+import {
+  answersSearch,
+  filterByAutoTags,
+  leadSuggestions,
+} from "./auto-tag-rules.js";
 import { currentTags, readSetTags } from "./auto-tags.js";
 import type { SetTags } from "./auto-tags.js";
 import { boundBatches, insertBatches } from "./db/batches.js";
@@ -43,6 +47,7 @@ import {
   windowStart,
 } from "./heavy-rotation.js";
 import type { ListeningRange, RankingOptions } from "./heavy-rotation.js";
+import { HOST_PERSON_ID } from "./identity.js";
 import type { PersonRecord } from "./identity.js";
 import { makeCollections } from "./library-collections.js";
 import {
@@ -106,6 +111,7 @@ const setNotFound = () =>
  * The Sets that answer the words searched for: those named so first, then those that only a tag
  * finds, each in the order given. It is asked of the Sets as their reader gets them, so a Person's
  * own title hides the clean one, and a tag from one Person's Playlists finds a Set for them alone.
+ * The Apple app searches its kept library by the same rules, in `LibrarySearch.swift`.
  */
 const searchSets = (found: readonly SavedSet[], search: string): SavedSet[] => {
   const wanted = search.trim().toLowerCase();
@@ -439,6 +445,12 @@ export class Library extends Context.Service<
         finishCount: built.finishCount ?? 0,
         id: SetIdSchema.make(row.id),
         lastListenedAt: built.lastListenedAt,
+        leadSuggestions: leadSuggestions(
+          (setTags?.suggestedAutoTags ?? []).filter(
+            ({ origin }) =>
+              options.viewerId === HOST_PERSON_ID || origin === "playlists"
+          )
+        ),
         listenCount: built.listenCount ?? 0,
         ...(built.positionSavedAt !== null && {
           playbackPositionSavedAt: built.positionSavedAt,

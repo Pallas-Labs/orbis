@@ -190,7 +190,8 @@ public struct SetPage: View {
           .foregroundStyle(Color.orbis.tint)
           .multilineTextAlignment(.center)
         if let showCreator {
-          Button(action: showCreator) { name }
+          // Upward, because the source line below takes touches too.
+          Button(action: showCreator) { name.contentShape(TouchTarget(growingFrom: .bottom)) }
             .buttonStyle(.plain)
             .accessibilityHint("Shows this creator's sets in the Library")
             .accessibilityIdentifier("detail-creator")
@@ -204,11 +205,14 @@ public struct SetPage: View {
         HStack(spacing: 6) {
           Text("Orbis could not name this set.")
             .font(.orbis.detail)
-            .foregroundStyle(.secondary)
-          Button("Try again", action: retryName)
-            .buttonStyle(.plain)
-            .font(.orbis.detail.weight(.semibold))
-            .foregroundStyle(Color.orbis.tint)
+            .foregroundStyle(Color.orbis.muted)
+          Button(action: retryName) {
+            Text("Try again")
+              .font(.orbis.detail.weight(.semibold))
+              .foregroundStyle(Color.orbis.tint)
+              .contentShape(TouchTarget())
+          }
+          .buttonStyle(.plain)
         }
         .padding(.top, 4)
       }
@@ -224,7 +228,7 @@ public struct SetPage: View {
   @ViewBuilder private var sourceLine: some View {
     let line = Text(SetDetail.eyebrow(source: source, length: length, dates: dates, bpm: bpm))
       .font(.caption.weight(.semibold))
-      .foregroundStyle(.secondary)
+      .foregroundStyle(Color.orbis.muted)
       .multilineTextAlignment(.center)
     if let showAbout {
       Button(action: showAbout) {
@@ -232,7 +236,7 @@ public struct SetPage: View {
           line
           Image(systemName: "chevron.right")
             .font(.caption2.weight(.bold))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.orbis.muted)
         }
         // The small line takes touches down to the controls, so it is as easy to hit as they are.
         .padding(.bottom, Self.underLine)
@@ -255,7 +259,7 @@ public struct SetPage: View {
         ForEach(lines, id: \.self) { Text($0) }
       }
       .font(.orbis.detail)
-      .foregroundStyle(.secondary)
+      .foregroundStyle(Color.orbis.muted)
       .frame(maxWidth: .infinity, alignment: .leading)
       .accessibilityElement(children: .combine)
       .accessibilityIdentifier("detail-facts")
@@ -343,12 +347,15 @@ public struct MoreFromCreator<Cards: View>: View {
     VStack(alignment: .leading, spacing: 14) {
       HStack(alignment: .firstTextBaseline) {
         SectionHeading("More from \(creator)")
-        Button("See All", action: seeAll)
-          .font(.subheadline.weight(.semibold))
-          .foregroundStyle(Color.orbis.tint)
-          .buttonStyle(.plain)
-          .accessibilityLabel("See all sets by \(creator)")
-          .accessibilityIdentifier("more-from-creator-see-all")
+        Button(action: seeAll) {
+          Text("See All")
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Color.orbis.tint)
+            .contentShape(TouchTarget())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("See all sets by \(creator)")
+        .accessibilityIdentifier("more-from-creator-see-all")
       }
       ScrollView(.horizontal, showsIndicators: false) {
         LazyHStack(alignment: .top, spacing: 14) { cards }

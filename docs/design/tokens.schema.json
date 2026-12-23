@@ -21,6 +21,7 @@
         "field",
         "ink",
         "muted",
+        "quiet",
         "tint",
         "categoryText"
       ],
@@ -30,6 +31,7 @@
         "field": { "$ref": "#/$defs/appearances" },
         "ink": { "$ref": "#/$defs/appearances" },
         "muted": { "$ref": "#/$defs/appearances" },
+        "quiet": { "$ref": "#/$defs/appearances" },
         "tint": { "$ref": "#/$defs/appearances" },
         "categoryText": {
           "type": "object",

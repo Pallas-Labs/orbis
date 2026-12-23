@@ -22,7 +22,14 @@ import path from "node:path";
 import { Order } from "effect";
 import { chromium } from "playwright";
 
-import { keyRecord, runInOrder, waitFor, waitUntil } from "../e2e/helpers.mjs";
+import {
+  forwardTo,
+  freePort,
+  keyRecord,
+  runInOrder,
+  waitFor,
+  waitUntil,
+} from "../e2e/helpers.mjs";
 
 const web = path.resolve(import.meta.dirname, "..");
 const root = path.resolve(web, "../..");
@@ -45,8 +52,8 @@ if (!out || builds.length === 0 || builds.some(({ name }) => !name)) {
   throw new Error("Usage: font-diff.mjs --out <dir> name=<dist> ...");
 }
 
-const apiPort = 4591;
-const webPort = 3591;
+const apiPort = await freePort();
+const webPort = await freePort();
 const apiUrl = `http://127.0.0.1:${apiPort}`;
 const webUrl = `http://127.0.0.1:${webPort}`;
 
@@ -98,7 +105,7 @@ const start = (command, options) => {
   const child = spawn("bun", command, {
     ...options,
     detached: true,
-    stdio: "ignore",
+    stdio: ["ignore", "pipe", "ignore"],
   });
 
   children.add(child);
@@ -153,11 +160,17 @@ const startApi = async () => {
       ...process.env,
       ORBIS_DATA_DIR: data,
       ORBIS_FIXTURE_ORIGIN: webUrl,
-      ORBIS_FIXTURE_PORT: String(apiPort),
+      ORBIS_FIXTURE_PORT: "0",
     },
   });
 
-  await waitFor(`${apiUrl}/health`);
+  await waitFor(`${apiUrl}/health`, {
+    exit: once(child, "exit").then(() => new Error("api server exited")),
+    hasExited: () => child.exitCode !== null,
+    listening: forwardTo(apiPort, child),
+    name: "api server",
+    port: apiPort,
+  });
 
   return child;
 };
@@ -181,15 +194,20 @@ const startWeb = async (dist) => {
       "--host",
       "127.0.0.1",
       "--port",
-      String(webPort),
-      "--strictPort",
+      "0",
       "--outDir",
       dist,
     ],
     { cwd: web, env: { ...process.env, ORBIS_API_URL: apiUrl } }
   );
 
-  await waitFor(webUrl);
+  await waitFor(webUrl, {
+    exit: once(child, "exit").then(() => new Error("vite preview exited")),
+    hasExited: () => child.exitCode !== null,
+    listening: forwardTo(webPort, child),
+    name: "vite preview",
+    port: webPort,
+  });
 
   return child;
 };
@@ -224,8 +242,8 @@ const shown = async (page, text) => {
 };
 
 /** What the page asks of its fonts: each font setting, with its characters. */
-const fontUse = (page) =>
-  page.evaluate(() => {
+const fontUse = async (page) => {
+  const texts = await page.evaluate(() => {
     const uses = new Map();
 
     const visit = (node) => {
@@ -258,13 +276,16 @@ const fontUse = (page) =>
 
     visit(document.body);
 
-    return Object.fromEntries(
-      [...uses].map(([key, text]) => [
-        key,
-        [...new Set(text)].toSorted(Order.String).join(""),
-      ])
-    );
+    return [...uses];
   });
+
+  return Object.fromEntries(
+    texts.map(([key, text]) => [
+      key,
+      [...new Set(text)].toSorted(Order.String).join(""),
+    ])
+  );
+};
 
 // Compares two screenshots in the browser, and draws the differing pixels red
 // over a faded copy of the first.

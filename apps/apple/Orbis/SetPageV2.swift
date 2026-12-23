@@ -7,6 +7,8 @@ import SwiftUI
 struct SetPageV2<Controls: View>: View {
   @Bindable var model: AppModel
   let set: SavedSet
+  let place: Destination
+  let depth: Int
   @Binding var isRenaming: Bool
   @ViewBuilder let controls: () -> Controls
   @State private var isShowingAbout = false
@@ -58,7 +60,7 @@ struct SetPageV2<Controls: View>: View {
       .sheet(isPresented: $isShowingAbout) {
         if let analysis {
           AboutThisSetSheet(
-            analysis: analysis, position: set.resumePosition,
+            analysis: analysis, position: Self.position(in: set, player: model.audioPlayer),
             artwork: SetPresentation.pageArtwork(set))
         }
       }
@@ -73,7 +75,7 @@ struct SetPageV2<Controls: View>: View {
         cards: {
           ForEach(others.prefix(Self.moreLimit)) { other in
             Button {
-              model.openSet(other.id)
+              model.openSet(other.id, above: depth, in: place)
             } label: {
               SetCard(
                 title: SetPage.displayTitle(
@@ -84,10 +86,17 @@ struct SetPageV2<Controls: View>: View {
               )
             }
             .buttonStyle(.orbisPressable)
+            .zoomsSetPage(other.id)
             .accessibilityIdentifier("more-from-creator-card-\(other.id)")
           }
         })
     }
+  }
+
+  /// Where the Set is now. The Library's copy holds the last pause, so for the Set in the player
+  /// the player says it.
+  static func position(in set: SavedSet, player: AudioPlayer) -> TimeInterval {
+    player.currentSetId == set.id ? player.elapsed : set.resumePosition
   }
 
   /// The other Sets in the Library by this Set's creator. The creator's id decides when both

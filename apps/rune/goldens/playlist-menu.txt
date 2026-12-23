@@ -213,7 +213,7 @@ kit-root	group	kit-root	-	-	0,0,1180,780	#00000000	-	1.00
      playlist-menu-item0	menuitem	playlist-menu-item0	Rename…	-	596.6,216,156,28	#00000000	-	1.00
       content	group	content	-	-	608.6,222,60.9,16	#00000000	-	1.00
        label	text	label	-	Rename…	608.6,222,60.9,16	#00000000	#eeeaf7ff	1.00
-     sep1	group	sep1	-	-	594.6,246,160,1	#eeeaf714	-	1.00
+     sep1	separator	sep1	-	-	594.6,246,160,1	#eeeaf714	-	1.00
      playlist-menu-item2	menuitem	playlist-menu-item2	Delete Playlist…	-	596.6,249,156,28	#00000000	-	1.00
       content	group	content	-	-	608.6,255,119.6,16	#00000000	-	1.00
        icon	icon	icon	-	-	608.6,256,14,14	#00000000	#ff847dff	1.00

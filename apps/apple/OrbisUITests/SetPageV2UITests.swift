@@ -187,6 +187,77 @@ final class SetPageV2UITests: LibraryJourney {
     capture("set-page-v2-03-see-all")
   }
 
+  /// PAL-4391: a Set opened from the rail lies over the one it was opened from. Back shows each page
+  /// where it was left, and the last Back the Library.
+  func testBackFromMoreFromThisCreatorReturnsToTheSet() throws {
+    try skipUnlessPhone()
+    let service = try LaneService()
+    let sets = try ["laneSetPg06", "laneSetPg07", "laneSetPg08"].map {
+      try service.saveReadySet(title: "", url: "https://www.youtube.com/watch?v=\($0)")
+    }
+    addTeardownBlock { for set in sets { _ = try? service.removeSet(set.id) } }
+    for set in sets {
+      XCTAssertEqual(try service.named(set.id)?.creator, "Rosa Quill")
+      try service.seedTracklist(set.id)
+    }
+
+    let app = try launchWithFlagsOn()
+    openSet(sets[0].id, in: app)
+    XCTAssertTrue(app.buttons["detail-play-toggle"].waitForExistence(timeout: 15))
+    let top = app.staticTexts["detail-title"].frame.minY
+    let second = scrollToCard(sets[1].id, in: app)
+    capture("set-to-set-01-first-at-its-rail")
+    openCard(sets[1].id, titled: "Second Crossing", at: top, in: app)
+    capture("set-to-set-02-second-at-its-top")
+    let third = scrollToCard(sets[2].id, in: app)
+    openCard(sets[2].id, titled: "Third Crossing", at: top, in: app)
+    capture("set-to-set-03-third-at-its-top")
+
+    goBack(toCard: sets[2].id, at: third, in: app)
+    capture("set-to-set-04-back-on-second")
+    goBack(toCard: sets[1].id, at: second, in: app)
+    capture("set-to-set-05-back-on-first")
+    app.navigationBars.buttons.firstMatch.tap()
+    XCTAssertTrue(
+      app.descendants(matching: .any)["set-row-\(sets[0].id)"].waitForExistence(timeout: 10),
+      "the last Back must show the Library\n\(app.debugDescription)")
+    capture("set-to-set-06-back-in-the-library")
+  }
+
+  /// Scrolls the page until the rail's card is on screen, and answers where it stands.
+  private func scrollToCard(_ id: String, in app: XCUIApplication) -> CGRect {
+    let card = app.buttons["more-from-creator-card-\(id)"]
+    let window = app.windows.firstMatch.frame
+    for _ in 0..<8 where !card.exists || card.frame.maxY > window.height * 0.8 {
+      app.swipeUp(velocity: .slow)
+    }
+    XCTAssertTrue(card.isHittable, "the rail must show the card\n\(app.debugDescription)")
+    return card.frame
+  }
+
+  /// Opens the card's Set, whose title must stand at `top`, where a page just opened has it.
+  private func openCard(
+    _ id: String, titled title: String, at top: CGFloat, in app: XCUIApplication
+  ) {
+    app.buttons["more-from-creator-card-\(id)"].tap()
+    let heading = app.staticTexts.matching(
+      NSPredicate(format: "identifier == 'detail-title' AND label BEGINSWITH %@", title)
+    ).firstMatch
+    XCTAssertTrue(heading.waitForExistence(timeout: 15), app.debugDescription)
+    XCTAssertTrue(
+      waitUntil(heading, NSPredicate(format: "hittable == true"), timeout: 5), app.debugDescription)
+    XCTAssertEqual(heading.frame.minY, top, accuracy: 2, "the page must open at its top")
+  }
+
+  private func goBack(toCard id: String, at place: CGRect, in app: XCUIApplication) {
+    app.navigationBars.buttons.firstMatch.tap()
+    let card = app.buttons["more-from-creator-card-\(id)"]
+    XCTAssertTrue(
+      waitUntil(card, NSPredicate(format: "hittable == true"), timeout: 10),
+      "Back must show the page the Set was opened from\n\(app.debugDescription)")
+    XCTAssertEqual(card.frame.minY, place.minY, accuracy: 2, "where it was left")
+  }
+
   func testASetWithNothingMoreSaysNothingAndOffersFindTracklist() throws {
     try skipUnlessPhone()
     let service = try LaneService()

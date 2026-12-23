@@ -207,6 +207,33 @@ export const orderAutoTags = <Tag extends AutoTag & { readonly rank: number }>(
     state,
   }));
 
+/** How many suggestions a Set's page asks about. */
+const LEAD_LIMIT = 3;
+
+/** A Set's facets, the one that tells most of how it feels first. */
+const LEAD_FACETS = [
+  "vibe",
+  "sound",
+  "scene",
+  "artist",
+  "series",
+  "kind",
+] as const satisfies readonly Facet[];
+
+/**
+ * The suggestions a Set's page asks about, out of the ordered ones: the best of each facet in turn,
+ * then the next best, because the rank counts only within a facet.
+ */
+export const leadSuggestions = (suggested: readonly AutoTag[]): AutoTag[] => {
+  const ranked = LEAD_FACETS.map((facet) =>
+    suggested.filter((tag) => tag.facet === facet)
+  );
+
+  return Arr.range(0, LEAD_LIMIT - 1)
+    .flatMap((rank) => ranked.flatMap((tags) => tags.slice(rank, rank + 1)))
+    .slice(0, LEAD_LIMIT);
+};
+
 export interface AutoTagSelection {
   readonly maxBpm?: number | undefined;
   readonly minBpm?: number | undefined;
