@@ -9,7 +9,11 @@ import SwiftUI
 struct SetDetailScreen: View {
   @Bindable var model: AppModel
   let setId: String
+  /// The tab the page is in, and how many Set pages lie under it there.
+  let place: Destination
+  var depth = 0
   @State private var isRenaming = false
+  @Namespace private var railZoom
   @Environment(\.openURL) private var openURL
   @Environment(\.reducesMotion) private var reduceMotion
 
@@ -49,15 +53,31 @@ struct SetDetailScreen: View {
       }
     }
     .setChangeStatus(model)
+    // The rail of this page pushes the next Set from here, so Back returns to this one. It stands
+    // outside the states above: a Set removed elsewhere must not take the page over it along.
+    .environment(\.setZoom, SetZoom(namespace: railZoom, origin: .constant(nil)))
+    .navigationDestination(item: setAbove) { id in
+      SetDetailScreen(model: model, setId: id, place: place, depth: depth + 1)
+        .zoomTransition(from: SetZoom.sourceID(id, place: nil), in: railZoom)
+    }
+  }
+
+  private var setAbove: Binding<String?> {
+    Binding(
+      get: { model.setAbove(depth, in: place) },
+      set: { if $0 == nil { model.closeSets(above: depth, in: place) } }
+    )
   }
 
   /// The redesigned page on an iPhone (PAL-2060), or today's page everywhere else.
   @ViewBuilder
   private func page(_ set: SavedSet) -> some View {
     if Self.usesPageV2 {
-      SetPageV2(model: model, set: set, isRenaming: $isRenaming) {
+      SetPageV2(model: model, set: set, place: place, depth: depth, isRenaming: $isRenaming) {
         audioSection(set, layout: .thumbReach)
       }
+      // A link can put another Set on this page, which then opens at its top.
+      .id(set.id)
     } else {
       SetDetail(
         title: set.shownName.title,
@@ -469,7 +489,11 @@ struct TracklistSection: View {
       HStack(spacing: 8) {
         Text("Tracklist unavailable")
           .foregroundStyle(Color.orbis.muted)
-        Button("Try again") { Task { await model.retryTracklist(set.id) } }
+        Button {
+          Task { await model.retryTracklist(set.id) }
+        } label: {
+          Text("Try again").contentShape(TouchTarget())
+        }
       }
       .font(.orbis.detail)
       .accessibilityIdentifier("tracklist-retry")
@@ -495,9 +519,13 @@ struct TracklistSection: View {
 
   /// Asks Versos to scan the Set again, for a tracklist the upload gained after it was saved.
   private var refreshButton: some View {
-    Button("Refresh tracklist") { Task { await model.retryTracklist(set.id) } }
-      .font(.orbis.detail)
-      .accessibilityIdentifier("tracklist-refresh")
+    Button {
+      Task { await model.retryTracklist(set.id) }
+    } label: {
+      Text("Refresh tracklist").contentShape(TouchTarget())
+    }
+    .font(.orbis.detail)
+    .accessibilityIdentifier("tracklist-refresh")
   }
 
   /// The cue a paused Set will resume inside, so the page shows where the person stopped.

@@ -11,6 +11,9 @@ import Testing
   private let grey: Pixel = (r: 0.45, g: 0.45, b: 0.46)
   private let violet: Pixel = (r: 0.53, g: 0.28, b: 0.84)
   private let yellow: Pixel = (r: 0.91, g: 0.76, b: 0.07)
+  private let red: Pixel = (r: 0.83, g: 0.12, b: 0.15)
+  private let nearWhite: Pixel = (r: 0.96, g: 0.95, b: 0.93)
+  private let nearBlack: Pixel = (r: 0.04, g: 0.04, b: 0.05)
 
   @Test func `a dull cover leaves plain paper`() {
     for pixel in [brown, grey, (r: 0, g: 0, b: 0), (r: 1, g: 1, b: 1)] {
@@ -43,12 +46,43 @@ import Testing
     }
   }
 
+  /// The quietest text on a "Listening now" card is white at 70% opacity.
+  @Test func `white text clears 4.5 to 1 on the shade of any cover`() {
+    let steps = stride(from: 0.0, through: 1, by: 0.1)
+    let range = steps.flatMap { r in steps.flatMap { g in steps.map { b in (r: r, g: g, b: b) } } }
+    for pixel in [red, yellow, nearWhite, nearBlack] + range {
+      let shade = ArtworkShade.color(pixel)
+      let text = mix(shade, (r: 1, g: 1, b: 1), 0.7)
+      #expect((luminance(text) + 0.05) / (luminance(shade) + 0.05) >= 4.5, "\(pixel)")
+    }
+  }
+
+  @Test func `a shade keeps its cover's hue, and a dark cover as it is`() {
+    for pixel in [red, yellow, violet] {
+      #expect(ArtworkField.angularDistance(hue(ArtworkShade.color(pixel)), hue(pixel)) < 1, "\(pixel)")
+    }
+    let shade = ArtworkShade.color(nearBlack)
+    #expect(abs(shade.r - nearBlack.r) < 0.001 && abs(shade.b - nearBlack.b) < 0.001)
+  }
+
+  /// Measured on the iPhone: where Home's caption stands, the page is half wash and half paper,
+  /// and half of the cover's shadow reaches it.
+  @Test func `Home's caption clears 4.5 to 1 in the shadow of its cover`() {
+    let muted = GeneratedColor.muted.light
+    let text = luminance((r: muted.red, g: muted.green, b: muted.blue)) + 0.05
+    let plain = (r: paper.red, g: paper.green, b: paper.blue)
+    for pixel in [red, yellow, nearWhite, nearBlack] {
+      let page = mix(plain, ArtworkWash.color(pixel), 0.5)
+      let shaded = mix(page, (r: 0, g: 0, b: 0), HeroShadow.opacity(dark: false) / 2)
+      #expect((luminance(shaded) + 0.05) / text >= 4.5, "\(pixel)")
+    }
+  }
+
   /// `ListingLabel`, such as the Library's count. In dark, 0.37 of the cover is left at its height
   /// on an iPhone.
   @Test func `a quiet line clears 4.5 to 1 on a page lit by any cover`() {
     let light = luminance(rgb(GeneratedColor.quiet.light)) + 0.05
     let dark = luminance(rgb(GeneratedColor.quiet.dark)) + 0.05
-    let red: Pixel = (r: 0.83, g: 0.12, b: 0.15)
     for pixel in [red, yellow, brown, (r: 1, g: 1, b: 1), (r: 0, g: 0, b: 0)] {
       #expect((luminance(ArtworkWash.color(pixel)) + 0.05) / light >= 4.5, "\(pixel) in light")
       let page = mix(rgb(GeneratedColor.paper.dark), pixel, 0.37)
@@ -67,7 +101,7 @@ import Testing
     context.setFillColor(CGColor(srgbRed: 0.53, green: 0.28, blue: 0.84, alpha: 1))
     context.fill(CGRect(x: 0, y: 20, width: 40, height: 10))
     let cover = try #require(context.makeImage())
-    let wash = try #require(ArtworkWash.image(of: cover))
+    let wash = try #require(CoverLight.wash.image(of: cover))
     let pixels = ArtworkField.pixels(of: wash, width: 4, height: 3)
     try #require(pixels.count == 12)
     #expect(chroma(pixels[1]) > 0.07, "the violet along the top stays at the top")

@@ -11,6 +11,19 @@ import { once } from "node:events";
 import { availableParallelism } from "node:os";
 import path from "node:path";
 
+import { readTools, recordedTools } from "./tools.mjs";
+
+// Turbo keeps a pass under the tool versions it read, so a pass under any others must not reach it.
+if (
+  process.env.TURBO_HASH !== undefined &&
+  (await recordedTools()) !== (await readTools())
+) {
+  console.error(
+    "[e2e] apps/web/.cache/journey-tools.json does not name the tools on this host. Run `bun run journey-tools`, then try again."
+  );
+  process.exit(1);
+}
+
 const journeys = [
   "presence",
   "playlists",

@@ -503,6 +503,6 @@ final class FakeEngine: PlaybackEngine {
   var waitingReason: PlaybackDiagnostics.WaitingReason { .none }
   var waitingReasonName: String? { nil }
   var failure: PlaybackDiagnostics.NormalizedError?
-  var buffer: PlaybackEngineBuffer { PlaybackEngineBuffer() }
+  var buffer = PlaybackEngineBuffer()
   var access: PlaybackEngineAccess? { nil }
 }

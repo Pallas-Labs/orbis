@@ -184,7 +184,8 @@ public struct SetPage: View {
           .foregroundStyle(Color.orbis.tint)
           .multilineTextAlignment(.center)
         if let showCreator {
-          Button(action: showCreator) { name }
+          // Upward, because the source line below takes touches too.
+          Button(action: showCreator) { name.contentShape(TouchTarget(growingFrom: .bottom)) }
             .buttonStyle(.plain)
             .accessibilityHint("Shows this creator's sets in the Library")
             .accessibilityIdentifier("detail-creator")
@@ -199,10 +200,13 @@ public struct SetPage: View {
           Text("Orbis could not name this set.")
             .font(.orbis.detail)
             .foregroundStyle(Color.orbis.muted)
-          Button("Try again", action: retryName)
-            .buttonStyle(.plain)
-            .font(.orbis.detail.weight(.semibold))
-            .foregroundStyle(Color.orbis.tint)
+          Button(action: retryName) {
+            Text("Try again")
+              .font(.orbis.detail.weight(.semibold))
+              .foregroundStyle(Color.orbis.tint)
+              .contentShape(TouchTarget())
+          }
+          .buttonStyle(.plain)
         }
         .padding(.top, 4)
       }
@@ -313,12 +317,15 @@ public struct MoreFromCreator<Cards: View>: View {
     VStack(alignment: .leading, spacing: 14) {
       HStack(alignment: .firstTextBaseline) {
         SectionHeading("More from \(creator)")
-        Button("See All", action: seeAll)
-          .font(.subheadline.weight(.semibold))
-          .foregroundStyle(Color.orbis.tint)
-          .buttonStyle(.plain)
-          .accessibilityLabel("See all sets by \(creator)")
-          .accessibilityIdentifier("more-from-creator-see-all")
+        Button(action: seeAll) {
+          Text("See All")
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Color.orbis.tint)
+            .contentShape(TouchTarget())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("See all sets by \(creator)")
+        .accessibilityIdentifier("more-from-creator-see-all")
       }
       ScrollView(.horizontal, showsIndicators: false) {
         LazyHStack(alignment: .top, spacing: 14) { cards }
