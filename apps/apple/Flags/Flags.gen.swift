@@ -44,7 +44,7 @@ public enum Flag: CaseIterable, Sendable {
     /// The declared state on this commit: the compiled default.
     public var declared: FlagState {
         switch self {
-        case .webPasteTracklist: .off
+        case .webPasteTracklist: .on
         case .audioCache: .off
         case .tvRedesign: .on
         case .automaticTags: .off

@@ -1,5 +1,6 @@
 import AVFoundation
 import MediaPlayer
+import OrbisDesign
 import OrbisKit
 import os
 
@@ -50,6 +51,8 @@ final class AudioPlayer {
   /// and the player then ignores its answer, so the answer must change nothing unless the test
   /// still passes.
   @ObservationIgnored var onResumeCheck: (@MainActor (String, @escaping @MainActor () -> Bool) async -> TimeInterval?)?
+  /// Called once the answer of a resume check is dealt with, also one that came too late.
+  @ObservationIgnored var onResumeCheckEnded: (@MainActor () -> Void)?
 
   /// Changed only by `send(_:)`, from `PlaybackStateMachine`'s answer.
   private(set) var state: PlaybackState = .idle {
@@ -257,6 +260,8 @@ final class AudioPlayer {
     var now: @MainActor () -> ContinuousClock.Instant
     /// Holds off the suspension of the app while true, for as long as the system allows.
     var stayAwake: @MainActor (Bool) -> Void
+    /// Waits out the time a resume gives `onResumeCheck`.
+    var sleep: @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) }
 
     static let system = Device(
       isOnline: { PlaybackDiagnostics.network?.path != .offline }, now: { .now },
@@ -765,6 +770,8 @@ final class AudioPlayer {
   func look() {
     guard wantsSound, !completionReported, let engine else { return }
     let playing = state == .playing && !isSeeking && pendingSeek == nil
+    // The system's own controls move an Apple Music Set without a seek here.
+    if engine.isSystemMusicPlayer { watch.placeChosen() }
     switch watch.look(
       clock: engine.currentTime, playing: playing, online: device.isOnline(), at: device.now())
     {
@@ -804,10 +811,11 @@ final class AudioPlayer {
   private func itemFailed(_ error: PlaybackDiagnostics.NormalizedError?, as failure: PlaybackFailure) {
     record(.item(.init(phase: .failed, error: error)))
     if error?.isMediaServicesReset == true, reloadAfterReset() { return }
-    if wantsSound, !device.isOnline() || (watch.keepsTrying && error?.domain == .url) {
+    let isFinal = error?.isFinalFailure ?? true
+    if wantsSound, !device.isOnline() || (watch.keepsTrying && !isFinal) {
       retriedFailure = false
       waitToReload()
-    } else if wantsSound, !retriedFailure, error?.domain == .url {
+    } else if wantsSound, !retriedFailure, !isFinal {
       retriedFailure = true
       reloadAutomatically(from: elapsed)
     } else {
@@ -993,11 +1001,7 @@ final class AudioPlayer {
       return
     }
     artworkFetch = Task { [weak self] in
-      guard
-        let (data, response) = try? await URLSession.shared.data(
-          for: URLRequest(url: url, timeoutInterval: 15)),
-        let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode)
-      else { return }
+      guard let data = try? await ArtworkStore.shared.data(for: url) else { return }
       let artwork = await Self.artwork(from: data)
       guard let self, self.playbackGeneration == generation, let artwork else { return }
       self.currentArtwork = artwork
@@ -1093,11 +1097,12 @@ final class AudioPlayer {
       self?.playbackGeneration == generation && self?.latestResumeCheck == check
     }
     let wait = resumeCheckWait
+    let sleep = device.sleep
     Task { [weak self] in
       await withTaskGroup(of: ResumeCheckEvent.self) { group in
         group.addTask { .answered(await onResumeCheck(id, isCurrent)) }
         group.addTask {
-          try? await Task.sleep(for: wait)
+          await sleep(wait)
           return .waitEnded
         }
         var waitEnded = false
@@ -1127,6 +1132,7 @@ final class AudioPlayer {
           }
         }
       }
+      self?.onResumeCheckEnded?()
     }
   }
 
@@ -1168,6 +1174,7 @@ final class AudioPlayer {
     }
     // A place the person chose wins over a resume check still out.
     cancelResumeCheck()
+    watch.placeChosen()
     let target = boundedPosition(seconds)
     if state == .playing, let currentSetId {
       onSeeking?(currentSetId, settledPosition ?? elapsed, target)
@@ -1482,6 +1489,11 @@ final class AudioPlayer {
       // stuck load from outside.
       stalled(engine)
       watch.stallBegan()
+    case .starved(let error):
+      // Only silence makes this a failure: a Set that still sounds may get its bytes in time.
+      guard state == .loading, !itemNeedsReload else { return }
+      logger.error("Starved: \(Self.describe(error), privacy: .public)")
+      itemFailed(error, as: reloadedStall ? .stopped : .unplayable)
     case .streamError(let entry):
       logger.notice("Stream error\(entry.map { "; " + Self.describe($0) } ?? "", privacy: .public)")
       if let entry { record(.error(entry)) }
@@ -1497,6 +1509,13 @@ final class AudioPlayer {
     }
   }
 
+  /// How far before its expected end a Set of `duration` can still count as finished. At the end of an
+  /// Ogg file AVPlayer's clock can step back, by 16 seconds in a Set of one minute and by 40 in one of
+  /// 50 minutes, so the margin is no small share of the Set.
+  private static func endMargin(_ duration: TimeInterval) -> TimeInterval {
+    min(duration / 4, 120)
+  }
+
   /// The end of the audio, which is the one way a Listen finishes.
   private func audioEnded(_ engine: any PlaybackEngine) {
     guard !completionReported, let finished = currentSetId else { return }
@@ -1508,13 +1527,16 @@ final class AudioPlayer {
     if let duration = [duration, serviceDuration].compactMap({ $0 }).min(),
       actual.isFinite, actual < duration - 2
     {
-      // A second early end at the same place, with no progress between and the item loaded to
-      // the expected end, means the audio is shorter than the expected length and nothing more
-      // will arrive. A held stream also ends twice at one place, but its loaded range stops short.
+      // A second early end near the expected one, at the same place, with no progress between and
+      // the item loaded to the expected end, means the audio is shorter than the expected length
+      // and nothing more will arrive. A held stream also ends twice at one place, and AVPlayer can
+      // claim it loaded to its end from the middle of an Ogg file (PAL-4515).
       let loadedToEnd = engine.buffer.ranges.contains { $0.start + $0.duration >= duration - 2 }
-      if let end = prematureEnd, end.generation == playbackGeneration,
-        abs(actual - end.position) <= 0.5, loadedToEnd
-      {
+      let repeats =
+        prematureEnd.map {
+          $0.generation == playbackGeneration && abs(actual - $0.position) <= 0.5
+        } ?? false
+      if repeats, loadedToEnd, actual >= duration - Self.endMargin(duration) {
         record(
           .ended(
             .init(
@@ -1533,10 +1555,13 @@ final class AudioPlayer {
         "Premature item end generation=\(self.playbackGeneration, privacy: .public) actual=\(actual, privacy: .public) duration=\(duration, privacy: .public)"
       )
       send(.engineEndedEarly)
+      // AVPlayer gives no stall notice for it, and can stop asking for the rest once its connection
+      // is lost, so the Set loads again as after a stall.
+      watch.stallBegan()
       publishNowPlaying(isPlaying: false)
       // With every byte loaded, no buffer change follows to play the item again, so the second
       // end never comes and the Set waits in Loading. Play once more to see whether it repeats.
-      if loadedToEnd { playAfterLoadedEnd() }
+      if loadedToEnd, !repeats { playAfterLoadedEnd() }
       return
     }
     record(

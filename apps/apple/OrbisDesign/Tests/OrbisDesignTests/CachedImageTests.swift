@@ -85,6 +85,23 @@
       #expect(host.shown.isImage, "the picture turned back into its placeholder")
     }
 
+    /// The next launch with no network: nothing in memory, and nobody answers for the address.
+    @Test func `a cover drawn before is drawn with no network and an empty memory`() async throws {
+      let url = file
+      try picture().write(to: url)
+      let host = Host(url)
+      #expect(try await eventually(5) { host.shown.isImage })
+      host.close()
+      try FileManager.default.removeItem(at: url)
+      ArtworkImages.shared.empty()
+
+      let next = Host(url)
+      defer { next.close() }
+      #expect(next.shown.isImage == false, "the picture was still in memory")
+      #expect(try await eventually(5) { next.shown.isImage }, "the cover was not kept")
+      await ArtworkStore.shared.removeAll()
+    }
+
     @Test func `a picture that failed to load is asked for again`() async throws {
       let url = file
       let host = Host(url)

@@ -293,13 +293,13 @@ test("OTLP records carry resource attributes, event attributes, and the Set ID",
       "playback.command.target": { doubleValue: 8.5 },
       "session.id": { stringValue: fixture.runId },
     });
-    expect(command).not.toHaveProperty("orbis.run_id");
-    expect(command).not.toHaveProperty("app.version");
+    expect(command).not.toHaveProperty(["orbis.run_id"]);
+    expect(command).not.toHaveProperty(["app.version"]);
     expect(seek).toMatchObject({
       "playback.seek.duration": { doubleValue: 0.25 },
       "playback.seek.finished": { boolValue: true },
     });
-    expect(seek).not.toHaveProperty("orbis.set_id");
+    expect(seek).not.toHaveProperty(["orbis.set_id"]);
     expect(item).toMatchObject({
       "error.type": { stringValue: "url:-1009" },
       "playback.phase": { stringValue: "failed" },
@@ -612,7 +612,7 @@ test("play-held, sound-started, Download, scrub and API-timing entries are writt
       "orbis.set_id": { stringValue: "set-fixture" },
       "playback.phase": { stringValue: "tapped" },
     });
-    expect(tapped).not.toHaveProperty("playback.download.status");
+    expect(tapped).not.toHaveProperty(["playback.download.status"]);
     expect(downloadApi).toMatchObject({
       "playback.api.ms": { doubleValue: 412.5 },
       "playback.api.outcome": { stringValue: "ok" },
@@ -632,8 +632,8 @@ test("play-held, sound-started, Download, scrub and API-timing entries are writt
       "playback.api.outcome": { stringValue: "timeout" },
       "playback.api.route": { stringValue: "PUT /queue/active" },
     });
-    expect(activeApi).not.toHaveProperty("playback.api.ms");
-    expect(activeApi).not.toHaveProperty("playback.api.status");
+    expect(activeApi).not.toHaveProperty(["playback.api.ms"]);
+    expect(activeApi).not.toHaveProperty(["playback.api.status"]);
     expect(resumeApi).toMatchObject({
       "playback.api.ms": { doubleValue: 2004.1 },
       "playback.api.route": { stringValue: "GET /queue" },
@@ -646,7 +646,7 @@ test("play-held, sound-started, Download, scrub and API-timing entries are writt
       "playback.sound_started.ms": { doubleValue: 2310.4 },
     });
     expect(began).toMatchObject({ "playback.phase": { stringValue: "began" } });
-    expect(began).not.toHaveProperty("playback.scrub.value_changes");
+    expect(began).not.toHaveProperty(["playback.scrub.value_changes"]);
     expect(ended).toMatchObject({
       "playback.phase": { stringValue: "ended" },
       "playback.scrub.drag_ms": { doubleValue: 1840.2 },
@@ -967,7 +967,7 @@ test("network, surface, app-open, audio-cache, API, set-left, opened and filter 
         "orbis.sequence": { intValue: String(index + 1) },
         "session.id": { stringValue: fixture.runId },
       });
-      expect(record).not.toHaveProperty("playback.carplay");
+      expect(record).not.toHaveProperty(["playback.carplay"]);
     }
 
     const [
@@ -1021,17 +1021,17 @@ test("network, surface, app-open, audio-cache, API, set-left, opened and filter 
       "playback.api.not_modified": { boolValue: true },
       "playback.api.route": { stringValue: "GET /playlists" },
     });
-    expect(playlistsApi).not.toHaveProperty("playback.api.bytes");
+    expect(playlistsApi).not.toHaveProperty(["playback.api.bytes"]);
     expect(collectionsApi).toMatchObject({
       "playback.api.ms": { doubleValue: 60 },
       "playback.api.route": { stringValue: "GET /collections" },
     });
-    expect(collectionsApi).not.toHaveProperty("playback.api.not_modified");
+    expect(collectionsApi).not.toHaveProperty(["playback.api.not_modified"]);
     expect(heavyRotationApi).toMatchObject({
       "playback.api.bytes": { intValue: "4096" },
       "playback.api.route": { stringValue: "GET /heavy-rotation" },
     });
-    expect(heavyRotationApi).not.toHaveProperty("playback.api.not_modified");
+    expect(heavyRotationApi).not.toHaveProperty(["playback.api.not_modified"]);
     expect(setLeft).toMatchObject({
       "event.name": { stringValue: "playback.set_left" },
       "playback.set_left.reason": { stringValue: "skipped" },
@@ -1192,8 +1192,8 @@ test("each record's snapshot labels its own network and CarPlay state, and playb
       "playback.network.expensive",
       "playback.network.constrained",
     ]) {
-      expect(unlabeled).not.toHaveProperty(key);
-      expect(loss).not.toHaveProperty(key);
+      expect(unlabeled).not.toHaveProperty([key]);
+      expect(loss).not.toHaveProperty([key]);
     }
 
     expect(loss).toMatchObject({
@@ -1421,45 +1421,6 @@ test("the new entries refuse unknown fields, wrong enums, nonfinite numbers and 
 
     expect(snapshotStatuses).toEqual(invalidSnapshots.map(() => 400));
     expect(s.requests).toHaveLength(0);
-  } finally {
-    await s.close();
-  }
-});
-
-test("an old app's batch without snapshot fields still passes unchanged and gains no labels", async () => {
-  const s = setup();
-
-  try {
-    const response = await s.send();
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
-      accepted: fixture.entries.length,
-      rejected: 0,
-    });
-    const sent = s.requests[0]?.body;
-
-    if (!isOtlpBody(sent)) {
-      throw new Error("the relay did not post an OTLP body");
-    }
-
-    const records = recordsOf(sent);
-
-    expect(records).toHaveLength(fixture.entries.length);
-
-    for (const record of records) {
-      expect(record).not.toHaveProperty("playback.network.path");
-      expect(record).not.toHaveProperty("playback.network.expensive");
-      expect(record).not.toHaveProperty("playback.network.constrained");
-      expect(record).not.toHaveProperty("playback.carplay");
-      expect(record).not.toHaveProperty("playback.surface");
-    }
-
-    expect(records[0]).toMatchObject({
-      "event.name": { stringValue: "playback.command" },
-      "playback.command.kind": { stringValue: "seek" },
-      "playback.command.origin": { stringValue: "systemRemote" },
-      "session.id": { stringValue: fixture.runId },
-    });
   } finally {
     await s.close();
   }

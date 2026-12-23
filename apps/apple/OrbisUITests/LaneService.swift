@@ -8,9 +8,8 @@ struct LaneService {
   let token: String
 
   init(tokenOverride: String? = nil) throws {
-    let environment = ProcessInfo.processInfo.environment
-    guard let address = environment["ORBIS_UI_TEST_ADDRESS"], !address.isEmpty,
-      let token = tokenOverride ?? environment["ORBIS_UI_TEST_TOKEN"], !token.isEmpty
+    guard let address = try Self.laneValue("ORBIS_UI_TEST_ADDRESS"),
+      let token = try tokenOverride ?? Self.laneValue("ORBIS_UI_TEST_TOKEN")
     else {
       throw XCTSkip("the lane must supply ORBIS_UI_TEST_ADDRESS and ORBIS_UI_TEST_TOKEN")
     }
@@ -18,10 +17,29 @@ struct LaneService {
     self.token = token
   }
 
+  /// This simulator's own value of a lane variable, or nil when the lane gave none. A run on
+  /// clones lists one value for each, in the order of their numbers, so what a journey makes on
+  /// one clone never shows on another. Xcode names a clone "Clone 2 of iPhone 17 Pro".
+  private static func laneValue(_ name: String) throws -> String? {
+    let environment = ProcessInfo.processInfo.environment
+    let values = (environment[name] ?? "").split(separator: ",").map(String.init)
+    guard values.count > 1 else { return values.first }
+    let simulator = environment["SIMULATOR_DEVICE_NAME"] ?? ""
+    let words = simulator.split(separator: " ")
+    guard words.count > 2, words[0] == "Clone", let number = Int(words[1]),
+      values.indices.contains(number - 1)
+    else { throw UnknownClone(simulator: simulator, services: values.count) }
+    return values[number - 1]
+  }
+
+  struct UnknownClone: Error {
+    let simulator: String
+    let services: Int
+  }
+
   /// The lane's second Person, `lane-settings`, signed in on the runner.
   static func settingsPerson() throws -> LaneService {
-    guard let token = ProcessInfo.processInfo.environment["ORBIS_UI_TEST_SETTINGS_TOKEN"],
-      !token.isEmpty
+    guard let token = try laneValue("ORBIS_UI_TEST_SETTINGS_TOKEN")
     else { throw XCTSkip("The lane must supply the settings Person") }
     return try LaneService(tokenOverride: token)
   }
@@ -120,6 +138,7 @@ struct LaneService {
   /// and never the body, as a path that holds the bytes does. `pausedBody` sends at 16 KB/s
   /// for the item's first 8 s, then at 16 bytes a second, so the item starts, plays about 15
   /// seconds and stalls; with `everySession`, a later item gets no fast start.
+  /// `ogg` spoils the lane's Ogg file, the only format the audio cache serves.
   enum AudioFault: String {
     case heldBody = "held-body"
     case pausedBody = "paused-body"
@@ -127,8 +146,17 @@ struct LaneService {
 
   /// Spoils the audio of the first item the app loads for `id`, or of every item when
   /// `everySession` is set, so a reload meets the same fault.
-  func fault(_ id: String, with fault: AudioFault, everySession: Bool = false) throws {
-    try seed("\(fault.rawValue)/\(id)\(everySession ? "?sessions=all" : "")")
+  func fault(
+    _ id: String, with fault: AudioFault, everySession: Bool = false, ogg: Bool = false
+  ) throws {
+    let sessions = everySession ? "all" : "1"
+    try seed("\(fault.rawValue)/\(id)?sessions=\(sessions)&format=\(ogg ? "ogg" : "m4a")")
+  }
+
+  /// Gives the Set the lane's Ogg file with no fault, and keeps each audio request for
+  /// `faultState(of:)`.
+  func recordAudio(of id: String) throws {
+    try seed("\(AudioFault.heldBody.rawValue)/\(id)?sessions=0&format=ogg")
   }
 
   /// The service address through the seed server, which answers faulted audio itself, keeps the
@@ -153,6 +181,16 @@ struct LaneService {
     try seed("silence/\(name)")
   }
 
+  /// Holds only the answers about one Set's page there, until `answer(_:)` lets them through late.
+  func holdPage(of id: String, _ name: String) throws {
+    try seed("silence/\(name)?only=/sets/\(id)")
+  }
+
+  /// Lets the held requests go on, and every later one with them.
+  func answer(_ name: String) throws {
+    try seed("answer/\(name)")
+  }
+
   /// The playback diagnostics the app sent through the proxy for `id`, oldest first.
   func proxiedDiagnostics(for id: String) throws -> [[String: Any]] {
     let answer = try seedJSON("via-diagnostics?setId=\(id)")
@@ -165,8 +203,7 @@ struct LaneService {
   }
 
   private static func seedAddress() throws -> String {
-    guard let seedAddress = ProcessInfo.processInfo.environment["ORBIS_UI_TEST_SEED_ADDRESS"],
-      !seedAddress.isEmpty
+    guard let seedAddress = try laneValue("ORBIS_UI_TEST_SEED_ADDRESS")
     else { throw XCTSkip("the lane must supply ORBIS_UI_TEST_SEED_ADDRESS") }
     return seedAddress
   }
@@ -256,6 +293,48 @@ struct LaneService {
 
   func autoTags(of id: String) throws -> SetTags { try send("GET", "sets/\(id)", nil) }
 
+  /// Decides on one tag, as the Person does on another device.
+  func decideTag(_ tag: String, _ state: String, on id: String) throws {
+    let _: SetTags = try send(
+      "PUT", "sets/\(id)/auto-tags", ["decisions": [["id": tag, "state": state]]])
+  }
+
+  private struct Dress: Encodable {
+    let index: Int
+    let square: Bool
+    let creator: String
+    let seconds: Int
+  }
+
+  /// A Library as people really have one: 40 Sets with covers, bright, dark and square, and titles
+  /// from one word to 100 characters. A page looks right with five short titles and no covers when
+  /// it is not. `id` keeps the links of one journey apart from another's; it is 4 letters.
+  func saveDressedLibrary(_ id: String) throws -> [Set] {
+    let creators = ["Harbour Radio", "Odd Tide", "Mira Vale", "Cellar Tapes", "Northern Loft Sessions"]
+    let titles = [
+      "Mira Vale at Harbour Sessions, Main Stage, Closing Set",
+      "Odd Tide",
+      "Four Hours in the Boiler House with Mira Vale b2b Odd Tide, recorded on the last night of the summer",
+      "Deep and Slow: Winter Mix",
+      "Cellar Tapes 041 - Low Light Special (Vinyl Only)",
+      "Sunrise from the Far End of the Pier | Extended Live Recording",
+      "Pier 9",
+      "Northern Loft Sessions: Ambient, Dub and Long Echoes for a Rainy Sunday",
+    ]
+    return try (0..<40).map { index in
+      let isSquare = index % 5 == 3
+      let number = String(format: "%03d", index)
+      let link =
+        isSquare
+        ? "https://soundcloud.com/orbis-lane/\(id)-\(number)" : "https://www.youtube.com/watch?v=\(id)drss\(number)"
+      let set = try saveReadySet(title: titles[index % titles.count], url: link)
+      let dress = Dress(
+        index: index, square: isSquare, creator: creators[index % creators.count], seconds: 2400 + index * 311)
+      try seed("dress/\(set.id)", body: JSONEncoder().encode(dress))
+      return set
+    }
+  }
+
   /// Settles the Set's Tracklist as none found, as Versos leaves a Set it has no source for.
   func seedNoTracklist(_ id: String) throws {
     try seed("no-tracklist/\(id)")
@@ -285,9 +364,7 @@ struct LaneService {
   }
 
   private func seed(_ path: String, body: Data? = nil) throws {
-    guard let seedAddress = ProcessInfo.processInfo.environment["ORBIS_UI_TEST_SEED_ADDRESS"],
-      let endpoint = URL(string: "\(seedAddress)/\(path)")
-    else {
+    guard let endpoint = URL(string: "\(try Self.seedAddress())/\(path)") else {
       throw URLError(.badURL)
     }
     var request = URLRequest(url: endpoint)

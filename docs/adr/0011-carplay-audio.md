@@ -12,6 +12,8 @@ Playback follows the Listening Queue rules in ADR 0001, the same as the phone. C
 
 `AudioPlayer` registers play, pause, toggle, skip back 15 seconds, and skip ahead 30 seconds, the same intervals as the phone's transport. Next track (advance the queue) and playback position changes are not registered yet. It does not register previous track: the queue removes a Set when it finishes, so no previous entry exists. These commands also serve the Lock Screen and Bluetooth head units, so they ship without the entitlement.
 
+A Set's row shows how far listening got with the system's own progress bar, and the open Tracklist marks the Cue playing now (PAL-4390). A list whose rows are the same ones changes them in place, so it is not filled again under the driver. Home is the exception: its rows of artwork are filled again when what Home shows changes. A message names a condition and never asks the driver to use the iPhone, as Apple's CarPlay rules require.
+
 The car is read and play only: no social switches, key entry, Host commands, Downloads, or library edits.
 
 Rejected alternatives:

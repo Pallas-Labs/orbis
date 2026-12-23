@@ -74,7 +74,6 @@
       "try await Task.sleep(for: .milliseconds(150))",
       "try await Task.sleep(for: .milliseconds(300))",
       "try await Task.sleep(for: .milliseconds(300))",
-      "try await Task.sleep(for: .milliseconds(300))",
       "try await Task.sleep(for: .milliseconds(500))",
       "try await Task.sleep(for: .seconds(3))"
     ]

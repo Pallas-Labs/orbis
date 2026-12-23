@@ -15,16 +15,16 @@
     }
 
     var body: some View {
-      HStack(alignment: .top, spacing: 80) {
+      HStack(alignment: .top, spacing: TVSpace.halves) {
         account
-          .containerRelativeFrame(.horizontal, count: 3, spacing: 80, alignment: .leading)
+          .containerRelativeFrame(.horizontal, count: 3, spacing: TVSpace.halves, alignment: .leading)
         actions
           .frame(maxWidth: .infinity, alignment: .leading)
           .focusSection()
       }
-      .padding(.vertical, 40)
+      .padding(.vertical, TVSpace.controls)
       .frame(maxHeight: .infinity, alignment: .top)
-      .background { TintGlow() }
+      .tvPage(nil)
       .confirmationDialog(
         "Sign out of Orbis?", isPresented: $isConfirmingSignOut, titleVisibility: .visible
       ) {
@@ -40,7 +40,7 @@
     }
 
     private var account: some View {
-      VStack(alignment: .leading, spacing: 32) {
+      VStack(alignment: .leading, spacing: TVSpace.controls) {
         if case .loaded(let me) = settings.me {
           PersonAvatar(me.username, diameter: 220)
           Text(me.username)
@@ -54,7 +54,7 @@
           Text("\(tvSetCount(sets.count)), \(kept) downloaded")
             .font(.title3)
         }
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: TVSpace.item) {
           Text("Change your username, Social and Auto Download from Orbis on your iPhone or Mac.")
           Text("Orbis \(FailureReport.appVersion)")
             .accessibilityIdentifier("settings-version")
@@ -65,13 +65,13 @@
     }
 
     private var actions: some View {
-      VStack(alignment: .leading, spacing: 32) {
+      VStack(alignment: .leading, spacing: TVSpace.controls) {
         if case .failed(let failure) = settings.me {
           FailureRows(failure: failure, context: "loading settings", identifier: "settings-load-error")
           Button("Try Again") { Task { await settings.load() } }
         }
         if let code = settings.code {
-          VStack(alignment: .leading, spacing: 16) {
+          VStack(alignment: .leading, spacing: TVSpace.item) {
             Text("On the new device, choose I Have a Sign-in Code and type this.")
             SignInCodeView(code: code, identifier: "settings-sign-in-code")
               .fixedSize()

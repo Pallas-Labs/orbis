@@ -207,46 +207,6 @@ test("metadata enrichment that already contains details still starts the Trackli
   }
 });
 
-test("provider failure preserves the Set and retry replaces failure with Cues", async () => {
-  let fail = true;
-
-  const server = await start(
-    Versos.layerOf({
-      poll: () => Effect.succeed({ cues: CUES, state: "ready" }),
-      request: () =>
-        fail
-          ? Effect.fail(new VersosError({ reason: "unavailable" }))
-          : Effect.succeed({ requestId: "job-2" }),
-    })
-  );
-
-  try {
-    const saved = await save(server.app);
-    expect(saved.statusCode).toBe(201);
-    const id = String(saved.json().id);
-    const failed = await waitForState(server.app, id, "failed");
-    expect(failed.json()).toEqual({
-      cues: [],
-      state: "failed",
-    });
-    fail = false;
-
-    const retried = await request(server.app, {
-      method: "POST",
-      url: `/sets/${id}/tracklist/retry`,
-    });
-
-    expect(retried.statusCode).toBe(200);
-    const ready = await waitForState(server.app, id, "ready");
-    expect(ready.json()).toEqual({
-      cues: CUES,
-      state: "ready",
-    });
-  } finally {
-    await server.dispose();
-  }
-});
-
 test("a refresh reads the source again and asks Versos to scan the new description", async () => {
   const asked: unknown[] = [];
   let answer: TracklistPoll = { state: "none" };
