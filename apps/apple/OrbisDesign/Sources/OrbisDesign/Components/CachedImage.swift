@@ -8,36 +8,38 @@ import SwiftUI
   typealias PlatformImage = NSImage
 #endif
 
-/// Artwork the app has drawn, kept in memory. A page that zooms out of a card draws the card's
-/// picture on its first frame, rather than a placeholder that the picture replaces mid-zoom.
+/// Artwork the app has drawn, held decoded in memory over `ArtworkStore`. A page that zooms out of a
+/// card draws the card's picture on its first frame, rather than a placeholder that the picture
+/// replaces mid-zoom.
 final class ArtworkImages {
   static let shared = ArtworkImages()
-  private let cache = NSCache<NSURL, PlatformImage>()
+  /// Safe from any thread, so `decode` fills it off the main thread.
+  nonisolated(unsafe) private let cache = NSCache<NSURL, PlatformImage>()
   /// One download per image, shared by every view that asks while it runs. Not cancelled when one
   /// of them goes away, because another may still be waiting on it.
   private var loads: [URL: Task<Image?, any Error>] = [:]
   /// Twelve pixels each, so they are never dropped.
-  private var washes: [URL: Image] = [:]
+  private var lights: [CoverLight: [URL: Image]] = [:]
+
+  private let store: ArtworkStore
 
   /// Bounded by decoded bytes as well as count, because a full-size picture decodes to several
   /// megabytes.
-  private init() {
+  init(store: ArtworkStore = .shared) {
+    self.store = store
     cache.countLimit = 300
     cache.totalCostLimit = 64 * 1024 * 1024
   }
 
-  func image(_ url: URL) -> Image? {
-    cache.object(forKey: url as NSURL).map(Image.init)
-  }
-
-  /// The light an image in memory lends a light page.
-  func wash(_ url: URL) -> Image? {
-    if let wash = washes[url] { return wash }
+  /// The image in memory, or the light it lends a surface.
+  func image(_ url: URL, as light: CoverLight? = nil) -> Image? {
+    guard let light else { return cache.object(forKey: url as NSURL).map { Image($0) } }
+    if let known = lights[light]?[url] { return known }
     guard let picture = cache.object(forKey: url as NSURL), let cover = Self.cgImage(picture),
-      let wash = ArtworkWash.image(of: cover)
+      let drawn = light.image(of: cover)
     else { return nil }
-    let image = Image(decorative: wash, scale: 1)
-    washes[url] = image
+    let image = Image(decorative: drawn, scale: 1)
+    lights[light, default: [:]][url] = image
     return image
   }
 
@@ -52,7 +54,7 @@ final class ArtworkImages {
   /// Drops every image, as memory pressure does.
   func empty() { cache.removeAllObjects() }
 
-  /// Fetches and decodes off the main thread, so the first frame that draws the image does not
+  /// Reads and decodes off the main thread, so the first frame that draws the image does not
   /// pay for decoding it. Answers nil for a file that is no image, and throws when the network
   /// failed, which another try may cross.
   func load(_ url: URL) async throws -> Image? {
@@ -61,16 +63,14 @@ final class ArtworkImages {
       loads[url]
       ?? Task {
         defer { loads[url] = nil }
-        guard let decoded = try await Self.fetch(url) else { return nil }
-        cache.setObject(decoded, forKey: url as NSURL, cost: Self.cost(decoded))
-        return Image(decoded)
+        return try await decode(url)
       }
     loads[url] = load
     return try await load.value
   }
 
   /// The decoded size in bytes, at four bytes a pixel.
-  private static func cost(_ image: PlatformImage) -> Int {
+  nonisolated private static func cost(_ image: PlatformImage) -> Int {
     #if canImport(UIKit)
       Int(image.size.width * image.scale) * Int(image.size.height * image.scale) * 4
     #else
@@ -78,14 +78,21 @@ final class ArtworkImages {
     #endif
   }
 
-  @concurrent private static func fetch(_ url: URL) async throws -> sending PlatformImage? {
-    let (data, _) = try await URLSession.shared.data(from: url)
-    guard let image = PlatformImage(data: data) else { return nil }
-    #if canImport(UIKit)
-      return await image.byPreparingForDisplay() ?? image
-    #else
-      return image
-    #endif
+  /// Puts the decoded cover in memory without a turn on the main thread, and answers it.
+  @concurrent
+  nonisolated private func decode(_ url: URL) async throws -> Image? {
+    if let image = cache.object(forKey: url as NSURL) { return Image(image) }
+    let decoded = try await store.picture(for: url) { data -> sending PlatformImage? in
+      guard let image = PlatformImage(data: data) else { return nil }
+      #if canImport(UIKit)
+        return await image.byPreparingForDisplay() ?? image
+      #else
+        return image
+      #endif
+    }
+    guard let decoded else { return nil }
+    cache.setObject(decoded, forKey: url as NSURL, cost: Self.cost(decoded))
+    return Image(decoded)
   }
 }
 
@@ -100,7 +107,7 @@ public enum ArtworkPrefetch {
 }
 
 extension Image {
-  fileprivate init(_ image: PlatformImage) {
+  nonisolated fileprivate init(_ image: PlatformImage) {
     #if canImport(UIKit)
       self.init(uiImage: image)
     #else
@@ -109,14 +116,14 @@ extension Image {
   }
 }
 
-/// An image from the network that draws at once when it was drawn before. Until `url` arrives
+/// A cover, kept on the device or from the network, that draws at once when it was drawn before. Until `url` arrives
 /// it shows `standIn` if that is in memory, such as the small artwork a card showed before its
 /// page asked for the large one, and otherwise `placeholder`.
 public struct CachedImage<Content: View, Placeholder: View>: View {
   let url: URL
   var standIn: URL?
-  /// Draws the light the image lends a light page, `ArtworkWash`, instead of the image.
-  let isWash: Bool
+  /// Draws this light of the image instead of the image.
+  let light: CoverLight?
   @ViewBuilder let content: (Image) -> Content
   @ViewBuilder let placeholder: () -> Placeholder
   /// The image on the screen, held here because the cache drops images when memory runs short,
@@ -124,19 +131,19 @@ public struct CachedImage<Content: View, Placeholder: View>: View {
   @State private var drawn: (url: URL, image: Image)?
 
   public init(
-    url: URL, standIn: URL? = nil, isWash: Bool = false, @ViewBuilder content: @escaping (Image) -> Content,
+    url: URL, standIn: URL? = nil, light: CoverLight? = nil, @ViewBuilder content: @escaping (Image) -> Content,
     @ViewBuilder placeholder: @escaping () -> Placeholder
   ) {
     self.url = url
     self.standIn = standIn
-    self.isWash = isWash
+    self.light = light
     self.content = content
     self.placeholder = placeholder
   }
 
   public var body: some View {
     let images = ArtworkImages.shared
-    let kept = isWash ? images.wash : images.image
+    let kept = { (url: URL) in images.image(url, as: light) }
     let held = drawn?.url == url ? drawn?.image : nil
     Group {
       if let image = held ?? kept(url) ?? standIn.flatMap(kept) {
@@ -152,7 +159,7 @@ public struct CachedImage<Content: View, Placeholder: View>: View {
       while !Task.isCancelled {
         do {
           let loaded = try await images.load(url)
-          drawn = (isWash ? images.wash(url) : loaded).map { (url, $0) }
+          drawn = (light == nil ? loaded : images.image(url, as: light)).map { (url, $0) }
           return
         } catch {
           try? await Task.sleep(for: .seconds(wait))

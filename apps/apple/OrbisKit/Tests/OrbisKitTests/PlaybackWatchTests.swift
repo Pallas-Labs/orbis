@@ -186,6 +186,29 @@ struct PlaybackWatchTests {
     #expect((0..<299).allSatisfy { _ in looks.look(clock: 32, playing: false, online: false) == nil })
   }
 
+  @Test func onlySoundPastWhatWasHeardStartsTheFiveMinutesAgain() {
+    for (from, isNew) in [(70, false), (90, true)] {
+      var looks = Looks()
+      for second in 0...100 { _ = looks.look(clock: Double(second), playing: true, online: true) }
+      for _ in 0..<200 { _ = looks.look(clock: 100, playing: false, online: false) }
+      for second in from..<(from + 30) {
+        _ = looks.look(clock: Double(second), playing: true, online: true)
+      }
+      let verdicts = (0..<100).map { _ in looks.look(clock: 70, playing: false, online: false) }
+      #expect(verdicts.contains(.gaveUp) == !isNew)
+    }
+  }
+
+  @Test func soundAtAPlaceThePersonChoseIsNew() {
+    var looks = Looks()
+    for second in 0...100 { _ = looks.look(clock: Double(second), playing: true, online: true) }
+    for _ in 0..<200 { _ = looks.look(clock: 100, playing: false, online: false) }
+    looks.watch.placeChosen()
+    looks.watch.clockMoves()
+    for second in 10..<20 { _ = looks.look(clock: Double(second), playing: true, online: true) }
+    #expect((0..<299).allSatisfy { _ in looks.look(clock: 19, playing: false, online: false) == nil })
+  }
+
   @Test func theTriesOfASetThatSoundedGrowApartUntilSoundHolds() {
     var looks = Looks()
     var place = 0.0

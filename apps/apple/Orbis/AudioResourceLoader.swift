@@ -17,7 +17,11 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
   static let scheme = "orbis-audio-cache"
   static let pageBytes = Int64(SparseAudioStore.pageBytes)
   static let readAheadSeconds: TimeInterval = 30 * 60
+  /// The least kept ahead of the playhead before the next burst: enough for a long dead stretch of
+  /// road, at the cost of a burst about every 10 minutes.
+  static let leastReadAheadSeconds: TimeInterval = 20 * 60
   static let constrainedReadAheadSeconds: TimeInterval = 2 * 60
+  static let constrainedLeastReadAheadSeconds: TimeInterval = 60
   /// Fixed byte rate used only when the Set has no duration, so the window advances with playback.
   static let fallbackBytesPerSecond: Double = 16_000
   static let minimumRequestReadAheadBytes: Int64 = 2 * 1024 * 1024
@@ -118,6 +122,10 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
   private var starvingSince: ContinuousClock.Instant?
   private var invalidated = false
   private var failed = false
+  private let handedLock = NSLock()
+  /// The bytes AVPlayer was given, and of how many. The one state read off the queue, under
+  /// `handedLock`.
+  private var handed = (bytes: RangeSet<Int64>(), fileSize: Int64(0))
   init(
     set: SavedSet, baseURL: URL, token: String, store: SparseAudioStore,
     queue: DispatchQueue = DispatchQueue(label: "app.orbis.audio-cache"),
@@ -183,6 +191,18 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
       guard let self, !self.invalidated, !self.failed else { return }
       self.playheadSeconds = seconds
       self.pumpRequests()
+    }
+  }
+  /// The audio AVPlayer was given, in seconds of the Set, or of the item's `duration` when the service
+  /// knows no length. AVPlayer's own figure for an Ogg file is an estimate that runs far past what it
+  /// holds (PAL-4515).
+  func handedRanges(duration: TimeInterval) -> [(start: TimeInterval, duration: TimeInterval)] {
+    let duration = durationSeconds ?? duration
+    let (bytes, fileSize) = handedLock.withLock { handed }
+    guard duration.isFinite, duration > 0, fileSize > 0 else { return [] }
+    let seconds = duration / Double(fileSize)
+    return bytes.ranges.map {
+      (start: Double($0.lowerBound) * seconds, duration: Double($0.count) * seconds)
     }
   }
   func invalidate() {
@@ -314,19 +334,25 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
     guard value < limit else { return limit }
     return value + min(max(0, addition), limit - value)
   }
-  /// The playhead, and how far ahead of it AVPlayer is fed. That end stands still until half of the
-  /// read-ahead is left, so the audio comes in bursts and the radio rests between them. A Set with
-  /// less room than the read-ahead gets its next burst sooner, so that most of its room stays full.
+  /// The playhead, and how far ahead of it AVPlayer is fed. That end stands still until the
+  /// least read-ahead is left, so the audio comes in bursts and the radio rests between them. A Set
+  /// with less room than the read-ahead gets its next burst sooner, so that most of its room stays
+  /// full.
   private func window(fileSize: Int64) -> (playhead: Int64, limit: Int64) {
     let rate =
       durationSeconds.map { Double(fileSize) / $0 } ?? Self.fallbackBytesPerSecond
     let playheadRaw = max(0, playheadSeconds) * rate
     let playhead = min(fileSize, playheadRaw.isFinite && playheadRaw > 0 ? Int64(playheadRaw) : 0)
-    let seconds = isConstrained ? Self.constrainedReadAheadSeconds : Self.readAheadSeconds
-    let aheadRaw = (seconds * rate).rounded(.up)
-    let wanted = aheadRaw.isFinite && aheadRaw > 0 ? Int64(aheadRaw) : 0
+    func bytes(_ seconds: TimeInterval) -> Int64 {
+      let raw = (seconds * rate).rounded(.up)
+      return raw.isFinite && raw > 0 ? Int64(raw) : 0
+    }
+    let wanted = bytes(isConstrained ? Self.constrainedReadAheadSeconds : Self.readAheadSeconds)
+    let wantedLeast = bytes(
+      isConstrained ? Self.constrainedLeastReadAheadSeconds : Self.leastReadAheadSeconds)
     let ahead = min(wanted, key.map(store.readAheadRoom) ?? 0)
-    let least = min(wanted / 2, max(ahead / 2, ahead - Self.minimumRequestReadAheadBytes))
+    let rest = min(wanted - wantedLeast, Self.minimumRequestReadAheadBytes)
+    let least = min(wantedLeast, max(ahead / 2, ahead - rest))
     let end = Self.clampedAdd(playhead, ahead, limit: fileSize)
     if burstEnd < Self.clampedAdd(playhead, least, limit: fileSize) || burstEnd > end {
       burstEnd = end
@@ -401,7 +427,12 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
         {
           data.respond(with: slice)
           starvingSince = nil
-          request.cursor += Int64(slice.count)
+          let next = request.cursor + Int64(slice.count)
+          handedLock.withLock {
+            handed.bytes.insert(contentsOf: request.cursor..<next)
+            handed.fileSize = fileSize
+          }
+          request.cursor = next
           state?.lastUsed = nextTick
           nextTick += 1
           continue

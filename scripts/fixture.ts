@@ -148,8 +148,9 @@ const LANE_PLAYLIST = {
  * by one creator, and the third, whose creator has one Set. The first has landscape artwork, as
  * most Sets do, and the third portrait artwork (PAL-2293); the fixture serves both. The Find
  * Tracklist journey (PAL-3282) saves the fourth, and the journey for a Tracklist found after none
- * (PAL-3292) the fifth. The Playlist screens' journey (PAL-4367) saves the rest, whose strong
- * colours, and one square picture, show what the pages do with them.
+ * (PAL-3292) the fifth. The Playlist screens' journey (PAL-4367) saves the next five, whose strong
+ * colours, and one square picture, show what the pages do with them. The journey from Set to Set
+ * (PAL-4391) saves the last three, by one creator.
  */
 const LANE_VIDEOS = [
   ["laneSetPg01", "Sunrise Session", "Kai Moreno", "landscape.png"],
@@ -162,6 +163,9 @@ const LANE_VIDEOS = [
   ["laneColor03", "Green House", "Lone Creator", "green.png"],
   ["laneColor04", "Blue Square", "Quiet Creator", "square.png"],
   ["laneColor05", "White Morning", "Kai Moreno", "white.png"],
+  ["laneSetPg06", "First Crossing", "Rosa Quill", "landscape.png"],
+  ["laneSetPg07", "Second Crossing", "Rosa Quill"],
+  ["laneSetPg08", "Third Crossing", "Rosa Quill"],
 ] as const;
 
 const LANE_ART = "/lane-art/";

@@ -137,8 +137,14 @@ final class AppModel {
   /// back from the field, so the heading never names results with a query that was typed
   /// but not submitted.
   private(set) var searchResultsFor: String? {
-    didSet { refreshCueMatches() }
+    // New words wait for `runSearch`: this reads every Cue, which is too slow for each key press.
+    didSet { if searchResultsFor == nil { refreshCueMatches() } }
   }
+  /// How far the search on screen got: this device's matches show first, then the service's join
+  /// them.
+  private(set) var searchReach = SearchReach.device
+
+  enum SearchReach { case device, asking, service, failed }
 
   /// What the Library is filtered by, and this device's recent Tags and filters. The recent
   /// ones are written to the device as they change.
@@ -716,6 +722,7 @@ final class AppModel {
     hasReadLibrary = false
     libraryRefreshError = nil
     copies?.erase()
+    ArtworkStore.shared.empty()
     (client ?? signedOutClient).forgetAnswers()
   }
 
@@ -2548,7 +2555,12 @@ final class AppModel {
 
   // MARK: - One Set's page
 
-  var openedSets: [Destination: String] = [:]
+  var openedSets: [Destination: String] = [:] {
+    // The Sets opened from a Set's page go with it.
+    didSet { setsAbove = setsAbove.filter { openedSets[$0.key] == oldValue[$0.key] } }
+  }
+  /// The Sets opened from the page of the tab's open Set, and from theirs, the last one on top.
+  private(set) var setsAbove: [Destination: [String]] = [:]
 
   /// The mini player stands aside while the page on screen is the Set it would show.
   var showsMiniPlayer: Bool {
@@ -2556,9 +2568,23 @@ final class AppModel {
     return openedSetId != current
   }
 
+  /// The Set whose page is on top in the tab on screen. Setting it closes the pages above the first.
   var openedSetId: String? {
-    get { openedSets[destination] }
-    set { openedSets[destination] = newValue }
+    get { setsAbove[destination]?.last ?? openedSets[destination] }
+    set {
+      setsAbove[destination] = nil
+      openedSets[destination] = newValue
+    }
+  }
+
+  /// The Set opened from the page that has `depth` Set pages under it.
+  func setAbove(_ depth: Int, in place: Destination) -> String? {
+    setsAbove[place]?.dropFirst(depth).first
+  }
+
+  func closeSets(above depth: Int, in place: Destination) {
+    guard let above = setsAbove[place], above.count > depth else { return }
+    setsAbove[place] = Array(above.prefix(depth))
   }
 
   /// What the last change from the page said. The Set stays where it is and the message stays
@@ -2592,8 +2618,18 @@ final class AppModel {
   }
 
   func openSet(_ id: String) {
-    setFailure = nil
     openedSetId = id
+    prepareSetPage(id)
+  }
+
+  /// Opens a Set from the page of another, which stays under it with its place.
+  func openSet(_ id: String, above depth: Int, in place: Destination) {
+    setsAbove[place] = Array((setsAbove[place] ?? []).prefix(depth)) + [id]
+    prepareSetPage(id)
+  }
+
+  private func prepareSetPage(_ id: String) {
+    setFailure = nil
     // Asked for at the tap rather than when the page appears, so the Tracklist is usually in
     // before the page finishes zooming open, instead of pushing the page down once it lands.
     if let set = savedSet(id), followsTracklist(set) {
@@ -2864,6 +2900,19 @@ final class AppModel {
     playlists = .loaded(items)
   }
 
+  /// Closes the pages of a Set that is gone. One that lay under another goes too, so Back never
+  /// lands on it.
+  private func closePages(of id: String) {
+    for (place, first) in openedSets {
+      let pages = [first] + (setsAbove[place] ?? [])
+      guard pages.contains(id) else { continue }
+      let left = pages.filter { $0 != id }
+      setFailure = nil
+      openedSets[place] = left.first
+      setsAbove[place] = left.count > 1 ? Array(left.dropFirst()) : nil
+    }
+  }
+
   func nameAgain(_ id: String) async {
     await change(id) { try await $0.retryMetadata(id) }
   }
@@ -2884,10 +2933,7 @@ final class AppModel {
       }
       // Nor may a Playlist opened next show it from what it held last time.
       lastPlaylistMembers = lastPlaylistMembers.mapValues { $0.filter { $0.id != removed.id } }
-      if openedSets.values.contains(removed.id) {
-        setFailure = nil
-        openedSets = openedSets.filter { $0.value != removed.id }
-      }
+      closePages(of: removed.id)
       // Its audio goes with it, so the player lets it go rather than play on with no Set.
       if audioPlayer.currentSetId == removed.id {
         audioPlayer.stop()
@@ -3221,43 +3267,83 @@ final class AppModel {
     library = .loaded(librarySets.map { returned[$0.id] ?? $0 })
   }
 
+  /// Whether the service was asked for the words in the field, or needs no asking.
+  var hasAskedSearch: Bool {
+    searchResultsFor == trimmedSearchQuery && searchReach != .device
+  }
+
+  /// One line for results that lack what only the service could find, or nil.
+  var searchNotice: String? {
+    guard case .loaded = search else { return nil }
+    let isCut = searchReach == .failed || (searchReach == .asking && network?.path == .offline)
+    return isCut ? "Could not search the rest of your library" : nil
+  }
+
+  /// Read again only for a library that changed; comparing the same array costs nothing.
+  @ObservationIgnored private var librarySearch = LibrarySearch([])
+
+  private var trimmedSearchQuery: String {
+    searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
+  /// Shows what the loaded library holds for the words in the field, with no request, so every key
+  /// press has its answer. When it holds nothing, the screen waits for `runSearch`.
+  func searchDevice() {
+    let query = trimmedSearchQuery
+    guard !query.isEmpty, query != searchResultsFor else { return }
+    // The Tags come from the library already loaded, so a Tag search asks the service nothing.
+    let isTagQuery = SetPresentation.isTagQuery(query)
+    var found: [SavedSet] = []
+    if !isTagQuery, case .loaded(let sets) = library {
+      if librarySearch.library != sets { librarySearch = LibrarySearch(sets) }
+      found = librarySearch.sets(query)
+    }
+    guard isTagQuery || !found.isEmpty else { return }
+    searchGeneration += 1
+    searchReach = isTagQuery ? .service : .device
+    searchResultsFor = query
+    search = .loaded(found)
+  }
+
   func runSearch() async {
     guard let client else { return }
-    let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+    let query = trimmedSearchQuery
     guard !query.isEmpty else {
       clearSearch()
       return
     }
-    searchGeneration += 1
-    let generation = searchGeneration
-    // The Tags come from the library already loaded, so a Tag search asks the service nothing.
+    searchDevice()
     guard !SetPresentation.isTagQuery(query) else {
-      searchResultsFor = query
-      search = .loaded([])
+      refreshCueMatches()
       return
     }
-    // Results already on screen stay until the next ones arrive, so typing does not flash the
-    // list to placeholders at every pause.
-    let isShowing = if case .loaded = search { true } else { false }
-    if !isShowing {
-      searchResultsFor = query
-      search = .loading
-    }
+    searchGeneration += 1
+    let generation = searchGeneration
+    let isShowing = if case .loaded = search { searchResultsFor == query } else { false }
+    searchReach = .asking
+    searchResultsFor = query
+    refreshCueMatches()
+    if !isShowing { search = cueMatches.isEmpty ? waiting(for: client) : .loaded([]) }
+
+    let answer: Result<[SavedSet], OrbisError>
     do {
-      let sets = try await client.library(query: query)
-      guard generation == searchGeneration, !Task.isCancelled else { return }
-      searchResultsFor = query
-      search = .loaded(sets)
-    } catch OrbisError.cancelled {
-      guard generation == searchGeneration else { return }
-      search = .idle
-      searchResultsFor = nil
-    } catch let error as OrbisError {
-      guard generation == searchGeneration else { return }
-      search = .failed(error.failure(at: client.address))
+      answer = .success(try await client.library(query: query))
     } catch {
-      guard generation == searchGeneration else { return }
-      search = .failed(OrbisError.unreachable.failure(at: client.address))
+      answer = .failure(error as? OrbisError ?? .unreachable)
+    }
+    guard generation == searchGeneration else { return }
+    let shown: [SavedSet]? = if case .loaded(let sets) = search { sets } else { nil }
+    switch answer {
+    case .success(let sets) where !Task.isCancelled:
+      searchReach = .service
+      search = .loaded(LibrarySearch.merge(sets, into: shown ?? [], for: query))
+    case .success, .failure(.cancelled):
+      // The page went away or the typing went on. What is on screen stays, and the page asks again
+      // when it is back.
+      searchReach = .device
+    case .failure(let error):
+      searchReach = .failed
+      if shown == nil { search = .failed(error.failure(at: client.address)) }
     }
   }
 

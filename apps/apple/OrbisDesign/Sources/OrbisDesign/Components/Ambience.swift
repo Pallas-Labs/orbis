@@ -26,7 +26,7 @@ public struct ArtworkGlow: View {
         Color.orbis.paper
         Group {
           if let url {
-            CachedImage(url: url, standIn: standIn, isWash: colorScheme == .light) { image in
+            CachedImage(url: url, standIn: standIn, light: colorScheme == .light ? .wash : nil) { image in
               image
                 .resizable()
                 .aspectRatio(contentMode: .fill)

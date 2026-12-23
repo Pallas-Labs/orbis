@@ -31,6 +31,9 @@ import XCTest
 /// - The app holds on to background time after the silence ends, and iOS ends the app for it.
 /// - A dead item answers 0 for its time, so the Set starts over, or the service is told 0.
 /// - A seek while the Set waits goes to the dead item, whose failure ends the wait.
+/// - The held audio runs out in the middle of a Set, and the Set counts as finished (PAL-4515).
+/// - A Set that ended waits in Loading, because AVPlayer's clock says it is not at its end.
+/// - A Set whose audio is far shorter than its stated length waits for ever at its end.
 @MainActor
 final class PlaybackRecoveryTests: XCTestCase {
   /// SplitMix64, so a seed names one sequence on every machine.
@@ -52,7 +55,9 @@ final class PlaybackRecoveryTests: XCTestCase {
   private let lost = PlaybackDiagnostics.NormalizedError(
     domain: NSURLErrorDomain, code: NSURLErrorNetworkConnectionLost)
 
-  private func playing() async throws -> AudioPlayer {
+  private func playing(duration: Int = 5400, source: String = "youtube") async throws
+    -> AudioPlayer
+  {
     engines = []
     let player = AudioPlayer(
       session: OwnSession().session,
@@ -64,14 +69,23 @@ final class PlaybackRecoveryTests: XCTestCase {
       device: .init(
         isOnline: { [unowned self] in online }, now: { [unowned self] in now },
         stayAwake: { [unowned self] in awake = $0 }))
+    try await play(player, duration: duration, source: source)
+    XCTAssertEqual(player.state, .playing)
+    return player
+  }
+
+  private func play(
+    _ player: AudioPlayer, duration: Int = 5400, source: String = "youtube"
+  ) async throws {
     let set = Fixtures.savedSet(title: "Night session", tags: [], downloadState: "ready")
+      .replacingOccurrences(of: "\"durationSeconds\":5400", with: "\"durationSeconds\":\(duration)")
+      .replacingOccurrences(
+        of: "\"source\":\"youtube\"", with: "\"source\":\"\(source)\"")
     player.play(
       set: try JSONDecoder().decode(SavedSet.self, from: Data(set.utf8)),
       baseURL: try XCTUnwrap(URL(string: "http://10.255.255.1:9")), token: "token")
-    try XCTUnwrap(engines.last).ready(duration: 5400)
+    try XCTUnwrap(engines.last).ready(duration: TimeInterval(duration))
     await player.sessionWork?.value
-    XCTAssertEqual(player.state, .playing)
-    return player
   }
 
   func testAStillClockShowsLoadingAndSoundThatReturnsShowsPlaying() async throws {
@@ -107,6 +121,235 @@ final class PlaybackRecoveryTests: XCTestCase {
     for _ in 0..<(4 + PlaybackWatch.windowLooks) { player.look() }
     XCTAssertEqual(player.state, .failed("The audio stopped loading."))
     XCTAssertEqual(engines.count, 2)
+  }
+
+  /// The engine ends its item where it stands, and says the item is loaded to its end, as AVPlayer
+  /// does of an Ogg file from its middle.
+  private func end(_ engine: FakeEngine) async {
+    engine.buffer.ranges = [(start: 0, duration: engine.length)]
+    engine.playing = false
+    engine.send(.ended)
+    await Task.yield()
+  }
+
+  /// Without a signal the held audio ends again and again at one place.
+  func testAudioThatRunsOutBeforeTheEndKeepsTheSetAndItsPlace() async throws {
+    for place in [2700.0, 5200] {
+      let player = try await playing()
+      defer { player.stop() }
+      var finishes = 0
+      player.onFinished = { _ in finishes += 1 }
+      let engine = try XCTUnwrap(engines.last)
+      engine.time = place
+      engine.send(.tick)
+      for _ in 0..<3 { await end(engine) }
+      XCTAssertEqual(player.state, .loading)
+      XCTAssertEqual(finishes, 0)
+      XCTAssertEqual(player.elapsed, place)
+
+      engine.send(.bufferChanged)
+      engine.time = place + 1
+      engine.send(.tick)
+      XCTAssertEqual(player.state, .playing)
+      XCTAssertEqual(engines.count, 1)
+    }
+  }
+
+  /// AVPlayer can say nothing more after such an end, though the signal is back.
+  func testAudioThatRanOutIsAskedForAgain() async throws {
+    let player = try await playing()
+    defer { player.stop() }
+    let first = try XCTUnwrap(engines.last)
+    sound(player, first, seconds: 5)
+    await end(first)
+    await end(first)
+    online = false
+    for _ in 0..<100 { player.look() }
+    XCTAssertEqual(engines.count, 1, "there is no network to load from")
+    online = true
+    for _ in 0..<PlaybackWatch.windowLooks { player.look() }
+    XCTAssertEqual(engines.count, 2)
+    let second = try XCTUnwrap(engines.last)
+    second.ready(duration: 5400)
+    await player.sessionWork?.value
+    XCTAssertEqual(second.time, 5)
+    XCTAssertEqual(player.state, .playing)
+  }
+
+  /// Such a Set ends like a dead stretch of road does: with words, and the person's Play.
+  func testASetFarShorterThanItsStatedLengthStopsWithWords() async throws {
+    let player = try await playing()
+    defer { player.stop() }
+    var finishes = 0
+    player.onFinished = { _ in finishes += 1 }
+    let first = try XCTUnwrap(engines.last)
+    first.time = 4200
+    sound(player, first, seconds: 5)
+    await end(first)
+    await end(first)
+    var silent = 0
+    while player.state == .loading, silent < 1_000 {
+      silent += 1
+      now += .seconds(1)
+      let made = engines.count
+      player.look()
+      if engines.count > made, let engine = engines.last {
+        engine.ready(duration: 5400)
+        await player.sessionWork?.value
+        await end(engine)
+        await end(engine)
+      }
+    }
+    XCTAssertEqual(player.state, .failed("The audio stopped loading."))
+    XCTAssertEqual(silent, 300, accuracy: 2)
+    XCTAssertEqual(player.elapsed, 4205)
+    XCTAssertEqual(finishes, 0)
+  }
+
+  /// Every reload plays the last 40 seconds, and the clock steps back where they end.
+  func testASetThatRepeatsItsLastSecondsStopsWithWords() async throws {
+    let player = try await playing()
+    defer { player.stop() }
+    var finishes = 0
+    player.onFinished = { _ in finishes += 1 }
+    var engine = try XCTUnwrap(engines.last)
+    engine.time = 4160
+    var seconds = 0
+    while player.state != .failed("The audio stopped loading."), seconds < 3_000 {
+      listen(player, seconds: 40)
+      seconds += 40
+      engine.time = 4160
+      engine.send(.tick)
+      await end(engine)
+      await end(engine)
+      let made = engines.count
+      while player.state == .loading, engines.count == made {
+        now += .seconds(1)
+        seconds += 1
+        player.look()
+      }
+      guard engines.count > made else { break }
+      engine = try XCTUnwrap(engines.last)
+      engine.ready(duration: 5400)
+      await player.sessionWork?.value
+    }
+    XCTAssertEqual(player.state, .failed("The audio stopped loading."))
+    XCTAssertLessThan(seconds, 420)
+    XCTAssertEqual(finishes, 0)
+  }
+
+  func testAFinishedSetAndTheNextOneAreLeftAlone() async throws {
+    for early in [false, true] {
+      let player = try await playing()
+      defer { player.stop() }
+      var finishes = 0
+      player.onFinished = { _ in finishes += 1 }
+      let first = try XCTUnwrap(engines.last)
+      first.time = early ? 5300 : 5399
+      first.send(.tick)
+      await end(first)
+      if early { await end(first) }
+      XCTAssertEqual(finishes, 1)
+      for _ in 0..<400 {
+        now += .seconds(1)
+        player.look()
+      }
+      XCTAssertEqual(engines.count, 1, "a finished Set must not load again")
+
+      try await play(player)
+      XCTAssertEqual(player.state, .playing)
+      for _ in 0..<400 {
+        listen(player, seconds: 1)
+        XCTAssertEqual(player.state, .playing)
+      }
+      XCTAssertEqual(engines.count, 2)
+      XCTAssertEqual(finishes, 1)
+    }
+  }
+
+  func testAPauseOrAnotherSetEndsTheWaitForMoreAudio() async throws {
+    for pauses in [true, false] {
+      let player = try await playing()
+      defer { player.stop() }
+      let first = try XCTUnwrap(engines.last)
+      sound(player, first, seconds: 5)
+      await end(first)
+      await end(first)
+      for _ in 0..<5 { player.look() }
+      XCTAssertEqual(player.state, .loading)
+      if pauses { player.pause() } else { try await play(player) }
+      let made = engines.count
+      for _ in 0..<400 {
+        first.send(.bufferChanged)
+        if pauses {
+          now += .seconds(1)
+          player.look()
+        } else {
+          listen(player, seconds: 1)
+        }
+        XCTAssertEqual(player.state, pauses ? .paused : .playing)
+      }
+      XCTAssertEqual(engines.count, made)
+      XCTAssertFalse(first.playing)
+    }
+  }
+
+  /// Sound at places heard before is new when the person went back to them, so an earlier stall there
+  /// uses up none of a later one's five minutes.
+  func testAStallAfterGoingBackStillHasItsFiveMinutes() async throws {
+    for way in ["a seek", "the same Set again", "the system's controls"] {
+      let source = way == "the system's controls" ? "apple-music" : "youtube"
+      let player = try await playing(source: source)
+      defer { player.stop() }
+      listen(player, seconds: 3600)
+      switch way {
+      case "a seek": player.seek(to: 600)
+      case "the same Set again": try await play(player, source: source)
+      default: engines.last?.time = 600
+      }
+      for _ in 0..<2 {
+        listen(player, seconds: 360)
+        XCTAssertEqual(player.state, .playing, way)
+        engines.last?.waiting = true
+        engines.last?.send(.timeControlChanged)
+        engines.last?.send(.stalled)
+        for _ in 0..<30 {
+          now += .seconds(1)
+          player.look()
+          XCTAssertEqual(player.state, .loading, way)
+        }
+        let engine = try XCTUnwrap(engines.last)
+        if engine.status == .unknown { engine.ready(duration: 5400) }
+        await player.sessionWork?.value
+        engine.waiting = false
+        engine.send(.timeControlChanged)
+      }
+      listen(player, seconds: 60)
+      XCTAssertEqual(player.state, .playing, way)
+    }
+  }
+
+  /// AVPlayer's clock can step back by 45 seconds where its audio ends, in a Set of any length.
+  func testASetThatEndsWithItsClockBackFinishesOnce() async throws {
+    for duration in [600, 5400] {
+      let player = try await playing(duration: duration)
+      defer { player.stop() }
+      var finishes = 0
+      player.onFinished = { _ in finishes += 1 }
+      let engine = try XCTUnwrap(engines.last)
+      engine.time = TimeInterval(duration - 45)
+      engine.send(.tick)
+      for _ in 0..<3 { await end(engine) }
+      XCTAssertEqual(finishes, 1)
+    }
+  }
+
+  /// Sound for `seconds` of real time.
+  private func listen(_ player: AudioPlayer, seconds: Int) {
+    for _ in 0..<seconds {
+      now += .seconds(1)
+      if let engine = engines.last { sound(player, engine, seconds: 1) }
+    }
   }
 
   /// Sound for `seconds`, from where the engine stands.

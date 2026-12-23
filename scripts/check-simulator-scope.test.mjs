@@ -7,6 +7,7 @@ import {
   declaredTypes,
   globPattern,
   scopeProblems,
+  sourceOn,
   testsOf,
 } from "./check-simulator-scope.mjs";
 
@@ -172,6 +173,48 @@ test("asks nothing for a use in a file whose named rule names the fallback's tes
   );
 });
 
+const conditional = (condition, line) =>
+  `import SwiftUI\n${condition}\n  ${line}\n#endif\n`;
+
+const shelfIn = (condition) =>
+  new Map([
+    [
+      "apps/apple/Orbis/TV/TVShelf.swift",
+      conditional(condition, "struct TVShelf: View {}"),
+    ],
+    [
+      "apps/apple/Orbis/TV/TVHome.swift",
+      conditional("#if os(tvOS)", "struct TVHome { let shelf: TVShelf }"),
+    ],
+  ]);
+
+test("sees a type inside #if, on the platforms that compile it", () => {
+  const home = {
+    paths: ["apps/apple/Orbis/TV/TVHome.swift"],
+    platform: "tvos",
+    tests: ["OrbisTVUITests/TVHomeJourney"],
+  };
+
+  assert.deepEqual(
+    scopeProblems({ rules: [home, fallback] }, shelfIn("#if canImport(UIKit)")),
+    [
+      "apps/apple/Orbis/TV/TVShelf.swift needs OrbisTVUITests/TVHomeJourney: TVShelf in apps/apple/Orbis/TV/TVHome.swift uses a type it declares",
+    ]
+  );
+  assert.deepEqual(
+    scopeProblems({ rules: [home, fallback] }, shelfIn("#if os(iOS)")),
+    []
+  );
+});
+
+test("reads a file as each platform compiles it", () => {
+  const source =
+    "#if os(iOS)\n  phone\n#elseif os(tvOS)\n  tv\n#else\n  mac\n#endif\n#if DEBUG && !os(tvOS)\n  debugPhone\n#endif\n#if DEBUG\n  debug\n#else\n  release\n#endif";
+
+  assert.equal(sourceOn("ios", source), "phone\ndebugPhone\ndebug\nrelease");
+  assert.equal(sourceOn("tvos", source), "tv\ndebug\nrelease");
+});
+
 test("reports a glob that matches no file", () => {
   assert.deepEqual(
     deadGlobs({ ignore: ["docs/**"], rules: [arrive, table] }, [
@@ -180,6 +223,30 @@ test("reports a glob that matches no file", () => {
     ]),
     ["apps/apple/Orbis/Table/**"]
   );
+});
+
+test("runs one TV page's own journeys, and the whole TV suite for what the pages share", () => {
+  const scope = JSON.parse(fs.readFileSync("simulator-scope.json", "utf-8"));
+  const page = testsOf(scope, "apps/apple/Orbis/TV/Next/TVSearchPage.swift");
+  assert.deepEqual(page, {
+    tvos: [
+      "OrbisTVUITests/TVFrameJourney",
+      "OrbisTVUITests/TVOfflineJourney",
+      "OrbisTVUITests/TVSearchJourney",
+    ],
+  });
+
+  for (const path of [
+    "apps/apple/Orbis/Assets.xcassets/AccentColor.colorset/Contents.json",
+    "apps/apple/Orbis/TV/Next/TVLockup.swift",
+    "apps/apple/Orbis/TV/Next/TVRoot.swift",
+    "apps/apple/Orbis/TV/Next/ANewFile.swift",
+    "apps/apple/Orbis/TV/TVHome.swift",
+    "apps/apple/project.yml",
+    "scripts/native-lanes.mjs",
+  ]) {
+    assert.deepEqual(testsOf(scope, path).tvos, ["OrbisTVUITests"], path);
+  }
 });
 
 test("sends a change to shared app code to an iOS test and to OrbisTVUITests", () => {

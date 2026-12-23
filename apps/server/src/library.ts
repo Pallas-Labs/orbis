@@ -111,6 +111,7 @@ const setNotFound = () =>
  * The Sets that answer the words searched for: those named so first, then those that only a tag
  * finds, each in the order given. It is asked of the Sets as their reader gets them, so a Person's
  * own title hides the clean one, and a tag from one Person's Playlists finds a Set for them alone.
+ * The Apple app searches its kept library by the same rules, in `LibrarySearch.swift`.
  */
 const searchSets = (found: readonly SavedSet[], search: string): SavedSet[] => {
   const wanted = search.trim().toLowerCase();
