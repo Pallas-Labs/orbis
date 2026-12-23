@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import OrbisKit
 
 /// What the Apple TV's page of a Set shows of its Tracklist and of the place in it.
@@ -52,6 +53,34 @@ struct SetPlace: Equatable {
     case .failed: "Could not look for a Tracklist"
     case .pending, .ready: nil
     }
+  }
+}
+
+/// Words that only confirm a press, such as "Plays next", so what they stand in for comes back. The
+/// page runs `end()` in a `.task` keyed on `turn`.
+@MainActor @Observable final class BriefWords {
+  static let time = Duration.seconds(5)
+
+  private(set) var words: String?
+  /// Counts what was said, so the same words said again have their whole time too.
+  private(set) var turn = 0
+  @ObservationIgnored private let sleep: @MainActor (Duration) async -> Void
+
+  init(sleep: @escaping @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) }) {
+    self.sleep = sleep
+  }
+
+  /// Shows `words` in place of any before. Nil takes them away at once.
+  func say(_ words: String?) {
+    self.words = words
+    turn += 1
+  }
+
+  /// Takes the words away after their time, unless others came.
+  func end() async {
+    guard words != nil else { return }
+    await sleep(Self.time)
+    if !Task.isCancelled { words = nil }
   }
 }
 

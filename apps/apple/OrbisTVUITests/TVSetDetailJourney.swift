@@ -48,6 +48,9 @@ final class TVSetDetailJourney: XCTestCase {
     remote.press(.select)
     XCTAssertTrue(
       waitUntil { place.value as? String == "14 seconds of 30 seconds, Added to the queue" }, "\(place.value ?? "")")
+    XCTAssertTrue(
+      waitUntil(timeout: 15) { place.value as? String == "14 seconds of 30 seconds, Second Cue · Second Artist" },
+      "The track's name must come back\n\(place.value ?? "")")
     // Other journeys leave Sets in this Person's queue.
     XCTAssertEqual(try service.queue().ids.last, set.id)
 

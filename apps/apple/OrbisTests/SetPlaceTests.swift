@@ -11,6 +11,7 @@ import Testing
 ///   it opens because one was known but not read yet.
 /// - The page talks of a Tracklist nobody asked for, or is silent to a person who did ask.
 /// - A failed Play Next hides the place, which is still true.
+/// - "Added to the queue" hides the track for the rest of the Set, or a second one goes too early.
 /// - A Set nobody has played names its first track as the place, or one with untimed tracks a wrong one.
 struct SetPlaceTests {
   private static func cue(_ position: Int, _ start: TimeInterval?, title: String = "T") throws -> Cue {
@@ -65,6 +66,62 @@ struct SetPlaceTests {
     let place = SetPlace(line: "Low Tide · Mira Vale", elapsed: 60, length: 120)
     #expect(place.spoken == "1 minute of 2 minutes, Low Tide · Mira Vale")
     #expect(SetPlace(elapsed: 60).spoken == "1 minute")
+  }
+}
+
+/// A confirmation's time, with a clock that moves only when the test says so.
+@MainActor
+struct BriefWordsTests {
+  @MainActor private final class Clock {
+    private(set) var asked: [Duration] = []
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    func sleep(_ time: Duration) async {
+      asked.append(time)
+      await withCheckedContinuation { waiting.append($0) }
+    }
+
+    /// Returns once `count` waits have begun.
+    func waits(_ count: Int) async {
+      while waiting.count < count { await Task.yield() }
+    }
+
+    /// Ends the wait that began as number `index`.
+    func end(_ index: Int) { waiting[index].resume() }
+  }
+
+  @Test func theyGoAfterFiveSeconds() async {
+    let clock = Clock()
+    let brief = BriefWords(sleep: clock.sleep)
+    brief.say("Plays next")
+    let first = Task { await brief.end() }
+    await clock.waits(1)
+    #expect(clock.asked == [.seconds(5)])
+    #expect(brief.words == "Plays next")
+    clock.end(0)
+    await first.value
+    #expect(brief.words == nil)
+  }
+
+  /// As the page's `.task` does: each turn cancels the wait before it.
+  @Test func newWordsStartTheTimeAgain() async {
+    let clock = Clock()
+    let brief = BriefWords(sleep: clock.sleep)
+    brief.say("Added to the queue")
+    let turn = brief.turn
+    let first = Task { await brief.end() }
+    await clock.waits(1)
+    brief.say("Added to the queue")
+    #expect(brief.turn != turn, "The same words must have a turn of their own")
+    first.cancel()
+    let second = Task { await brief.end() }
+    await clock.waits(2)
+    clock.end(0)
+    await first.value
+    #expect(brief.words == "Added to the queue", "The time of the first words must not end the second")
+    clock.end(1)
+    await second.value
+    #expect(brief.words == nil)
   }
 }
 

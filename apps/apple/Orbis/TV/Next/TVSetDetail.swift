@@ -38,7 +38,11 @@ import OrbisKit
       // A page with nothing to press keeps the bar, or the remote would have nowhere to be.
       .toolbar(model.savedSet(setId) == nil ? .automatic : .hidden, for: .tabBar)
       .onChange(of: model.queueNotice) { _, notice in
-        if let notice { AccessibilityNotification.Announcement(notice).post() }
+        guard let notice else { return }
+        // The remote goes back to More as the menu closes, and its name must not cut this off.
+        var words = AttributedString(notice)
+        words.accessibilitySpeechAnnouncementPriority = .high
+        AccessibilityNotification.Announcement(words).post()
       }
       .accessibilityElement(children: .contain)
       .accessibilityIdentifier("tv-set-page")
@@ -57,6 +61,7 @@ import OrbisKit
     @State private var hasAsked = false
     /// Whether the person changed the queue from this page. The model's notice is not of one Set.
     @State private var hasQueued = false
+    @State private var queueWords = BriefWords()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Artwork beside a Tracklist leaves room for the place and the buttons under it.
@@ -82,7 +87,7 @@ import OrbisKit
           VStack(alignment: .leading, spacing: TVSpace.heading) {
             words(self.set)
             if !isHalved { Spacer(minLength: 0) }
-            TVSetProgress(model: model, set: self.set, cues: tracklist?.cues ?? [], note: note, saysQueue: hasQueued)
+            TVSetProgress(model: model, set: self.set, cues: tracklist?.cues ?? [], note: note, queueWords: queueWords)
             TVSetActions(
               model: model, set: self.set, offersSearch: !hasTracklist, isSearching: isAsking || state == .pending,
               findTracklist: findTracklist, hasQueued: $hasQueued)
@@ -103,6 +108,10 @@ import OrbisKit
       .background { TVPageFocusMarker(focus: pageFocus) }
       .onAppear { arrange(isAnimated: false) }
       .onChange(of: hasTracklist) { arrange(isAnimated: true) }
+      .onChange(of: model.queueNotice) { _, notice in
+        if hasQueued { queueWords.say(notice) }
+      }
+      .task(id: queueWords.turn) { await queueWords.end() }
       // An open menu has closed, or the remote moved.
       .onReceive(NotificationCenter.default.publisher(for: UIFocusSystem.didUpdateNotification)) { _ in
         arrange(isAnimated: true)
@@ -226,7 +235,7 @@ import OrbisKit
     let cues: [Cue]
     /// Said while the place has no track.
     let note: String?
-    let saysQueue: Bool
+    let queueWords: BriefWords
     @Environment(TVStage.self) private var stage
 
     var body: some View {
@@ -254,7 +263,7 @@ import OrbisKit
       let elapsed = isInPlayer ? player.elapsed : TimeInterval(self.set.playbackPositionSeconds)
       let cue = isInPlayer ? player.currentCue : SetPlace.cue(at: elapsed, in: cues)
       // The title of a failure, because its message is longer than the line.
-      let message = model.setFailure?.title ?? (saysQueue ? model.queueNotice : nil)
+      let message = model.setFailure?.title ?? queueWords.words
       return SetPlace(
         line: message ?? cue.map(SetPlace.words) ?? note, elapsed: elapsed,
         length: (isInPlayer ? player.duration : nil) ?? self.set.durationSeconds.map(TimeInterval.init),
