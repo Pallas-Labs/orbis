@@ -542,7 +542,8 @@ final class PlaybackUITests: LibraryJourney {
       title: title, url: "https://www.youtube.com/watch?v=pageendmini")
     try service.seedTracklist(seeded.id)
     let app = try launchAndPlay(seeded, at: 8, service: service)
-    assertStaysPut(app.descendants(matching: .any)["detail-facts"], in: app)
+    let play = pausePlayer(in: app)
+    assertStaysPut(app.descendants(matching: .any)["detail-facts"], resuming: play, in: app)
     capture("set-page-end-after-last-set")
   }
 
@@ -550,18 +551,25 @@ final class PlaybackUITests: LibraryJourney {
   func testTheLibraryAtItsEndStaysPutWhenTheLastSetEnds() throws {
     let service = try LaneService()
     let word = String((0..<7).map { _ in "abcdefghijklmnopqrstuvwxyz".randomElement() ?? "a" })
-    let sets = try (0..<14).map { index in
-      try service.saveReadySet(
-        title: "Library end \(index) \(word)",
+    // Older Sets fill more than a screen under the one that plays, as other journeys' Sets do.
+    let older = try (0..<12).map { index in
+      try service.saveSet(
+        title: "Older \(index) \(word)",
         url: "https://www.youtube.com/watch?v=\(word)e\(String(format: "%03d", index))")
     }
-    addTeardownBlock { for set in sets { _ = try? service.removeSet(set.id) } }
-    let app = try launchAndPlay(sets[13], at: 4, service: service)
+    let playing = try service.saveReadySet(
+      title: "Library end \(word)", url: "https://www.youtube.com/watch?v=\(word)last")
+    addTeardownBlock { for set in older + [playing] { _ = try? service.removeSet(set.id) } }
+    // The Library ends with its oldest Set, which another journey may have saved.
+    let oldest = try XCTUnwrap(service.library().last)
+    XCTAssertNotEqual(oldest.id, playing.id)
+    let app = try launchAndPlay(playing, at: 8, service: service)
+    let play = pausePlayer(in: app)
     app.navigationBars.buttons.firstMatch.tap()
     XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 10))
 
-    // The first one saved is near the end of the list, which starts with the newest.
-    assertStaysPut(app.descendants(matching: .any)["set-row-\(sets[0].id)"], in: app)
+    assertStaysPut(
+      app.descendants(matching: .any)["set-row-\(oldest.id)"], resuming: play, in: app)
     capture("library-end-after-last-set")
   }
 
@@ -655,7 +663,7 @@ final class PlaybackUITests: LibraryJourney {
   }
 
   /// Plays a Set from the page on screen, where the mini player must move nothing as it comes, and
-  /// then lets it end with the page at its end. The Set waits, paused, for a slow Mac to look.
+  /// then lets it end with the page at its end.
   private func assertStaysPut(
     _ page: String, playing control: XCUIElement, end: XCUIElement, in app: XCUIApplication,
     file: StaticString = #filePath, at sourceLine: UInt = #line
@@ -668,13 +676,7 @@ final class PlaybackUITests: LibraryJourney {
     let top = control.frame.minY
     // A row's artwork plays, and the rest of some rows opens the Set.
     control.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).tap()
-    let pause = miniPlayerButton("Pause", in: app)
-    XCTAssertTrue(
-      pause.waitForExistence(timeout: 20), "\(page) must show the mini player", file: file,
-      line: sourceLine)
-    pause.tap()
-    let play = miniPlayerButton("Play", in: app)
-    XCTAssertTrue(play.waitForExistence(timeout: 10), file: file, line: sourceLine)
+    let play = pausePlayer(in: app, file: file, at: sourceLine)
     settle()
     XCTAssertEqual(
       control.frame.minY, top, accuracy: 1, "\(page) must not move as the mini player comes",
@@ -686,6 +688,21 @@ final class PlaybackUITests: LibraryJourney {
     XCTAssertTrue(
       !control.exists || control.frame.minY < top - 64,
       "\(page) must be long enough to drop when its room goes", file: file, line: sourceLine)
+  }
+
+  /// Pauses the Set as soon as the mini player shows, so that it waits for a slow Mac to look, and
+  /// returns the button that plays on.
+  private func pausePlayer(
+    in app: XCUIApplication, file: StaticString = #filePath, at sourceLine: UInt = #line
+  ) -> XCUIElement {
+    let pause = miniPlayerButton("Pause", in: app)
+    XCTAssertTrue(
+      pause.waitForExistence(timeout: 20), "the mini player must show", file: file,
+      line: sourceLine)
+    pause.tap()
+    let play = miniPlayerButton("Play", in: app)
+    XCTAssertTrue(play.waitForExistence(timeout: 10), file: file, line: sourceLine)
+    return play
   }
 
   private func miniPlayerButton(_ label: String, in app: XCUIApplication) -> XCUIElement {
@@ -712,22 +729,30 @@ final class PlaybackUITests: LibraryJourney {
     return app
   }
 
-  /// Scrolls to the end of the page, then looks at one line of it while the last Set ends. A Set
-  /// that waits, paused, goes on once the line has been read.
+  /// Scrolls to the end of the page, where `line` stands, then plays the last Set on and looks at
+  /// the line as it ends.
   private func assertStaysPut(
-    _ line: XCUIElement, resuming play: XCUIElement? = nil, in app: XCUIApplication,
+    _ line: XCUIElement, resuming play: XCUIElement, in app: XCUIApplication,
     file: StaticString = #filePath, at sourceLine: UInt = #line
   ) {
     let miniPlayer = app.buttons.matching(identifier: "mini-player").firstMatch
     XCTAssertTrue(miniPlayer.waitForExistence(timeout: 10), file: file, line: sourceLine)
-    for _ in 0..<4 { app.swipeUp(velocity: .fast) }
-    XCTAssertTrue(line.waitForExistence(timeout: 5), file: file, line: sourceLine)
+    // A page can be as long as the journeys before this one made it.
+    for _ in 0..<30 where !(line.exists && line.frame.maxY <= miniPlayer.frame.minY) {
+      app.swipeUp(velocity: .fast)
+    }
+    // Once more, for the space under the line.
+    app.swipeUp(velocity: .fast)
+    settle()
+    XCTAssertTrue(
+      line.exists, "the page must end with the line\n\(app.debugDescription)", file: file,
+      line: sourceLine)
     let resting = line.frame.minY
-    XCTAssertTrue(miniPlayer.exists, "the Set must still play", file: file, line: sourceLine)
+    XCTAssertTrue(miniPlayer.exists, "the Set must still be there", file: file, line: sourceLine)
     XCTAssertLessThanOrEqual(
       miniPlayer.frame.maxY, app.tabBars.firstMatch.frame.minY, "the bar must be at full size",
       file: file, line: sourceLine)
-    play?.tap()
+    play.tap()
     XCTAssertTrue(
       miniPlayer.waitForNonExistence(timeout: 60), "the bar goes with the last Set", file: file,
       line: sourceLine)

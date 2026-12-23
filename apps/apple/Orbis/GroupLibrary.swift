@@ -431,7 +431,6 @@ private struct GroupSetRow: View {
         .contentShape(.rect)
       }
       .buttonStyle(.plain)
-      .accessibilityElement(children: .ignore)
       .accessibilityLabel("\(set.shownName.title), saved by \(saverNames)")
       .accessibilityHint(set.downloadState == "ready" ? "Plays this Set" : "Not downloaded yet")
       Button {
