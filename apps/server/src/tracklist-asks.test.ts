@@ -46,6 +46,10 @@ const CUES = [
   },
 ];
 
+const START = Date.parse("2026-01-01T00:00:00.000Z");
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+
 const READY: TracklistPoll = { cues: CUES, state: "ready" };
 
 const unreadable = Effect.fail(
@@ -61,6 +65,7 @@ const makeGroup = async () => {
   const databasePath = path.join(directory, "library.sqlite");
   const events: WideEvent[] = [];
   const wakes: (number | null)[] = [];
+  let now = START;
 
   const sql = (text: string, ...values: string[]) => {
     const db = new Sqlite(databasePath);
@@ -74,6 +79,12 @@ const makeGroup = async () => {
 
   return {
     databasePath,
+    /** Moves the service's clock, which stands still from then on. */
+    moveTo: (at: number) => {
+      now = at;
+      setSystemTime(new Date(at));
+    },
+    now: () => now,
     /** The log lines of each finished ask. */
     logs: () =>
       events
@@ -83,7 +94,12 @@ const makeGroup = async () => {
             Predicate.hasProperty(entry, "message") &&
             entry.message === "set Tracklist asked"
         ),
-    remove: () => rm(directory, { force: true, recursive: true }),
+    /** Deletes the database and lets the clock run again. */
+    remove: () => {
+      setSystemTime();
+
+      return rm(directory, { force: true, recursive: true });
+    },
     sql,
     start: (
       versos: ReturnType<typeof Versos.layerOf>,
@@ -407,7 +423,7 @@ test("PAL-4552: an answer Versos gives after a restart is stored, and nothing is
   expect(outcome).toBe("pending");
   expect(asked).toHaveLength(1);
   // The run ended 20 s after the test clock's start, so its next look is due.
-  setSystemTime(new Date("2026-01-01T00:01:00.000Z"));
+  group.moveTo(START + MINUTE);
   group.wakes.length = 0;
   const app = group.start(versos);
 
@@ -442,14 +458,13 @@ test("PAL-4552: an answer Versos gives after a restart is stored, and nothing is
     expect(looks).toBe(0);
 
     answer = READY;
-    setSystemTime(new Date("2026-01-01T00:01:30.000Z"));
+    group.moveTo(START + 1.5 * MINUTE);
     await app.readDueTracklists();
     await until(async () => (await listed(app, id)) === "ready");
     expect(asked).toHaveLength(1);
     // Nothing is open any more, so the last word to the alarm is to stay off.
     await until(() => group.wakes.at(-1) === null);
   } finally {
-    setSystemTime();
     await app.dispose();
     await group.remove();
   }
@@ -473,6 +488,311 @@ test("PAL-4552: a request Versos never answers ends as failed after its deadline
     expect(group.logs()).toEqual([
       expect.objectContaining({ reason: "timed-out", state: "failed" }),
     ]);
+  } finally {
+    await app.dispose();
+    await group.remove();
+  }
+});
+
+type Group = Awaited<ReturnType<typeof makeGroup>>;
+
+/** Waits until no run holds a Set, then lets the service state its next wake. */
+const settle = async (group: Group, app: App) => {
+  await until(
+    () =>
+      group.sql("SELECT 1 FROM sets WHERE tracklist_run_id IS NOT NULL")
+        .length === 0
+  );
+  // Nothing is due twice at one time, so this call only plans.
+  await app.readDueTracklists();
+};
+
+/** Runs the service as its alarm would, until it plans nothing more or woke `most` times. */
+const runAlarms = async (group: Group, app: App, most = 20): Promise<void> => {
+  await settle(group, app);
+  const at = group.wakes.at(-1) ?? null;
+
+  if (at !== null && most > 0) {
+    group.moveTo(at);
+    await app.readDueTracklists();
+    await runAlarms(group, app, most - 1);
+  }
+};
+
+/** Versos with one answer for every request, and what each request found. */
+const recording = (group: Group, answer: () => TracklistPoll) => {
+  const asks: {
+    readonly at: number;
+    readonly force: boolean;
+    /** What the Set showed while Orbis asked. */
+    readonly shown: unknown;
+    readonly url: string;
+  }[] = [];
+
+  return {
+    asks,
+    versos: Versos.layerOf({
+      poll: () => Effect.sync(answer),
+      request: ({ force = false, url }) =>
+        Effect.sync(() => {
+          asks.push({
+            at: group.now() - START,
+            force,
+            shown: group.sql(
+              "SELECT tracklist_state AS state FROM sets WHERE url = ?",
+              url
+            ),
+            url,
+          });
+
+          return { requestId: `job-${asks.length}` };
+        }),
+    }),
+  };
+};
+
+const minutesOf = (asks: readonly { readonly at: number }[]) =>
+  asks.map(({ at }) => at / MINUTE);
+
+const daysOf = (asks: readonly { readonly at: number }[]) =>
+  asks.map(({ at }) => at / DAY);
+
+test("PAL-4552: a failed ask repeats by itself with growing gaps, across a restart, and then stops", async () => {
+  const group = await makeGroup();
+  group.moveTo(START);
+
+  const { asks, versos } = recording(group, () => ({
+    reason: "youtube:quota_exceeded",
+    state: "failed",
+  }));
+
+  const first = group.start(versos);
+  const id = await save(first);
+  await until(() => asks.length === 1);
+  await runAlarms(group, first, 1);
+  await settle(group, first);
+  await first.dispose();
+  group.wakes.length = 0;
+  const app = group.start(versos);
+
+  try {
+    await app.initialize();
+    // The restart keeps the planned time and asks nothing before it.
+    expect(group.wakes).toEqual([START + 35 * MINUTE]);
+    await app.readDueTracklists();
+    expect(asks).toHaveLength(2);
+    await runAlarms(group, app);
+    expect(minutesOf(asks)).toEqual([0, 5, 35, 155, 875, 3755]);
+    expect(await listed(app, id)).toBe("failed");
+  } finally {
+    await app.dispose();
+    await group.remove();
+  }
+});
+
+test("PAL-4552: a success after a failure starts the gaps anew", async () => {
+  const group = await makeGroup();
+  group.moveTo(START);
+  let answer: TracklistPoll = { reason: "run_failed", state: "failed" };
+  const { asks, versos } = recording(group, () => answer);
+  const app = group.start(versos);
+
+  try {
+    const id = await save(app);
+    await until(() => asks.length === 1);
+    await runAlarms(group, app, 1);
+    await settle(group, app);
+    expect(group.wakes.at(-1)).toBe(group.now() + 30 * MINUTE);
+    answer = { state: "none" };
+    await tryAgain(app, id);
+    await settle(group, app);
+    answer = { reason: "run_failed", state: "failed" };
+    await tryAgain(app, id);
+    await settle(group, app);
+    expect(group.wakes.at(-1)).toBe(group.now() + 5 * MINUTE);
+  } finally {
+    await app.dispose();
+    await group.remove();
+  }
+});
+
+test.each([
+  ["5 days ago", -5, [0, 2, 9, 25, 55]],
+  ["two years ago", -730, [0, 30]],
+] as const)(
+  "PAL-4552: a Set released %s without a Tracklist is asked about again, then left alone",
+  async (_name, released, days) => {
+    const group = await makeGroup();
+    group.moveTo(START);
+    const { asks, versos } = recording(group, () => ({ state: "none" }));
+
+    const app = group.start(
+      versos,
+      Effect.succeed({
+        ...details(""),
+        releasedAt: new Date(START + released * DAY).toISOString(),
+      })
+    );
+
+    try {
+      const id = await save(app);
+      await until(() => asks.length === 1);
+      await runAlarms(group, app);
+      expect(daysOf(asks)).toEqual([...days]);
+      // A later ask scans again, and the Set does not say that it is being looked for.
+      expect(asks.slice(1)).toEqual(
+        asks
+          .slice(1)
+          .map((ask) => ({ ...ask, force: true, shown: [{ state: "none" }] }))
+      );
+      expect(await listed(app, id)).toBe("none");
+    } finally {
+      await app.dispose();
+      await group.remove();
+    }
+  }
+);
+
+const youtube = (name: string) => `https://www.youtube.com/watch?v=${name}`;
+
+/** Sets saved before Orbis kept its asks. None was asked about. */
+const saveOld = async (group: Group, names: readonly string[]) => {
+  const app = group.start(Versos.unconfigured());
+  const ids = new Map<string, string>();
+
+  for (const [index, name] of names.entries()) {
+    group.moveTo(START - (names.length - index) * DAY);
+    // oxlint-disable-next-line no-await-in-loop -- Each Set is saved a day after the one before it.
+    ids.set(name, await save(app, youtube(name)));
+  }
+
+  await settle(group, app);
+  await app.dispose();
+  group.sql("DELETE FROM tracklist_asks");
+  group.sql("UPDATE sets SET tracklist_state = 'failed'");
+
+  return (name: string) => ids.get(name) ?? "";
+};
+
+test("PAL-4552: Sets that were never asked about take turns, five minutes apart, across a restart", async () => {
+  const group = await makeGroup();
+
+  const idOf = await saveOld(group, [
+    "playedbefor",
+    "playedlates",
+    "savedfirst_",
+    "savedbefore",
+    "savedlatest",
+    "hostspasted",
+    "hasitscues_",
+  ]);
+
+  for (const [name, day] of [
+    ["playedbefor", "2025-12-29"],
+    ["playedlates", "2025-12-31"],
+  ] as const) {
+    group.sql(
+      "INSERT INTO listens (person_id, set_id, started_at) VALUES ('host', ?, ?)",
+      idOf(name),
+      `${day}T00:00:00.000Z`
+    );
+  }
+
+  group.sql(
+    "UPDATE sets SET tracklist_state = 'none' WHERE id = ?",
+    idOf("savedbefore")
+  );
+  group.sql(
+    "UPDATE sets SET tracklist_source = 'pasted' WHERE id = ?",
+    idOf("hostspasted")
+  );
+  group.sql(
+    "UPDATE sets SET tracklist_state = 'ready' WHERE id = ?",
+    idOf("hasitscues_")
+  );
+  group.moveTo(START);
+  const { asks, versos } = recording(group, () => READY);
+  const first = group.start(versos);
+  await first.initialize();
+  await runAlarms(group, first, 1);
+  await settle(group, first);
+  // A Set that waits for its turn does not say that it is being looked for.
+  expect(await listed(first, idOf("savedlatest"))).toBe("failed");
+  await first.dispose();
+  group.wakes.length = 0;
+  const app = group.start(versos);
+
+  try {
+    await app.initialize();
+    expect(group.wakes).toHaveLength(1);
+    await app.readDueTracklists();
+    expect(asks).toHaveLength(2);
+    // Somebody who asks waits for no turn.
+    await tryAgain(app, idOf("savedbefore"));
+    await settle(group, app);
+    expect(asks).toHaveLength(3);
+    await runAlarms(group, app);
+    expect(asks.map(({ url }) => url)).toEqual(
+      [
+        "playedlates",
+        "playedbefor",
+        "savedbefore",
+        "savedlatest",
+        "savedfirst_",
+      ].map(youtube)
+    );
+    // The third is the person's own ask; the next turn is five minutes after it.
+    expect(minutesOf(asks)).toEqual([0, 5, 5, 10, 15]);
+    expect(asks.every(({ force }) => force)).toBe(true);
+  } finally {
+    await app.dispose();
+    await group.remove();
+  }
+});
+
+test("PAL-4552: a Set whose details were never read gets them before its turn's ask", async () => {
+  const group = await makeGroup();
+  await saveOld(group, ["neverread__"]);
+  group.sql(
+    "UPDATE sets SET details_state = 'pending', tracklist_state = 'pending', description = NULL"
+  );
+  group.moveTo(START);
+  const asked: TracklistRequest[] = [];
+  const app = group.start(answering(asked, () => READY));
+
+  try {
+    await app.readDueTracklists();
+    await until(() => asked.length === 1);
+    expect(asked[0]?.description).toBe("00:00 First song");
+    await settle(group, app);
+    expect(group.wakes.at(-1)).toBeNull();
+  } finally {
+    await app.dispose();
+    await group.remove();
+  }
+});
+
+test("PAL-4552: a restart while Versos works keeps the request and asks nothing again", async () => {
+  const group = await makeGroup();
+  group.moveTo(START);
+  let answer: TracklistPoll = { state: "pending" };
+  const { asks, versos } = recording(group, () => answer);
+  const first = group.start(versos);
+  const id = await save(first);
+  await until(
+    () =>
+      group.sql("SELECT 1 FROM tracklist_asks WHERE request_id IS NOT NULL")
+        .length === 1
+  );
+  await first.dispose();
+  answer = READY;
+  const app = group.start(versos);
+
+  try {
+    await app.initialize();
+    await runAlarms(group, app);
+    expect(await listed(app, id)).toBe("ready");
+    expect(asks).toHaveLength(1);
   } finally {
     await app.dispose();
     await group.remove();
