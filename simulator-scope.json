@@ -225,6 +225,15 @@
       "tests": ["OrbisUITests/SetPageUITests", "OrbisUITests/SetPageV2UITests"]
     },
     {
+      "paths": ["apps/apple/Orbis/SetDetailScreen.swift"],
+      "platform": "ios",
+      "tests": [
+        "OrbisUITests/LayoutUITests",
+        "OrbisUITests/PlaybackRecoveryUITests",
+        "OrbisUITests/PlaybackUITests"
+      ]
+    },
+    {
       "paths": [
         "apps/apple/Orbis/AVPlayerEngine.swift",
         "apps/apple/Orbis/AddToPlaylistSheet.swift",

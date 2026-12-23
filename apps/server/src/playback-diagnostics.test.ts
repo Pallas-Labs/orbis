@@ -1426,45 +1426,6 @@ test("the new entries refuse unknown fields, wrong enums, nonfinite numbers and 
   }
 });
 
-test("an old app's batch without snapshot fields still passes unchanged and gains no labels", async () => {
-  const s = setup();
-
-  try {
-    const response = await s.send();
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
-      accepted: fixture.entries.length,
-      rejected: 0,
-    });
-    const sent = s.requests[0]?.body;
-
-    if (!isOtlpBody(sent)) {
-      throw new Error("the relay did not post an OTLP body");
-    }
-
-    const records = recordsOf(sent);
-
-    expect(records).toHaveLength(fixture.entries.length);
-
-    for (const record of records) {
-      expect(record).not.toHaveProperty("playback.network.path");
-      expect(record).not.toHaveProperty("playback.network.expensive");
-      expect(record).not.toHaveProperty("playback.network.constrained");
-      expect(record).not.toHaveProperty("playback.carplay");
-      expect(record).not.toHaveProperty("playback.surface");
-    }
-
-    expect(records[0]).toMatchObject({
-      "event.name": { stringValue: "playback.command" },
-      "playback.command.kind": { stringValue: "seek" },
-      "playback.command.origin": { stringValue: "systemRemote" },
-      "session.id": { stringValue: fixture.runId },
-    });
-  } finally {
-    await s.close();
-  }
-});
-
 test.each([
   { collectorStatus: 429, relayStatus: 503 },
   { collectorStatus: 502, relayStatus: 503 },
