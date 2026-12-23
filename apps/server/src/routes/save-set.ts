@@ -292,6 +292,7 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
             return options.startRuns(set.id);
           }
 
+          // Only yt-dlp brings extras. An import reads the YouTube Data API, so it never has them.
           return enriched.extras
             ? startTracklist(set.id)
             : fillDetails(set, firstAsk);
