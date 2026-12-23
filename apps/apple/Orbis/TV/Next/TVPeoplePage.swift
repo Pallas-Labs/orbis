@@ -16,7 +16,7 @@
 
     var body: some View {
       ScrollView {
-        VStack(alignment: .leading, spacing: 40) {
+        VStack(alignment: .leading, spacing: TVSpace.controls) {
           Button("You", systemImage: "person.crop.circle") { route = .you }
             .buttonBorderShape(.capsule)
             .accessibilityIdentifier("people-you")
@@ -24,7 +24,7 @@
             .focusSection()
           content
         }
-        .padding(.vertical, 40)
+        .padding(.vertical, TVSpace.controls)
         .tvNotice(people.notice)
       }
       .scrollClipDisabled()
@@ -55,7 +55,7 @@
       case .loaded(let me) where !me.social:
         invite
       case .loaded:
-        group
+        VStack(alignment: .leading, spacing: TVSpace.section) { group }
         failure
       }
     }
@@ -123,7 +123,7 @@
 
   /// A Person as a circle with their name under it, one button, like `TVLockup`.
   private struct TVPersonLockup: View {
-    private static let columns = 6
+    private static let diameter: CGFloat = 220
 
     let name: String
     let isListening: Bool
@@ -131,9 +131,9 @@
 
     var body: some View {
       Button(action: action) {
-        PersonAvatar(name, diameter: 220)
+        PersonAvatar(name, diameter: Self.diameter)
           .hoverEffect(.highlight)
-        VStack(spacing: 4) {
+        VStack(spacing: TVSpace.words) {
           Text(name)
             .font(.body.weight(.medium))
           Text(isListening ? "Listening now" : "")
@@ -141,10 +141,11 @@
             .foregroundStyle(.secondary)
         }
         .lineLimit(1, reservesSpace: true)
-        .containerRelativeFrame(.horizontal, count: Self.columns, spacing: TVColumns.gap)
+        .frame(width: Self.diameter)
       }
       .buttonStyle(.borderless)
       .buttonBorderShape(.circle)
+      .padding(.trailing, TVSpace.column)
     }
   }
 #endif

@@ -18,6 +18,7 @@ import {
   playbackLosses,
 } from "../packages/contracts/dist/playback-diagnostics.js";
 import { makeAudioFaults } from "./lane-audio-faults.mjs";
+import { laneCover } from "./lane-covers.mjs";
 
 const [dataDirectory, fixture, port, serviceAddress] = process.argv.slice(2);
 
@@ -681,6 +682,31 @@ const seedAnalysis = (setId) => {
   ).run(setId, JSON.stringify(laneAnalysis()), new Date().toISOString());
 };
 
+/** Gives a Set a drawn cover, a creator and a length, as the read of a real link does. */
+const dress = (setId, host, { creator, index, seconds, square }) => {
+  const cover = `http://${host}/cover/${square ? "square" : "wide"}/${index}.png`;
+  db.query(
+    "UPDATE sets SET artwork_url = ?, artwork_large_url = ?, creator = ?, duration_seconds = ? WHERE id = ?"
+  ).run(cover, cover, creator, seconds, setId);
+};
+
+const routeCover = (route, response) => {
+  const match = /^\/cover\/(?<format>square|wide)\/(?<index>\d+)\.png$/u.exec(
+    route
+  );
+
+  if (!match?.groups) {
+    return false;
+  }
+
+  response.writeHead(200, { "content-type": "image/png" });
+  response.end(
+    laneCover(Number(match.groups.index), match.groups.format === "square")
+  );
+
+  return true;
+};
+
 const routeCobalt = async (route, request, response) => {
   if (request.method !== "POST" || route !== "/cobalt") {
     return false;
@@ -701,6 +727,11 @@ const routeCobalt = async (route, request, response) => {
   return true;
 };
 
+const routeMedia = async (route, request, response) =>
+  handleStream(route, request, response) ||
+  routeCover(route, response) ||
+  (await routeCobalt(route, request, response));
+
 const handle = async (request, response) => {
   const route = new URL(request.url, `http://127.0.0.1:${port}`).pathname;
 
@@ -712,16 +743,12 @@ const handle = async (request, response) => {
     return;
   }
 
-  if (handleStream(route, request, response)) {
-    return;
-  }
-
-  if (await routeCobalt(route, request, response)) {
+  if (await routeMedia(route, request, response)) {
     return;
   }
 
   const match =
-    /^\/(?<action>ready-audio|unavailable-audio|slow-download|slow-audio|finish-download|tracklist|late-tracklist|running-tracklist|no-tracklist|analysis|auto-tags)\/(?<setId>[a-zA-Z0-9-]+)$/u.exec(
+    /^\/(?<action>ready-audio|unavailable-audio|slow-download|slow-audio|finish-download|tracklist|late-tracklist|running-tracklist|no-tracklist|analysis|auto-tags|dress)\/(?<setId>[a-zA-Z0-9-]+)$/u.exec(
       route
     );
 
@@ -796,6 +823,11 @@ const handle = async (request, response) => {
 
     case "auto-tags": {
       seedAutoTags(setId, await json(request));
+      break;
+    }
+
+    case "dress": {
+      dress(setId, request.headers.host, await json(request));
       break;
     }
 

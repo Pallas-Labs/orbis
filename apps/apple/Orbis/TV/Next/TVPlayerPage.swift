@@ -26,11 +26,9 @@ import OrbisKit
 
     private func playing(_ set: SavedSet) -> some View {
       let player = model.audioPlayer
-      return VStack(alignment: .leading, spacing: 20) {
-        HStack(alignment: .bottom, spacing: 80) {
+      return VStack(alignment: .leading, spacing: TVSpace.heading) {
+        HStack(alignment: .bottom, spacing: TVSpace.halves) {
           TVTrackWords(player: player, set: set)
-            // Clear of square artwork, which stands at the right.
-            .frame(maxWidth: 1200, alignment: .leading)
           Spacer(minLength: 0)
           Button("Up Next", systemImage: "text.line.first.and.arrowtriangle.forward") {
             isShowingQueue = true
@@ -62,8 +60,8 @@ import OrbisKit
     private var resting: some View {
       Group {
         if let lead = home.lead {
-          VStack(alignment: .leading, spacing: 32) {
-            VStack(alignment: .leading, spacing: 8) {
+          VStack(alignment: .leading, spacing: TVSpace.controls) {
+            VStack(alignment: .leading, spacing: TVSpace.words) {
               Text("Nothing playing")
                 .font(.title3)
                 .foregroundStyle(.secondary)
@@ -108,7 +106,7 @@ import OrbisKit
 
     var body: some View {
       let cue = player.currentCue
-      VStack(alignment: .leading, spacing: 4) {
+      VStack(alignment: .leading, spacing: TVSpace.words) {
         Text(cue?.title ?? set.title)
           .font(.orbis.largeTitle)
           .lineLimit(2)
