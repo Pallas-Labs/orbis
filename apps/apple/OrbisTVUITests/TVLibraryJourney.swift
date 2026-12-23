@@ -126,7 +126,7 @@ final class TVLibraryJourney: XCTestCase {
       moveFocus(to: playlists, pressing: .left, limit: 4) || moveFocus(to: playlists, pressing: .right, limit: 1),
       app.debugDescription)
     remote.press(.select)
-    let heading = app.staticTexts.matching(NSPredicate(format: "label MATCHES '[0-9]+ Playlists?'")).firstMatch
+    let heading = app.staticTexts["playlists-heading"]
     let first = app.buttons["tv-rotation-folder"]
     XCTAssertTrue(first.waitForExistence(timeout: 15), app.debugDescription)
     XCTAssertTrue(waitUntilSettled(first))
@@ -135,6 +135,7 @@ final class TVLibraryJourney: XCTestCase {
     XCTAssertEqual(switcher.frame.midX, places.0.midX, accuracy: 1)
     XCTAssertEqual(switcher.frame.midY, places.0.midY, accuracy: 1)
     XCTAssertEqual(heading.frame.minY, places.1, accuracy: 1)
+    XCTAssertEqual(heading.label, "Playlists", "Heavy Rotation is not a Playlist, so a count would be wrong")
     XCTAssertEqual(first.frame.minY, places.2, accuracy: 1)
 
     XCTAssertTrue(moveFocus(to: switcher, pressing: .left, limit: 1))

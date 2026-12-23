@@ -179,7 +179,7 @@ import OrbisKit
 
     private func grid(_ playlists: [Playlist]) -> some View {
       // Heavy Rotation alone would leave the rest of its row empty, so it leads the Playlists until a
-      // Collection is saved.
+      // Collection is saved. It is not a Playlist, so until then the heading has no count.
       let hasCollections = !model.collectionItems.isEmpty
       return VStack(alignment: .leading, spacing: TVSpace.section) {
         if hasCollections {
@@ -195,7 +195,8 @@ import OrbisKit
           }
         }
         if !hasCollections || !playlists.isEmpty {
-          section(playlists.count == 1 ? "1 Playlist" : "\(playlists.count) Playlists") {
+          let count = playlists.count == 1 ? "1 Playlist" : "\(playlists.count) Playlists"
+          section(hasCollections ? count : "Playlists") {
             if !hasCollections { rotation }
             ForEach(playlists) { playlist in
               tile(
@@ -225,6 +226,7 @@ import OrbisKit
     private func section(_ title: String, @ViewBuilder tiles: @escaping () -> some View) -> some View {
       VStack(alignment: .leading, spacing: TVSpace.heading) {
         TVHeading(title)
+          .accessibilityIdentifier("playlists-heading")
         TVGrid(items: tiles)
       }
     }
