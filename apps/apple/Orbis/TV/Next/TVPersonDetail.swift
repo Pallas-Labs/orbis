@@ -56,10 +56,10 @@ import OrbisKit
 
     private func page(_ person: PersonFilters) -> some View {
       ScrollView {
-        VStack(alignment: .leading, spacing: 60) {
+        VStack(alignment: .leading, spacing: TVSpace.section) {
           header(person)
           if person.see {
-            VStack(alignment: .leading, spacing: 60) { library(person) }
+            VStack(alignment: .leading, spacing: TVSpace.section) { library(person) }
               .frame(maxWidth: .infinity, alignment: .leading)
               .overlay(alignment: .top) { waitHolder }
           } else {
@@ -68,7 +68,7 @@ import OrbisKit
               "Turn See on from Orbis on your iPhone or Mac to see their Library and listening here.")
           }
         }
-        .padding(.vertical, 40)
+        .padding(.vertical, TVSpace.controls)
         .tvNotice(friend.notice)
       }
       .scrollClipDisabled()
@@ -92,19 +92,19 @@ import OrbisKit
     }
 
     private func header(_ person: PersonFilters) -> some View {
-      HStack(spacing: 60) {
+      HStack(spacing: TVSpace.section) {
         if let set = presence?.set {
           TVPicture(
             url: SetPresentation.pageArtwork(set), isSquare: set.hasSquareArtwork, nameplate: set.creator ?? set.title
           )
-          .containerRelativeFrame(.horizontal, count: 3, spacing: 60)
+          .containerRelativeFrame(.horizontal, count: 3, spacing: TVSpace.section)
           .shadow(color: .black.opacity(0.45), radius: 36, y: 20)
           .accessibilityHidden(true)
         } else {
           PersonAvatar(person.username, diameter: 220)
         }
-        VStack(alignment: .leading, spacing: 32) {
-          VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: TVSpace.controls) {
+          VStack(alignment: .leading, spacing: TVSpace.words) {
             Text(person.username)
               .font(.orbis.largeTitle)
               .lineLimit(1)
@@ -140,8 +140,8 @@ import OrbisKit
     }
 
     private func nowPlaying(_ set: SavedSet) -> some View {
-      VStack(alignment: .leading, spacing: 24) {
-        VStack(alignment: .leading, spacing: 4) {
+      VStack(alignment: .leading, spacing: TVSpace.heading) {
+        VStack(alignment: .leading, spacing: TVSpace.words) {
           Text("Listening now")
             .font(.caption)
             .foregroundStyle(.white.opacity(0.7))
@@ -149,7 +149,7 @@ import OrbisKit
             .font(.headline)
             .lineLimit(2)
         }
-        HStack(spacing: 24) {
+        HStack(spacing: TVSpace.heading) {
           if set.downloadState == "ready" {
             TVPlayButton(model: model, setId: set.id, word: "Play Here") {
               model.togglePlayback(set)
@@ -287,10 +287,8 @@ import OrbisKit
         }
         ForEach(shelves) { shelf in
           if shelf.id == Shelf.library {
-            VStack(alignment: .leading, spacing: 28) {
-              Text(shelf.title)
-                .font(.headline.bold())
-                .accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: TVSpace.heading) {
+              TVHeading(shelf.title)
               TVGrid { tiles(shelf) }
             }
           } else {

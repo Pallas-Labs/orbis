@@ -73,7 +73,7 @@ final class AppModel {
   var library: Loadable<[SavedSet]> = .idle {
     didSet {
       refreshDerivedState()
-      refreshPlaylistArtwork()
+      refreshPlaylistCovers()
       refreshCueMatches()
       // Whatever brought a running download into the list, a read, a download asked for here, or
       // an import, the Library watch follows it from here.
@@ -192,6 +192,29 @@ final class AppModel {
   var collectionItems: [ListeningCollection] {
     if case .loaded(let items) = collections { items } else { [] }
   }
+  /// Whether the Playlists show without the Collections: this device kept them, or they have
+  /// waited long enough.
+  private var showsPlaylistsAlone = false
+  /// Whether the Playlists wait for the Collections drawn before them, which would push every
+  /// Playlist along.
+  var isWaitingForCollections: Bool { !showsPlaylistsAlone && collections == .loading }
+
+  /// Lets the Playlists wait one second for the Collections, and no longer on a weak signal.
+  func waitForCollections() async {
+    guard (try? await sleep(.seconds(1))) != nil else { return }
+    showsPlaylistsAlone = true
+  }
+
+  /// Reads what the Playlists page shows and has not read yet, all at once: the folders show their
+  /// Sets' artwork, which the Library holds.
+  func readPlaylistsPage() async {
+    let unread = (playlists == .idle, collections == .idle, library == .idle)
+    async let playlists: Void = unread.0 ? loadPlaylists() : ()
+    async let collections: Void = unread.1 ? loadCollections() : ()
+    async let library: Void = unread.2 ? loadLibrary() : ()
+    _ = await (playlists, collections, library)
+  }
+
   /// Each saved Collection's Sets, read when its page shows it.
   private(set) var collectionMembers: [String: Loadable<[SavedSet]>] = [:]
   /// What the last Collection change refused, kept where the change was asked for.
@@ -211,31 +234,59 @@ final class AppModel {
   /// leaving the tab and coming back keeps the order a person chose.
   var librarySort: LibrarySort = .newest
 
+  /// The Set at the top of the Library as it is ordered and filtered now. The Library and the
+  /// Playlists take their light from it, so the page keeps its colour from one tab to the other.
+  var libraryLead: SavedSet? {
+    guard case .loaded(let sets) = visibleSets else { return nil }
+    return librarySort.ordered(sets).first
+  }
+
   /// Every change to the library or the filter lands here, so the Library cannot drift from it.
   private func refreshDerivedState() {
     libraryView = libraryFilter.derive(from: library)
   }
 
-  /// The artwork of the first three Sets in each Playlist, in Library order, keyed by Playlist.
-  /// Built once per library change, because every Playlist folder on screen reads it.
-  private(set) var playlistArtwork: [String: [URL?]] = [:]
+  /// The covers of the first three Sets in each Playlist, keyed by Playlist: in the Playlist's own
+  /// order once its members are known, as its page shows them, and in Library order until then.
+  /// Built once per change, because every Playlist folder on screen reads it.
+  private(set) var playlistCovers: [String: [Cover]] = [:]
 
-  private func refreshPlaylistArtwork() {
+  private func refreshPlaylistCovers() {
     guard case .loaded(let sets) = library else {
-      playlistArtwork = [:]
+      playlistCovers = [:]
       return
     }
-    var artwork: [String: [URL?]] = [:]
-    for set in sets {
-      for id in set.playlistIds where artwork[id, default: []].count < 3 {
-        artwork[id, default: []].append(set.artworkUrl.flatMap(URL.init(string:)))
-      }
-    }
-    playlistArtwork = artwork
+    let order = (kept.playlistMembers ?? [:])
+      .merging(lastPlaylistMembers.mapValues { $0.map(\.id) }) { $1 }
+    let covers = Self.folderCovers(sets, order: order)
+    if covers != playlistCovers { playlistCovers = covers }
   }
 
+  static func folderCovers(_ sets: [SavedSet], order: [String: [String]]) -> [String: [Cover]] {
+    let byId = Dictionary(sets.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
+    var leads = order.reduce(into: [String: [SavedSet]]()) { leads, playlist in
+      // The Library is read more often than each Playlist, so it says which Sets are still in one.
+      leads[playlist.key] = Array(
+        playlist.value.lazy.compactMap { byId[$0] }
+          .filter { $0.playlistIds.contains(playlist.key) }.prefix(3))
+    }
+    for set in sets {
+      for id in set.playlistIds {
+        let known = leads[id, default: []]
+        guard known.count < 3, !known.contains(where: { $0.id == set.id }) else { continue }
+        leads[id, default: []].append(set)
+      }
+    }
+    return leads.mapValues { SetPresentation.covers($0) }
+  }
+
+  func covers(ofPlaylist id: String) -> [Cover] {
+    playlistCovers[id] ?? []
+  }
+
+  /// The covers as the Apple TV's pages draw them, without their tones.
   func artwork(ofPlaylist id: String) -> [URL?] {
-    playlistArtwork[id] ?? []
+    covers(ofPlaylist: id).map(\.url)
   }
 
   /// How many times a cancelled load has been restarted without a success in between.
@@ -645,7 +696,10 @@ final class AppModel {
       heavyRotation = sets
       rotationSets[.month] = .loaded(sets)
     }
-    if let items = copy.playlists { playlists = .loaded(items) }
+    if let items = copy.playlists {
+      playlists = .loaded(items)
+      showsPlaylistsAlone = true
+    }
     if let items = copy.collections { collections = .loaded(items) }
     if let queue = copy.queue { queueStore.showSaved(queue) }
     if let sets = copy.sets {
@@ -658,6 +712,7 @@ final class AppModel {
   /// Call it while `client` still holds the key being let go, so that key's reads are cancelled.
   private func forgetKeptCopy() {
     kept = LibraryCopy()
+    showsPlaylistsAlone = false
     hasReadLibrary = false
     libraryRefreshError = nil
     copies?.erase()
@@ -2904,6 +2959,7 @@ final class AppModel {
     didSet {
       let ids = lastPlaylistMembers.mapValues { $0.map(\.id) }
       keep { $0.playlistMembers = ($0.playlistMembers ?? [:]).merging(ids) { $1 } }
+      refreshPlaylistCovers()
     }
   }
   /// Whether the service has answered with the opened Playlist's members since it was opened.

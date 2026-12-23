@@ -153,30 +153,34 @@ extension EnvironmentValues {
 }
 
 /// A grid of cards at least 160 points wide, as many as fit, or one fewer when the shell asks for
-/// an even count.
+/// an even count. The largest text takes nearly twice the width, which is one column on a phone.
 struct CardGrid<Content: View>: View {
   let spacing: CGFloat
   @ViewBuilder let content: Content
   @Environment(\.prefersEvenColumns) private var prefersEvenColumns
+  @Environment(\.dynamicTypeSize) private var typeSize
   @State private var width: CGFloat = 0
 
-  private static var minimum: CGFloat { 160 }
   private static var gutter: CGFloat { 14 }
 
   /// The columns for a grid this wide: the adaptive column a phone has always had, or a fixed
   /// even count.
-  static func columns(width: CGFloat, prefersEven: Bool) -> [GridItem] {
+  static func columns(width: CGFloat, minimum: CGFloat, prefersEven: Bool) -> [GridItem] {
     let fits = Int((width + gutter) / (minimum + gutter))
     guard prefersEven, fits >= 2 else {
-      return [GridItem(.adaptive(minimum: minimum), spacing: gutter)]
+      return [GridItem(.adaptive(minimum: minimum), spacing: gutter, alignment: .top)]
     }
     let count = fits.isMultiple(of: 2) ? fits : fits - 1
-    return Array(repeating: GridItem(.flexible(), spacing: gutter), count: count)
+    return Array(
+      repeating: GridItem(.flexible(), spacing: gutter, alignment: .top), count: count)
   }
 
   var body: some View {
     LazyVGrid(
-      columns: Self.columns(width: width, prefersEven: prefersEvenColumns), spacing: spacing
+      columns: Self.columns(
+        width: width, minimum: typeSize.isAccessibilitySize ? 300 : 160,
+        prefersEven: prefersEvenColumns),
+      spacing: spacing
     ) {
       content
     }
@@ -500,6 +504,7 @@ struct DestinationView: View {
   /// The Set at the top of the Library as it is ordered and filtered now, which the page takes
   /// its light from, so filtering by a Tag recolours the page.
   private var libraryLead: SavedSet? {
+    guard librarySearchIsActive else { return model.libraryLead }
     guard case .loaded(let sets) = librarySets else { return nil }
     return sets.first
   }
@@ -1046,7 +1051,7 @@ struct HomeRails: View {
             PlaylistSleeve(
               name: playlist.name,
               count: playlist.setCount,
-              artwork: model.artwork(ofPlaylist: playlist.id),
+              covers: model.covers(ofPlaylist: playlist.id),
               category: SetPresentation.category(for: playlist.name)
             )
             .playlistZoomSource(playlist.id, in: zoom)
@@ -1057,6 +1062,11 @@ struct HomeRails: View {
       }
     }
     .task(id: model.playlistItems.map(\.id)) { await model.prefetchPlaylistMembers() }
+    // The Library and the Playlists are lit by this picture, so it must be here before they open.
+    .task(id: model.libraryLead?.id) {
+      guard let light = model.libraryLead.flatMap(SetPresentation.pageArtwork) else { return }
+      await ArtworkPrefetch.load([light])
+    }
   }
 
   private func rail<Cards: View>(

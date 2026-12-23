@@ -33,10 +33,11 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+
+import { forwardTo, freePort } from "../apps/web/e2e/helpers.mjs";
 
 const startedAt = performance.now();
 const root = path.resolve(import.meta.dirname, "..");
@@ -113,23 +114,23 @@ if (onlyTest) {
   );
 }
 
-const run = (command, options) => {
-  const result = spawnSync(command[0], command.slice(1), {
-    encoding: "utf-8",
-    ...options,
-  });
-
-  if (result.status !== 0) {
-    process.stderr.write(result.stdout ?? "");
-    process.stderr.write(result.stderr ?? "");
-    throw Object.assign(
-      new Error(`${command.join(" ")} exited ${result.status}`),
-      { stdout: result.stdout ?? "" }
-    );
+const outputOf = (command, { status, stderr, stdout }) => {
+  if (status !== 0) {
+    process.stderr.write(stdout ?? "");
+    process.stderr.write(stderr ?? "");
+    throw Object.assign(new Error(`${command.join(" ")} exited ${status}`), {
+      stdout: stdout ?? "",
+    });
   }
 
-  return result.stdout ?? "";
+  return stdout ?? "";
 };
+
+const run = (command, options) =>
+  outputOf(
+    command,
+    spawnSync(command[0], command.slice(1), { encoding: "utf-8", ...options })
+  );
 
 /// Waits for the service to answer. Any HTTP status means it is listening. Written as a
 /// bounded retry rather than a polling loop so each attempt is a separate await.
@@ -146,19 +147,6 @@ const waitForService = async (address, deadline = Date.now() + 30_000) => {
     await sleep(250);
     await waitForService(address, deadline);
   }
-};
-
-const unusedPort = async (excluded) => {
-  const listener = createServer();
-  const listening = once(listener, "listening");
-  listener.listen(0, "127.0.0.1");
-  await listening;
-  const { port } = listener.address();
-  const closed = once(listener, "close");
-  listener.close();
-  await closed;
-
-  return port === excluded ? unusedPort(excluded) : port;
 };
 
 const externalAddress = argument("service-address");
@@ -202,9 +190,28 @@ process.on("SIGINT", () => {
   process.exit(130);
 });
 
+/// `run` without blocking this process, which forwards the services' held ports while tests use
+/// them.
+const runWhileServing = async (command, options) => {
+  const child = spawn(command[0], command.slice(1), {
+    ...options,
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+
+  children.push(child);
+  let stdout = "";
+  child.stdout.setEncoding("utf-8");
+  child.stdout.on("data", (chunk) => {
+    stdout += chunk;
+  });
+  const [status, signal] = await once(child, "close");
+
+  return outputOf(command, { status: status ?? signal, stdout });
+};
+
 /// Runs one xcodebuild action on the lane's scheme and destination and returns its output.
-const xcodebuild = (action, env = {}) =>
-  run(
+const xcodebuild = async (action, env = {}) =>
+  await runWhileServing(
     [
       "xcodebuild",
       "-project",
@@ -238,12 +245,7 @@ const xcodebuild = (action, env = {}) =>
         : []),
       action,
     ],
-    {
-      cwd: native,
-      env: { ...process.env, ...env },
-      maxBuffer: 32 * 1024 * 1024,
-      stdio: ["ignore", "pipe", "inherit"],
-    }
+    { cwd: native, env: { ...process.env, ...env } }
   );
 
 const secondsSinceStart = () =>
@@ -273,8 +275,9 @@ const seedLibrary = async ({ address, token }) => {
 /// Starts one Orbis service and its seed server, with a data directory, People and tokens of
 /// their own. The journeys on one simulator share it, and no other simulator reaches it.
 const startService = async () => {
-  const port = await unusedPort();
-  const seedPort = await unusedPort(port);
+  // This process holds both ports until it exits; each server binds port 0 behind its own.
+  const port = await freePort();
+  const seedPort = await freePort();
   const dataDirectory = mkdtempSync(path.join(tmpdir(), "orbis-lane-"));
   dataDirectories.push(dataDirectory);
 
@@ -296,7 +299,7 @@ const startService = async () => {
       // journeys stay under the 20 a minute one client may make.
       ORBIS_FIXTURE_APPROVAL_LIFETIME_MS: tvos ? "12000" : "",
       ORBIS_FIXTURE_DATA_DIR: dataDirectory,
-      ORBIS_FIXTURE_PORT: String(port),
+      ORBIS_FIXTURE_PORT: "0",
       ORBIS_FIXTURE_SETTINGS_TOKEN: service.settingsToken,
       ORBIS_FIXTURE_TOKEN: service.token,
       ORBIS_ANTHROPIC_API_KEY: "",
@@ -307,11 +310,11 @@ const startService = async () => {
   });
 
   children.push(server);
+  void forwardTo(port, server);
   const [readyChunk] = await once(server.stdout, "data");
   const ready = JSON.parse(readyChunk.toString().split(/\r?\n/u)[0]);
 
   if (
-    ready.address !== service.address ||
     ready.token !== service.token ||
     ready.settingsToken !== service.settingsToken
   ) {
@@ -322,24 +325,25 @@ const startService = async () => {
   console.log(`lane service: ${service.address}`);
   await seedLibrary(service);
 
-  children.push(
-    spawn(
-      "bun",
-      [
-        "scripts/seed-lane-audio.mjs",
-        dataDirectory,
-        path.join(
-          root,
-          "scripts",
-          "fixtures",
-          tvos ? "silent-set.m4a" : "ready-set.m4a"
-        ),
-        String(seedPort),
-        service.address,
-      ],
-      { cwd: root, stdio: ["ignore", "ignore", "inherit"] }
-    )
+  const seedServer = spawn(
+    "bun",
+    [
+      "scripts/seed-lane-audio.mjs",
+      dataDirectory,
+      path.join(
+        root,
+        "scripts",
+        "fixtures",
+        tvos ? "silent-set.m4a" : "ready-set.m4a"
+      ),
+      "0",
+      service.address,
+    ],
+    { cwd: root, stdio: ["ignore", "pipe", "inherit"] }
   );
+
+  children.push(seedServer);
+  void forwardTo(seedPort, seedServer);
   await waitForService(service.seedAddress);
 
   return service;
@@ -361,7 +365,6 @@ const laneServices = async () => {
     return [service];
   }
 
-  // One after the other: a service that runs holds its ports, so the next draws others.
   const first = await startService();
 
   return workerCount === 1 ? [first] : [first, await startService()];
@@ -510,7 +513,7 @@ const testLane = async () => {
   let testOutput;
 
   try {
-    testOutput = xcodebuild(
+    testOutput = await xcodebuild(
       testWithoutBuilding ? "test-without-building" : "test",
       environment
     );
@@ -550,7 +553,7 @@ try {
 
   if (buildForTesting) {
     run(["xcodegen", "generate"], { cwd: native });
-    process.stdout.write(xcodebuild("build-for-testing"));
+    process.stdout.write(await xcodebuild("build-for-testing"));
     console.log(`lane built in ${secondsSinceStart()}s`);
   } else {
     await testLane();

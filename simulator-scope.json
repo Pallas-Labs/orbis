@@ -212,7 +212,8 @@
       "platform": "ios",
       "tests": [
         "OrbisUITests/PlaylistEditingUITests",
-        "OrbisUITests/PlaylistMembershipUITests"
+        "OrbisUITests/PlaylistMembershipUITests",
+        "OrbisUITests/PlaylistScreensUITests"
       ]
     },
     {
@@ -269,6 +270,7 @@
         "OrbisUITests/PlaylistEditingUITests",
         "OrbisUITests/PlaylistImportUITests",
         "OrbisUITests/PlaylistMembershipUITests",
+        "OrbisUITests/PlaylistScreensUITests",
         "OrbisUITests/TagsUITests"
       ]
     },
@@ -311,6 +313,7 @@
         "OrbisUITests/PlaylistEditingUITests",
         "OrbisUITests/PlaylistImportUITests",
         "OrbisUITests/PlaylistMembershipUITests",
+        "OrbisUITests/PlaylistScreensUITests",
         "OrbisUITests/TagsUITests"
       ]
     },
@@ -336,7 +339,8 @@
       "platform": "ios",
       "tests": [
         "OrbisUITests/PlaylistEditingUITests",
-        "OrbisUITests/PlaylistMembershipUITests"
+        "OrbisUITests/PlaylistMembershipUITests",
+        "OrbisUITests/PlaylistScreensUITests"
       ]
     },
     {
@@ -379,6 +383,7 @@
         "OrbisUITests/AppleMusicUITests",
         "OrbisUITests/PlaylistEditingUITests",
         "OrbisUITests/PlaylistMembershipUITests",
+        "OrbisUITests/PlaylistScreensUITests",
         "OrbisUITests/TagsUITests"
       ]
     },
@@ -390,6 +395,7 @@
         "OrbisUITests/AppleMusicUITests",
         "OrbisUITests/PlaylistEditingUITests",
         "OrbisUITests/PlaylistMembershipUITests",
+        "OrbisUITests/PlaylistScreensUITests",
         "OrbisUITests/TagsUITests"
       ]
     },
@@ -422,7 +428,8 @@
         "OrbisUITests/CollectionsUITests",
         "OrbisUITests/HeavyRotationUITests",
         "OrbisUITests/PlaylistEditingUITests",
-        "OrbisUITests/PlaylistMembershipUITests"
+        "OrbisUITests/PlaylistMembershipUITests",
+        "OrbisUITests/PlaylistScreensUITests"
       ]
     },
     {

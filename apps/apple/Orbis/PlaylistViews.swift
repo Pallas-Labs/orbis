@@ -40,23 +40,22 @@ struct PlaylistsDestination: View {
     .toolbar {
       if inlinePlaylist == nil {
         ToolbarItem {
-          Button("Import Playlist", systemImage: "square.and.arrow.down") { isImporting = true }
-            .tint(Color.orbis.tint)
-            .help("Import Playlist")
-            .accessibilityIdentifier("playlist-import")
-        }
-        ToolbarItem {
-          Button("New collection", systemImage: "line.3.horizontal.decrease.circle") {
-            isCreatingCollection = true
-          }
-          .tint(Color.orbis.tint)
-          .help("New collection")
-          .accessibilityIdentifier("collection-create")
-        }
-        ToolbarItem {
           Button("New playlist", systemImage: "plus") { beginCreate() }
             .tint(Color.orbis.tint)
             .accessibilityIdentifier("playlist-create")
+        }
+        ToolbarItem {
+          Menu {
+            Button("New collection", systemImage: "rectangle.stack.badge.plus") {
+              isCreatingCollection = true
+            }
+            .accessibilityIdentifier("collection-create")
+            Button("Import Playlist", systemImage: "square.and.arrow.down") { isImporting = true }
+              .accessibilityIdentifier("playlist-import")
+          } label: {
+            Label("More", systemImage: "ellipsis.circle")
+          }
+          .accessibilityIdentifier("playlists-more")
         }
       }
     }
@@ -90,26 +89,17 @@ struct PlaylistsDestination: View {
     } message: {
       Text("The Sets stay in your Library. Only this playlist and its order are removed.")
     }
-    .task {
-      if model.playlists == .idle {
-        await model.loadPlaylists()
-      }
-      if model.collections == .idle {
-        await model.loadCollections()
-      }
-      // The folders show their Sets' artwork, which the Library holds.
-      if case .idle = model.library {
-        await model.loadLibrary()
-      }
-    }
+    .task { await model.readPlaylistsPage() }
   }
 
   private var playlistList: some View {
     Group {
       switch model.playlists {
       case .idle, .loading:
-        LoadingState()
-          .accessibilityIdentifier("playlists-loading")
+        loadingGrid
+      case .loaded where model.isWaitingForCollections:
+        loadingGrid
+          .task { await model.waitForCollections() }
       case .failed(let failure):
         UnavailableState(failure: failure, context: "loading playlists") {
           Task { await model.loadPlaylists() }
@@ -133,23 +123,38 @@ struct PlaylistsDestination: View {
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .background {
-      ArtworkGlow(
-        url: model.playlistItems.first.flatMap { model.artwork(ofPlaylist: $0.id).first ?? nil }, reach: 0.55)
+      ArtworkGlow(url: model.libraryLead.flatMap(SetPresentation.pageArtwork), reach: 0.55)
     }
     .largeTitleOnIOS()
     .macPageSearch(text: $playlistQuery, prompt: "Find in Playlists")
     .macSearchToolbarBackground(isSearching: !playlistQuery.isEmpty)
   }
 
-  /// Every Playlist as a folder with its Sets' artwork fanned out of it, and a last tile that
-  /// starts a new one.
+  /// The grid before the Playlists arrive, in the places they will take.
+  private var loadingGrid: some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: 18) {
+        MacPageTitle.slot("Playlists")
+        CardGrid(spacing: 22) {
+          ForEach(0..<6, id: \.self) { _ in
+            PlaylistSleeve(name: "A Playlist", count: 10, covers: [], category: .indigo)
+          }
+        }
+        .redacted(reason: .placeholder)
+      }
+      .padding()
+    }
+    .scrollDisabled(true)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(LoadingState.announcement)
+    .accessibilityIdentifier("playlists-loading")
+  }
+
+  /// Every Playlist as a card of its Sets' artwork, and a last tile that starts a new one.
   private func playlistGrid(_ items: [Playlist]) -> some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 18) {
         MacPageTitle.slot("Playlists")
-        Text("Your sets, sorted for the moment.")
-          .font(.orbis.detail)
-          .foregroundStyle(.secondary)
         CardGrid(spacing: 22) {
           Button {
             model.openHeavyRotation(in: .playlists)
@@ -172,24 +177,19 @@ struct PlaylistsDestination: View {
             Button {
               model.openPlaylist(playlist.id)
             } label: {
-              VStack(spacing: 6) {
-                PlaylistSleeve(
-                  name: playlist.name,
-                  count: playlist.setCount,
-                  artwork: model.artwork(ofPlaylist: playlist.id),
-                  category: SetPresentation.category(for: playlist.name)
-                )
-                .playlistZoomSource(playlist.id, in: zoom)
-                if model.playlistImport.importingPlaylistId == playlist.id,
-                  let progress = model.playlistImport.progress
-                {
-                  Text(progress)
-                    .font(.orbis.detail)
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-                    .accessibilityIdentifier("playlist-import-progress")
-                }
-              }
+              // An import says how far it is in the count's place, so the grid keeps still.
+              let progress =
+                model.playlistImport.importingPlaylistId == playlist.id
+                ? model.playlistImport.progress : nil
+              PlaylistSleeve(
+                name: playlist.name,
+                count: playlist.setCount,
+                covers: model.covers(ofPlaylist: playlist.id),
+                category: SetPresentation.category(for: playlist.name),
+                detail: progress,
+                detailIdentifier: "playlist-import-progress"
+              )
+              .playlistZoomSource(playlist.id, in: zoom)
             }
             .buttonStyle(.orbisPressable)
             .accessibilityIdentifier("playlist-row-\(playlist.name)")
@@ -204,22 +204,15 @@ struct PlaylistsDestination: View {
             }
           }
           Button(action: beginCreate) {
-            VStack(spacing: 8) {
-              Image(systemName: "plus")
-                .font(.title2.weight(.semibold))
+            VStack(alignment: .leading, spacing: 8) {
+              SleeveStack(covers: [], symbol: "plus")
+                .foregroundStyle(Color.orbis.tint, Color.orbis.tint)
               Text("New playlist")
-                .font(.subheadline.weight(.semibold))
+                .font(.subheadline.weight(.medium))
+                .multilineTextAlignment(.leading)
             }
-            .foregroundStyle(Color.orbis.tint)
-            .frame(maxWidth: .infinity, minHeight: 150)
-            .background(
-              Color.orbis.paperRaised.opacity(0.6), in: .rect(cornerRadius: 20)
-            )
-            .overlay {
-              RoundedRectangle(cornerRadius: 20)
-                .strokeBorder(.tertiary, style: StrokeStyle(lineWidth: 1.5, dash: [6, 5]))
-            }
-            .contentShape(.rect(cornerRadius: 20))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(.rect)
           }
           .buttonStyle(.orbisPressable)
           .accessibilityIdentifier("playlist-create-tile")
@@ -247,8 +240,7 @@ struct PlaylistsDestination: View {
   private var createSheet: some View {
     NavigationStack {
       Form {
-        TextField("Name", text: $draftName)
-          .accessibilityIdentifier("playlist-name")
+        PlaylistNameField(name: $draftName)
         // The sheet covers the screen's own status, so a refused Create is said here.
         if model.playlistFailure != nil {
           Section {
@@ -258,11 +250,13 @@ struct PlaylistsDestination: View {
           }
         }
       }
+      .formStyle(.grouped)
+      .formSheet()
       .navigationTitle("New playlist")
       .toolbarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
-          Button("Cancel", role: .cancel) { isCreating = false }
+          Button("Close", systemImage: "xmark", role: .close) { isCreating = false }
         }
         ToolbarItem(placement: .confirmationAction) {
           Button("Create") {
@@ -280,7 +274,7 @@ struct PlaylistsDestination: View {
         }
       }
     }
-    .presentationDetents([.medium])
+    .presentationDetents([.medium, .large])
     .interactiveDismissDisabled(model.isWorkingOnPlaylist)
   }
 
@@ -307,14 +301,45 @@ enum PlaylistZoom {
 }
 
 extension View {
-  /// A Playlist's folder on a page whose Sets zoom in `zoom`'s namespace, which its page zooms
-  /// out of too.
-  @ViewBuilder func playlistZoomSource(_ playlistId: String, in zoom: SetZoom?) -> some View {
-    if let zoom {
-      zoomSource(PlaylistZoom.sourceID(playlistId), in: zoom.namespace, cornerRadius: 20)
-    } else {
-      self
-    }
+  /// The front artwork of a Playlist's card is where its page zooms from, on a page whose Sets
+  /// zoom in `zoom`'s namespace too.
+  func playlistZoomSource(_ playlistId: String, in zoom: SetZoom?) -> some View {
+    environment(
+      \.artworkTransition,
+      zoom.map {
+        ArtworkTransition(id: PlaylistZoom.sourceID(playlistId), namespace: $0.namespace)
+      })
+  }
+
+  /// A row of a List drawn on the page itself, as the Library draws its rows: the page's margin,
+  /// no card, and no line.
+  func pageRow() -> some View {
+    listRowBackground(Color.clear)
+      .listRowSeparator(.hidden)
+      #if os(iOS)
+        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+      #endif
+  }
+
+  /// A Set's row on a page lit by artwork, where the system's secondary grey falls under 4.5:1.
+  func pageSetRow() -> some View {
+    pageRow().foregroundStyle(Color.primary, Color.orbis.muted)
+  }
+
+  /// A List whose rows are `pageRow`s, over the page's own background.
+  func pageList() -> some View {
+    scrollContentBackground(.hidden)
+      #if os(iOS)
+        .listStyle(.plain)
+      #endif
+      .scrollEdgeEffectStyle(.soft, for: .top)
+      .scrollEdgeEffectStyle(.soft, for: .bottom)
+  }
+
+  /// A sheet's form on the raised paper, where the light well of a field still shows.
+  func formSheet() -> some View {
+    scrollContentBackground(.hidden)
+      .background(Color.orbis.paperRaised.ignoresSafeArea())
   }
 
   #if os(iOS)
@@ -362,17 +387,18 @@ struct PlaylistDetailView: View {
   /// The play a person asked for while something else was playing, held until they confirm.
   @State private var pendingPlay: PlayOrder?
   @Environment(\.horizontalSizeClass) private var sizeClass
+  @Environment(\.dynamicTypeSize) private var typeSize
   @Environment(\.setZoom) private var zoom
   /// True once the hero's title has scrolled under the bar, which then names the Playlist.
   @State private var isTitleInBar = false
-  /// The hero's width, and its buttons' width on one line, which decide how the hero lays out.
-  @State private var heroWidth: CGFloat = 0
-  @State private var buttonsWidth: CGFloat = 0
 
   private var heroLayout: HeroLayout { HeroLayout(sizeClass) }
-  /// How far the list scrolls before the hero's title is under the bar: the artwork and the
-  /// eyebrow above it.
-  private static let heroTitleDepth: CGFloat = 220
+  /// The width of the hero's artwork, stacked over the name and beside it.
+  private static let stackedArtwork: CGFloat = 240
+  private static let besideArtwork: CGFloat = 260
+  /// How far the list scrolls before the hero's title is under the bar: the artwork above it and
+  /// one line of the title.
+  private static let heroTitleDepth: CGFloat = 210
 
   private enum PlayOrder {
     case inOrder
@@ -380,116 +406,127 @@ struct PlaylistDetailView: View {
   }
 
   var body: some View {
-    Group {
-      switch model.playlistMembers {
-      case .idle, .loading:
-        LoadingState()
-          .accessibilityIdentifier("playlist-members-loading")
-      case .failed(let failure):
-        UnavailableState(failure: failure, context: "loading this playlist") {
-          Task { await model.loadPlaylistMembers(playlist.id) }
-        }
-        .accessibilityIdentifier("playlist-members-error")
-      case .loaded(let sets):
-        if sets.isEmpty {
-          EmptyPlaylistState { isAddingSets = true }
-            .accessibilityIdentifier("playlist-empty")
-        } else {
-          memberList(sets)
-        }
+    memberList
+      // Play and Shuffle start from here, so their refusals show here.
+      .setChangeStatus(model)
+      // Kept for the Back button of a Set opened from here; the bar shows it only once the hero's
+      // own title has gone, as Apple Music does, so the name is never on screen twice.
+      .navigationTitle(playlist.name)
+      // The hero says it under its own title, until that title is in the bar.
+      .staleNotice(isTitleInBar ? model.playlistNotice : nil)
+      .toolbarTitleDisplayMode(.inline)
+      .background {
+        ArtworkGlow(url: covers.first?.url, reach: 0.55)
       }
-    }
-    // Play and Shuffle start from here, so their refusals show here.
-    .setChangeStatus(model)
-    // Kept for the Back button of a Set opened from here; the bar shows it only once the hero's
-    // own title has gone, as Apple Music does, so the name is never on screen twice.
-    .navigationTitle(playlist.name)
-    // The hero says it under its own title, until that title is in the bar.
-    .staleNotice(isTitleInBar || members.isEmpty ? model.playlistNotice : nil)
-    .toolbarTitleDisplayMode(.inline)
-    .background {
-      ArtworkGlow(url: members.first.map { SetPresentation.row($0).artwork } ?? nil, reach: 0.6)
-    }
-    .confirmationDialog(
-      "Play this playlist?", isPresented: isConfirmingPlayBinding, titleVisibility: .visible
-    ) {
-      Button("Replace the queue") { startPlayback() }
-      Button("Cancel", role: .cancel) {}
-    } message: {
-      Text("This replaces what is playing now.")
-    }
-    .toolbar {
-      #if os(iOS)
-        ToolbarItem(placement: .principal) {
-          Text(playlist.name)
-            .font(.headline)
-            .lineLimit(1)
-            .opacity(isTitleInBar ? 1 : 0)
-            .animation(.easeOut(duration: 0.15), value: isTitleInBar)
-            .accessibilityHidden(!isTitleInBar)
-        }
-      #endif
-      #if !os(iOS)
-        ToolbarItem(placement: .cancellationAction) {
-          Button {
-            model.closePlaylist()
-          } label: {
-            Label("Playlists", systemImage: "chevron.backward")
-          }
-          .accessibilityIdentifier("playlist-back")
-        }
-      #endif
-      ToolbarItemGroup {
+      .confirmationDialog(
+        "Play this playlist?", isPresented: isConfirmingPlayBinding, titleVisibility: .visible
+      ) {
+        Button("Replace the queue") { startPlayback() }
+        Button("Cancel", role: .cancel) {}
+      } message: {
+        Text("This replaces what is playing now.")
+      }
+      .toolbar {
         #if os(iOS)
-          EditButton()
-            .accessibilityIdentifier("playlist-edit")
+          ToolbarItem(placement: .principal) {
+            Text(playlist.name)
+              .font(.headline)
+              .lineLimit(1)
+              .opacity(isTitleInBar ? 1 : 0)
+              .animation(.easeOut(duration: 0.15), value: isTitleInBar)
+              .accessibilityHidden(!isTitleInBar)
+          }
         #endif
-        Button("Add Sets", systemImage: "plus") { isAddingSets = true }
-          .accessibilityIdentifier("playlist-add-sets")
-        Menu {
-          Button("Rename", systemImage: "pencil") {
-            renameDraft = playlist.name
-            renaming = true
+        #if !os(iOS)
+          ToolbarItem(placement: .cancellationAction) {
+            Button {
+              model.closePlaylist()
+            } label: {
+              Label("Playlists", systemImage: "chevron.backward")
+            }
+            .accessibilityIdentifier("playlist-back")
           }
-          Button("Delete playlist", systemImage: "trash", role: .destructive) {
-            isConfirmingDelete = true
+        #endif
+        ToolbarItemGroup {
+          #if os(iOS)
+            EditButton()
+              .accessibilityIdentifier("playlist-edit")
+          #endif
+          Button("Add Sets", systemImage: "plus") { isAddingSets = true }
+            .accessibilityIdentifier("playlist-add-sets")
+          Menu {
+            Button("Rename", systemImage: "pencil") {
+              renameDraft = playlist.name
+              renaming = true
+            }
+            Button("Delete playlist", systemImage: "trash", role: .destructive) {
+              isConfirmingDelete = true
+            }
+          } label: {
+            Label("Playlist actions", systemImage: "ellipsis.circle")
           }
-        } label: {
-          Label("Playlist actions", systemImage: "ellipsis.circle")
+          .accessibilityIdentifier("playlist-actions")
         }
-        .accessibilityIdentifier("playlist-actions")
       }
-    }
-    .sheet(isPresented: $isAddingSets) {
-      AddSetsToPlaylistSheet(model: model, playlistId: playlist.id)
-    }
-    .alert("Rename playlist", isPresented: $renaming) {
-      TextField("Name", text: $renameDraft)
-      Button("Save") {
-        let name = renameDraft
-        Task { await model.renamePlaylist(playlist.id, to: name) }
+      .sheet(isPresented: $isAddingSets) {
+        AddSetsToPlaylistSheet(model: model, playlistId: playlist.id)
       }
-      Button("Cancel", role: .cancel) {}
-    }
-    .confirmationDialog(
-      "Delete this playlist?", isPresented: $isConfirmingDelete, titleVisibility: .visible
-    ) {
-      Button("Delete playlist", role: .destructive) {
-        Task { await model.deletePlaylist(playlist.id) }
+      .alert("Rename playlist", isPresented: $renaming) {
+        TextField("Name", text: $renameDraft)
+        Button("Save") {
+          let name = renameDraft
+          Task { await model.renamePlaylist(playlist.id, to: name) }
+        }
+        Button("Cancel", role: .cancel) {}
       }
-      Button("Keep it", role: .cancel) {}
-    } message: {
-      Text("The Sets stay in your Library. Only this playlist and its order are removed.")
-    }
-    .task(id: playlist.id) {
-      await model.loadPlaylistMembers(playlist.id)
-      // So a member's page opens with its Tracklist in place.
-      await model.loadTracklists(members)
-    }
+      .confirmationDialog(
+        "Delete this playlist?", isPresented: $isConfirmingDelete, titleVisibility: .visible
+      ) {
+        Button("Delete playlist", role: .destructive) {
+          Task { await model.deletePlaylist(playlist.id) }
+        }
+        Button("Keep it", role: .cancel) {}
+      } message: {
+        Text("The Sets stay in your Library. Only this playlist and its order are removed.")
+      }
+      .task(id: playlist.id) {
+        await model.loadPlaylistMembers(playlist.id)
+        // So a member's page opens with its Tracklist in place.
+        await model.loadTracklists(members)
+      }
   }
 
   private var members: [SavedSet] {
     if case .loaded(let sets) = model.playlistMembers { sets } else { [] }
+  }
+
+  /// How many Sets the Playlist holds, which its folder knew before they arrive.
+  private var count: Int {
+    if case .loaded(let sets) = model.playlistMembers { sets.count } else { playlist.setCount }
+  }
+
+  /// The first Sets' covers. Its folder's, until they arrive.
+  private var covers: [Cover] {
+    if case .loaded(let sets) = model.playlistMembers {
+      SetPresentation.covers(sets)
+    } else {
+      model.covers(ofPlaylist: playlist.id)
+    }
+  }
+
+  /// How long the Playlist's Sets are together, from the Library until they arrive, or nil when no
+  /// length is known.
+  private var length: String? {
+    let sets: [SavedSet] =
+      if case .loaded(let members) = model.playlistMembers {
+        members
+      } else if case .loaded(let library) = model.library {
+        library.filter { $0.playlistIds.contains(playlist.id) }
+      } else {
+        []
+      }
+    let seconds = sets.compactMap(\.durationSeconds).reduce(0, +)
+    return seconds > 0 ? SetPresentation.length(seconds) : nil
   }
 
   private var isConfirmingPlayBinding: Binding<Bool> {
@@ -509,69 +546,50 @@ struct PlaylistDetailView: View {
     Task { await model.playPlaylist(playlist.id, shuffled: order == .shuffled) }
   }
 
-  /// The Playlist, large: its Sets' artwork fanned out, its name and length, and the two ways to
-  /// play it.
-  private func hero(_ sets: [SavedSet]) -> some View {
-    heroContent(sets, layout: fitsBeside ? heroLayout : HeroLayout(.compact))
-      .onGeometryChange(for: CGFloat.self) {
-        $0.size.width
-      } action: {
-        heroWidth = $0
+  /// The Playlist, large: its Sets' artwork, its name and length, and the two ways to play it.
+  /// It stands from the first frame and in an empty Playlist too, so the page always says which
+  /// Playlist it is and nothing moves when the Sets arrive.
+  @ViewBuilder private var hero: some View {
+    if heroLayout.isBeside {
+      // In a wide window the artwork sits beside the name and the buttons, as Home's hero does. A
+      // regular-width column can still be too narrow for the artwork and both buttons on one line,
+      // as beside an unfolded iPhone Duo's sidebar; there the hero stacks, as on a phone.
+      ViewThatFits(in: .horizontal) {
+        heroContent(layout: heroLayout)
+        heroContent(layout: HeroLayout(.compact))
       }
-      // The buttons on one line at their own width, measured unseen.
-      .background {
-        HStack(spacing: 10) {
-          playButton
-          shuffleButton
-        }
-        .controlSize(.large)
-        .fixedSize()
-        .hidden()
-        .accessibilityHidden(true)
-        .onGeometryChange(for: CGFloat.self) {
-          $0.size.width
-        } action: {
-          buttonsWidth = $0
-        }
-      }
+    } else {
+      heroContent(layout: heroLayout)
+    }
   }
 
-  /// In a wide window the fan sits beside the name and the buttons, as Home's hero does. A
-  /// regular-width column can still be too narrow for the fan and both buttons on one line, as
-  /// beside an unfolded iPhone Duo's sidebar; there the hero stacks, as on a phone.
-  private var fitsBeside: Bool {
-    heroLayout.isBeside && heroWidth >= 220 + 36 + buttonsWidth
-  }
-
-  private func heroContent(_ sets: [SavedSet], layout: HeroLayout) -> some View {
-    let seconds = sets.compactMap(\.durationSeconds).reduce(0, +)
-    let count = sets.count == 1 ? "1 set" : "\(sets.count) sets"
+  private func heroContent(layout: HeroLayout) -> some View {
+    let sets = count == 1 ? "1 set" : "\(count) sets"
+    // A notice takes the length's place: a line of its own would push the page down.
+    let detail = model.playlistNotice ?? length
     let stack = layout.stack(spacing: 14)
     return stack {
-      SleeveFan(
-        seed: playlist.name,
-        artwork: sets.prefix(3).map { SetPresentation.row($0).artwork },
-        category: SetPresentation.category(for: playlist.name),
-        width: layout.isBeside ? 220 : 200
-      )
-      .frame(height: layout.isBeside ? 170 : 150)
+      SleeveStack(covers: covers, count: count, peek: 10)
+        .frame(width: layout.isBeside ? Self.besideArtwork : Self.stackedArtwork)
       VStack(alignment: layout.alignment, spacing: 14) {
-        VStack(alignment: layout.alignment, spacing: 5) {
-          Eyebrow("Playlist")
+        VStack(alignment: layout.alignment, spacing: 4) {
           Text(playlist.name)
             .font(layout.isBeside ? Font.orbis.largeTitle : Font.orbis.title)
             .multilineTextAlignment(layout.textAlignment)
+            .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
             .accessibilityAddTraits(.isHeader)
-          Text(seconds > 0 ? "\(count) · \(SetPresentation.length(seconds))" : count)
+          Text(detail.map { "\(sets) · \($0)" } ?? sets)
             .font(.subheadline)
-            .foregroundStyle(.secondary)
-          if let notice = model.playlistNotice {
-            Text(notice)
-              .font(.subheadline)
-              .foregroundStyle(.secondary)
-          }
+            .foregroundStyle(Color.orbis.muted)
         }
-        playButtons
+        // The artwork above can shrink, so without this the stack takes a line from the name.
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(
+          minWidth: 0, idealWidth: 0, maxWidth: .infinity,
+          alignment: Alignment(horizontal: layout.alignment, vertical: .center))
+        // An empty Playlist has nothing to play; its one action is Add Sets. The service knows
+        // the Sets, so playing one does not wait for them here.
+        if count > 0 { playButtons }
       }
       .frame(maxWidth: layout.isBeside ? CGFloat.infinity : nil, alignment: .leading)
     }
@@ -582,12 +600,15 @@ struct PlaylistDetailView: View {
   /// Play and Shuffle side by side, or one over the other when a large text size leaves no room,
   /// so neither label wraps.
   private var playButtons: some View {
-    let layout =
-      buttonsWidth > heroWidth
-      ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
-    return layout {
-      playButton
-      shuffleButton
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: 10) {
+        playButton
+        shuffleButton
+      }
+      VStack(spacing: 10) {
+        playButton
+        shuffleButton
+      }
     }
     .controlSize(.large)
   }
@@ -624,55 +645,81 @@ struct PlaylistDetailView: View {
     .accessibilityIdentifier("playlist-shuffle")
   }
 
-  private func memberList(_ sets: [SavedSet]) -> some View {
+  private var memberList: some View {
     List {
-      hero(sets)
-        .listRowBackground(Color.clear)
-        .listRowSeparator(.hidden)
+      hero
+        .pageRow()
         .moveDisabled(true)
-      ForEach(sets) { set in
-        let presentation = SetPresentation.row(set)
-        SetRow(
-          title: presentation.title,
-          source: presentation.source,
-          artwork: presentation.artwork,
-          creator: presentation.creator,
-          length: presentation.length,
-          tags: presentation.tags,
-          state: presentation.state,
-          progress: presentation.progress,
-          playback: SetPresentation.playback(
-            of: set, currentSetId: model.audioPlayer.currentSetId,
-            isPlaying: model.currentSetWantsSound),
-          togglePlayback: { model.togglePlayback(set.id) },
-          select: {
-            zoom?.open(from: PlaylistZoom.place)
-            model.openSet(set.id)
-          }
-        )
-        // Named apart from the page under it, which can show the same Set on Home.
-        .zoomsSetPage(set.id, place: PlaylistZoom.place)
-        .accessibilityIdentifier("playlist-member-\(set.id)")
-        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-          Button("Remove", role: .destructive) {
-            Task { await model.removeSetFromPlaylist(playlist.id, setId: set.id) }
-          }
-          .accessibilityIdentifier("playlist-remove-\(set.id)")
+      switch model.playlistMembers {
+      case .idle, .loading:
+        LoadingRows(count: min(playlist.setCount, 6))
+          .pageRow()
+          .accessibilityIdentifier("playlist-members-loading")
+      case .failed(let failure):
+        UnavailableState(failure: failure, context: "loading this playlist") {
+          Task { await model.loadPlaylistMembers(playlist.id) }
         }
-      }
-      .onMove { source, destination in
-        Task { await model.movePlaylistMembers(playlist.id, from: source, to: destination) }
+        .pageRow()
+        .accessibilityIdentifier("playlist-members-error")
+      case .loaded(let sets) where sets.isEmpty:
+        EmptyPlaylistState { isAddingSets = true }
+          .pageRow()
+          .accessibilityIdentifier("playlist-empty")
+      case .loaded(let sets):
+        memberRows(sets)
       }
     }
-    .scrollContentBackground(.hidden)
+    .pageList()
     .onScrollGeometryChange(for: Bool.self) {
       $0.contentOffset.y + $0.contentInsets.top > Self.heroTitleDepth
     } action: { _, isUnder in
       isTitleInBar = isUnder
     }
-    .scrollEdgeEffectStyle(.soft, for: .top)
-    .scrollEdgeEffectStyle(.soft, for: .bottom)
     .accessibilityIdentifier("playlist-members")
+  }
+
+  private func memberRows(_ sets: [SavedSet]) -> some View {
+    ForEach(sets) { set in
+      let presentation = SetPresentation.row(set)
+      SetRow(
+        title: presentation.title,
+        source: presentation.source,
+        artwork: presentation.artwork,
+        creator: presentation.creator,
+        length: presentation.length,
+        tags: presentation.tags,
+        state: presentation.state,
+        progress: presentation.progress,
+        playback: SetPresentation.playback(
+          of: set, currentSetId: model.audioPlayer.currentSetId,
+          isPlaying: model.currentSetWantsSound),
+        togglePlayback: { model.togglePlayback(set.id) },
+        select: {
+          zoom?.open(from: PlaylistZoom.place)
+          model.openSet(set.id)
+        }
+      )
+      // Named apart from the page under it, which can show the same Set on Home.
+      .zoomsSetPage(set.id, place: PlaylistZoom.place)
+      .accessibilityIdentifier("playlist-member-\(set.id)")
+      .pageSetRow()
+      .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+        Button("Remove", role: .destructive) {
+          remove([set])
+        }
+        .accessibilityIdentifier("playlist-remove-\(set.id)")
+      }
+    }
+    .onMove { source, destination in
+      Task { await model.movePlaylistMembers(playlist.id, from: source, to: destination) }
+    }
+    .onDelete { offsets in remove(offsets.map { sets[$0] }) }
+  }
+
+  private func remove(_ sets: [SavedSet]) {
+    Task {
+      for set in sets { await model.removeSetFromPlaylist(playlist.id, setId: set.id) }
+    }
   }
 }
 
@@ -690,6 +737,23 @@ struct AddSetsToPlaylistSheet: View {
     guard case .loaded(let members) = model.playlistMembers else { return model.playlistMembers }
     let memberIds = Set(members.map(\.id))
     return .loaded(library.filter { !memberIds.contains($0.id) })
+  }
+
+  /// Why there is nothing to choose: no Set is saved yet, or the Playlist has them all.
+  @ViewBuilder private var nothingToAdd: some View {
+    if model.library == .loaded([]) {
+      ContentUnavailableView {
+        Label("Your Library Is Empty", systemImage: "music.note.list")
+      } description: {
+        Text("Save a Set first, then add it here.")
+      }
+    } else {
+      ContentUnavailableView {
+        Label("Nothing to Add", systemImage: "checkmark.circle")
+      } description: {
+        Text("Every Set in your Library is in this Playlist already.")
+      }
+    }
   }
 
   private func retry() async {
@@ -710,7 +774,8 @@ struct AddSetsToPlaylistSheet: View {
           }
           .accessibilityIdentifier("add-sets-error")
         case .loaded(let sets) where sets.isEmpty:
-          NoResultsState(recoverLabel: "Done", recover: { dismiss() })
+          nothingToAdd
+            .accessibilityIdentifier("add-sets-none")
         case .loaded(let sets):
           List(sets) { set in
             Button {
@@ -720,19 +785,23 @@ struct AddSetsToPlaylistSheet: View {
                 if model.playlistFailure == nil { dismiss() }
               }
             } label: {
-              Text(set.shownName.title)
-                .font(.orbis.rowTitle)
+              AddableRow(set: set)
             }
+            .buttonStyle(.orbisPressable)
+            .pageSetRow()
             .accessibilityIdentifier("playlist-add-\(set.id)")
           }
+          .pageList()
         }
       }
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+      .background(Color.orbis.paper.ignoresSafeArea())
       .playlistChangeStatus(model)
       .navigationTitle("Add Sets")
       .toolbarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
-          Button("Done", role: .close) { dismiss() }
+          Button("Close", systemImage: "xmark", role: .close) { dismiss() }
         }
       }
     }
@@ -741,6 +810,39 @@ struct AddSetsToPlaylistSheet: View {
         await model.loadLibrary()
       }
     }
+  }
+}
+
+/// A Set as every list shows it, with the mark that says a tap adds it. The whole row is the button.
+private struct AddableRow: View {
+  let set: SavedSet
+
+  var body: some View {
+    let row = SetPresentation.row(set)
+    HStack(spacing: 12) {
+      SetRow(
+        title: row.title, source: row.source, artwork: row.artwork, creator: row.creator,
+        length: row.length, tags: row.tags)
+      Image(systemName: "plus.circle")
+        .font(.title3)
+        .foregroundStyle(Color.orbis.tint)
+        .accessibilityHidden(true)
+    }
+    .contentShape(.rect)
+  }
+}
+
+/// The new Playlist's name, ready to type. Focus is held here because the page under a sheet
+/// cannot move it into the sheet.
+private struct PlaylistNameField: View {
+  @Binding var name: String
+  @FocusState private var isFocused: Bool
+
+  var body: some View {
+    TextField("Name", text: $name)
+      .focused($isFocused)
+      .accessibilityIdentifier("playlist-name")
+      .task { isFocused = true }
   }
 }
 

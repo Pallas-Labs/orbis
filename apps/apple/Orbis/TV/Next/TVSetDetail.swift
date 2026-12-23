@@ -47,8 +47,8 @@ import OrbisKit
     }
 
     private func page(_ set: SavedSet) -> some View {
-      HStack(alignment: .top, spacing: 80) {
-        VStack(alignment: .leading, spacing: 28) {
+      HStack(alignment: .top, spacing: TVSpace.halves) {
+        VStack(alignment: .leading, spacing: TVSpace.heading) {
           TVPicture(
             url: SetPresentation.pageArtwork(set), isSquare: set.hasSquareArtwork,
             nameplate: set.creator.flatMap { $0.isEmpty ? nil : $0 } ?? set.title,
@@ -65,6 +65,7 @@ import OrbisKit
           .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
           .focusSection()
       }
+      .padding(.top, TVSpace.controls)
       .task(id: setId) {
         if set.source == .appleMusic { await model.checkAppleMusicAccess() }
       }
@@ -78,7 +79,7 @@ import OrbisKit
     }
 
     private func words(_ set: SavedSet) -> some View {
-      VStack(alignment: .leading, spacing: 8) {
+      VStack(alignment: .leading, spacing: TVSpace.words) {
         Text(set.title)
           .font(.title3.bold())
           .lineLimit(3)
@@ -112,8 +113,8 @@ import OrbisKit
     }
 
     var body: some View {
-      VStack(alignment: .leading, spacing: 16) {
-        HStack(spacing: 24) {
+      VStack(alignment: .leading, spacing: TVSpace.item) {
+        HStack(spacing: TVSpace.heading) {
           if self.set.source == .appleMusic, !model.appleMusicAccess.offersPlay {
             appleMusicNote
           } else if self.set.isPlayable {
@@ -235,30 +236,33 @@ import OrbisKit
       if !cues.isEmpty {
         list(cues)
       } else {
-        switch tracklist?.state ?? self.set.tracklistState {
-        case .pending:
-          HStack(spacing: 16) {
-            ProgressView()
-            Text("Finding tracklist…")
-          }
-          .foregroundStyle(.white.opacity(0.7))
-          .accessibilityElement(children: .combine)
-          .accessibilityIdentifier("tracklist-pending")
-        case .none:
-          Text("No tracklist found")
+        Group {
+          switch tracklist?.state ?? self.set.tracklistState {
+          case .pending:
+            HStack(spacing: TVSpace.item) {
+              ProgressView()
+              Text("Finding tracklist…")
+            }
             .foregroundStyle(.white.opacity(0.7))
-            .accessibilityIdentifier("tracklist-none")
-        case .failed:
-          VStack(alignment: .leading, spacing: 24) {
-            Text("Tracklist unavailable")
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("tracklist-pending")
+          case .none:
+            Text("No tracklist found")
               .foregroundStyle(.white.opacity(0.7))
-            Button("Try again") { Task { await model.retryTracklist(self.set.id) } }
-              .buttonBorderShape(.capsule)
+              .accessibilityIdentifier("tracklist-none")
+          case .failed:
+            VStack(alignment: .leading, spacing: TVSpace.heading) {
+              Text("Tracklist unavailable")
+                .foregroundStyle(.white.opacity(0.7))
+              Button("Try again") { Task { await model.retryTracklist(self.set.id) } }
+                .buttonBorderShape(.capsule)
+            }
+            .accessibilityIdentifier("tracklist-retry")
+          case .ready:
+            EmptyView()
           }
-          .accessibilityIdentifier("tracklist-retry")
-        case .ready:
-          EmptyView()
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
       }
     }
 
@@ -274,7 +278,7 @@ import OrbisKit
 
     private func list(_ cues: [Cue]) -> some View {
       let marked = markedPosition(cues)
-      return VStack(alignment: .leading, spacing: 12) {
+      return VStack(alignment: .leading, spacing: TVSpace.item) {
         Text("Tracklist \(Text(cues.count, format: .number).foregroundStyle(.white.opacity(0.7)))")
           .font(.headline.bold())
           .accessibilityLabel(cues.count == 1 ? "Tracklist, 1 track" : "Tracklist, \(cues.count) tracks")
@@ -324,12 +328,12 @@ import OrbisKit
     }
 
     private func content(_ cue: Cue, state: String?) -> some View {
-      HStack(spacing: 28) {
+      HStack(spacing: TVSpace.heading) {
         Text(cue.startSeconds.map(SetPresentation.timestamp) ?? "")
           .monospacedDigit()
           .foregroundStyle(.secondary)
           .frame(minWidth: 110, alignment: .leading)
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: TVSpace.words) {
           Text(cue.title)
             .font(.body.weight(.medium))
           Text(cue.artist)

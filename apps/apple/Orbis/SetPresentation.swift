@@ -71,6 +71,15 @@ enum SetPresentation {
     )
   }
 
+  /// The first Sets as a stack of sleeves draws them, each as its own row shows it.
+  @MainActor
+  static func covers(_ sets: some Sequence<SavedSet>) -> [Cover] {
+    sets.prefix(3).map { set in
+      let row = Self.row(set)
+      return Cover(url: row.artwork, seed: row.title)
+    }
+  }
+
   /// The image a Set's own page draws across the width of the window: the largest the provider
   /// offered, or the listing's when a service predates the second image.
   static func pageArtwork(_ set: SavedSet) -> URL? {
