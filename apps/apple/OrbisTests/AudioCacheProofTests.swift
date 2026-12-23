@@ -167,8 +167,8 @@ final class AudioCacheProofTests: XCTestCase {
   ) async throws -> (ms: Double?, failure: String?, landed: Double?) {
     let item = AVPlayerItem(url: URL(fileURLWithPath: path))
     let player = AVPlayer(playerItem: item)
-    player.volume = 0
     player.isMuted = true
+    player.volume = 0
     let started = uptime()
     while uptime() - started < timeout {
       if item.status == .failed {
