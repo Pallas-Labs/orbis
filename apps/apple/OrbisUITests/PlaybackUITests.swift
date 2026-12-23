@@ -536,10 +536,10 @@ final class PlaybackUITests: LibraryJourney {
   /// goes and the page stays where it is (PAL-4387).
   func testAPageNearItsEndStaysPutWhenTheLastSetEnds() throws {
     let service = try LaneService()
-    // A title of several lines makes the page longer than the screen.
-    let title = "Page end journey" + String(repeating: ", with a name as long as many have", count: 4)
+    // The page is a little longer than the screen. A longer one lets the scroll make the bar small,
+    // and then nothing moves when it goes.
     let seeded = try service.saveReadySet(
-      title: title, url: "https://www.youtube.com/watch?v=pageendmini")
+      title: "Page end journey", url: "https://www.youtube.com/watch?v=pageendmini")
     try service.seedTracklist(seeded.id)
     try service.setPosition(of: seeded.id, to: 12)
     let app = try launch()
