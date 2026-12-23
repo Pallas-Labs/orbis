@@ -1478,6 +1478,11 @@ final class AudioPlayer {
       // stuck load from outside.
       stalled(engine)
       watch.stallBegan()
+    case .starved(let error):
+      // Only silence makes this a failure: a Set that still sounds may get its bytes in time.
+      guard state == .loading, !itemNeedsReload else { return }
+      logger.error("Starved: \(Self.describe(error), privacy: .public)")
+      itemFailed(error, as: reloadedStall ? .stopped : .unplayable)
     case .streamError(let entry):
       logger.notice("Stream error\(entry.map { "; " + Self.describe($0) } ?? "", privacy: .public)")
       if let entry { record(.error(entry)) }
