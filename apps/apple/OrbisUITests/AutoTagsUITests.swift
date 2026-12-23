@@ -573,6 +573,22 @@ final class AutoTagsUITests: LibraryJourney {
             $0.autoTags.contains { $0.id == "speedgarage" }
           })
         app.buttons["all-tags-done"].tap()
+      } else {
+        // An answer, a refusal of the rest, and both taken back: the row keeps its height.
+        let row = app.descendants(matching: .any)["detail-suggested-tags"]
+        let refuse = app.buttons["detail-refuse-suggested"]
+        for _ in 0..<4 where !refuse.isHittable { app.swipeUp() }
+        let height = settledFrame(of: row).height
+        for (button, sign) in [
+          (suggested, "value == 'Added'"), (refuse, "label BEGINSWITH 'Undo'"),
+          (refuse, "label BEGINSWITH 'Refuse'"), (suggested, "value == 'Suggested'"),
+        ] {
+          button.tap()
+          XCTAssertTrue(
+            waitUntil(button, NSPredicate(format: sign), timeout: 5), "\(app.debugDescription)")
+          XCTAssertEqual(settledFrame(of: row).height, height, "\(sign) changes the row's height")
+          if sign.contains("Undo") { capture("auto-tags-\(name)-refused") }
+        }
       }
       let window = app.windows.firstMatch.frame
       for button in app.buttons.matching(

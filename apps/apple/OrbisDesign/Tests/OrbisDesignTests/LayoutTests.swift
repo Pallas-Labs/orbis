@@ -103,6 +103,31 @@ import Testing
     }
   }
 
+  /// An answer must not move what stands under the row, so no answer may change where the row
+  /// breaks. The glyphs do not grow here, so the narrow widths stand for a phone at large text.
+  @Test func `a row of suggestions keeps its height through every answer`() {
+    let looks: [TagCapsule.Look] = [.suggested, .added, .refused]
+    let answers = looks.flatMap { first in
+      looks.flatMap { second in looks.map { third in [first, second, third] } }
+    }
+    for width in stride(from: CGFloat(100), through: 440, by: 10) {
+      let asked = measured(suggestions(answers[0]), width: width, textSize: .large)
+      for answer in answers.dropFirst() {
+        let answered = measured(suggestions(answer), width: width, textSize: .large)
+        #expect(answered.height == asked.height, "\(answer) moves the page at \(width)")
+      }
+    }
+  }
+
+  @Test func `a tag keeps its width when it is said to be wrong`() {
+    for (before, after) in [(TagCapsule.Look.suggested, TagCapsule.Look.refused), (.plain, .wrong)] {
+      let widths = [before, after].map { look in
+        measured(TagCapsule("Warehouse", look: look).fixedSize(), width: 440, textSize: .large).width
+      }
+      #expect(widths[0] == widths[1], "\(before) to \(after)")
+    }
+  }
+
   @Test func `the paste hero fits a phone at the largest sizes, in either direction`() {
     for size in sizes {
       for direction in directions {
@@ -173,6 +198,16 @@ import Testing
   private func longChip(_ name: String) -> some View {
     ChipFlow {
       TagChip(name, category: .pink)
+    }
+  }
+
+  /// What a Set might also be, as its page asks it: the tags and the word that refuses them.
+  private func suggestions(_ looks: [TagCapsule.Look]) -> some View {
+    ChipFlow(spacing: 4, alignment: .center) {
+      ForEach(Array(zip(["Duskjrtj", "Bassjrtj", "Depotjrtj"], looks)), id: \.0) { name, look in
+        TagCapsule(name, look: look)
+      }
+      Text("None").font(.subheadline.weight(.medium)).padding(.horizontal, 14).frame(minHeight: 44)
     }
   }
 
