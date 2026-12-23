@@ -598,7 +598,7 @@ struct DestinationView: View {
   }
 
   private func setPage(_ id: String) -> some View {
-    SetDetailScreen(model: model, setId: id)
+    SetDetailScreen(model: model, setId: id, place: destination)
       .zoomTransition(from: SetZoom.sourceID(id, place: setZoomOrigin), in: setZoomNamespace)
   }
 
@@ -1106,6 +1106,7 @@ private struct HomeHero: View {
   let isResume: Bool
   @Environment(\.horizontalSizeClass) private var sizeClass
   @Environment(\.setZoom) private var zoom
+  @Environment(\.colorScheme) private var colorScheme
 
   private var hero: HeroLayout { HeroLayout(sizeClass) }
   /// The artwork spans a phone's width; beside the words in a wide window it is a cover's size.
@@ -1133,7 +1134,7 @@ private struct HomeHero: View {
           progress: SetPresentation.progress(of: set)
         )
         .zoomsSetPage(set.id)
-        .shadow(color: .black.opacity(0.45), radius: 28, y: 16)
+        .shadow(color: .black.opacity(HeroShadow.opacity(dark: colorScheme == .dark)), radius: 28, y: 16)
         .frame(maxWidth: maxArtworkWidth)
       }
       .buttonStyle(.orbisPressable)
@@ -1454,6 +1455,8 @@ struct SearchDestination: View {
       currentSetId: model.audioPlayer.currentSetId,
       isPlaying: model.currentSetWantsSound,
       togglePlayback: { set in model.togglePlayback(set.id) },
+      // The best matches lead, so one day's Sets do not stand together.
+      groupsByDay: false,
       backdrop: backdrop
     )
   }
@@ -1472,6 +1475,8 @@ struct SearchDestination: View {
       MacPageTitle.slot("Search")
       heading
         .font(.orbis.sectionTitle)
+        // It follows each key press, and a second line would push the results down.
+        .lineLimit(1)
         .accessibilityAddTraits(.isHeader)
       if !tags.isEmpty {
         tagRow(tags)
@@ -1544,7 +1549,9 @@ struct SearchDestination: View {
       return count == 1 ? "1 tag" : "\(count) tags"
     }
     guard case .loaded(let sets) = model.search else { return "" }
-    return sets.count == 1 ? "1 set" : "\(sets.count) sets"
+    let count = sets.count == 1 ? "1 set" : "\(sets.count) sets"
+    // On the line that is there already, so no row moves when a request fails.
+    return model.searchNotice.map { "\(count) · \($0)" } ?? count
   }
 }
 

@@ -425,11 +425,14 @@
       "paths": ["apps/apple/Orbis/ZoomTransition.swift"],
       "platform": "ios",
       "tests": [
+        "OrbisUITests/AutoTagsUITests",
         "OrbisUITests/CollectionsUITests",
         "OrbisUITests/HeavyRotationUITests",
         "OrbisUITests/PlaylistEditingUITests",
         "OrbisUITests/PlaylistMembershipUITests",
-        "OrbisUITests/PlaylistScreensUITests"
+        "OrbisUITests/PlaylistScreensUITests",
+        "OrbisUITests/SetPageUITests",
+        "OrbisUITests/SetPageV2UITests"
       ]
     },
     {
@@ -491,6 +494,7 @@
         "apps/apple/Orbis/FactsView.swift",
         "apps/apple/Orbis/Flags.swift",
         "apps/apple/Orbis/LibraryFilter.swift",
+        "apps/apple/Orbis/LibrarySearch.swift",
         "apps/apple/Orbis/MusicKitEngine.swift",
         "apps/apple/Orbis/OrbisApp.swift",
         "apps/apple/Orbis/OrbisClient+Failure.swift",
@@ -526,6 +530,7 @@
         "apps/apple/Orbis/ClientSettings.swift",
         "apps/apple/Orbis/Flags.swift",
         "apps/apple/Orbis/LibraryFilter.swift",
+        "apps/apple/Orbis/LibrarySearch.swift",
         "apps/apple/Orbis/OrbisApp.swift",
         "apps/apple/Orbis/OrbisClient+Failure.swift",
         "apps/apple/Orbis/OrbisService+Address.swift",
