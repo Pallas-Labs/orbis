@@ -123,6 +123,18 @@ final class OrbisLinkTests: XCTestCase {
     XCTAssertFalse(log.contains("/share/sets/"), "a saved Set must not be read as a shared one")
   }
 
+  /// Now Playing is a sheet over the shell (PAL-4365), so what a link opens would sit under it.
+  func testAnyLinkClosesNowPlaying() async throws {
+    let model = try await signedIn(log: RequestLog(), library: [Self.savedBody])
+    for link in ["orbis://s/\(Self.id)", "orbis://pair#ABC234", "orbis://join#passcode"] {
+      model.isNowPlayingOpen = true
+
+      await model.open(try XCTUnwrap(URL(string: link)))
+
+      XCTAssertFalse(model.isNowPlayingOpen, link)
+    }
+  }
+
   /// People has no Set pages, so a link opened there would push into nothing.
   func testALinkOpenedOnPeopleOpensOnHome() async throws {
     let model = try await signedIn(log: RequestLog(), library: [Self.savedBody])

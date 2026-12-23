@@ -24,6 +24,10 @@ enum Loadable<Value: Equatable>: Equatable {
     case .loaded, .failed: true
     }
   }
+
+  var isLoaded: Bool {
+    if case .loaded = self { true } else { false }
+  }
 }
 
 @MainActor
@@ -47,6 +51,16 @@ final class AppModel {
   /// iOS presents Settings as a sheet from the gear on Home and Library. The Mac has a Settings
   /// scene instead.
   var isShowingSettings = false
+  /// What Settings showed last, so it opens on that. Gone at sign-out, with the Person it names.
+  @ObservationIgnored var keptSettings: SettingsModel?
+  /// The rows Settings had when this device last read them. Nil until it has.
+  var settingsLayout: SettingsLayout? {
+    get {
+      recentStore?.data(forKey: Self.settingsLayoutKey)
+        .flatMap { try? JSONDecoder().decode(SettingsLayout.self, from: $0) }
+    }
+    set { recentStore?.set(try? JSONEncoder().encode(newValue), forKey: Self.settingsLayoutKey) }
+  }
 
   /// Another device this Person was asked to approve (ADR 0022), from a link or a typed code.
   var approval: Approval?
@@ -189,6 +203,7 @@ final class AppModel {
   /// Where Search and the Add to Playlist sheet keep their recent entries.
   static let recentSearchesKey = "orbis.recentSearches"
   static let recentPlaylistIdsKey = "orbis.recentPlaylistIds"
+  private static let settingsLayoutKey = "orbis.settingsLayout"
 
   /// How the Library orders the Sets the filter admits. Held here rather than on the screen, so
   /// leaving the tab and coming back keeps the order a person chose.
@@ -669,6 +684,12 @@ final class AppModel {
     } while isAskedAgain && (hasLibraryFailed || hasRotationFailed) && !Task.isCancelled
       && self.client?.token == client.token
     await readOpenedLink()
+    #if !os(tvOS)
+      // Once on a device, so that Settings has its rows in place the first time it opens.
+      if recentStore != nil, settingsLayout == nil, keptSettings == nil {
+        await SettingsModel(app: self).load()
+      }
+    #endif
   }
 
   private var hasLibraryFailed: Bool {
@@ -828,6 +849,7 @@ final class AppModel {
     signInFailure = nil
     refusedCode = nil
     isShowingSettings = false
+    keptSettings = nil
     approval = nil
     linkNotice = nil
     // The next sign-in starts on Home, so the first Set opened lands in the stack on screen.
@@ -864,6 +886,7 @@ final class AppModel {
     libraryFilter.forgetRecents()
     recentStore?.removeObject(forKey: Self.recentSearchesKey)
     recentStore?.removeObject(forKey: Self.recentPlaylistIdsKey)
+    recentStore?.removeObject(forKey: Self.settingsLayoutKey)
   }
 
   /// Reads the library behind a loading state, for a screen with nothing to show, and Heavy
@@ -2523,6 +2546,8 @@ final class AppModel {
   /// Opens a link the system handed the app: an Approval link, an Orbis Link, or a Join Link. Any
   /// other address is ignored.
   func open(_ url: URL) async {
+    // What a link opens is a page, sheet or notice under Now Playing, so the player makes way.
+    isNowPlayingOpen = false
     if let code = ApprovalLink.code(in: url) {
       await openApproval(code)
     } else if let id = OrbisLink.setId(in: url) {
