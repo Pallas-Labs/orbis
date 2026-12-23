@@ -47,6 +47,9 @@ public struct PlaybackWatch: Equatable, Sendable {
   private var lastLook: ContinuousClock.Instant
   /// When sound was last known before this silence.
   private var silentSince: ContinuousClock.Instant?
+  /// The furthest place heard since the person last chose one. A reload can play the seconds before
+  /// it again, and those end no silence, or a Set with no more audio would repeat them for ever.
+  private var heardTo = -Double.infinity
   /// The reloads since sound last held. Each one doubles the wait for the next.
   private var tries = 0
   /// Whether sound came since it was wanted. Such a Set keeps trying through a dead stretch of the
@@ -82,6 +85,9 @@ public struct PlaybackWatch: Equatable, Sendable {
     stalledAt = nil
   }
 
+  /// The person chose another place, so sound there is new.
+  public mutating func placeChosen() { heardTo = -.infinity }
+
   /// Whether the clock was found still and nothing has started it since.
   public var hasStopped: Bool { stoppedAt != nil }
 
@@ -111,7 +117,11 @@ public struct PlaybackWatch: Equatable, Sendable {
       let place = clock.isFinite ? clock : -1
       lookDuringStall(at: place, online: online)
       if let lastClock, place != lastClock {
-        silentSince = nil
+        // The looks are a second apart, so the end of the audio is known to a second.
+        if place > heardTo + 1 {
+          heardTo = place
+          silentSince = nil
+        }
         hasSounded = true
         moved += 1
       }
