@@ -11,42 +11,42 @@ extension OrbisError {
     switch self {
     case .unreachable, .offline:
       failure = OrbisFailure(
-        title: "Orbis Did Not Answer",
+        title: "Orbis did not answer",
         message: message,
         symbol: "wifi.exclamationmark",
         isRetryable: true
       )
     case .notSignedIn:
       failure = OrbisFailure(
-        title: "Access Has Ended",
+        title: "Access has ended",
         message: message,
         symbol: "key.slash",
         isRetryable: false
       )
     case .malformed:
       failure = OrbisFailure(
-        title: "Orbis Is Out of Date",
+        title: "Orbis is out of date",
         message: message,
         symbol: "doc.questionmark",
         isRetryable: false
       )
     case .server(let status, _):
       failure = OrbisFailure(
-        title: "Orbis Had a Problem",
+        title: "Orbis had a problem",
         message: message,
         symbol: "exclamationmark.triangle",
         isRetryable: status >= 500
       )
     case .notOrbis:
       failure = OrbisFailure(
-        title: "Unexpected Answer",
+        title: "Unexpected answer",
         message: message,
         symbol: "globe",
         isRetryable: false
       )
     case .storageRefused:
       failure = OrbisFailure(
-        title: "Sign-In Did Not Finish",
+        title: "Sign-in did not finish",
         message: message,
         symbol: "key.slash",
         isRetryable: true

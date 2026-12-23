@@ -19,7 +19,7 @@ final class HomeFailureUITests: XCTestCase {
     capture("home-failure-\(textSize)")
 
     let window = app.windows.firstMatch.frame
-    XCTAssertTrue(app.staticTexts["Orbis Had a Problem"].exists)
+    XCTAssertTrue(app.staticTexts["Orbis had a problem"].exists)
     let words = app.staticTexts.matching(
       NSPredicate(format: "label BEGINSWITH %@", "The service reported")
     ).firstMatch.frame
