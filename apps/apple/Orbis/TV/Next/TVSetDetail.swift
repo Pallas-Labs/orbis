@@ -33,12 +33,9 @@ import OrbisKit
         }
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
-      .tvPage(model.savedSet(setId))
+      .tvPage(model.savedSet(setId), saysFailure: false)
       // A page with nothing to press keeps the bar, or the remote would have nowhere to be.
       .toolbar(model.savedSet(setId) == nil ? .automatic : .hidden, for: .tabBar)
-      .onChange(of: model.setFailure) { _, failure in
-        if let failure { AccessibilityNotification.Announcement(failure.message).post() }
-      }
       .onChange(of: model.queueNotice) { _, notice in
         if let notice { AccessibilityNotification.Announcement(notice).post() }
       }
@@ -146,6 +143,7 @@ import OrbisKit
     let model: AppModel
     let set: SavedSet
     @FocusState private var focus: Focus?
+    @Environment(TVStage.self) private var stage
 
     private enum Focus {
       case play
@@ -160,8 +158,11 @@ import OrbisKit
           } else if self.set.isPlayable {
             playButton
             if model.canPlayFromBeginning(self.set) {
-              Button("Start Over") { Task { await model.playFromBeginning(self.set.id) } }
-                .accessibilityIdentifier("detail-play-from-beginning")
+              Button("Start Over") {
+                stage.asked.ask(self.set.id, from: .button, on: stage.top)
+                Task { await model.playFromBeginning(self.set.id) }
+              }
+              .accessibilityIdentifier("detail-play-from-beginning")
             }
             more
           } else if self.set.source.isDownloadable {
@@ -269,6 +270,7 @@ import OrbisKit
     let model: AppModel
     let set: SavedSet
     @FocusState private var focus: Int?
+    @Environment(TVStage.self) private var stage
 
     var body: some View {
       let tracklist = model.tracklists[self.set.id]
@@ -344,6 +346,7 @@ import OrbisKit
       Group {
         if let start = cue.startSeconds {
           Button {
+            stage.asked.ask(self.set.id, from: .button, on: stage.top)
             Task { await model.playCue(cue, in: self.set.id) }
           } label: {
             content(cue, state: state)

@@ -181,27 +181,43 @@ import OrbisKit
   }
 
   /// Plays a Set, or takes the press back while the service has not answered: Pause, with a spinner
-  /// for its glyph until the sound starts.
+  /// for its glyph until the sound starts. After its play failed it is Try Again, where that may help.
   struct TVPlayButton: View {
     let model: AppModel
     let setId: String
     /// What it says while no sound is wanted.
     let word: String
     let action: () -> Void
+    /// The first word, for the width: "Resume from 12:34" is wider than all the others.
+    @State private var firstWord: String
+    @Environment(TVStage.self) private var stage
+
+    static let retry = "Try Again"
+
+    init(model: AppModel, setId: String, word: String, action: @escaping () -> Void) {
+      self.model = model
+      self.setId = setId
+      self.word = word
+      self.action = action
+      _firstWord = State(initialValue: word)
+    }
 
     var body: some View {
       let isLoading = model.isPlaybackLoading(for: setId)
       let isPlaying = model.playbackWantsSound(for: setId)
-      Button(action: action) {
-        Label {
-          Text(isPlaying ? "Pause" : word)
-            .monospacedDigit()
-        } icon: {
-          // A symbol, not a `ProgressView`: with one in its label the button reports no focus.
-          Image(systemName: isLoading ? "progress.indicator" : isPlaying ? "pause.fill" : "play.fill")
-            .symbolEffect(.variableColor.iterative, isActive: isLoading)
-        }
+      let shown = isPlaying ? "Pause" : stage.asked.offersRetry(setId) ? Self.retry : word
+      Button {
+        stage.asked.ask(setId, from: .button, on: stage.top)
+        action()
+      } label: {
+        TVPlayLabel(
+          word: shown,
+          symbol: isLoading ? "progress.indicator" : isPlaying ? "pause.fill" : "play.fill",
+          isLoading: isLoading,
+          words: Set(["Play", "Resume", "Pause", Self.retry, firstWord]).sorted(),
+          symbols: ["play.fill", "pause.fill", "progress.indicator"])
       }
+      .accessibilityLabel(shown)
       .accessibilityValue(isLoading ? "Loading audio" : "")
     }
   }

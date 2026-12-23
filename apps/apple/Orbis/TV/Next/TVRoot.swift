@@ -111,7 +111,16 @@ import OrbisKit
       .task(id: PresenceKey(token: model.client?.token, isSocial: people.isSocial)) {
         await people.watchPresence()
       }
-      .onPlayPauseCommand { model.togglePlayback() }
+      .onPlayPauseCommand {
+        stage.asked.ask(model.audioPlayer.currentSetId, from: .remote, on: stage.top)
+        model.togglePlayback()
+      }
+      .onChange(of: model.setFailure) { _, failure in
+        guard let failure else { return stage.asked.cleared() }
+        stage.asked.failed(failure.message, mayRetry: model.retryFailedPlay != nil, on: stage.top)
+        let said = stage.asked.line(above: stage.top) ?? failure.message
+        AccessibilityNotification.Announcement(said).post()
+      }
     }
 
     @ViewBuilder private func page(_ tab: TVRootTab) -> some View {

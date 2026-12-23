@@ -166,6 +166,7 @@ import OrbisKit
           }
           .focused($focus, equals: .save)
           .accessibilityIdentifier("person-save-now")
+          TVPlayFailurePlace(keys: [set.id])
         }
         .buttonBorderShape(.capsule)
       }
@@ -310,6 +311,7 @@ import OrbisKit
     let isSaved: Bool
     let offer: () -> Void
     let save: () -> Void
+    @Environment(TVStage.self) private var stage
 
     private var isReady: Bool { self.set.downloadState == "ready" }
 
@@ -326,6 +328,7 @@ import OrbisKit
         nameplate: set.shownName.byline.flatMap { $0.isEmpty ? nil : $0 }, status: status
       ) {
         if isReady {
+          stage.asked.ask(set.id, from: .tile, on: stage.top)
           model.togglePlayback(set)
         } else if isSaved {
           model.openSet(set.id)

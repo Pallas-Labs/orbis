@@ -149,6 +149,7 @@
     {
       "paths": [
         "apps/apple/Orbis/TV/*.swift",
+        "apps/apple/Orbis/TV/Next/TVAskedPlay.swift",
         "apps/apple/Orbis/TV/Next/TVBackground.swift",
         "apps/apple/Orbis/TV/Next/TVLockup.swift",
         "apps/apple/Orbis/TV/Next/TVRoot.swift",

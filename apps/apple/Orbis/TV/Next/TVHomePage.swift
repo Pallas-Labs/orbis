@@ -208,6 +208,7 @@ import OrbisKit
           Button("Go to Set") { model.openSet(self.set.id) }
             .focused($focus, equals: .open)
             .accessibilityIdentifier("home-lead-open")
+          TVPlayFailurePlace(keys: [self.set.id])
         }
         .buttonBorderShape(.capsule)
       }

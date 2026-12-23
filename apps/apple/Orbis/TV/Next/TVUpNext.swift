@@ -34,6 +34,14 @@ import OrbisKit
         .padding(.vertical, TVSpace.controls)
       }
       .scrollClipDisabled()
+      // The list covers the page it was opened from, which stays the one on the stage.
+      .overlay(alignment: .topTrailing) {
+        if let reason = stage.asked.line(above: stage.top) {
+          TVPlayFailure(reason: reason)
+            .lineLimit(1)
+            .offset(y: -20)
+        }
+      }
       .background { TVBackground(stage: stage, showsPicture: false) }
       .preferredColorScheme(.dark)
       .accessibilityElement(children: .contain)
@@ -72,6 +80,7 @@ import OrbisKit
     /// alone says nothing to a person who cannot see it.
     private func entry(_ set: SavedSet, position: Int, isActive: Bool) -> some View {
       Button {
+        stage.asked.ask(set.id, from: .tile, on: stage.top)
         Task { await model.playSet(set.id) }
       } label: {
         HStack(spacing: TVSpace.heading) {
