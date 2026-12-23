@@ -47,6 +47,8 @@ import {
 // - a Playlist named after a tag whose tag outlasts it, or beats a refusal
 // - a Playlist's name reaching another Person, or a friend's reaching the proposer
 // - a dry run that stores something
+// - a suggestion in the Library that its reader may not answer, or one they answered already
+// - a Library that is new to its readers after a run that changed nothing they see
 
 /** The Sets a test saves, by video: the title and channel their source gives. */
 const VIDEOS = {
@@ -1884,6 +1886,75 @@ test("a personal tag applies when the shared run or two Sets beside it in a Play
     outside the Playlist, read with the Sets in it  -> vibe: Rave (playlists)
     one leaves the Playlist  -> vibe: Rave (playlists) | suggested sound: House (playlists); vibe: Dark (playlists); vibe: Warehouse (playlists); scene: London (playlists)
     the Person decides  -> vibe: Rave (playlists); vibe: Dark (playlists, accepted) | suggested vibe: Warehouse (playlists); scene: London (playlists) | rejected sound: House (playlists)
+    "
+  `);
+});
+
+test("the Library brings each reader the suggestions they may answer, and is new only when those are", async () => {
+  const steps = transcript();
+  const leads = "sound: Hard house; kind: DJ set; vibe: Dark";
+  let proposed = `${leads}, Nostalgic`;
+
+  await withServer(
+    { propose: ({ set }) => Effect.succeed(answer(set, proposed)) },
+    async ({ call, save, settled, sql }) => {
+      const id = await save("tape");
+      await settled(id);
+      await save("tape", "bob");
+      sql(
+        "INSERT INTO person_auto_tags (person_id, set_id, key, facet, name, rank, state) VALUES ('bob', ?, 'euphoric', 'vibe', 'Euphoric', 1, 'applied')",
+        id
+      );
+
+      const show = async (step: string, who: Who, url = "/sets") => {
+        const response = await call(who, "GET", url);
+        const etag = response.headers.get("etag");
+        const version = etag === null ? "no etag" : steps.name("etag", etag);
+        steps.step(
+          step,
+          `${line(response.json().sets[0].leadSuggestions)}, ${version}`
+        );
+      };
+
+      await show("the Host's Library", "host");
+      await show("bob's Library", "bob");
+      await show("the Host's Library, read by bob", "bob", "/people/host/sets");
+
+      const runAgain = () =>
+        call("host", "POST", `/sets/${id}/auto-tags/run`, { again: true });
+
+      await runAgain();
+      await show("the same run once more", "host");
+      proposed = `${leads}, Peak time, Nostalgic`;
+      await runAgain();
+      await show("a run that changes only what comes after", "host");
+
+      const decided = await call("host", "PUT", `/sets/${id}/auto-tags`, {
+        decisions: [
+          { id: "dark", state: "rejected" },
+          { id: "hardhouse", state: "accepted" },
+        ],
+      });
+
+      steps.step(
+        "the answer to the Host's decision",
+        line(decided.json().leadSuggestions)
+      );
+      await show("the Host's Library after it", "host");
+      await show("bob's Library after it", "bob");
+    }
+  );
+
+  expect(steps.text()).toMatchInlineSnapshot(`
+    "
+    the Host's Library  -> vibe: Dark (proposed); sound: Hard house (proposed); kind: DJ set (proposed), <etag 1>
+    bob's Library  -> vibe: Euphoric (playlists), <etag 2>
+    the Host's Library, read by bob  -> none, no etag
+    the same run once more  -> vibe: Dark (proposed); sound: Hard house (proposed); kind: DJ set (proposed), <etag 1>
+    a run that changes only what comes after  -> vibe: Dark (proposed); sound: Hard house (proposed); kind: DJ set (proposed), <etag 1>
+    the answer to the Host's decision  -> vibe: High-energy (proposed); kind: DJ set (proposed); vibe: Nostalgic (proposed)
+    the Host's Library after it  -> vibe: High-energy (proposed); kind: DJ set (proposed); vibe: Nostalgic (proposed), <etag 3>
+    bob's Library after it  -> vibe: Euphoric (playlists), <etag 4>
     "
   `);
 });

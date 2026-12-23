@@ -175,6 +175,16 @@ struct LaneService {
     try seed("silence/\(name)")
   }
 
+  /// Holds only the answers about one Set's page there, until `answer(_:)` lets them through late.
+  func holdPage(of id: String, _ name: String) throws {
+    try seed("silence/\(name)?only=/sets/\(id)")
+  }
+
+  /// Lets the held requests go on, and every later one with them.
+  func answer(_ name: String) throws {
+    try seed("answer/\(name)")
+  }
+
   /// The playback diagnostics the app sent through the proxy for `id`, oldest first.
   func proxiedDiagnostics(for id: String) throws -> [[String: Any]] {
     let answer = try seedJSON("via-diagnostics?setId=\(id)")
@@ -276,6 +286,12 @@ struct LaneService {
   func tagFacts(_ id: String) throws -> TagFacts { try send("GET", "auto-tags/\(id)", nil) }
 
   func autoTags(of id: String) throws -> SetTags { try send("GET", "sets/\(id)", nil) }
+
+  /// Decides on one tag, as the Person does on another device.
+  func decideTag(_ tag: String, _ state: String, on id: String) throws {
+    let _: SetTags = try send(
+      "PUT", "sets/\(id)/auto-tags", ["decisions": [["id": tag, "state": state]]])
+  }
 
   private struct Dress: Encodable {
     let index: Int

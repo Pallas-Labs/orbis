@@ -13,7 +13,11 @@ import { Clock, Context, DateTime, Effect, Layer, Schema } from "effect";
 
 import { albumCues, appleMusicDownloadRefused } from "./apple-music.js";
 import { releaseAudio } from "./audio-release.js";
-import { answersSearch, filterByAutoTags } from "./auto-tag-rules.js";
+import {
+  answersSearch,
+  filterByAutoTags,
+  leadSuggestions,
+} from "./auto-tag-rules.js";
 import { currentTags, readSetTags } from "./auto-tags.js";
 import type { SetTags } from "./auto-tags.js";
 import { boundBatches, insertBatches } from "./db/batches.js";
@@ -43,6 +47,7 @@ import {
   windowStart,
 } from "./heavy-rotation.js";
 import type { ListeningRange, RankingOptions } from "./heavy-rotation.js";
+import { HOST_PERSON_ID } from "./identity.js";
 import type { PersonRecord } from "./identity.js";
 import { makeCollections } from "./library-collections.js";
 import {
@@ -439,6 +444,12 @@ export class Library extends Context.Service<
         finishCount: built.finishCount ?? 0,
         id: SetIdSchema.make(row.id),
         lastListenedAt: built.lastListenedAt,
+        leadSuggestions: leadSuggestions(
+          (setTags?.suggestedAutoTags ?? []).filter(
+            ({ origin }) =>
+              options.viewerId === HOST_PERSON_ID || origin === "playlists"
+          )
+        ),
         listenCount: built.listenCount ?? 0,
         ...(built.positionSavedAt !== null && {
           playbackPositionSavedAt: built.positionSavedAt,
