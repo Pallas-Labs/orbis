@@ -282,13 +282,14 @@ final class PlaybackUITests: LibraryJourney {
     try assertControlsInReach("landscape-artwork", in: app)
   }
 
-  /// On its side the player stands in two columns with every control on the screen, and a turn of the
-  /// phone keeps the Tracklist and the pause. The Tracklist button, the only way back to the artwork
-  /// there, says that it is on (PAL-4546).
+  /// On its side the player stands in two columns with every control on the screen. A turn of the phone
+  /// either way keeps the Tracklist open, and the Set paused or playing on from its place. The Tracklist
+  /// button, the only way back to the artwork there, says that it is on (PAL-4546).
   func testThePlayerFitsOnItsSide() throws {
     let service = try LaneService()
     let seeded = try service.saveReadySet(
-      title: "Landscape journey", url: "https://www.youtube.com/watch?v=landscape01")
+      title: "Landscape journey with a name too long for one line beside the artwork",
+      url: "https://www.youtube.com/watch?v=landscape01")
     try service.seedTracklist(seeded.id)
     XCUIDevice.shared.orientation = .portrait
     defer { XCUIDevice.shared.orientation = .portrait }
@@ -302,32 +303,61 @@ final class PlaybackUITests: LibraryJourney {
     play.tap()
     XCTAssertTrue(waitUntil(play, NSPredicate(format: "label == %@", "Pause"), timeout: 8))
     play.tap()
-    _ = openNowPlaying(seeded.title, in: app)
+    let seek = openNowPlaying(seeded.title, in: app)
     let tracklist = app.buttons["now-playing-tracklist"]
     XCTAssertFalse(tracklist.isSelected)
     tracklist.tap()
     let cue = app.buttons["now-playing-cue-1"]
     XCTAssertTrue(cue.waitForExistence(timeout: 10))
 
-    XCUIDevice.shared.orientation = .landscapeLeft
-    let window = app.windows.firstMatch
-    let isOnItsSide = NSPredicate { _, _ in window.frame.width > window.frame.height }
-    XCTAssertTrue(waitUntil(window, isOnItsSide, timeout: 10))
+    turn(to: .landscapeLeft, in: app)
     XCTAssertTrue(cue.exists)
     XCTAssertTrue(tracklist.isSelected)
-    XCTAssertEqual(app.buttons["now-playing-play-toggle"].label, "Play")
+    let playToggle = app.buttons["now-playing-play-toggle"]
+    XCTAssertEqual(playToggle.label, "Play")
+    // The line may be cut, but a reader hears the whole name.
+    XCTAssertEqual(app.staticTexts["now-playing-title"].label, seeded.title)
     XCTAssertTrue(app.staticTexts["now-playing-title"].isHittable)
     capture("landscape-tracklist")
     try assertControlsInReach("landscape-tracklist", in: app)
-    let playFrame = app.buttons["now-playing-play-toggle"].frame
+    let playFrame = playToggle.frame
 
     tracklist.tap()
     XCTAssertTrue(cue.waitForNonExistence(timeout: 10))
     XCTAssertFalse(tracklist.isSelected)
-    XCTAssertEqual(app.buttons["now-playing-play-toggle"].frame, playFrame)
+    XCTAssertEqual(playToggle.frame, playFrame)
     XCTAssertTrue(app.buttons["now-playing-next-cue-bar"].isHittable)
     capture("landscape-artwork")
     try assertControlsInReach("landscape-artwork", in: app)
+
+    tracklist.tap()
+    XCTAssertTrue(cue.waitForExistence(timeout: 10))
+    for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
+      // The Set is 30 seconds long, so each turn starts from its first Cue.
+      app.buttons["now-playing-cue-0"].tap()
+      XCTAssertTrue(waitUntil(playToggle, NSPredicate(format: "label == %@", "Pause"), timeout: 8))
+      wait(for: [elapsed(on: seek) { (2..<12).contains($0) }], timeout: 10)
+      let before = try XCTUnwrap(Self.elapsedSeconds(seek.value as? String))
+      turn(to: orientation, in: app)
+      let after = try XCTUnwrap(Self.elapsedSeconds(seek.value as? String))
+      XCTAssertGreaterThanOrEqual(after, before, "the turn moved the place back")
+      wait(for: [elapsed(on: seek) { $0 > after }], timeout: 10)
+      XCTAssertEqual(playToggle.label, "Pause")
+      XCTAssertTrue(cue.exists)
+      XCTAssertTrue(tracklist.isSelected)
+      // Paused, so "Pause" on the button after the next Cue's tap means that the jump is made.
+      playToggle.tap()
+      XCTAssertTrue(waitUntil(playToggle, NSPredicate(format: "label == %@", "Play"), timeout: 4))
+    }
+  }
+
+  private func turn(to orientation: UIDeviceOrientation, in app: XCUIApplication, line: UInt = #line) {
+    XCUIDevice.shared.orientation = orientation
+    let window = app.windows.firstMatch
+    let isTurned = NSPredicate { _, _ in
+      (window.frame.width > window.frame.height) == orientation.isLandscape
+    }
+    XCTAssertTrue(waitUntil(window, isTurned, timeout: 10), line: line)
   }
 
   private func assertControlsInReach(
