@@ -58,6 +58,7 @@ import OrbisKit
           .accessibilityHidden(true)
           words(set)
           TVSetActions(model: model, set: set)
+            .padding(.top, TVSpace.controls - TVSpace.heading)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .focusSection()
@@ -95,7 +96,7 @@ import OrbisKit
     /// Who plays, which opens the Library on them when Orbis knows them, and how long it runs.
     @ViewBuilder private func byline(_ set: SavedSet) -> some View {
       if let name = set.shownName.byline, !name.isEmpty, let show = model.showByline(of: set) {
-        HStack(spacing: 0) {
+        HStack(spacing: TVSpace.words) {
           Button(name, action: show)
             .buttonStyle(TVWordButtonStyle(isPlain: true))
             .accessibilityHint("Shows the Library filtered by them")
