@@ -32,6 +32,9 @@ final class TVSetDetailJourney: XCTestCase {
     XCTAssertTrue(stopped.waitForExistence(timeout: 15), app.debugDescription)
     XCTAssertTrue(stopped.label.hasSuffix("You stopped here"), stopped.label)
     XCTAssertTrue(waitUntilSettled(play))
+    let place = app.descendants(matching: .any)["detail-place"].firstMatch
+    XCTAssertEqual(place.value as? String, "14 seconds of 30 seconds, Second Cue · Second Artist")
+    let frames = [play.frame, place.frame, stopped.frame]
     capture("set-page-resume")
 
     // More, after Start Over, holds the queue actions. A menu's button does not say it has focus.
@@ -62,13 +65,18 @@ final class TVSetDetailJourney: XCTestCase {
     remote.press(.select)
     XCTAssertTrue(waitUntil(timeout: 20) { play.label == "Pause" }, "A press on a track must play it")
     XCTAssertTrue(waitUntil { first.label.hasSuffix("Playing") }, first.label)
+    XCTAssertEqual(
+      [play.frame, place.frame, stopped.frame], frames, "Nothing may move when the sound starts")
+    let started = place.value as? String
+    XCTAssertTrue(waitUntil { place.value as? String != started }, "The place must follow the player")
+    XCTAssertTrue((place.value as? String)?.contains("First Cue") == true, "\(place.value ?? "")")
     capture("set-page-playing")
 
     remote.press(.menu)
     XCTAssertTrue(waitUntil { app.buttons["home-recent-\(set.id)"].hasFocus }, "Menu must return to the tile")
   }
 
-  func testASetWithNoTracklistOffersOnlyPlay() throws {
+  func testASetWithNoTracklistIsOneGroup() throws {
     let service = try LaneService.settingsPerson()
     let set = try service.saveReadySet(
       title: "One take at the kitchen table", url: "https://www.youtube.com/watch?v=tvsetpage02")
@@ -79,10 +87,99 @@ final class TVSetDetailJourney: XCTestCase {
 
     XCTAssertTrue(waitUntil { play.hasFocus }, app.debugDescription)
     XCTAssertEqual(play.label, "Play")
-    XCTAssertTrue(app.staticTexts["tracklist-none"].waitForExistence(timeout: 15), app.debugDescription)
     XCTAssertFalse(app.buttons["detail-play-from-beginning"].exists, "There is no place to start over from")
     XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'detail-tag-'")).firstMatch.exists)
+    XCTAssertFalse(app.descendants(matching: .any)["tracklist"].exists)
+    let place = app.descendants(matching: .any)["detail-place"].firstMatch
+    XCTAssertEqual(place.value as? String, "0 seconds of 30 seconds", "Nobody asked for a Tracklist")
+    XCTAssertTrue(waitUntilSettled(play))
+    let frames = [play.frame, place.frame]
     capture("set-page-no-tracklist")
+
+    // Up from Play finds nothing: the bar passes the remote by.
+    XCUIRemote.shared.press(.up)
+    XCTAssertFalse(waitUntil(timeout: 1) { !play.hasFocus }, "The bar must take no focus")
+    XCUIRemote.shared.press(.select)
+    XCTAssertTrue(waitUntil(timeout: 20) { play.label == "Pause" })
+    XCTAssertTrue(waitUntil(timeout: 20) { place.value as? String != "0 seconds of 30 seconds" })
+    XCTAssertEqual([play.frame, place.frame], frames, "Nothing may move when the sound starts")
+    capture("set-page-no-tracklist-playing")
+
+    // More looks again, and the page says how that ended to the person who asked.
+    openMore(from: play, in: app)
+    let find = app.descendants(matching: .any)["detail-find-tracklist"].firstMatch
+    XCTAssertTrue(find.waitForExistence(timeout: 10), app.debugDescription)
+    capture("set-page-find-tracklist")
+    for _ in 0..<2 { XCUIRemote.shared.press(.down) }
+    XCUIRemote.shared.press(.select)
+    XCTAssertTrue(
+      waitUntil(timeout: 60) {
+        let value = place.value as? String ?? ""
+        return value.hasSuffix("No Tracklist found") || value.hasSuffix("Could not look for a Tracklist")
+      }, "\(place.value ?? "")")
+    capture("set-page-tracklist-not-found")
+  }
+
+  /// The page changes from one group to two halves under the remote, which stays on Play.
+  func testATracklistThatArrivesLeavesTheRemoteOnPlay() throws {
+    let (app, set, service) = try openWhileLooking("tvsetpage05")
+    let play = app.buttons["detail-play-toggle"]
+    let place = app.descendants(matching: .any)["detail-place"].firstMatch
+    XCTAssertTrue(waitUntil { (place.value as? String)?.hasSuffix("Finding Tracklist…") == true }, app.debugDescription)
+    XCTAssertTrue(waitUntilSettled(play))
+    capture("set-page-looking")
+
+    try service.seedTracklist(set.id)
+    let first = track("First Cue", in: app)
+    // The app asks again after up to 30 s.
+    XCTAssertTrue(first.waitForExistence(timeout: 60), app.debugDescription)
+    // At once, while the page still moves.
+    XCUIRemote.shared.press(.select)
+    XCTAssertTrue(waitUntil(timeout: 5) { play.label == "Pause" }, "The press must reach Play\n\(app.debugDescription)")
+    XCTAssertTrue(play.hasFocus)
+    XCTAssertTrue(waitUntilSettled(play))
+    XCTAssertLessThan(play.frame.maxX, first.frame.minX, "The buttons stand beside the Tracklist")
+    capture("set-page-tracklist-arrived")
+  }
+
+  /// A change under the open menu would take its button away, so the page waits until it closes.
+  func testATracklistThatArrivesWaitsForAnOpenMenu() throws {
+    let (app, set, service) = try openWhileLooking("tvsetpage06")
+    let play = app.buttons["detail-play-toggle"]
+    openMore(from: play, in: app)
+    let queue = app.descendants(matching: .any)["detail-add-to-queue"].firstMatch
+    XCTAssertTrue(queue.waitForExistence(timeout: 10), app.debugDescription)
+    try service.seedTracklist(set.id)
+    let first = track("First Cue", in: app)
+    // The app asks again after up to 30 s.
+    XCTAssertFalse(first.waitForExistence(timeout: 35), "The page must not change under the menu")
+    XCTAssertTrue(queue.exists, "The menu must stay open")
+    XCUIRemote.shared.press(.menu)
+    XCTAssertTrue(first.waitForExistence(timeout: 5), app.debugDescription)
+    // More does not say that it has focus, so a press shows it.
+    XCUIRemote.shared.press(.select)
+    XCTAssertTrue(queue.waitForExistence(timeout: 10), "The remote must stay on More\n\(app.debugDescription)")
+  }
+
+  /// Opens the page of a Set whose Tracklist the service still looks for.
+  private func openWhileLooking(_ video: String) throws -> (XCUIApplication, LaneService.Set, LaneService) {
+    let service = try LaneService.settingsPerson()
+    let set = try service.saveReadySet(title: "Rain on the ferry", url: "https://www.youtube.com/watch?v=\(video)")
+    addTeardownBlock { _ = try? service.removeSet(set.id) }
+    try service.holdTracklistRun(set.id)
+    let app = open(set, on: service)
+    let play = app.buttons["detail-play-toggle"]
+    XCTAssertTrue(waitUntil { play.hasFocus }, app.debugDescription)
+    return (app, set, service)
+  }
+
+  /// More stands after Play on a Set with no place to start over from, or after Start Over.
+  private func openMore(from play: XCUIElement, in app: XCUIApplication) {
+    let startOver = app.buttons["detail-play-from-beginning"]
+    XCTAssertTrue(play.hasFocus)
+    if startOver.exists { XCTAssertTrue(moveFocus(to: startOver, pressing: .right, limit: 1)) }
+    XCUIRemote.shared.press(.right)
+    XCUIRemote.shared.press(.select)
   }
 
   /// An Apple Music Set on the TV (ADR 0021). MusicKit does not play in the simulator, which has no

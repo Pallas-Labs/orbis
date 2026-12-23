@@ -1,0 +1,140 @@
+import Foundation
+import OrbisKit
+
+/// What the Apple TV's page of a Set shows of its Tracklist and of the place in it.
+struct SetPlace: Equatable {
+  /// The track at the place, or what the page has to say in its stead.
+  var line: String?
+  var elapsed: TimeInterval
+  /// Nil while it is unknown.
+  var length: TimeInterval?
+  var cues: [Cue] = []
+  /// Not in the player: the place where it was stopped, or the beginning.
+  var isStill = false
+
+  var spoken: String {
+    let place =
+      length.map { "\(SetPresentation.spoken(elapsed)) of \(SetPresentation.spoken($0))" }
+      ?? SetPresentation.spoken(elapsed)
+    return [place, line].compactMap { $0 }.joined(separator: ", ")
+  }
+
+  /// The track that plays at `seconds`, or nil before the first and at the very beginning.
+  static func cue(at seconds: TimeInterval, in cues: [Cue]) -> Cue? {
+    guard seconds > 0 else { return nil }
+    return cues.last { ($0.startSeconds ?? .infinity) <= seconds }
+  }
+
+  static func words(for cue: Cue) -> String {
+    [cue.title, cue.artist].filter { !$0.isEmpty }.joined(separator: " · ")
+  }
+
+  /// Whether half of the page is the Tracklist's: it has tracks, or the Library knows of some that
+  /// are not read yet, so that the page does not change a moment after it opens.
+  static func hasTracklist(_ tracklist: Tracklist?, saved: TracklistState) -> Bool {
+    guard let tracklist else { return saved == .ready }
+    return !tracklist.cues.isEmpty
+  }
+
+  /// What the page says of a Tracklist it does not have. How a search ended is only for a person who
+  /// asked for it here.
+  static func note(on state: TracklistState, isAsking: Bool, hasAsked: Bool) -> String? {
+    if isAsking || state == .pending { return "Finding Tracklist…" }
+    guard hasAsked else { return nil }
+    return switch state {
+    case .none: "No Tracklist found"
+    case .failed: "Could not look for a Tracklist"
+    case .pending, .ready: nil
+    }
+  }
+}
+
+#if os(tvOS)
+  import OrbisDesign
+  import SwiftUI
+  import UIKit
+
+  /// Where the person is in a Set: the track, the bar, and the time played and left. Always as high,
+  /// whatever it shows, so nothing on the page moves with it. The remote passes it by: a place is
+  /// chosen on Now Playing.
+  struct TVSetPlace: View {
+    static let height: CGFloat = 110
+    private static let barHeight: CGFloat = 14
+
+    /// Nil while the Set cannot be played.
+    let place: SetPlace?
+
+    var body: some View {
+      VStack(alignment: .leading, spacing: TVSpace.words) {
+        if let place {
+          Text(place.line ?? "")
+            .foregroundStyle(.white.opacity(0.7))
+            .lineLimit(1, reservesSpace: true)
+          bar(place)
+            .frame(height: Self.barHeight)
+            .opacity(place.isStill ? 0.6 : 1)
+          HStack {
+            Text(SetPresentation.timestamp(place.elapsed))
+            Spacer()
+            Text(place.length.map { "-\(SetPresentation.timestamp(max($0 - place.elapsed, 0)))" } ?? "--:--")
+          }
+          .monospacedDigit()
+          .foregroundStyle(.white.opacity(0.7))
+        }
+      }
+      .font(.callout)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .frame(height: Self.height)
+      .accessibilityElement(children: .ignore)
+      .accessibilityHidden(place == nil)
+      .accessibilityLabel("Position")
+      .accessibilityValue(place?.spoken ?? "")
+      .accessibilityIdentifier("detail-place")
+    }
+
+    /// Cut where the tracks begin, as the tape on Now Playing is.
+    private func bar(_ place: SetPlace) -> some View {
+      let length = place.length ?? 0
+      let tracks = TapeTrack.tracks(cues: place.cues, length: length)
+      return GeometryReader { proxy in
+        ZStack(alignment: .leading) {
+          if tracks.isEmpty {
+            Capsule().fill(.white.opacity(0.25))
+          }
+          ForEach(tracks) { track in
+            TVTapePiece(
+              track: track, elapsed: place.elapsed, length: length, width: proxy.size.width,
+              height: Self.barHeight, isPlain: tracks.count < 2)
+          }
+        }
+      }
+    }
+  }
+
+  /// Knows whether the remote is on something over the page, such as an open menu.
+  @MainActor final class TVPageFocus {
+    fileprivate weak var marker: UIView?
+
+    var isElsewhere: Bool {
+      guard let marker, let item = UIFocusSystem.focusSystem(for: marker)?.focusedItem else { return false }
+      let responders = sequence(first: marker as UIResponder, next: \.next)
+      guard let page = responders.lazy.compactMap({ $0 as? UIViewController }).first else { return false }
+      let environments = sequence(first: item as any UIFocusEnvironment, next: \.parentFocusEnvironment)
+      return !environments.contains { $0 === page || $0 === page.viewIfLoaded }
+    }
+  }
+
+  /// Lies behind the page that `focus` is about.
+  struct TVPageFocusMarker: UIViewRepresentable {
+    let focus: TVPageFocus
+
+    func makeUIView(context: Context) -> UIView {
+      let view = UIView()
+      view.isUserInteractionEnabled = false
+      focus.marker = view
+      return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {}
+  }
+#endif
