@@ -19,10 +19,10 @@ enum AudioCacheTestAudio {
 
   /// A stream of `audioPages` 0.2-second Opus pages: larger than two cache pages so the loader
   /// asks for a third, while the first two already carry enough audio for AVPlayer to play.
-  static func longOgg(audioPages: Int = 100) -> Data {
+  static func longOgg(audioPages: Int = 100, granuleStep: UInt64? = nil) -> Data {
     let template = pages(noisePageOgg)
     let audio = template[2]
-    let step = granule(of: audio)
+    let step = granuleStep ?? granule(of: audio)
     var out = Data()
     out.reserveCapacity(1_000 + audioPages * audio.count)
     out.append(withPage(template[0], sequence: 0, granule: 0, flags: 0x2))

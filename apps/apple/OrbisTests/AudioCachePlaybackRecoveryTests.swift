@@ -226,7 +226,8 @@ final class AudioCachePlaybackRecoveryTests: XCTestCase {
     }
   }
 
-  private let audio = AudioCacheTestAudio.longOgg(audioPages: 180)
+  /// 0.22 s of Opus audio per page: 11 packets of 20 ms.
+  private let audio = AudioCacheTestAudio.longOgg(audioPages: 180, granuleStep: 10_560)
   private let pageBytes = Int(SparseAudioStore.pageBytes)
 
   /// The last complete Ogg page boundary at or before `limit`, so the body stops between Ogg pages
@@ -363,6 +364,18 @@ final class AudioCachePlaybackRecoveryTests: XCTestCase {
     }
   }
 
+  private func dumpLive(_ name: String, _ player: AudioPlayer) {
+    guard let av = player.player, let item = av.currentItem else { return }
+    let ranges = item.loadedTimeRanges.map {
+      "\(String(format: "%.2f", $0.timeRangeValue.start.seconds))+\(String(format: "%.2f", $0.timeRangeValue.duration.seconds))"
+    }.joined(separator: ",")
+    let time = av.currentTime().seconds
+    let waiting = av.reasonForWaitingToPlay?.rawValue ?? "nil"
+    print(
+      "PAL4463 \(name) LIVE state=\(player.state) t=\(String(format: "%.2f", time)) itemDuration=\(String(format: "%.2f", item.duration.seconds)) status=\(item.status.rawValue) timeControl=\(av.timeControlStatus.rawValue) waiting=\(waiting) empty=\(item.isPlaybackBufferEmpty) full=\(item.isPlaybackBufferFull) likely=\(item.isPlaybackLikelyToKeepUp) ranges=[\(ranges)] error=\(String(describing: item.error))"
+    )
+  }
+
   private func dumpSamples(_ name: String, _ player: AudioPlayer) {
     guard let report = try? report(player) else { return }
     let current = report.current
@@ -402,7 +415,7 @@ final class AudioCachePlaybackRecoveryTests: XCTestCase {
 
   func testHeldAudioStartReportsURLFailureAndReloadsThroughCache() async throws {
     let server = FaultServer(data: audio, mode: .hold)
-    try await withPlayer(server: server, duration: 37) { player, server in
+    try await withPlayer(server: server, duration: 40) { player, server in
       var failure: PlaybackDiagnostics.NormalizedError?
       let deadline = Date().addingTimeInterval(45)
       while Date() < deadline {
@@ -432,10 +445,10 @@ final class AudioCachePlaybackRecoveryTests: XCTestCase {
   }
 
   func testBufferedBodyStopsWithoutStallUntilDryAndBytesReturningEndIt() async throws {
-    let cutoff = oggBoundary(atOrBefore: 8 * pageBytes)
+    let cutoff = oggBoundary(atOrBefore: 7 * pageBytes)
     XCTAssertGreaterThan(cutoff, 0)
     let server = FaultServer(data: audio, mode: .stop(at: cutoff))
-    try await withPlayer(server: server, duration: 37) { player, server in
+    try await withPlayer(server: server, duration: 40) { player, server in
       try await waitFor("the Set to play", timeout: 10) {
         player.state == .playing && player.elapsed > 0.3
       }
@@ -463,8 +476,13 @@ final class AudioCachePlaybackRecoveryTests: XCTestCase {
       XCTAssertEqual(player.state, .playing)
 
       let stallDeadline = Date().addingTimeInterval(45)
+      var waited = 0.0
       while Date() < stallDeadline, !hasStalled(try report(player)) {
         await pause(ms: 250)
+        waited += 0.25
+        if waited.truncatingRemainder(dividingBy: 2) < 0.25 {
+          dumpLive("stall-wait", player)
+        }
       }
       dumpSamples("stall-wait-end", player)
       print("PAL4463 stall-wait requests=\(server.requests())")
