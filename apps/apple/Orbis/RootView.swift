@@ -1465,6 +1465,8 @@ struct SearchDestination: View {
       MacPageTitle.slot("Search")
       heading
         .font(.orbis.sectionTitle)
+        // It follows each key press, and a second line would push the results down.
+        .lineLimit(1)
         .accessibilityAddTraits(.isHeader)
       if !tags.isEmpty {
         tagRow(tags)

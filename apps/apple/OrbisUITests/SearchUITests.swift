@@ -4,6 +4,8 @@ import XCTest
 final class SearchUITests: LibraryJourney {
   func testBrowsesAndSearchesTheLibrary() throws {
     let own = try saveOwnSet("Browse")
+    let long = "\(own.title) at the harbour, the whole night in the second room"
+    try LaneService().rename(own.set.id, to: long)
     let app = try launch()
     openLibrary(in: app)
 
@@ -17,6 +19,18 @@ final class SearchUITests: LibraryJourney {
     submitSearch(own.word, in: app, spot: searchSpot)
     XCTAssertTrue(row.waitForExistence(timeout: 30), "search must find the Set")
     capture("03-search-results")
+
+    // The heading names the words typed, on one line however long they are, so no result moves.
+    let heading = app.staticTexts.matching(
+      NSPredicate(format: "label BEGINSWITH %@", "Results for")
+    ).firstMatch
+    let height = heading.frame.height
+    submitSearch(long, in: app, spot: searchSpot)
+    XCTAssertTrue(
+      waitUntil(heading, NSPredicate(format: "label CONTAINS %@", long), timeout: 10),
+      app.debugDescription)
+    XCTAssertEqual(heading.frame.height, height, accuracy: 1, "the heading must stay on one line")
+    capture("03-search-results-long-name")
 
     submitSearch("zzzznothing", in: app, spot: searchSpot)
     XCTAssertTrue(
