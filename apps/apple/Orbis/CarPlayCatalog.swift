@@ -32,6 +32,9 @@ struct CarPlayCatalog: Equatable {
   let playingSetId: String?
   /// The Tracklist of the Set in the player, for Up Next.
   let cues: [Cue]
+  /// The Cue playing now, which its row marks. The player writes it once per track, never with its
+  /// clock, so the car draws nothing in between.
+  let currentCue: Cue?
 
   @MainActor
   init(model: AppModel) {
@@ -45,6 +48,7 @@ struct CarPlayCatalog: Equatable {
       tagLists = []
       playingSetId = nil
       cues = []
+      currentCue = nil
       return
     }
     let all = if case .loaded(let sets) = model.library { sets } else { [SavedSet]() }
@@ -60,6 +64,7 @@ struct CarPlayCatalog: Equatable {
     collections = model.collectionItems
     playingSetId = model.audioPlayer.currentSetId
     cues = playingSetId.flatMap { model.tracklists[$0]?.cues } ?? []
+    currentCue = model.audioPlayer.currentCue
   }
 
   /// One vibe or sound, and the playable Sets that carry it, in the Library's order.

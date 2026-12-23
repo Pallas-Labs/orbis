@@ -126,8 +126,9 @@ import OrbisKit
         Task { @MainActor in self?.observeModel(connection) }
       }
       guard next != catalog else { return }
+      let last = catalog
       catalog = next
-      draw(next)
+      draw(next, after: last)
     }
 
     private func loadIfNeeded() async {
@@ -138,41 +139,48 @@ import OrbisKit
       }
     }
 
-    private func draw(_ catalog: CarPlayCatalog) {
-      fill(homeTab, status: catalog.library, empty: "No sets are ready to play yet.") {
-        homeSections(catalog)
+    private func draw(_ catalog: CarPlayCatalog, after last: CarPlayCatalog?) {
+      // Home's rows of artwork cannot change in place, so Home is filled only when it differs.
+      if last?.library != catalog.library || last?.home != catalog.home
+        || last?.playlists != catalog.playlists
+      {
+        fill(homeTab, status: catalog.library, empty: "No sets are ready to play yet.") {
+          homeTab.updateSections(
+            homeSections(catalog).fitted().map {
+              CPListSection(items: $0.rows, header: $0.header, sectionIndexTitle: nil)
+            })
+        }
       }
       fill(playlistsTab, status: catalog.playlistsStatus, empty: "No playlists yet.") {
         // Heavy Rotation and the saved Collections lead the Playlists, as their folders do on
         // the phone.
         [
-          CPListSection(
-            items: [rotationItem()] + catalog.collections.map(collectionItem)
-              + catalog.playlists.map(playlistItem))
-        ]
+          CarPlaySection(
+            rows: [rotationRow()] + catalog.collections.map(collectionRow)
+              + catalog.playlists.map(playlistRow))
+        ].show(in: playlistsTab, artwork)
       }
       if hasBrowseTab {
         fill(browseTab, status: catalog.library, empty: "No tags yet.") {
-          catalog.tagLists.isEmpty
-            ? [] : [CPListSection(items: catalog.tagLists.map(tagListItem))]
+          (catalog.tagLists.isEmpty ? [] : [CarPlaySection(rows: catalog.tagLists.map(tagListRow))])
+            .show(in: browseTab, artwork)
         }
       }
       fill(libraryTab, status: catalog.library, empty: "No sets are ready to play yet.") {
         let lists = hasBrowseTab ? [] : catalog.tagLists.prefix(Self.leadingTagLists)
-        return (lists.isEmpty ? [] : [CPListSection(items: lists.map(tagListItem))])
-          + [CPListSection(items: setItems(catalog.sets, catalog: catalog))]
+        ((lists.isEmpty ? [] : [CarPlaySection(rows: lists.map(tagListRow))])
+          + [CarPlaySection(rows: setRows(catalog.sets, catalog: catalog))])
+          .show(in: libraryTab, artwork)
       }
       CPNowPlayingTemplate.shared.isUpNextButtonEnabled = !catalog.cues.isEmpty
-      if let tracklist {
-        tracklist.updateSections(cueSections(catalog))
-      }
+      if let tracklist { cueSections(catalog).show(in: tracklist, artwork) }
     }
 
-    /// Fills a list for its status. A failure is a row that tries again, so the car never sends
-    /// the driver to the phone to recover.
+    /// Fills a list for its status, with `showRows` when there are rows to show. A failure is a row
+    /// that tries again, so the car never sends the driver to the phone to recover.
     private func fill(
       _ template: CPListTemplate, status: CarPlayCatalog.Status, empty: String,
-      sections: () -> [CPListSection]
+      showRows: () -> Void
     ) {
       template.showsSpinnerWhileEmpty = status == .loading
       switch status {
@@ -185,22 +193,25 @@ import OrbisKit
         template.emptyViewSubtitleVariants = ["Sign in to Orbis to see your library here."]
         template.updateSections([])
       case .keyNotReadable:
-        template.emptyViewTitleVariants = ["Unlock your iPhone once"]
-        template.emptyViewSubtitleVariants = ["Orbis can then load your library here."]
+        // Names the condition only: a car screen never asks the driver to pick up the phone.
+        template.emptyViewTitleVariants = ["Your library is locked"]
+        template.emptyViewSubtitleVariants = ["iPhone has not been unlocked since it restarted."]
         template.updateSections([])
       case .failed(let failure):
-        template.updateSections([retrySection(failure)])
+        [retrySection(failure)].show(in: template, artwork)
       case .ready:
         template.emptyViewTitleVariants = [empty]
         template.emptyViewSubtitleVariants = []
-        template.updateSections(Self.fit(sections()))
+        showRows()
       }
     }
 
     /// Home in the phone's order: the lead Set as a card, the rails, then the Playlists.
-    private func homeSections(_ catalog: CarPlayCatalog) -> [CPListSection] {
+    private func homeSections(
+      _ catalog: CarPlayCatalog
+    ) -> [CarPlaySection<any CPListTemplateItem>] {
       let home = catalog.home
-      var sections: [CPListSection] = []
+      var sections: [CarPlaySection<any CPListTemplateItem>] = []
       if let lead = home.lead {
         let card = CPListImageRowItemCardElement(
           image: CarPlayArtwork.placeholder, showsImageFullHeight: true, title: lead.shownName.title,
@@ -216,7 +227,7 @@ import OrbisKit
         row.listImageRowHandler = { [weak self] _, _, completion in
           self?.perform(.playSet(lead.id), completion: completion) ?? completion()
         }
-        sections.append(CPListSection(items: [row]))
+        sections.append(CarPlaySection(rows: [row]))
       }
       let rails: [(String, [SavedSet], (SavedSet) -> String?)] = [
         ("Continue listening", home.continueRail, SetPresentation.timeLeft),
@@ -224,13 +235,13 @@ import OrbisKit
         ("Recently filed", home.recentlyFiled, \.shownName.byline),
       ]
       for (title, sets, detail) in rails where !sets.isEmpty {
-        sections.append(CPListSection(items: [rail(title, sets: sets, detail: detail)]))
+        sections.append(CarPlaySection(rows: [rail(title, sets: sets, detail: detail)]))
       }
       if !catalog.playlists.isEmpty {
         sections.append(
-          CPListSection(
-            items: catalog.playlists.map(playlistItem), header: Destination.playlists.rawValue,
-            sectionIndexTitle: nil))
+          CarPlaySection(
+            header: Destination.playlists.rawValue,
+            rows: catalog.playlists.map { playlistRow($0).item(artwork) }))
       }
       return sections
     }
@@ -259,95 +270,58 @@ import OrbisKit
       return row
     }
 
-    private func playlistItem(_ playlist: Playlist) -> CPListItem {
-      let item = CPListItem(
-        text: playlist.name,
-        detailText: playlist.setCount == 1 ? "1 set" : "\(playlist.setCount) sets",
-        image: UIImage(systemName: Destination.playlists.symbol))
-      item.accessoryType = .disclosureIndicator
-      item.handler = handler(.openPlaylist(playlist))
-      return item
+    private func playlistRow(_ playlist: Playlist) -> CarPlayRow {
+      CarPlayRow(
+        id: playlist.id, text: playlist.name,
+        detail: playlist.setCount == 1 ? "1 set" : "\(playlist.setCount) sets",
+        picture: .symbol(Destination.playlists.symbol), opensList: true,
+        handler: handler(.openPlaylist(playlist)))
     }
 
-    private func tagListItem(_ list: CarPlayCatalog.TagList) -> CPListItem {
-      let item = CPListItem(
-        text: list.name, detailText: "\(list.sets.count) sets", image: CarPlayArtwork.placeholder)
-      artwork.apply(list.artwork, size: CPListItem.maximumImageSize) { [weak item] in
-        item?.setImage($0)
-      }
-      item.accessoryType = .disclosureIndicator
-      item.handler = handler(.openTagList(list))
-      return item
+    private func tagListRow(_ list: CarPlayCatalog.TagList) -> CarPlayRow {
+      CarPlayRow(
+        id: list.id, text: list.name, detail: "\(list.sets.count) sets",
+        picture: .cover(list.artwork), opensList: true, handler: handler(.openTagList(list)))
     }
 
-    private func collectionItem(_ collection: ListeningCollection) -> CPListItem {
-      let item = CPListItem(
-        text: collection.name, detailText: collection.summary,
-        image: UIImage(systemName: "line.3.horizontal.decrease.circle"))
-      item.accessoryType = .disclosureIndicator
-      item.handler = handler(.openCollection(collection))
-      return item
+    private func collectionRow(_ collection: ListeningCollection) -> CarPlayRow {
+      CarPlayRow(
+        id: collection.id, text: collection.name, detail: collection.summary,
+        picture: .symbol("line.3.horizontal.decrease.circle"), opensList: true,
+        handler: handler(.openCollection(collection)))
     }
 
-    private func rotationItem() -> CPListItem {
-      let item = CPListItem(
-        text: HeavyRotationView.title, detailText: "What you've played most",
-        image: UIImage(systemName: "chart.bar"))
-      item.accessoryType = .disclosureIndicator
-      item.handler = handler(.openRotation)
-      return item
+    private func rotationRow() -> CarPlayRow {
+      CarPlayRow(
+        id: "rotation", text: HeavyRotationView.title, detail: "What you've played most",
+        picture: .symbol("chart.bar"), opensList: true, handler: handler(.openRotation))
     }
 
-    /// Rows for as many Sets as a list can show, built before any artwork is asked for, so a
-    /// long library fetches only the pictures the car will draw.
-    private func setItems(_ sets: [SavedSet], catalog: CarPlayCatalog?) -> [CPListItem] {
+    /// Rows for as many Sets as a list can show, so a long library fetches only the pictures the
+    /// car will draw.
+    private func setRows(_ sets: [SavedSet], catalog: CarPlayCatalog?) -> [CarPlayRow] {
       sets.prefix(Int(CPListTemplate.maximumItemCount)).map { set in
-        let item = CPListItem(
-          text: set.shownName.title, detailText: set.shownName.byline,
-          image: CarPlayArtwork.placeholder)
-        item.isPlaying = set.id == catalog?.playingSetId
-        artwork.apply(set.artworkUrl.flatMap(URL.init(string:)), size: CPListItem.maximumImageSize) {
-          [weak item] in item?.setImage($0)
-        }
-        item.handler = handler(.playSet(set.id))
-        return item
+        .set(set, playingSetId: catalog?.playingSetId, handler: handler(.playSet(set.id)))
       }
     }
 
-    private func cueSections(_ catalog: CarPlayCatalog) -> [CPListSection] {
+    private func cueSections(_ catalog: CarPlayCatalog) -> [CarPlaySection<CarPlayRow>] {
       guard let setId = catalog.playingSetId else { return [] }
-      let current = model.audioPlayer.currentCue
-      let items = catalog.cues.map { cue in
-        let start = cue.startSeconds.map(SetPresentation.timestamp)
-        let item = CPListItem(
-          text: cue.title, detailText: [cue.artist, start].compactMap(\.self).joined(separator: " · "))
-        item.isPlaying = cue == current
-        // A Cue with no start time has nowhere to seek to.
-        item.isEnabled = cue.startSeconds != nil
-        item.handler = handler(.playCue(cue, setId: setId))
-        return item
-      }
-      return Self.fit([CPListSection(items: items)])
+      return [
+        .tracklist(of: setId, catalog.cues, current: catalog.currentCue) { [self] cue in
+          handler(.playCue(cue, setId: setId))
+        }
+      ]
     }
 
-    private func retrySection(_ failure: OrbisFailure) -> CPListSection {
-      let retry = CPListItem(
-        text: "Try Again", detailText: failure.message,
-        image: UIImage(systemName: "arrow.clockwise"))
-      retry.handler = handler(.reload)
-      return CPListSection(items: [retry], header: failure.title, sectionIndexTitle: nil)
-    }
-
-    /// Keeps a list inside the car's limits: the first sections it allows, and the first rows
-    /// across them. A car that limits lists while moving lowers both.
-    private static func fit(_ sections: [CPListSection]) -> [CPListSection] {
-      var budget = Int(CPListTemplate.maximumItemCount)
-      return sections.prefix(Int(CPListTemplate.maximumSectionCount)).compactMap { section in
-        guard budget > 0 else { return nil }
-        let items = Array(section.items.prefix(budget))
-        budget -= items.count
-        return CPListSection(items: items, header: section.header, sectionIndexTitle: nil)
-      }
+    private func retrySection(_ failure: OrbisFailure) -> CarPlaySection<CarPlayRow> {
+      CarPlaySection(
+        header: failure.title,
+        rows: [
+          CarPlayRow(
+            id: "retry", text: "Try Again", detail: failure.message,
+            picture: .symbol("arrow.clockwise"), handler: handler(.reload))
+        ])
     }
 
     // MARK: Actions
@@ -385,18 +359,16 @@ import OrbisKit
           await openPlaylist(playlist)
         case .openRail(let title, let sets):
           let template = CPListTemplate(title: title, sections: [])
-          template.updateSections(
-            Self.fit([CPListSection(items: setItems(sets, catalog: catalog))]))
+          [CarPlaySection(rows: setRows(sets, catalog: catalog))].show(in: template, artwork)
           interfaceController?.pushTemplate(template, animated: true, completion: nil)
         case .openRotation:
-          let items = ListeningRange.allCases.map { range in
-            let item = CPListItem(text: range.title, detailText: nil)
-            item.accessoryType = .disclosureIndicator
-            item.handler = handler(.openRotationRange(range))
-            return item
+          let rows = ListeningRange.allCases.map { range in
+            CarPlayRow(
+              id: range.title, text: range.title, opensList: true,
+              handler: handler(.openRotationRange(range)))
           }
-          let template = CPListTemplate(
-            title: HeavyRotationView.title, sections: [CPListSection(items: items)])
+          let template = CPListTemplate(title: HeavyRotationView.title, sections: [])
+          [CarPlaySection(rows: rows)].show(in: template, artwork)
           interfaceController?.pushTemplate(template, animated: true, completion: nil)
         case .openRotationRange(let range):
           await openRotation(range)
@@ -470,20 +442,16 @@ import OrbisKit
           template.updateSections([])
           return
         }
-        let playAll = CPListItem(
-          text: "Play All", detailText: nil, image: UIImage(systemName: "play.fill"))
-        playAll.handler = handler(play)
+        let playAll = CarPlayRow(
+          id: "play", text: "Play All", picture: .symbol("play.fill"), handler: handler(play))
         let shuffled = shuffle.map { action in
-          let item = CPListItem(
-            text: "Shuffle", detailText: nil, image: UIImage(systemName: "shuffle"))
-          item.handler = handler(action)
-          return item
+          CarPlayRow(
+            id: "shuffle", text: "Shuffle", picture: .symbol("shuffle"), handler: handler(action))
         }
-        template.updateSections(
-          Self.fit([
-            CPListSection(items: [playAll, shuffled].compactMap(\.self)),
-            CPListSection(items: setItems(playable, catalog: catalog)),
-          ]))
+        [
+          CarPlaySection(rows: [playAll, shuffled].compactMap(\.self)),
+          CarPlaySection(rows: setRows(playable, catalog: catalog)),
+        ].show(in: template, artwork)
       case .failed(let failure):
         template.emptyViewTitleVariants = [failure.title]
         template.emptyViewSubtitleVariants = [failure.message]
@@ -512,14 +480,15 @@ import OrbisKit
 
     private func showTracklist() {
       guard let interfaceController, let catalog else { return }
-      let template = CPListTemplate(title: "Tracklist", sections: cueSections(catalog))
+      let template = CPListTemplate(title: "Tracklist", sections: [])
+      cueSections(catalog).show(in: template, artwork)
       tracklist = template
       interfaceController.pushTemplate(template, animated: true, completion: nil)
     }
   }
 
-  /// Artwork for the car's rows, fetched the way the player fetches its own and drawn once at
-  /// the size the car asks for, so a long list does not hold full-size images.
+  /// Artwork for the car's rows, read from the covers the phone keeps and drawn once at the size
+  /// the car asks for, so a long list does not hold full-size images.
   @MainActor
   final class CarPlayArtwork {
     static let placeholder = UIImage(systemName: "music.note") ?? UIImage()
@@ -549,7 +518,16 @@ import OrbisKit
       waiting[key] = [deliver]
       let scale = scale
       Task {
-        let image = await Self.fetch(url, size: size, scale: scale)
+        var image: UIImage?
+        // A cover the network lost is asked for again for about a minute. After that, the next
+        // change to its row asks.
+        for wait in [0, 2, 4, 8, 16, 32] {
+          try? await Task.sleep(for: .seconds(wait))
+          do {
+            image = try await Self.draw(url, size: size, scale: scale)
+            break
+          } catch {}
+        }
         let deliveries = waiting.removeValue(forKey: key) ?? []
         guard let image else { return }
         images.setObject(image, forKey: key as NSString)
@@ -558,22 +536,22 @@ import OrbisKit
     }
 
     @concurrent
-    private nonisolated static func fetch(_ url: URL, size: CGSize, scale: CGFloat) async -> UIImage? {
-      guard
-        let (data, response) = try? await URLSession.shared.data(
-          for: URLRequest(url: url, timeoutInterval: 15)),
-        let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-        let source = UIImage(data: data), source.size.width > 0, source.size.height > 0
-      else { return nil }
-      let fill = max(size.width / source.size.width, size.height / source.size.height)
-      let drawn = CGSize(width: source.size.width * fill, height: source.size.height * fill)
-      let format = UIGraphicsImageRendererFormat()
-      format.scale = scale
-      return UIGraphicsImageRenderer(size: size, format: format).image { _ in
-        source.draw(
-          in: CGRect(
-            x: (size.width - drawn.width) / 2, y: (size.height - drawn.height) / 2,
-            width: drawn.width, height: drawn.height))
+    private nonisolated static func draw(
+      _ url: URL, size: CGSize, scale: CGFloat
+    ) async throws -> UIImage? {
+      try await ArtworkStore.shared.picture(for: url) { data in
+        guard let source = UIImage(data: data), source.size.width > 0, source.size.height > 0
+        else { return nil }
+        let fill = max(size.width / source.size.width, size.height / source.size.height)
+        let drawn = CGSize(width: source.size.width * fill, height: source.size.height * fill)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = scale
+        return UIGraphicsImageRenderer(size: size, format: format).image { _ in
+          source.draw(
+            in: CGRect(
+              x: (size.width - drawn.width) / 2, y: (size.height - drawn.height) / 2,
+              width: drawn.width, height: drawn.height))
+        }
       }
     }
   }

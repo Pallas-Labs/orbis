@@ -167,8 +167,8 @@ final class AudioCacheProofTests: XCTestCase {
   ) async throws -> (ms: Double?, failure: String?, landed: Double?) {
     let item = AVPlayerItem(url: URL(fileURLWithPath: path))
     let player = AVPlayer(playerItem: item)
-    player.volume = 0
     player.isMuted = true
+    player.volume = 0
     let started = uptime()
     while uptime() - started < timeout {
       if item.status == .failed {
@@ -990,7 +990,7 @@ final class AudioCacheProofTests: XCTestCase {
     player.stop()
     await pause(ms: 50)
     try await setTruncatePages(controlBase, false)
-    let pageRequests = statsAtEnd.ranges.filter { $0 == "bytes=0-262143" }.count
+    let pageRequests = statsAtEnd.ranges.filter { $0.hasSuffix("-262143") }.count
     return [
       "failure": failure ?? "",
       "scheme": scheme,

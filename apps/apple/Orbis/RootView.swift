@@ -137,30 +137,34 @@ extension EnvironmentValues {
 }
 
 /// A grid of cards at least 160 points wide, as many as fit, or one fewer when the shell asks for
-/// an even count.
+/// an even count. The largest text takes nearly twice the width, which is one column on a phone.
 struct CardGrid<Content: View>: View {
   let spacing: CGFloat
   @ViewBuilder let content: Content
   @Environment(\.prefersEvenColumns) private var prefersEvenColumns
+  @Environment(\.dynamicTypeSize) private var typeSize
   @State private var width: CGFloat = 0
 
-  private static var minimum: CGFloat { 160 }
   private static var gutter: CGFloat { 14 }
 
   /// The columns for a grid this wide: the adaptive column a phone has always had, or a fixed
   /// even count.
-  static func columns(width: CGFloat, prefersEven: Bool) -> [GridItem] {
+  static func columns(width: CGFloat, minimum: CGFloat, prefersEven: Bool) -> [GridItem] {
     let fits = Int((width + gutter) / (minimum + gutter))
     guard prefersEven, fits >= 2 else {
-      return [GridItem(.adaptive(minimum: minimum), spacing: gutter)]
+      return [GridItem(.adaptive(minimum: minimum), spacing: gutter, alignment: .top)]
     }
     let count = fits.isMultiple(of: 2) ? fits : fits - 1
-    return Array(repeating: GridItem(.flexible(), spacing: gutter), count: count)
+    return Array(
+      repeating: GridItem(.flexible(), spacing: gutter, alignment: .top), count: count)
   }
 
   var body: some View {
     LazyVGrid(
-      columns: Self.columns(width: width, prefersEven: prefersEvenColumns), spacing: spacing
+      columns: Self.columns(
+        width: width, minimum: typeSize.isAccessibilitySize ? 300 : 160,
+        prefersEven: prefersEvenColumns),
+      spacing: spacing
     ) {
       content
     }
@@ -484,6 +488,7 @@ struct DestinationView: View {
   /// The Set at the top of the Library as it is ordered and filtered now, which the page takes
   /// its light from, so filtering by a Tag recolours the page.
   private var libraryLead: SavedSet? {
+    guard librarySearchIsActive else { return model.libraryLead }
     guard case .loaded(let sets) = librarySets else { return nil }
     return sets.first
   }
@@ -554,7 +559,6 @@ struct DestinationView: View {
     .toolbar {
       ToolbarItem {
         Button("File a set", systemImage: "plus") { openFilingSheet() }
-          .tint(Color.orbis.tint)
           .accessibilityIdentifier("home-file")
       }
       #if os(iOS)
@@ -578,7 +582,7 @@ struct DestinationView: View {
   }
 
   private func setPage(_ id: String) -> some View {
-    SetDetailScreen(model: model, setId: id)
+    SetDetailScreen(model: model, setId: id, place: destination)
       .zoomTransition(from: SetZoom.sourceID(id, place: setZoomOrigin), in: setZoomNamespace)
   }
 
@@ -747,7 +751,6 @@ struct DestinationView: View {
       }
       ToolbarItem {
         Button("File a set", systemImage: "plus") { openFilingSheet() }
-          .tint(Color.orbis.tint)
           .accessibilityIdentifier("library-file")
       }
       ToolbarItem {
@@ -1030,7 +1033,7 @@ struct HomeRails: View {
             PlaylistSleeve(
               name: playlist.name,
               count: playlist.setCount,
-              artwork: model.artwork(ofPlaylist: playlist.id),
+              covers: model.covers(ofPlaylist: playlist.id),
               category: SetPresentation.category(for: playlist.name)
             )
             .playlistZoomSource(playlist.id, in: zoom)
@@ -1041,6 +1044,11 @@ struct HomeRails: View {
       }
     }
     .task(id: model.playlistItems.map(\.id)) { await model.prefetchPlaylistMembers() }
+    // The Library and the Playlists are lit by this picture, so it must be here before they open.
+    .task(id: model.libraryLead?.id) {
+      guard let light = model.libraryLead.flatMap(SetPresentation.pageArtwork) else { return }
+      await ArtworkPrefetch.load([light])
+    }
   }
 
   private func rail<Cards: View>(
@@ -1082,6 +1090,7 @@ private struct HomeHero: View {
   let isResume: Bool
   @Environment(\.horizontalSizeClass) private var sizeClass
   @Environment(\.setZoom) private var zoom
+  @Environment(\.colorScheme) private var colorScheme
 
   private var hero: HeroLayout { HeroLayout(sizeClass) }
   /// The artwork spans a phone's width; beside the words in a wide window it is a cover's size.
@@ -1109,7 +1118,7 @@ private struct HomeHero: View {
           progress: SetPresentation.progress(of: set)
         )
         .zoomsSetPage(set.id)
-        .shadow(color: .black.opacity(0.45), radius: 28, y: 16)
+        .shadow(color: .black.opacity(HeroShadow.opacity(dark: colorScheme == .dark)), radius: 28, y: 16)
         .frame(maxWidth: maxArtworkWidth)
       }
       .buttonStyle(.orbisPressable)
@@ -1125,7 +1134,7 @@ private struct HomeHero: View {
           if let byline = set.shownName.byline, !byline.isEmpty {
             Text(byline)
               .font(.subheadline)
-              .foregroundStyle(.secondary)
+              .foregroundStyle(Color.orbis.muted)
           }
         }
         .frame(maxWidth: .infinity, alignment: hero.frameAlignment)
@@ -1430,6 +1439,8 @@ struct SearchDestination: View {
       currentSetId: model.audioPlayer.currentSetId,
       isPlaying: model.currentSetWantsSound,
       togglePlayback: { set in model.togglePlayback(set.id) },
+      // The best matches lead, so one day's Sets do not stand together.
+      groupsByDay: false,
       backdrop: backdrop
     )
   }
@@ -1448,6 +1459,8 @@ struct SearchDestination: View {
       MacPageTitle.slot("Search")
       heading
         .font(.orbis.sectionTitle)
+        // It follows each key press, and a second line would push the results down.
+        .lineLimit(1)
         .accessibilityAddTraits(.isHeader)
       if !tags.isEmpty {
         tagRow(tags)
@@ -1520,7 +1533,9 @@ struct SearchDestination: View {
       return count == 1 ? "1 tag" : "\(count) tags"
     }
     guard case .loaded(let sets) = model.search else { return "" }
-    return sets.count == 1 ? "1 set" : "\(sets.count) sets"
+    let count = sets.count == 1 ? "1 set" : "\(sets.count) sets"
+    // On the line that is there already, so no row moves when a request fails.
+    return model.searchNotice.map { "\(count) · \($0)" } ?? count
   }
 }
 
@@ -1681,7 +1696,7 @@ private struct TopResult: View {
               .foregroundStyle(isCurrent ? Color.orbis.tint : Color.primary)
             Text(["Set", set.shownName.byline].compactMap { $0 }.joined(separator: " · "))
               .font(.subheadline)
-              .foregroundStyle(.secondary)
+              .foregroundStyle(Color.orbis.muted)
           }
           .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -1753,7 +1768,7 @@ private struct TracklistMatches: View {
                 .lineLimit(1)
               Text("\(match.cue.artist) · in \(match.set.shownName.title)")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.orbis.muted)
                 .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1761,7 +1776,7 @@ private struct TracklistMatches: View {
               Text(SetPresentation.timestamp(start))
                 .font(.subheadline)
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.orbis.muted)
             }
           }
           .frame(minHeight: 56)

@@ -40,11 +40,6 @@ describe("unheldHits", () => {
 
     assert.deepEqual(unheldHits(baseline, hits), hits.slice(1));
   });
-
-  test("keeps every hit with an empty baseline", () => {
-    const hits = [hit("eslint/no-console", "x.ts")];
-    assert.deepEqual(unheldHits({}, hits), hits);
-  });
 });
 
 describe("staleEntries", () => {

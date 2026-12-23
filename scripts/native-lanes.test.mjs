@@ -52,15 +52,39 @@ console.log(JSON.stringify({
   arguments: process.argv.slice(2),
   clones: [await seen(1), await seen(2)],
 }));
+
+if (process.env.LANE_TEST_FAILS) {
+  console.log("Test suite 'PeopleUITests' started on 'Clone 2 of iPhone - Orbis (1)'");
+  process.exit(65);
+}
 `;
 
+// Stands in for xcresulttool: after a failed run the bundle holds one picture, unless the
+// bundle cannot be read.
 const xcrun = `#!${process.execPath}
 import { writeFileSync } from "node:fs";
+const failure = process.env.LANE_TEST_FAILS;
+if (failure === "unreadable") process.exit(1);
 const out = process.argv.indexOf("--output-path");
-if (out !== -1) writeFileSync(process.argv[out + 1] + "/manifest.json", "[]");
+if (out !== -1) {
+  const directory = process.argv[out + 1];
+  if (failure) writeFileSync(directory + "/raw.png", "picture");
+  writeFileSync(directory + "/manifest.json", JSON.stringify(failure ? [{
+    attachments: [{
+      deviceName: "Clone 2 of iPhone",
+      exportedFileName: "raw.png",
+      suggestedHumanReadableName: "people_0_00000000-0000-0000-0000-000000000000.png",
+    }],
+    testIdentifier: "PeopleUITests/testPeople()",
+  }] : []));
+}
+if (process.argv.includes("test-results")) {
+  console.log(JSON.stringify({ result: failure ? "Failed" : "Passed" }));
+}
 `;
 
-test("what a journey makes on one clone does not show on the other", async (t) => {
+/// Runs the journeys lane with the stand-ins and returns its result and output folder.
+const runLane = async (t, env = {}) => {
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-lanes-test-"));
   t.after(async () => {
     await rm(directory, { force: true, recursive: true });
@@ -87,12 +111,23 @@ test("what a journey makes on one clone does not show on the other", async (t) =
       encoding: "utf-8",
       env: {
         ...process.env,
+        ...env,
         PATH: `${tools}${path.delimiter}${process.env.PATH}`,
       },
     }
   );
 
+  return { lane, out };
+};
+
+const testResult = async (out) =>
+  JSON.parse(await readFile(path.join(out, "test-results.json"), "utf-8"))
+    .result;
+
+test("what a journey makes on one clone does not show on the other", async (t) => {
+  const { lane, out } = await runLane(t);
   assert.equal(lane.status, 0, lane.stderr);
+  assert.equal(await testResult(out), "Passed");
 
   const log = await readFile(path.join(out, "xcodebuild.log"), "utf-8");
   const run = JSON.parse(log);
@@ -105,4 +140,37 @@ test("what a journey makes on one clone does not show on the other", async (t) =
     },
     { playlists: [], sets: ["Night session"] },
   ]);
+});
+
+test("a failed run saves its pictures and results, and the lane still fails", async (t) => {
+  const { lane, out } = await runLane(t, { LANE_TEST_FAILS: "tests" });
+
+  assert.equal(lane.status, 1, lane.stderr);
+  assert.match(lane.stderr, /xcodebuild .* exited 65/u);
+  assert.doesNotMatch(lane.stdout, /lane completed/u);
+  assert.equal(await testResult(out), "Failed");
+  assert.match(
+    await readFile(path.join(out, "xcodebuild.log"), "utf-8"),
+    /Test suite 'PeopleUITests' started/u
+  );
+
+  const picture = "worker-2/PeopleUITests-testPeople/people.png";
+  assert.equal(await readFile(path.join(out, picture), "utf-8"), "picture");
+  const manifest = await readFile(path.join(out, "manifest.json"), "utf-8");
+  assert.equal(
+    JSON.parse(manifest)[0].attachments[0].exportedFileName,
+    picture
+  );
+});
+
+test("a failed run whose bundle cannot be read still reports the test failure", async (t) => {
+  const { lane, out } = await runLane(t, { LANE_TEST_FAILS: "unreadable" });
+
+  assert.equal(lane.status, 1, lane.stderr);
+  assert.match(lane.stderr, /results were not saved/u);
+  assert.match(lane.stderr, /xcodebuild .* exited 65/u);
+  assert.match(
+    await readFile(path.join(out, "xcodebuild.log"), "utf-8"),
+    /Test suite 'PeopleUITests' started/u
+  );
 });

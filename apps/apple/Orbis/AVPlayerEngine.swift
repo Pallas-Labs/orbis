@@ -9,7 +9,7 @@ import OrbisKit
 /// notifications are registered on the main queue and report without a hop.
 @MainActor
 final class AVPlayerEngine: PlaybackEngine {
-  /// The player, for tests that read AVPlayer's own clock and silence it.
+  /// The player, for tests that read AVPlayer's own clock.
   private(set) var player: AVPlayer?
   private var onEvent: (@MainActor (PlaybackEngineEvent) -> Void)?
   private var timeObserver: Any?
@@ -35,6 +35,19 @@ final class AVPlayerEngine: PlaybackEngine {
 
   var isSystemMusicPlayer: Bool { false }
 
+  /// Whether this process plays muted. A simulator and a hosted unit test play through the
+  /// speakers of the Mac they run on. Muting leaves the player's time, rate and buffering alone.
+  /// A Release build for a device or a Mac compiles to `false`.
+  private static var isSilent: Bool {
+    #if targetEnvironment(simulator)
+      true
+    #elseif DEBUG
+      ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    #else
+      false
+    #endif
+  }
+
   deinit {
     for observer in observers {
       NotificationCenter.default.removeObserver(observer)
@@ -54,10 +67,14 @@ final class AVPlayerEngine: PlaybackEngine {
     let item: AVPlayerItem
     if AudioCache.isEnabled, let store = AudioCache.store {
       let loader = AudioResourceLoader(
-        set: set, baseURL: baseURL, token: token, store: store
-      ) { [weak self] in
-        Task { @MainActor in self?.audioCacheFailed() }
-      }
+        set: set, baseURL: baseURL, token: token, store: store,
+        requestTimeout: AudioCache.requestTimeout,
+        onStarved: { [weak self] code in
+          Task { @MainActor in self?.audioCacheStarved(code) }
+        },
+        onFailure: { [weak self] in
+          Task { @MainActor in self?.audioCacheFailed() }
+        })
       resourceLoader = loader
       let asset = AVURLAsset(url: AudioResourceLoader.assetURL(setID: set.id))
       cacheAsset = asset
@@ -69,6 +86,7 @@ final class AVPlayerEngine: PlaybackEngine {
           url: AudioPlayer.fileURL(setID: set.id, baseURL: baseURL), token: token))
     }
     let player = AVPlayer(playerItem: item)
+    if Self.isSilent { player.isMuted = true }
     self.player = player
     observePlayer(player)
     observeItem(item)
@@ -130,6 +148,13 @@ final class AVPlayerEngine: PlaybackEngine {
       }
     }
     report(.statusChanged)
+  }
+
+  /// AVPlayer learns nothing of a network fault behind the loader, and fails the item minutes later
+  /// with an error of its own that names no network, so the loader's own code is told.
+  private func audioCacheStarved(_ code: URLError.Code) {
+    guard resourceLoader != nil else { return }
+    report(.starved(.init(domain: NSURLErrorDomain, code: code.rawValue)))
   }
 
   /// A loader fault falls back to today's direct URL once, at the same position and with the

@@ -400,6 +400,7 @@ final class PlaybackDiagnostics {
   struct Entry: Codable, Equatable, Sendable {
     let sequence: Int
     let wallTime: Date
+    /// Seconds since this run of the app began, never the device's own uptime.
     let uptime: Finite
     let event: Event
     let snapshot: Snapshot
@@ -461,6 +462,9 @@ final class PlaybackDiagnostics {
     case unsent
   }
 
+  /// The system uptime when this run began, which `uptime` counts from. The system's own figure
+  /// says when the device last started, so it stays on the device.
+  private let began = ProcessInfo.processInfo.systemUptime
   private let maxEntries: Int
   private let maxReportBytes: Int
   private let metadata: Metadata
@@ -487,10 +491,10 @@ final class PlaybackDiagnostics {
 
   func record(
     _ event: Event, snapshot: Snapshot, wallTime: Date = Date(),
-    uptime: Double = ProcessInfo.processInfo.systemUptime
+    uptime: Double? = nil
   ) {
     let entry = Entry(
-      sequence: nextSequence, wallTime: wallTime, uptime: Finite(uptime), event: event,
+      sequence: nextSequence, wallTime: wallTime, uptime: Finite(uptime ?? self.uptime), event: event,
       snapshot: Self.onThisDevice(snapshot))
     entries.append(entry)
     nextSequence += 1
@@ -506,6 +510,8 @@ final class PlaybackDiagnostics {
       declareLost(unsent.remove(at: index).sequence)
     }
   }
+
+  private var uptime: Double { ProcessInfo.processInfo.systemUptime - began }
 
   private static func onThisDevice(_ snapshot: Snapshot) -> Snapshot {
     var snapshot = snapshot
@@ -578,7 +584,7 @@ final class PlaybackDiagnostics {
   func report(current: Snapshot) -> String {
     let current = Self.onThisDevice(current)
     let generatedAt = Date()
-    let generatedUptime = Finite(ProcessInfo.processInfo.systemUptime)
+    let generatedUptime = Finite(uptime)
     func encoded(_ retained: [Entry]) -> Data? {
       let report = Report(
         schemaVersion: 1, metadata: metadata, generatedAt: generatedAt, generatedUptime: generatedUptime,
