@@ -73,8 +73,10 @@ public struct TagCapsule: View {
     case suggested
     /// A suggestion that was just added.
     case added
-    /// Said to be wrong.
+    /// A suggestion that was just refused.
     case refused
+    /// On the Set, and said to be wrong. It has no icon, as it had none before.
+    case wrong
     /// Leads to more tags.
     case outlined
   }
@@ -92,13 +94,13 @@ public struct TagCapsule: View {
 
   public var body: some View {
     HStack(spacing: 6) {
-      if look == .suggested || look == .added {
-        Image(systemName: look == .added ? "checkmark" : "plus")
+      if let icon {
+        Image(systemName: icon)
           .font(.caption.weight(.semibold))
           .frame(width: iconWidth)
       }
       Text(name)
-        .strikethrough(look == .refused)
+        .strikethrough(isStruck)
         .lineLimit(1)
       if let count {
         Text(count, format: .number)
@@ -119,14 +121,26 @@ public struct TagCapsule: View {
       case .plain, .added: Capsule().fill(Color.orbis.ink.opacity(0.1))
       case .suggested:
         Capsule().strokeBorder(Color.orbis.muted, style: StrokeStyle(lineWidth: 1.2, dash: [4, 3]))
-      case .refused: Capsule().fill(Color.orbis.ink.opacity(0.04))
+      case .refused, .wrong: Capsule().fill(Color.orbis.ink.opacity(0.04))
       case .outlined: Capsule().strokeBorder(Color.orbis.ink.opacity(0.25))
       }
     }
-    .opacity(look == .refused ? 0.55 : 1)
+    .opacity(isStruck ? 0.55 : 1)
     .frame(minHeight: 44)
     .contentShape(.rect)
   }
+
+  /// Every answer to a suggestion has one, so the chip stays as wide as it was asked.
+  private var icon: String? {
+    switch look {
+    case .suggested: "plus"
+    case .added: "checkmark"
+    case .refused: "xmark"
+    case .plain, .chosen, .wrong, .outlined: nil
+    }
+  }
+
+  private var isStruck: Bool { look == .refused || look == .wrong }
 }
 
 /// Offers its content the height of `lines` rows of capsules and takes only what the content then

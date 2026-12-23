@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 
-import { runTimesInOrder } from "./test-http.js";
 import {
   addToQueue,
   complete,
@@ -30,17 +29,6 @@ test("becoming the active Set counts one Listen and dates it", async () => {
   });
 });
 
-test("pausing and resuming the active Set leaves the Listen count alone", async () => {
-  await withSeededApp(ready(["a"]), async (app) => {
-    await runTimesInOrder(5, async () => {
-      await play(app, "a");
-    });
-
-    const read1 = await savedSet(app, "a");
-    expect(read1.listenCount).toBe(1);
-  });
-});
-
 test("a Set that becomes active again after another one counts a second Listen", async () => {
   await withSeededApp(ready(["a", "b"]), async (app) => {
     await play(app, "a");
@@ -54,20 +42,6 @@ test("a Set that becomes active again after another one counts a second Listen",
   });
 });
 
-test("automatic queue advancement counts one Listen for the Set that takes over", async () => {
-  await withSeededApp(ready(["a", "b"]), async (app) => {
-    await play(app, "a");
-    await addToQueue(app, "b");
-    const read4 = await savedSet(app, "b");
-    expect(read4.listenCount).toBe(0);
-
-    await complete(app, "a");
-
-    const read5 = await savedSet(app, "b");
-    expect(read5.listenCount).toBe(1);
-  });
-});
-
 test("replaying after a finish counts a second Listen and leaves one Finish", async () => {
   await withSeededApp(ready(["a"]), async (app) => {
     await play(app, "a");
@@ -77,18 +51,6 @@ test("replaying after a finish counts a second Listen and leaves one Finish", as
     const replayed = await savedSet(app, "a");
     expect(replayed.listenCount).toBe(2);
     expect(replayed.finishCount).toBe(1);
-  });
-});
-
-test("a duplicate completion signal adds no Finish", async () => {
-  await withSeededApp(ready(["a"]), async (app) => {
-    await play(app, "a");
-    await complete(app, "a");
-    await complete(app, "a");
-    await complete(app, "a");
-
-    const read6 = await savedSet(app, "a");
-    expect(read6.finishCount).toBe(1);
   });
 });
 

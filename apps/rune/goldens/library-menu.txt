@@ -295,7 +295,7 @@ kit-root	group	kit-root	-	-	0,0,1180,780	#00000000	-	1.00
        label	text	label	-	Add to Queue	955.6,368,84.6,16	#00000000	#eeeaf7ff	1.00
       #1	group	-	-	-	1048.3,376,43.8,0	#00000000	-	1.00
       trailing-slot	group	trailing-slot	-	-	1100,368,16,16	#00000000	-	1.00
-     sep3	group	sep3	-	-	919.6,392,204.4,1	#eeeaf714	-	1.00
+     sep3	separator	sep3	-	-	919.6,392,204.4,1	#eeeaf714	-	1.00
      menu-s-ferry-item4	menuitem	menu-s-ferry-item4	Add to Playlist	-	921.6,395,200.4,28	#eeeaf70f	-	1.00
       content	group	content	-	-	933.6,401,109.5,16	#00000000	-	1.00
        icon	icon	icon	-	-	933.6,402,14,14	#00000000	#eeeaf7ff	1.00
@@ -309,7 +309,7 @@ kit-root	group	kit-root	-	-	0,0,1180,780	#00000000	-	1.00
        label	text	label	-	Edit Tags…	955.6,429,67.6,16	#00000000	#eeeaf7ff	1.00
       #1	group	-	-	-	1031.3,437,60.7,0	#00000000	-	1.00
       trailing-slot	group	trailing-slot	-	-	1100,429,16,16	#00000000	-	1.00
-     sep6	group	sep6	-	-	919.6,453,204.4,1	#eeeaf714	-	1.00
+     sep6	separator	sep6	-	-	919.6,453,204.4,1	#eeeaf714	-	1.00
      menu-s-ferry-item7	menuitem	menu-s-ferry-item7	Remove from Library	-	921.6,456,200.4,28	#00000000	-	1.00
       content	group	content	-	-	933.6,462,150.4,16	#00000000	-	1.00
        icon	icon	icon	-	-	933.6,463,14,14	#00000000	#ff847dff	1.00
@@ -343,7 +343,7 @@ kit-root	group	kit-root	-	-	0,0,1180,780	#00000000	-	1.00
       #1	group	-	-	-	840.4,467,49.2,0	#00000000	-	1.00
       indicator	group	indicator	-	-	897.6,459,16,16	#00000000	-	1.00
        #0	icon	-	-	-	898.6,460,14,14	#00000000	#eeeaf7ff	0.00
-     sep3	group	sep3	-	-	759.6,483,162,1	#eeeaf714	-	1.00
+     sep3	separator	sep3	-	-	759.6,483,162,1	#eeeaf714	-	1.00
      menu-s-ferry-item4-sub-item4	menuitem	menu-s-ferry-item4-sub-item4	New Playlist…	-	761.6,486,158,28	#00000000	-	1.00
       content	group	content	-	-	773.6,492,108,16	#00000000	-	1.00
        icon	icon	icon	-	-	773.6,493,14,14	#00000000	#eeeaf7ff	1.00

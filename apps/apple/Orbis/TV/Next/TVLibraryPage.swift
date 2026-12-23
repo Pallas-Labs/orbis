@@ -8,76 +8,72 @@ import OrbisKit
     @Bindable var model: AppModel
     /// `.library` for the Sets or `.playlists`.
     @Binding var place: Destination
-    /// The filter menu under the remote, by its group's name.
-    @FocusState private var focus: String?
+    @FocusState private var isOnFilter: Bool
+    @State private var isPastControls = false
 
     var body: some View {
       ScrollView {
-        VStack(alignment: .leading, spacing: 32) {
+        VStack(alignment: .leading, spacing: TVSpace.controls) {
           controls
+            // Gone rather than cut in half by the top edge. The remote can still go to it.
+            .opacity(isPastControls ? TVStage.unseen : 1)
+            .animation(.easeOut(duration: 0.2), value: isPastControls)
           if place == .playlists {
             TVPlaylistGrid(model: model)
           } else {
             // A stack and a focus section of its own, so Down from any part of the row reaches it.
-            VStack(alignment: .leading, spacing: 32) { sets }
+            VStack(alignment: .leading, spacing: TVSpace.heading) { sets }
               .frame(maxWidth: .infinity, alignment: .leading)
               .focusSection()
               .tvSetDetail(model, in: .library)
           }
         }
-        .padding(.vertical, 40)
+        .padding(.top, TVSpace.controls)
+        // Enough for the tab bar to leave the screen when the second row is the last.
+        .padding(.bottom, TVSpace.section)
         .tvNotice(model.libraryNotice)
       }
       .scrollClipDisabled()
-      .background { TintGlow() }
+      .onScrollGeometryChange(for: Bool.self) { geometry in
+        geometry.contentOffset.y + geometry.contentInsets.top > 150
+      } action: { _, isPast in
+        isPastControls = isPast
+      }
+      .tvPage(nil)
       .accessibilityElement(children: .contain)
       .accessibilityIdentifier(place == .playlists ? "tv-playlists" : "tv-library")
     }
 
     private var controls: some View {
-      HStack(spacing: 20) {
-        // Two buttons, not a segmented control: that one switches as the remote moves over it, and
-        // the way from Sets to the menus goes over Playlists.
-        placeButton("Sets", .library)
-        placeButton("Playlists", .playlists)
+      HStack(spacing: TVSpace.heading) {
+        TVJoinedButtons(
+          options: [.library, .playlists], selection: $place, title: placeTitle,
+          identifier: { "library-place-\(placeTitle($0))" })
+        Spacer(minLength: 0)
         if place == .library {
-          ForEach(TVFilterGroup.all(in: model)) { group in
-            TVFilterMenu(group: group)
-              .focused($focus, equals: group.id)
+          let groups = TVFilterGroup.all(in: model)
+          if !groups.isEmpty {
+            TVFilterMenu(groups: groups, isFiltering: model.isFilteringLibrary, clear: model.clearLibraryFilters)
+              .focused($isOnFilter)
           }
-          if model.isFilteringLibrary {
-            Button("Clear", action: clearFilters)
-              .buttonBorderShape(.capsule)
-              .accessibilityIdentifier("library-clear-filters")
-          }
-          Spacer(minLength: 0)
           TVChoiceMenu(
-            name: "Sort", options: LibrarySort.allCases, selection: $model.librarySort, title: \.rawValue
+            name: "Sort", symbol: "arrow.up.arrow.down", options: LibrarySort.allCases, selection: $model.librarySort,
+            title: \.rawValue
           )
-          .fixedSize()
           .accessibilityIdentifier("library-sort")
         }
       }
-      .font(.body)
-      .frame(maxWidth: .infinity, alignment: .leading)
       .focusSection()
     }
 
-    private func placeButton(_ title: String, _ value: Destination) -> some View {
-      Button(title) { place = value }
-        .buttonBorderShape(.capsule)
-        .tint(place == value ? .white : nil)
-        .fixedSize()
-        .accessibilityAddTraits(place == value ? .isSelected : [])
-        .accessibilityIdentifier("library-place-\(title)")
-    }
-
-    /// The button pressed goes away with the filter, so the remote moves to a menu that stays.
+    /// The button pressed goes away with the filter, so the remote moves to the menu, which stays.
     private func clearFilters() {
       model.clearLibraryFilters()
       // After the button has gone, or its going would move the remote again.
-      Task { focus = TVFilterGroup.all(in: model).first?.id }
+      Task { isOnFilter = true }
     }
+
+    private func placeTitle(_ place: Destination) -> String { place == .playlists ? "Playlists" : "Sets" }
 
     private var noMatches: String {
       let sets = model.activeCreator.map { "Set by \($0.name)" } ?? "Set"
@@ -98,8 +94,7 @@ import OrbisKit
         .accessibilityIdentifier("library-error")
       case .loaded(let loaded):
         if !loaded.isEmpty {
-          Text([tvSetCount(loaded.count), model.activeCreator?.name].compactMap { $0 }.joined(separator: " by "))
-            .foregroundStyle(.secondary)
+          TVHeading([tvSetCount(loaded.count), model.activeCreator?.name].compactMap { $0 }.joined(separator: " by "))
             .accessibilityIdentifier("library-count")
           TVGrid {
             ForEach(model.librarySort.ordered(loaded)) { set in
@@ -143,13 +138,8 @@ import OrbisKit
         })
     }
 
-    /// Each Playlist's newest Set, in one pass over the Library.
-    private var covers: [String: SavedSet] {
-      guard case .loaded(let sets) = model.library else { return [:] }
-      return sets.reduce(into: [:]) { covers, set in
-        for id in set.playlistIds where covers[id] == nil { covers[id] = set }
-      }
-    }
+    /// Each Playlist's first Set, whose cover its page shows too.
+    @State private var firstSets: [String: SavedSet] = [:]
 
     var body: some View {
       content
@@ -188,25 +178,56 @@ import OrbisKit
     }
 
     private func grid(_ playlists: [Playlist]) -> some View {
-      let covers = covers
-      return TVGrid {
-        tile(CollectionKind.heavyRotation.title(in: model), "Your most played", cover: model.heavyRotation.first) {
-          model.openHeavyRotation(in: .playlists)
-        }
-        .accessibilityIdentifier("tv-rotation-folder")
-        ForEach(model.collectionItems) { collection in
-          tile(collection.name, collection.summary, cover: firstSet(in: collection.id)) {
-            model.openCollection(.saved(collection.id), in: .playlists)
+      // Heavy Rotation alone would leave the rest of its row empty, so it leads the Playlists until a
+      // Collection is saved. It is not a Playlist, so until then the heading has no count.
+      let hasCollections = !model.collectionItems.isEmpty
+      return VStack(alignment: .leading, spacing: TVSpace.section) {
+        if hasCollections {
+          section("Collections") {
+            rotation
+            ForEach(model.collectionItems) { collection in
+              tile(collection.name, collection.summary, cover: firstSet(in: collection.id)) {
+                model.openCollection(.saved(collection.id), in: .playlists)
+              }
+              .accessibilityIdentifier("tv-collection-\(collection.id)")
+              .task { await model.loadCollectionSets(collection.id) }
+            }
           }
-          .accessibilityIdentifier("tv-collection-\(collection.id)")
-          .task { await model.loadCollectionSets(collection.id) }
         }
-        ForEach(playlists) { playlist in
-          tile(playlist.name, tvSetCount(playlist.setCount), cover: covers[playlist.id]) {
-            model.openPlaylist(playlist.id)
+        if !hasCollections || !playlists.isEmpty {
+          let count = playlists.count == 1 ? "1 Playlist" : "\(playlists.count) Playlists"
+          section(hasCollections ? count : "Playlists") {
+            if !hasCollections { rotation }
+            ForEach(playlists) { playlist in
+              tile(
+                playlist.name, tvSetCount(playlist.setCount),
+                cover: firstSets[playlist.id] ?? model.lastMembers(playlist.id)?.first
+              ) {
+                model.openPlaylist(playlist.id)
+              }
+              .accessibilityIdentifier("tv-playlist-\(playlist.id)")
+              .task(id: playlist) {
+                guard case .loaded(let sets) = await model.playlistSets(playlist.id) else { return }
+                firstSets[playlist.id] = sets.first
+              }
+            }
           }
-          .accessibilityIdentifier("tv-playlist-\(playlist.id)")
         }
+      }
+    }
+
+    private var rotation: some View {
+      tile(CollectionKind.heavyRotation.title(in: model), "Your most played", cover: model.heavyRotation.first) {
+        model.openHeavyRotation(in: .playlists)
+      }
+      .accessibilityIdentifier("tv-rotation-folder")
+    }
+
+    private func section(_ title: String, @ViewBuilder tiles: @escaping () -> some View) -> some View {
+      VStack(alignment: .leading, spacing: TVSpace.heading) {
+        TVHeading(title)
+          .accessibilityIdentifier("playlists-heading")
+        TVGrid(items: tiles)
       }
     }
 
@@ -220,7 +241,7 @@ import OrbisKit
       TVLockup(
         title: title, detail: detail,
         artwork: cover?.artworkUrl.flatMap(URL.init(string:)),
-        isSquare: cover?.hasSquareArtwork ?? false, action: action)
+        isSquare: cover?.hasSquareArtwork ?? false, titleLines: 1, action: action)
     }
   }
 #endif

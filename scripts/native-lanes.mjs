@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Drives the native lanes. Starts a temporary Orbis service, pairs a device, generates the
-// Xcode project with that service's address and token, runs the tests, and exports the
-// screenshots the journeys attached.
+// Drives the native lanes. Starts a temporary Orbis service for each simulator that tests,
+// generates the Xcode project, runs the tests with the services' addresses and tokens, and
+// exports the screenshots the journeys attached.
 //
 // Usage:
 //   node scripts/native-lanes.mjs --unit        # unit tests only
@@ -33,10 +33,11 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+
+import { forwardTo, freePort } from "../apps/web/e2e/helpers.mjs";
 
 const startedAt = performance.now();
 const root = path.resolve(import.meta.dirname, "..");
@@ -113,20 +114,23 @@ if (onlyTest) {
   );
 }
 
-const run = (command, options) => {
-  const result = spawnSync(command[0], command.slice(1), {
-    encoding: "utf-8",
-    ...options,
-  });
-
-  if (result.status !== 0) {
-    process.stderr.write(result.stdout ?? "");
-    process.stderr.write(result.stderr ?? "");
-    throw new Error(`${command.join(" ")} exited ${result.status}`);
+const outputOf = (command, { status, stderr, stdout }) => {
+  if (status !== 0) {
+    process.stderr.write(stdout ?? "");
+    process.stderr.write(stderr ?? "");
+    throw Object.assign(new Error(`${command.join(" ")} exited ${status}`), {
+      stdout: stdout ?? "",
+    });
   }
 
-  return result.stdout ?? "";
+  return stdout ?? "";
 };
+
+const run = (command, options) =>
+  outputOf(
+    command,
+    spawnSync(command[0], command.slice(1), { encoding: "utf-8", ...options })
+  );
 
 /// Waits for the service to answer. Any HTTP status means it is listening. Written as a
 /// bounded retry rather than a polling loop so each attempt is a separate await.
@@ -145,21 +149,6 @@ const waitForService = async (address, deadline = Date.now() + 30_000) => {
   }
 };
 
-const unusedPort = async (excluded) => {
-  const listener = createServer();
-  const listening = once(listener, "listening");
-  listener.listen(0, "127.0.0.1");
-  await listening;
-  const { port } = listener.address();
-  const closed = once(listener, "close");
-  listener.close();
-  await closed;
-
-  return port === excluded ? unusedPort(excluded) : port;
-};
-
-const dataDirectory = mkdtempSync(path.join(tmpdir(), "orbis-lane-"));
-const port = await unusedPort();
 const externalAddress = argument("service-address");
 const externalToken = argument("service-token");
 
@@ -169,17 +158,9 @@ if (externalAddress && (!externalToken || !onlyTest)) {
   );
 }
 
-const address = externalAddress ?? `http://127.0.0.1:${port}`;
-const seedPort = await unusedPort(port);
-
-const seedAddress = argument(
-  "seed-address",
-  externalAddress ?? `http://127.0.0.1:${seedPort}`
-);
-
 const resultBundle = path.join(native, "DerivedData", "result.xcresult");
-let server;
-let seedServer;
+const dataDirectories = [];
+const children = [];
 
 const stop = () => {
   if (tvos) {
@@ -192,15 +173,15 @@ const stop = () => {
     ]);
   }
 
-  if (server && server.exitCode === null) {
-    server.kill("SIGTERM");
+  for (const child of children) {
+    if (child.exitCode === null) {
+      child.kill("SIGTERM");
+    }
   }
 
-  if (seedServer && seedServer.exitCode === null) {
-    seedServer.kill("SIGTERM");
+  for (const directory of dataDirectories) {
+    rmSync(directory, { force: true, recursive: true });
   }
-
-  rmSync(dataDirectory, { force: true, recursive: true });
 };
 
 process.on("exit", stop);
@@ -209,9 +190,28 @@ process.on("SIGINT", () => {
   process.exit(130);
 });
 
+/// `run` without blocking this process, which forwards the services' held ports while tests use
+/// them.
+const runWhileServing = async (command, options) => {
+  const child = spawn(command[0], command.slice(1), {
+    ...options,
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+
+  children.push(child);
+  let stdout = "";
+  child.stdout.setEncoding("utf-8");
+  child.stdout.on("data", (chunk) => {
+    stdout += chunk;
+  });
+  const [status, signal] = await once(child, "close");
+
+  return outputOf(command, { status: status ?? signal, stdout });
+};
+
 /// Runs one xcodebuild action on the lane's scheme and destination and returns its output.
-const xcodebuild = (action, env = {}) =>
-  run(
+const xcodebuild = async (action, env = {}) =>
+  await runWhileServing(
     [
       "xcodebuild",
       "-project",
@@ -245,64 +245,14 @@ const xcodebuild = (action, env = {}) =>
         : []),
       action,
     ],
-    {
-      cwd: native,
-      env: { ...process.env, ...env },
-      maxBuffer: 32 * 1024 * 1024,
-      stdio: ["ignore", "pipe", "inherit"],
-    }
+    { cwd: native, env: { ...process.env, ...env } }
   );
 
 const secondsSinceStart = () =>
   Number(((performance.now() - startedAt) / 1000).toFixed(3));
 
-const testLane = async () => {
-  let token = externalToken;
-  let settingsToken = externalToken;
-
-  if (!externalAddress) {
-    token = randomBytes(32).toString("base64url");
-    settingsToken = randomBytes(32).toString("base64url");
-    server = spawn("bun", ["scripts/fixture.ts"], {
-      cwd: root,
-      env: {
-        ...process.env,
-        ORBIS_COBALT_API_KEY: "lane",
-        ORBIS_COBALT_URL: `${seedAddress}/cobalt`,
-        // The TV journey watches a code expire and the TV replace it, so a request lives 12
-        // seconds rather than 2 minutes. Each new request counts as a sign-in attempt, and the
-        // journeys stay under the 20 a minute one client may make.
-        ORBIS_FIXTURE_APPROVAL_LIFETIME_MS: tvos ? "12000" : "",
-        ORBIS_FIXTURE_DATA_DIR: dataDirectory,
-        ORBIS_FIXTURE_PORT: String(port),
-        ORBIS_FIXTURE_SETTINGS_TOKEN: settingsToken,
-        ORBIS_FIXTURE_TOKEN: token,
-        ORBIS_ANTHROPIC_API_KEY: "",
-        ORBIS_YOUTUBE_API_KEY: "",
-        ORBIS_YTDLP_BIN: "",
-      },
-      stdio: ["ignore", "pipe", "inherit"],
-    });
-    const [readyChunk] = await once(server.stdout, "data");
-    const ready = JSON.parse(readyChunk.toString().split(/\r?\n/u)[0]);
-
-    if (
-      ready.address !== address ||
-      ready.token !== token ||
-      ready.settingsToken !== settingsToken
-    ) {
-      throw new Error("the fixture printed an invalid ready record");
-    }
-
-    await waitForService(address);
-    console.log(`lane service: ${address}`);
-  }
-
-  if (!token) {
-    throw new Error("The lane requires a fixture token.");
-  }
-
-  // Seed one Set through the service's own HTTP path so a journey has something to find.
+/// Seeds one Set through the service's own HTTP path so a journey has something to find.
+const seedLibrary = async ({ address, token }) => {
   const seeded = await fetch(`${address}/sets`, {
     body: JSON.stringify({
       tags: ["techno"],
@@ -320,48 +270,109 @@ const testLane = async () => {
   if (!seeded.ok) {
     throw new Error(`seeding the lane library failed with ${seeded.status}`);
   }
+};
 
-  if (!externalAddress) {
-    seedServer = spawn(
-      "bun",
-      [
-        "scripts/seed-lane-audio.mjs",
-        dataDirectory,
-        path.join(
-          root,
-          "scripts",
-          "fixtures",
-          tvos ? "silent-set.m4a" : "ready-set.m4a"
-        ),
-        String(seedPort),
-        address,
-      ],
-      { cwd: root, stdio: ["ignore", "ignore", "inherit"] }
-    );
-    await waitForService(seedAddress);
+/// Starts one Orbis service and its seed server, with a data directory, People and tokens of
+/// their own. The journeys on one simulator share it, and no other simulator reaches it.
+const startService = async () => {
+  // This process holds both ports until it exits; each server binds port 0 behind its own.
+  const port = await freePort();
+  const seedPort = await freePort();
+  const dataDirectory = mkdtempSync(path.join(tmpdir(), "orbis-lane-"));
+  dataDirectories.push(dataDirectory);
+
+  const service = {
+    address: `http://127.0.0.1:${port}`,
+    seedAddress: argument("seed-address", `http://127.0.0.1:${seedPort}`),
+    settingsToken: randomBytes(32).toString("base64url"),
+    token: randomBytes(32).toString("base64url"),
+  };
+
+  const server = spawn("bun", ["scripts/fixture.ts"], {
+    cwd: root,
+    env: {
+      ...process.env,
+      ORBIS_COBALT_API_KEY: "lane",
+      ORBIS_COBALT_URL: `${service.seedAddress}/cobalt`,
+      // The TV journey watches a code expire and the TV replace it, so a request lives 12
+      // seconds rather than 2 minutes. Each new request counts as a sign-in attempt, and the
+      // journeys stay under the 20 a minute one client may make.
+      ORBIS_FIXTURE_APPROVAL_LIFETIME_MS: tvos ? "12000" : "",
+      ORBIS_FIXTURE_DATA_DIR: dataDirectory,
+      ORBIS_FIXTURE_PORT: "0",
+      ORBIS_FIXTURE_SETTINGS_TOKEN: service.settingsToken,
+      ORBIS_FIXTURE_TOKEN: service.token,
+      ORBIS_ANTHROPIC_API_KEY: "",
+      ORBIS_YOUTUBE_API_KEY: "",
+      ORBIS_YTDLP_BIN: "",
+    },
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+
+  children.push(server);
+  void forwardTo(port, server);
+  const [readyChunk] = await once(server.stdout, "data");
+  const ready = JSON.parse(readyChunk.toString().split(/\r?\n/u)[0]);
+
+  if (
+    ready.token !== service.token ||
+    ready.settingsToken !== service.settingsToken
+  ) {
+    throw new Error("the fixture printed an invalid ready record");
   }
 
-  // A test-without-building run uses the project and products its build step left.
-  if (!testWithoutBuilding) {
-    run(["xcodegen", "generate"], { cwd: native });
-  }
+  await waitForService(service.address);
+  console.log(`lane service: ${service.address}`);
+  await seedLibrary(service);
 
-  rmSync(resultBundle, { force: true, recursive: true });
-
-  // The scheme's test action reads these when the tests run, which is how a journey test
-  // receives the address and token it types into the connection screen.
-  const testOutput = xcodebuild(
-    testWithoutBuilding ? "test-without-building" : "test",
-    {
-      ORBIS_UI_TEST_ADDRESS: address,
-      ORBIS_UI_TEST_SEED_ADDRESS: seedAddress,
-      ORBIS_UI_TEST_SETTINGS_TOKEN: settingsToken,
-      ORBIS_UI_TEST_TOKEN: token,
-    }
+  const seedServer = spawn(
+    "bun",
+    [
+      "scripts/seed-lane-audio.mjs",
+      dataDirectory,
+      path.join(
+        root,
+        "scripts",
+        "fixtures",
+        tvos ? "silent-set.m4a" : "ready-set.m4a"
+      ),
+      "0",
+      service.address,
+    ],
+    { cwd: root, stdio: ["ignore", "pipe", "inherit"] }
   );
 
-  process.stdout.write(testOutput);
+  children.push(seedServer);
+  void forwardTo(seedPort, seedServer);
+  await waitForService(service.seedAddress);
 
+  return service;
+};
+
+/// One service for each simulator that tests, in the order of the clones' numbers, or the one
+/// service the caller already runs.
+const laneServices = async () => {
+  if (externalAddress) {
+    const service = {
+      address: externalAddress,
+      seedAddress: argument("seed-address", externalAddress),
+      settingsToken: externalToken,
+      token: externalToken,
+    };
+
+    await seedLibrary(service);
+
+    return [service];
+  }
+
+  const first = await startService();
+
+  return workerCount === 1 ? [first] : [first, await startService()];
+};
+
+/// Saves what the result bundle holds to the output folder: the log, the attachments, the test
+/// results and the lane's own record.
+const saveResults = (testOutput, addresses) => {
   const testWorkers = new Map();
 
   for (const match of testOutput.matchAll(
@@ -390,6 +401,21 @@ const testLane = async () => {
       shots,
     ],
     { cwd: native }
+  );
+  writeFileSync(
+    path.join(shots, "test-results.json"),
+    run(
+      [
+        "xcrun",
+        "xcresulttool",
+        "get",
+        "test-results",
+        "tests",
+        "--path",
+        resultBundle,
+      ],
+      { cwd: native, maxBuffer: 32 * 1024 * 1024 }
+    )
   );
 
   const manifest = JSON.parse(
@@ -441,12 +467,11 @@ const testLane = async () => {
     path.join(shots, "manifest.json"),
     `${JSON.stringify(manifest, null, 2)}\n`
   );
-  const elapsedSeconds = secondsSinceStart();
   writeFileSync(
     path.join(shots, "lane.json"),
     `${JSON.stringify(
       {
-        elapsedSeconds,
+        elapsedSeconds: secondsSinceStart(),
         requestedWorkers: workerCount,
         simulator,
         simulatorUdid,
@@ -458,10 +483,55 @@ const testLane = async () => {
   );
   writeFileSync(
     path.join(shots, "lane.txt"),
-    `service=${address}\nsimulator=${simulator}\n`
+    `service=${addresses}\nsimulator=${simulator}\n`
   );
   console.log(`screenshots: ${shots}`);
-  console.log(`lane completed in ${elapsedSeconds}s`);
+};
+
+const testLane = async () => {
+  const services = await laneServices();
+
+  // One value for each clone, in the order of their numbers. `LaneService` picks its own.
+  const each = (field) => services.map((service) => service[field]).join(",");
+
+  // A test-without-building run uses the project and products its build step left.
+  if (!testWithoutBuilding) {
+    run(["xcodegen", "generate"], { cwd: native });
+  }
+
+  rmSync(resultBundle, { force: true, recursive: true });
+
+  // The scheme's test action reads these when the tests run, which is how a journey test
+  // receives the address and token it types into the connection screen.
+  const environment = {
+    ORBIS_UI_TEST_ADDRESS: each("address"),
+    ORBIS_UI_TEST_SEED_ADDRESS: each("seedAddress"),
+    ORBIS_UI_TEST_SETTINGS_TOKEN: each("settingsToken"),
+    ORBIS_UI_TEST_TOKEN: each("token"),
+  };
+
+  let testOutput;
+
+  try {
+    testOutput = await xcodebuild(
+      testWithoutBuilding ? "test-without-building" : "test",
+      environment
+    );
+  } catch (error) {
+    // A failed run has the most to show. The lane still ends with the test failure, also when
+    // the bundle cannot be read, such as after a build that never reached a test.
+    try {
+      saveResults(error.stdout, each("address"));
+    } catch (saveError) {
+      console.error("the failed run's results were not saved:", saveError);
+    }
+
+    throw error;
+  }
+
+  process.stdout.write(testOutput);
+  saveResults(testOutput, each("address"));
+  console.log(`lane completed in ${secondsSinceStart()}s`);
 };
 
 try {
@@ -483,7 +553,7 @@ try {
 
   if (buildForTesting) {
     run(["xcodegen", "generate"], { cwd: native });
-    process.stdout.write(xcodebuild("build-for-testing"));
+    process.stdout.write(await xcodebuild("build-for-testing"));
     console.log(`lane built in ${secondsSinceStart()}s`);
   } else {
     await testLane();

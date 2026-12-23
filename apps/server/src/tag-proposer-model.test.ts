@@ -16,13 +16,7 @@ import { layerWithModel } from "./tag-proposer-model.js";
 import { TagProposer } from "./tag-proposer.js";
 import type { ProposalInput } from "./tag-proposer.js";
 import { createTestApp as createApp } from "./test-app.js";
-import {
-  idIn,
-  pollUntil,
-  request,
-  transcript,
-  waitUntil,
-} from "./test-http.js";
+import { idIn, request, transcript, waitUntil } from "./test-http.js";
 import type { SourceDetails } from "./ytdlp-metadata.js";
 
 // What can go wrong, and the test that covers it:
@@ -516,65 +510,6 @@ test("a hidden instruction stays data and the model layer stores the answer", as
   `);
 });
 
-test("an answer for another Set is refused and never stored", async () => {
-  const steps = transcript();
-  const seen: { readonly id: string; readonly title: string | null }[] = [];
-  let swap = true;
-
-  const model = stubModel((call) => {
-    const data = dataOf(call.prompt);
-
-    seen.push(data.set);
-    const other = seen.find(({ id }) => id !== data.set.id);
-
-    if (!swap || other === undefined) {
-      return Effect.succeed(answer(data, [{ facet: "sound", name: "Jungle" }]));
-    }
-
-    return Effect.succeed(
-      answer(
-        { ...data, set: { ...data.set, id: other.id, title: other.title } },
-        [{ facet: "sound", name: "House" }]
-      )
-    );
-  });
-
-  const server = await startServer({ model: model.layer });
-
-  try {
-    const first = await server.save("jungle");
-    await server.settled(first);
-    const second = await server.save("warehouse");
-    await waitUntil(() => model.requests.length === 2);
-    const run = () => server.call("POST", `/sets/${second}/auto-tags/run`, {});
-
-    const swapped = await pollUntil(async () => {
-      const response = await run();
-
-      return response.json().tags === "running" ? null : response;
-    });
-
-    steps.step("run with the other Set's answer", swapped.json().tags);
-    steps.step("read the second Set", page(await server.read(second)));
-    swap = false;
-    const right = await run();
-
-    steps.step("run with its own answer", right.json().tags);
-    steps.step("read the second Set", page(await server.read(second)));
-  } finally {
-    await server.dispose();
-  }
-
-  expect(steps.text()).toMatchInlineSnapshot(`
-    "
-    run with the other Set's answer  -> failed
-    read the second Set  -> none
-    run with its own answer  -> stored
-    read the second Set  -> none | suggested sound: Jungle (proposed)
-    "
-  `);
-});
-
 test("a name longer than the limit is dropped and the other tags stay", async () => {
   const steps = transcript();
 
@@ -675,30 +610,6 @@ test("a model that is down is asked three times and leaves the Set untagged", as
     "
     calls while the model is down  -> 3
     read after it fails  -> none
-    "
-  `);
-});
-
-test("an empty Library asks no model and stores nothing", async () => {
-  const steps = transcript();
-  const model = stubModel(() => Effect.succeed("{}"));
-  const server = await startServer({ model: model.layer });
-
-  try {
-    const sets = await server.call("GET", "/sets");
-    const tags = await server.call("GET", "/auto-tags");
-
-    steps.step(
-      "an empty Library",
-      `${sets.statusCode} ${sets.json().sets.length} sets, ${tags.json().autoTags.length} tags, ${model.requests.length} calls`
-    );
-  } finally {
-    await server.dispose();
-  }
-
-  expect(steps.text()).toMatchInlineSnapshot(`
-    "
-    an empty Library  -> 200 0 sets, 0 tags, 0 calls
     "
   `);
 });

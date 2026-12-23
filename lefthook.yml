@@ -6,13 +6,27 @@
 #
 # The check runs at `commit-msg`, not `pre-commit`, so the lint integrity check can read a
 # `Lint-weakened:` trailer in the message of the commit it checks (PAL-3243).
+#
+# All worktrees share one set of hooks (PAL-4436). `lefthook` makes each commit use the lefthook of
+# its own worktree, and fail when that worktree has none. `no_auto_install` stops a hook run from
+# writing its worktree's path into the shared hooks, so run `bun install` after adding a hook here.
+lefthook: node_modules/.bin/lefthook
+no_auto_install: true
+
 commit-msg:
   parallel: false
+  # Shows the output while the check runs, so a wait for a place is seen.
+  follow: true
   commands:
     check:
       # Git exports its own variables to a hook; tests that build temporary repositories must not
       # see them.
-      run: env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_PREFIX -u GIT_EXEC_PATH ORBIS_COMMIT_MSG_FILE="$(realpath {1})" bun run check
+      # On Vanta, factory's heavy-slot lets two such checks run at once and has the next one wait. A
+      # commit whose tests are all in Turbo's cache takes no place.
+      run: |
+        slot="$HOME/.local/share/factory/bin/heavy-slot"
+        if [ -x "$slot" ]; then set -- "$slot" --unless-cached "typecheck test test:scripts" "Orbis commit"; fi
+        env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_PREFIX -u GIT_EXEC_PATH ORBIS_COMMIT_MSG_FILE="$(realpath {1})" "$@" bun run check
 
 pre-push:
   commands:

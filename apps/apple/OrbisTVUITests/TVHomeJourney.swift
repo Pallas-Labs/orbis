@@ -116,6 +116,46 @@ final class TVHomeJourney: XCTestCase {
     capture("set-page-play-failed")
   }
 
+  /// The bar has the remote while the Library loads, and Home takes it when the Library arrives. The
+  /// label then took the app's purple on about half the launches, so this opens the app three times.
+  func testTheSelectedTabStaysWhiteWhenTheLibraryIsLate() throws {
+    let service = try LaneService.settingsPerson()
+    let set = try service.saveReadySet(title: "Pier 26", url: "https://www.youtube.com/watch?v=tvhomelate1")
+    addTeardownBlock { _ = try? service.removeSet(set.id) }
+    for launch in 1...3 {
+      let app = launchOrbis(
+        address: "\(try LaneService.proxyAddress())-late", token: service.token, arguments: ["-flags", "all-on"])
+      self.app = app
+      let home = app.tabBars.buttons["Home"]
+      let lead = app.buttons["home-lead-play"]
+      XCTAssertTrue(waitUntil(timeout: 15) { home.exists && home.hasFocus }, app.debugDescription)
+      XCTAssertTrue(waitUntil(timeout: 30) { lead.exists && lead.hasFocus }, app.debugDescription)
+      // The label fades to its new colour.
+      XCTAssertFalse(waitUntil(timeout: 2.5) { Self.isColoured(home) }, "Home must stay white, launch \(launch)")
+      capture("home-tab-late-\(launch)")
+      app.terminate()
+    }
+  }
+
+  /// Whether the element shows more than greys.
+  private static func isColoured(_ element: XCUIElement) -> Bool {
+    guard let image = element.screenshot().image.cgImage else { return false }
+    var pixels = [UInt8](repeating: 0, count: image.width * image.height * 4)
+    let isDrawn = pixels.withUnsafeMutableBytes { bytes in
+      let context = CGContext(
+        data: bytes.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8,
+        bytesPerRow: image.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+      context?.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+      return context != nil
+    }
+    let coloured = stride(from: 0, to: pixels.count, by: 4).count { start in
+      let channels = pixels[start..<start + 3]
+      return (channels.max() ?? 0) - (channels.min() ?? 0) > 80
+    }
+    return isDrawn && coloured > 100
+  }
+
   func testWithNothingStartedHomeLeadsWithTheNewestSet() throws {
     let service = try LaneService.settingsPerson()
     let set = try service.saveReadySet(
