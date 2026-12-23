@@ -32,39 +32,57 @@ import OrbisKit
     }
   }
 
-  /// A group's menu, which stays open so that several can be checked. Its button says what is
-  /// chosen.
+  /// The one filter button, which says what is chosen. One group is the menu itself; several are a
+  /// submenu each, so the button stays the same.
   struct TVFilterMenu: View {
-    let group: TVFilterGroup
+    let groups: [TVFilterGroup]
+    let isFiltering: Bool
+    let clear: () -> Void
 
-    private var label: String {
-      let chosen = group.choices.filter(\.isChosen).map(\.name)
-      return chosen.isEmpty ? group.name : chosen.joined(separator: ", ")
+    private var chosen: String? {
+      let names = groups.flatMap(\.choices).filter(\.isChosen).map(\.name)
+      return names.count > 1 ? "\(names.count) Tags" : names.first
     }
 
     var body: some View {
       Menu {
-        ForEach(group.choices) { choice in
-          // The system draws no value at the end of a menu's row, so the count follows the name.
-          Toggle(
-            "\(choice.name) (\(choice.count))",
-            isOn: Binding(get: { choice.isChosen }, set: { _ in group.toggle(choice.name) })
-          )
-          .accessibilityIdentifier("library-filter-\(choice.name)")
+        // Always there, or it would push the rows down under the remote with the first choice.
+        Button("Clear Filters", systemImage: "xmark", action: clear)
+          .disabled(!isFiltering)
+          .accessibilityIdentifier("library-clear-filters")
+        if groups.count == 1 {
+          choices(groups[0])
+        } else {
+          ForEach(groups) { group in
+            Menu(group.name) { choices(group) }
+          }
         }
-        .menuActionDismissBehavior(.disabled)
       } label: {
-        TVMenuLabel(label)
+        TVMenuLabel("Filter", value: chosen, symbol: "line.3.horizontal.decrease")
       }
       .buttonBorderShape(.capsule)
-      .accessibilityLabel(label == group.name ? group.name : "\(group.name): \(label)")
-      .accessibilityIdentifier("library-menu-\(group.name)")
+      .accessibilityLabel(chosen.map { "Filter: \($0)" } ?? "Filter")
+      .accessibilityIdentifier("library-filter")
+    }
+
+    /// The menu stays open, so that several can be checked.
+    private func choices(_ group: TVFilterGroup) -> some View {
+      ForEach(group.choices) { choice in
+        // The system draws no value at the end of a menu's row, so the count follows the name.
+        Toggle(
+          "\(choice.name) (\(choice.count))",
+          isOn: Binding(get: { choice.isChosen }, set: { _ in group.toggle(choice.name) })
+        )
+        .accessibilityIdentifier("library-filter-\(choice.name)")
+      }
+      .menuActionDismissBehavior(.disabled)
     }
   }
 
   /// A menu to choose one of a few, whose button says which.
   struct TVChoiceMenu<Value: Hashable>: View {
     let name: String
+    var symbol: String?
     let options: [Value]
     @Binding var selection: Value
     let title: (Value) -> String
@@ -76,26 +94,82 @@ import OrbisKit
         }
         .pickerStyle(.inline)
       } label: {
-        TVMenuLabel(title(selection))
+        TVMenuLabel(name, value: title(selection), symbol: symbol)
       }
       .buttonBorderShape(.capsule)
       .accessibilityLabel("\(name): \(title(selection))")
     }
   }
 
+  /// What a menu is for, then what is chosen in it.
   private struct TVMenuLabel: View {
-    let title: String
+    let name: String
+    let value: String?
+    let symbol: String?
 
-    init(_ title: String) { self.title = title }
+    init(_ name: String, value: String?, symbol: String?) {
+      self.name = name
+      self.value = value
+      self.symbol = symbol
+    }
 
     var body: some View {
-      HStack(spacing: 12) {
-        Text(title)
-          .lineLimit(1)
-        Image(systemName: "chevron.down")
-          .imageScale(.small)
+      HStack(spacing: TVSpace.words) {
+        if let symbol { Image(systemName: symbol).imageScale(.small) }
+        Text(name)
+        if let value {
+          Text(value)
+            .opacity(0.6)
+        }
       }
+      .lineLimit(1)
       .font(.body)
+    }
+  }
+
+  /// Two or more buttons joined into one control, the chosen one filled. Buttons, not a segmented
+  /// picker: that one switches as the remote moves over it, and the way from Sets to Filter goes
+  /// over Playlists.
+  struct TVJoinedButtons<Value: Hashable>: View {
+    let options: [Value]
+    @Binding var selection: Value
+    let title: (Value) -> String
+    let identifier: (Value) -> String
+
+    var body: some View {
+      HStack(spacing: 0) {
+        ForEach(options, id: \.self) { option in
+          Button(title(option)) { selection = option }
+            .buttonStyle(TVJoinedButtonStyle(isChosen: selection == option))
+            .accessibilityAddTraits(selection == option ? .isSelected : [])
+            .accessibilityIdentifier(identifier(option))
+        }
+      }
+      .background(.white.opacity(0.1), in: .capsule)
+    }
+  }
+
+  private struct TVJoinedButtonStyle: ButtonStyle {
+    let isChosen: Bool
+
+    func makeBody(configuration: Configuration) -> some View { Half(configuration: configuration, isChosen: isChosen) }
+
+    private struct Half: View {
+      let configuration: Configuration
+      let isChosen: Bool
+      @Environment(\.isFocused) private var isFocused
+
+      var body: some View {
+        configuration.label
+          .font(.body.weight(.medium))
+          .lineLimit(1)
+          .foregroundStyle(isFocused ? .black : .white.opacity(isChosen ? 1 : 0.6))
+          .padding(.horizontal, 36)
+          .frame(height: 66)
+          .background(.white.opacity(isFocused ? 1 : isChosen ? 0.22 : 0), in: .capsule)
+          .scaleEffect(isFocused && !configuration.isPressed ? 1.06 : 1)
+          .animation(.easeOut(duration: 0.15), value: isFocused)
+      }
     }
   }
 #endif

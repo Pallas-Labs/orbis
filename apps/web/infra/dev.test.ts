@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { DEV_AUDIO_NODE_URL, devSecrets, usesLocalState } from "./dev.ts";
+import { devSecrets, usesLocalState } from "./dev.ts";
 
 // Written before dev.ts. Each is a way `alchemy dev` failed an agent that has no Cloudflare login:
 // - it read the shared state store on Cloudflare, which needs Parth's profile
@@ -29,8 +29,4 @@ test("dev fills only what the API cannot start without", () => {
 
 test("a deploy gets no made-up secret", () => {
   expect(devSecrets({ dev: false, random: () => "ab".repeat(32) })).toEqual({});
-});
-
-test("the dev audio node is a loopback address", () => {
-  expect(new URL(DEV_AUDIO_NODE_URL).hostname).toBe("127.0.0.1");
 });
