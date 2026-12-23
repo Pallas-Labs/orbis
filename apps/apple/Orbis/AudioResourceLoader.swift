@@ -16,7 +16,7 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
   static let contentType = "org.xiph.ogg-audio"
   static let scheme = "orbis-audio-cache"
   static let pageBytes = Int64(SparseAudioStore.pageBytes)
-  static let readAheadSeconds: TimeInterval = 15 * 60
+  static let readAheadSeconds: TimeInterval = 30 * 60
   static let constrainedReadAheadSeconds: TimeInterval = 2 * 60
   /// Fixed byte rate used only when the Set has no duration, so the window advances with playback.
   static let fallbackBytesPerSecond: Double = 16_000
@@ -57,7 +57,7 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
   /// Names this item's requests, as AVPlayer names those it makes itself.
   private let playbackSessionId = UUID().uuidString
   private let fetcher: AudioRangeFetcher
-  private let monitor: NWPathMonitor
+  let monitor: NWPathMonitor
 
   private final class LoadingRequest {
     let id: ObjectIdentifier
@@ -109,6 +109,7 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
   private var key: SparseAudioStore.Key?
   private var resolvedURL: URL?
   private var playheadSeconds: TimeInterval = 0
+  private var burstEnd: Int64 = 0
   private var isConstrained = false
   private var pathSatisfied = true
   private var retryWorkItem: DispatchWorkItem?
@@ -201,7 +202,7 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
       fetcher.invalidate()
     }
   }
-  private func applyPath(satisfied: Bool, constrained: Bool) {
+  func applyPath(satisfied: Bool, constrained: Bool) {
     guard !invalidated, !failed else { return }
     let wasSatisfied = pathSatisfied
     let wasConstrained = isConstrained
@@ -313,6 +314,9 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
     guard value < limit else { return limit }
     return value + min(max(0, addition), limit - value)
   }
+  /// The playhead, and how far ahead of it AVPlayer is fed. That end stands still until half of the
+  /// read-ahead is left, so the audio comes in bursts and the radio rests between them. A Set with
+  /// less room than the read-ahead gets its next burst sooner, so that most of its room stays full.
   private func window(fileSize: Int64) -> (playhead: Int64, limit: Int64) {
     let rate =
       durationSeconds.map { Double(fileSize) / $0 } ?? Self.fallbackBytesPerSecond
@@ -320,8 +324,14 @@ final class AudioResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @unche
     let playhead = min(fileSize, playheadRaw.isFinite && playheadRaw > 0 ? Int64(playheadRaw) : 0)
     let seconds = isConstrained ? Self.constrainedReadAheadSeconds : Self.readAheadSeconds
     let aheadRaw = (seconds * rate).rounded(.up)
-    let ahead = aheadRaw.isFinite && aheadRaw > 0 ? Int64(aheadRaw) : 0
-    return (playhead, Self.clampedAdd(playhead, ahead, limit: fileSize))
+    let wanted = aheadRaw.isFinite && aheadRaw > 0 ? Int64(aheadRaw) : 0
+    let ahead = min(wanted, key.map(store.readAheadRoom) ?? 0)
+    let least = min(wanted / 2, max(ahead / 2, ahead - Self.minimumRequestReadAheadBytes))
+    let end = Self.clampedAdd(playhead, ahead, limit: fileSize)
+    if burstEnd < Self.clampedAdd(playhead, least, limit: fileSize) || burstEnd > end {
+      burstEnd = end
+    }
+    return (playhead, burstEnd)
   }
   private func targetEnd(_ request: LoadingRequest, fileSize: Int64) -> Int64 {
     guard !request.allToEnd else { return fileSize }
