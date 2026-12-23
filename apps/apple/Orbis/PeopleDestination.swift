@@ -367,6 +367,7 @@ struct PersonScreen: View {
       }
     }
     .refreshable { await friend.load() }
+    .keepsMiniPlayerRoom(model)
     .background {
       ArtworkGlow(
         url: people.presence(of: personId).flatMap { SetPresentation.pageArtwork($0.set) }, reach: 0.6)

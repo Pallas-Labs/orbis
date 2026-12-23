@@ -43,17 +43,7 @@ import SwiftUI
     /// True when the window is wide and lies on its side, where a grid of cards takes an even
     /// count of columns so the middle gap, not a card, meets the fold.
     @State private var prefersEvenColumns = false
-    /// Whether the mini player has shown since the person last changed tab.
-    @State private var hadMiniPlayer = false
     @Environment(\.horizontalSizeClass) private var sizeClass
-
-    /// The room at the end of every page that the mini player took before the last Set ended. It
-    /// stays, or a page near its end would drop by that much in one frame, until a Set plays again
-    /// or the person changes tab. It is a little more than the 56 points or so that the tab bar
-    /// grows by: spare room moves nothing, and too little would.
-    private var keptMiniPlayerRoom: CGFloat {
-      hadMiniPlayer && !model.showsMiniPlayer ? 64 : 0
-    }
 
     /// The bar gets small as a page scrolls down. A journey that needs it at full size at a page's
     /// very end launches with `-orbisKeepsTabBar`.
@@ -74,7 +64,6 @@ import SwiftUI
             NavigationStack {
               DestinationView(model: model, destination: destination)
             }
-            .safeAreaPadding(.bottom, keptMiniPlayerRoom)
           }
         }
         // The sidebar lists every Playlist, so a person moves between them without going back
@@ -125,10 +114,6 @@ import SwiftUI
         if sizeClass != .regular { prefersEvenColumns = false }
       }
       .environment(\.prefersEvenColumns, prefersEvenColumns)
-      .onChange(of: model.showsMiniPlayer, initial: true) { _, shows in
-        if shows { hadMiniPlayer = true }
-      }
-      .onChange(of: model.destination) { hadMiniPlayer = model.showsMiniPlayer }
       // The player goes with the last Set, so the next one played starts closed. The panel stays
       // until then, so the page does not change while its sheet leaves.
       .onChange(of: model.audioPlayer.currentSetId == nil) { _, isEmpty in
@@ -153,6 +138,38 @@ import SwiftUI
     }
   }
 #endif
+
+/// Keeps the room at a page's end that the mini player took once the last Set has ended, or a page
+/// near its end would drop by that much in one frame (PAL-4451). It goes when a Set plays again or
+/// the person changes tab. Each page of a tab wears it itself: a tab's stack does not hand padding
+/// put around it to the pages inside.
+private struct MiniPlayerRoom: ViewModifier {
+  let model: AppModel
+  @State private var hadMiniPlayer = false
+
+  /// A little more than the 56 points that the tab bar grows by. Spare room moves nothing, and too
+  /// little would.
+  private static let height: CGFloat = 64
+
+  func body(content: Content) -> some View {
+    content
+      .safeAreaPadding(.bottom, hadMiniPlayer && !model.showsMiniPlayer ? Self.height : 0)
+      .onChange(of: model.showsMiniPlayer, initial: true) { _, shows in
+        if shows { hadMiniPlayer = true }
+      }
+      .onChange(of: model.destination) { hadMiniPlayer = model.showsMiniPlayer }
+  }
+}
+
+extension View {
+  @ViewBuilder func keepsMiniPlayerRoom(_ model: AppModel) -> some View {
+    #if os(iOS)
+      modifier(MiniPlayerRoom(model: model))
+    #else
+      self
+    #endif
+  }
+}
 
 extension EnvironmentValues {
   /// Asks a grid of cards for an even count of columns, so that on an unfolded iPhone Duo on its
@@ -362,6 +379,7 @@ struct DestinationView: View {
 
   var body: some View {
     page
+      .keepsMiniPlayerRoom(model)
       // Every root plays, queues, or changes Sets from its rows and menus, so a refusal shows
       // where the tap was rather than nowhere.
       .setChangeStatus(model)

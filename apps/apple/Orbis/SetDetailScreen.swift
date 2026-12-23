@@ -48,6 +48,7 @@ struct SetDetailScreen: View {
         }
       }
     }
+    .keepsMiniPlayerRoom(model)
     .setChangeStatus(model)
   }
 
