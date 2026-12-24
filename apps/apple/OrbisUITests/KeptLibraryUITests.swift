@@ -36,6 +36,7 @@ final class KeptLibraryUITests: LibraryJourney {
     XCTAssertTrue(
       row(own, in: app).waitForExistence(timeout: 10),
       "the kept library must not wait for an answer\n\(app.debugDescription)")
+    assertOneNamedButton(for: own, in: app)
     capture("kept-library-weak-signal")
 
     openPlaylist(playlist.name, in: app)
@@ -43,7 +44,20 @@ final class KeptLibraryUITests: LibraryJourney {
       member(own, in: app).waitForExistence(timeout: 10),
       "a Playlist seen before must open on its Sets\n\(app.debugDescription)")
     XCTAssertFalse(app.descendants(matching: .any)["playlist-members-loading"].exists)
+    assertOneNamedButton(for: own, in: app)
     capture("kept-playlist-weak-signal")
+  }
+
+  /// A Set's row is one button named after the Set, so VoiceOver stops on it once (PAL-4452).
+  private func assertOneNamedButton(
+    for own: OwnSet, in app: XCUIApplication, line: UInt = #line
+  ) {
+    XCTAssertEqual(
+      app.buttons.matching(NSPredicate(format: "label == ''")).count, 0,
+      "every button must have a name\n\(app.debugDescription)", line: line)
+    XCTAssertEqual(
+      app.buttons.matching(NSPredicate(format: "label CONTAINS %@", own.title)).count, 1,
+      "a Set's row must be one button\n\(app.debugDescription)", line: line)
   }
 
   private func row(_ own: OwnSet, in app: XCUIApplication) -> XCUIElement {
