@@ -308,16 +308,13 @@ export const setGroup = ({
               );
             }
 
-            // A pending Tracklist resumes its stalled run or details read; a running one starts
-            // nothing new. Any other state is a refresh: the source is read again and Versos
-            // scans it.
-            if (saved.tracklistState === "pending") {
-              yield* (yield* detailsState(params.id)) === "filled"
-                ? startTracklist(params.id, "retry")
-                : fillDetails(saved);
-            } else {
-              yield* startTracklist(params.id, "refresh");
-            }
+            // A Set whose details were never read reads them first, and that read starts the run.
+            // Otherwise the source is read again and Versos scans it; a running one starts
+            // nothing new.
+            yield* saved.tracklistState === "pending" &&
+            (yield* detailsState(params.id)) === "pending"
+              ? fillDetails(saved)
+              : startTracklist(params.id, "person");
 
             return yield* readTracklist(params.id).pipe(
               Effect.provideService(Database, db)

@@ -1,7 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
-import { downloadJobs, setCues, sets } from "./db/schema.js";
+import { downloadJobs, setCues, sets, tracklistAsks } from "./db/schema.js";
 import { Database } from "./db/service.js";
 import { DownloadMoves, moveDownload } from "./download-state.js";
 import { asLibraryError } from "./errors.js";
@@ -39,6 +39,7 @@ export const releaseAudio = Effect.fn("AudioRelease.release")(
         });
         yield* tx.delete(downloadJobs).where(eq(downloadJobs.setId, id));
         yield* tx.delete(setCues).where(eq(setCues.setId, id));
+        yield* tx.delete(tracklistAsks).where(eq(tracklistAsks.setId, id));
 
         return true;
       })
