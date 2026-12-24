@@ -34,11 +34,13 @@ final class TVSetDetailJourney: XCTestCase {
     XCTAssertTrue(waitUntilSettled(play))
     let place = app.descendants(matching: .any)["detail-place"].firstMatch
     XCTAssertEqual(place.value as? String, "14 seconds of 30 seconds, Second Cue · Second Artist")
-    let frames = [play.frame, place.frame, stopped.frame]
+    // Not Play, which focus makes larger. Start Over stands after it and moves when its width changes.
+    let startOver = app.buttons["detail-play-from-beginning"]
+    let frames = [startOver.frame, place.frame, stopped.frame]
     capture("set-page-resume")
 
     // More, after Start Over, holds the queue actions. A menu's button does not say it has focus.
-    XCTAssertTrue(moveFocus(to: app.buttons["detail-play-from-beginning"], pressing: .right, limit: 1))
+    XCTAssertTrue(moveFocus(to: startOver, pressing: .right, limit: 1))
     remote.press(.right)
     remote.press(.select)
     let queue = app.descendants(matching: .any)["detail-add-to-queue"]
@@ -68,7 +70,7 @@ final class TVSetDetailJourney: XCTestCase {
     XCTAssertTrue(waitUntil(timeout: 20) { play.label == "Pause" }, "A press on a track must play it")
     XCTAssertTrue(waitUntil { first.label.hasSuffix("Playing") }, first.label)
     XCTAssertEqual(
-      [play.frame, place.frame, stopped.frame], frames, "Nothing may move when the sound starts")
+      [startOver.frame, place.frame, stopped.frame], frames, "Nothing may move when the sound starts")
     let started = place.value as? String
     XCTAssertTrue(waitUntil { place.value as? String != started }, "The place must follow the player")
     XCTAssertTrue((place.value as? String)?.contains("First Cue") == true, "\(place.value ?? "")")
@@ -93,9 +95,11 @@ final class TVSetDetailJourney: XCTestCase {
     XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'detail-tag-'")).firstMatch.exists)
     XCTAssertFalse(app.descendants(matching: .any)["tracklist"].exists)
     let place = app.descendants(matching: .any)["detail-place"].firstMatch
-    XCTAssertFalse(place.exists, "It was never played, and nobody asked for a Tracklist")
+    // A test still finds what is hidden from VoiceOver.
+    XCTAssertEqual(place.label, "", "It was never played")
+    XCTAssertEqual(place.value as? String ?? "", "", "Nobody asked for a Tracklist")
     XCTAssertTrue(waitUntilSettled(play))
-    let frame = play.frame
+    let frames = [play.frame, place.frame]
     capture("set-page-no-tracklist")
 
     // Up from Play finds nothing: the bar passes the remote by.
@@ -104,8 +108,12 @@ final class TVSetDetailJourney: XCTestCase {
     XCUIRemote.shared.press(.select)
     XCTAssertTrue(waitUntil(timeout: 20) { play.label == "Pause" })
     XCTAssertTrue(
-      waitUntil(timeout: 20) { place.exists && (place.value as? String)?.hasPrefix("0 seconds") == false })
-    XCTAssertEqual(play.frame, frame, "Nothing may move when the sound starts")
+      waitUntil(timeout: 20) {
+        let value = place.value as? String ?? ""
+        return value.hasSuffix(" of 30 seconds") && !value.hasPrefix("0 seconds")
+      }, "\(place.value ?? "")")
+    XCTAssertEqual(place.label, "Position")
+    XCTAssertEqual([play.frame, place.frame], frames, "Nothing may move when the sound starts")
     capture("set-page-no-tracklist-playing")
 
     // More looks again, and the page says how that ended to the person who asked.
