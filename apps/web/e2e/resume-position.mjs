@@ -2,8 +2,9 @@
 // (e2e/api-server.ts). A resume reads the Set's Playback Position from the
 // service first: when another device saved a newer place, the player moves there
 // before it plays, so the paused page never writes its old place over the newer
-// one (PAL-2130, ADR 0001, ADR 0021). Screenshots and a result.json are the
-// artifact.
+// one (PAL-2130, ADR 0001, ADR 0021). Retry audio and Play on an open Set page
+// do not go back to an old place either (PAL-4588). Screenshots and a
+// result.json are the artifact.
 //
 // The audio fixture is 30 s long and the service bounds a position by the Set's
 // length. Playback goes on until the pause click lands, so on a busy host the
@@ -90,18 +91,24 @@ try {
     url: "https://www.youtube.com/watch?v=rrrrrrrrrrr",
   });
 
+  const next = await api("POST", "/sets", {
+    url: "https://www.youtube.com/watch?v=nnnnnnnnnnn",
+  });
+
   await api("PATCH", `/sets/${saved.id}/title`, { title: "Resumed set" });
+  await api("PATCH", `/sets/${next.id}/title`, { title: "Next set" });
   await api("POST", `/sets/${saved.id}/audio/download`);
+  await api("POST", `/sets/${next.id}/audio/download`);
   await waitUntil(async () => {
     const { sets } = await api("GET", "/sets");
 
     return sets.every((set) => set.downloadState === "ready");
   }, "the Download did not finish");
 
-  const servicePosition = async () => {
+  const servicePosition = async (id = saved.id) => {
     const { sets } = await api("GET", "/sets");
 
-    return sets.find((set) => set.id === saved.id).playbackPositionSeconds;
+    return sets.find((set) => set.id === id).playbackPositionSeconds;
   };
 
   const browser = await chromium.launch({ headless: true });
@@ -532,6 +539,86 @@ try {
       resent,
       resumedAt: afterLoss,
       storedWhileLost,
+    });
+
+    // 6. Another device plays the Set further, then starts another Set, which
+    // takes this one out of the queue (PAL-4588). The resume still finds the
+    // newer place.
+    const leftPause = await pauseAt(4);
+    const leftOther = otherDevicePlace(leftPause);
+    await api("PUT", `/sets/${saved.id}/position`, { seconds: leftOther });
+
+    const { queue } = await api("PUT", "/queue/active", { setId: next.id });
+    assert.ok(
+      queue.entries.every((entry) => entry.id !== saved.id),
+      "the queue still holds the paused Set"
+    );
+
+    const { seconds: leftResume } = await resume(
+      leftPause,
+      "the page did not resume a Set that left the queue"
+    );
+
+    assert.ok(
+      leftResume >= leftOther && leftResume < leftOther + 4,
+      `the page resumed at ${leftResume} s after the Set left the queue, not at the other device's ${leftOther} s`
+    );
+    step("a resume of a Set that left the queue plays from the newer place", {
+      leftPause,
+      leftResume,
+      otherDevice: leftOther,
+    });
+
+    // 7. The audio fails (PAL-4588). Retry audio goes on from where it was, not
+    // from the place the Set had when the page loaded it, which is its start.
+    // The fixture is in the page's buffer whole, so the page is told of the
+    // failure rather than cut off from the audio.
+    const retryPause = await pauseAt(12);
+    await page.evaluate(() => {
+      document.querySelector("audio").dispatchEvent(new Event("error"));
+    });
+    await page.getByRole("button", { name: "Retry audio" }).click();
+    await waitUntil(async () => {
+      const state = await audioState();
+
+      return state !== null && !state.paused && state.currentTime > 0.5;
+    }, "Retry audio did not play");
+    const { currentTime: retriedAt } = await audioState();
+    assert.ok(
+      retriedAt >= retryPause - 1 && retriedAt < retryPause + 4,
+      `Retry audio played from ${retriedAt} s, not from ${retryPause} s`
+    );
+    step("Retry audio goes on from where the audio failed", {
+      retriedAt,
+      retryPause,
+    });
+
+    // 8. A Set page stays open while another device plays the Set (PAL-4588).
+    // Play starts at that device's place, not at the one the page loaded.
+    await page.goto(`${webUrl}/sets/${next.id}`);
+    await page.getByRole("heading", { level: 1, name: "Next set" }).waitFor();
+    const openPagePlace = 14;
+    await api("PUT", `/sets/${next.id}/position`, { seconds: openPagePlace });
+    await page.getByRole("button", { exact: true, name: "Play" }).click();
+    await waitUntil(async () => {
+      const state = await audioState();
+
+      return state !== null && !state.paused && state.currentTime > 0.5;
+    }, "the open Set page did not play");
+    const { currentTime: openPagePlay } = await audioState();
+    assert.ok(
+      openPagePlay >= openPagePlace && openPagePlay < openPagePlace + 4,
+      `the open Set page played from ${openPagePlay} s, not from the other device's ${openPagePlace} s`
+    );
+    const openPageService = await servicePosition(next.id);
+    assert.ok(
+      openPageService >= openPagePlace,
+      `the service holds ${openPageService} s after the open Set page played, not ${openPagePlace} s or more`
+    );
+    step("Play on an open Set page starts at the newer place", {
+      openPagePlace,
+      openPagePlay,
+      openPageService,
     });
   } finally {
     await browser.close();

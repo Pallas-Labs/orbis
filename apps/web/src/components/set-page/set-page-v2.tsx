@@ -1137,7 +1137,7 @@ export const SetPageV2 = ({
       return;
     }
 
-    await playFrom(set.playbackPositionSeconds);
+    await settle(await player.play(set));
   };
 
   const copy = async (link: string, url: string) => {
