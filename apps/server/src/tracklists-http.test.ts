@@ -1138,7 +1138,7 @@ test("a Versos failure after the save response is logged in its own event", asyn
   }
 });
 
-test("an unconfigured Versos leaves the Set pending and says why", async () => {
+test("an unconfigured Versos leaves the Set failed and says why", async () => {
   const directory = await mkdtemp(
     path.join(tmpdir(), "orbis-tracklists-unconfigured-")
   );
@@ -1206,7 +1206,7 @@ test("an unconfigured Versos leaves the Set pending and says why", async () => {
 
     try {
       const tracklist = await read(reloaded, id);
-      expect(tracklist.json()).toEqual({ cues: [], state: "pending" });
+      expect(tracklist.json()).toEqual({ cues: [], state: "failed" });
     } finally {
       await reloaded.dispose();
     }
@@ -1223,7 +1223,7 @@ test("an unconfigured Versos leaves the Set pending and says why", async () => {
 // Ways it could fail:
 // - A restart, or a worker that died with its claim, leaves the Tracklist pending for good.
 // - A read starts a second run while another worker still holds a live claim.
-// - A read starts a run before the Set's details are read, or for a Set with no Versos.
+// - A read starts a run before the Set's details are read.
 test("transcript: a pending Tracklist whose run was lost is found again when someone reads it", async () => {
   let requests = 0;
 

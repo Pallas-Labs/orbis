@@ -52,6 +52,7 @@ import OrbisKit
     ) {
       self.interfaceController = interfaceController
       PlaybackDiagnostics.isCarPlayConnected = true
+      model.openedByPerson()
       artwork.scale = interfaceController.carTraitCollection.displayScale
       // Configured on connection rather than on push: the system can show Now Playing on its
       // own, from the car's home screen, before Orbis pushes anything.

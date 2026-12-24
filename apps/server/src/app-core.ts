@@ -272,6 +272,7 @@ export const createPortableApp = (options: PortableAppOptions) => {
 
   let presenceService: typeof Presence.Service | null = null;
   let importerService: typeof PlaylistImporter.Service | null = null;
+  let readDueDetails: RouteDeps["readDueDetails"] | null = null;
   let readDueTracklists: RouteDeps["readDueTracklists"] | null = null;
 
   let recordAnalysis:
@@ -300,6 +301,7 @@ export const createPortableApp = (options: PortableAppOptions) => {
       ({
         importer: importerService,
         presence: presenceService,
+        readDueDetails,
         readDueTracklists,
         recordAnalysis,
       } = deps);
@@ -592,6 +594,14 @@ export const createPortableApp = (options: PortableAppOptions) => {
       );
     },
     initialize,
+    /** Reads the details of one Set whose earlier read failed, when its turn has come. */
+    readDueDetails: async (): Promise<void> => {
+      await initialize();
+
+      if (readDueDetails) {
+        await Effect.runPromise(readDueDetails());
+      }
+    },
     /** Looks for the Tracklists Versos was still working on. */
     readDueTracklists: async (): Promise<void> => {
       await initialize();

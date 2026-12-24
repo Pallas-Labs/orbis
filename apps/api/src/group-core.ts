@@ -177,6 +177,7 @@ export class GroupCore {
         apiKey: env.ANTHROPIC_API_KEY,
         model: env.ORBIS_TITLE_MODEL,
       }),
+      detailsAlarm: this.alarms.slot("details"),
       tracklistAlarm: this.alarms.slot("tracklists"),
       trustPath,
       versos:
@@ -239,6 +240,7 @@ export class GroupCore {
       this.app.expirePresence(),
       this.app.resumeImports(),
       this.app.readDueTracklists(),
+      this.app.readDueDetails(),
     ]);
 
     await this.alarms.sync();

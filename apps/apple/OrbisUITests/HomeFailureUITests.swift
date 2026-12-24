@@ -19,9 +19,12 @@ final class HomeFailureUITests: XCTestCase {
     capture("home-failure-\(textSize)")
 
     let window = app.windows.firstMatch.frame
-    let title = app.staticTexts["Your library reported an error"].frame
-    XCTAssertGreaterThan(title.width, window.width / 2, "the words need the page's width")
-    XCTAssertEqual(title.midX, window.midX, accuracy: 2)
+    XCTAssertTrue(app.staticTexts["Orbis had a problem"].exists)
+    let words = app.staticTexts.matching(
+      NSPredicate(format: "label BEGINSWITH %@", "The service reported")
+    ).firstMatch.frame
+    XCTAssertGreaterThan(words.width, window.width / 2, "the words need the page's width")
+    XCTAssertEqual(words.midX, window.midX, accuracy: 2)
     XCTAssertLessThanOrEqual(
       retry.frame.maxY, app.tabBars.firstMatch.frame.minY, "the tab bar must not cover the way out")
     XCTAssertTrue(retry.isHittable)

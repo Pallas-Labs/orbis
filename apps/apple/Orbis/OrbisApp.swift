@@ -7,6 +7,9 @@ struct OrbisApp: App {
 
   init() {
     AudioCache.prepare()
+    #if !os(tvOS)
+      OrbisShortcuts.register(OrbisSession.model)
+    #endif
   }
 
   var body: some Scene {
@@ -36,6 +39,9 @@ struct OrbisApp: App {
           .modifier(JourneyAppearance())
       }
       .windowResizability(.contentMinSize)
+      .backgroundTask(.appRefresh(BackgroundRefresh.taskID)) {
+        await OrbisSession.model.backgroundRefresh.wake()
+      }
     #else
       WindowGroup {
         RootView(model: model)
@@ -147,12 +153,21 @@ struct RootView: View {
     }
     // Not part of the task above, which leaving the app cancels: a load that starts here finishes.
     .onChange(of: scenePhase, initial: true) { previous, phase in
-      if phase == .background, previous != phase { wasInBackground = true }
-      if phase == .active, wasInBackground {
-        wasInBackground = false
-        model.returnedToApp()
+      if phase == .background, previous != phase {
+        wasInBackground = true
+        #if os(iOS)
+          Task { await model.backgroundRefresh.scheduleNext() }
+        #endif
       }
-      if phase == .active { Task { await model.readKeyAgain() } }
+      if phase == .active {
+        model.openedByPerson(returning: wasInBackground)
+        wasInBackground = false
+        Task { await model.readKeyAgain() }
+        Task { await model.signedOutKeys.revoke() }
+      }
+    }
+    .onChange(of: model.isConfigured) { _, isSignedIn in
+      if !isSignedIn { Task { await model.signedOutKeys.revoke() } }
     }
     // A TV's QR code opens `/pair#<code>` here (ADR 0022), an Orbis Link opens `/s/<id>`
     // (ADR 0023), and a Join Link opens `/join#<passcode>`, each as a universal link or as
@@ -165,6 +180,7 @@ struct RootView: View {
       // A window already open takes the link. Otherwise SwiftUI opens a new window for each one.
       .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
       .approvalSheet(model) { $0.origin == .link && !model.isShowingSettings }
+      .queueConfirmation(model)
     #endif
     #if os(iOS)
       .task { await uncoverWhenFirstLoadSettles() }

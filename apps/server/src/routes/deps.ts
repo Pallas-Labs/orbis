@@ -89,6 +89,8 @@ export interface PortableAppOptions {
   /** Answers "propose tags for this Set". Without one, Sets stay untagged. */
   tagProposer?: Layer.Layer<TagProposer>;
   titleReviser?: Layer.Layer<TitleReviser>;
+  /** Wakes the service to read a Set's details again after a read failed. */
+  detailsAlarm?: AlarmSlot;
   /** Wakes the service for a Tracklist that Versos has not answered yet. */
   tracklistAlarm?: AlarmSlot;
   versos?: Layer.Layer<Versos>;
@@ -248,6 +250,7 @@ export const makeRouteDeps = Effect.fn("App.routeDeps")(
     });
 
     const saveSet = yield* makeSaveSet({
+      detailsAlarm: options.detailsAlarm,
       logging: options.logging,
       startRuns: setRuns.startRuns,
       tracklistAlarm: options.tracklistAlarm,

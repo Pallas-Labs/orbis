@@ -306,7 +306,7 @@ test("a saved Set is tagged after the answer, evidence decides what applies, and
         return Effect.succeed(
           answer(
             input.set,
-            "artist: Nova Kay; sound: Hard house; vibe: Peak time; kind: DJ set"
+            "artist: Nova Kay; sound: Hard house; vibe: Peak time; kind: live act"
           )
         );
       },
@@ -342,11 +342,11 @@ test("a saved Set is tagged after the answer, evidence decides what applies, and
   expect(steps.text()).toMatchInlineSnapshot(`
     "
     save, in the answer itself  -> none
-    read after the run  -> artist: Nova Kay (title) | suggested sound: Hard house (proposed); vibe: High-energy (proposed); kind: DJ set (proposed)
-    read the third Set to carry them  -> artist: Nova Kay (title) | suggested sound: Hard house (proposed); vibe: High-energy (proposed); kind: DJ set (proposed)
-    read the first again  -> artist: Nova Kay (title) | suggested sound: Hard house (proposed); vibe: High-energy (proposed); kind: DJ set (proposed)
+    read after the run  -> artist: Nova Kay (title) | suggested sound: Hard house (proposed); vibe: High-energy (proposed); kind: live act (proposed)
+    read the third Set to carry them  -> artist: Nova Kay (title) | suggested sound: Hard house (proposed); vibe: High-energy (proposed); kind: live act (proposed)
+    read the first again  -> artist: Nova Kay (title) | suggested sound: Hard house (proposed); vibe: High-energy (proposed); kind: live act (proposed)
     my own Tags on it  -> mine
-    the end of the vocabulary the third run was given  -> … artist: Nova Kay, … kind: DJ set
+    the end of the vocabulary the third run was given  -> … artist: Nova Kay, … kind: live act
     "
   `);
 });
@@ -357,7 +357,7 @@ test("a guess on similar Sets stays a guess, and a tag their own text names or t
   const proposer: Proposer = {
     propose: ({ set }) =>
       Effect.succeed(
-        answer(set, "sound: Jungle; vibe: Nostalgic; kind: DJ set")
+        answer(set, "sound: Jungle; vibe: Nostalgic; kind: live act")
       ),
   };
 
@@ -419,19 +419,19 @@ test("a guess on similar Sets stays a guess, and a tag their own text names or t
 
   expect(steps.text()).toMatchInlineSnapshot(`
     "
-    five similar Sets, by the model alone  -> none | suggested sound: Jungle (proposed); vibe: Nostalgic (proposed); kind: DJ set (proposed)
-    stored jungle, junglist, tape, jungle  -> sound: Jungle (title) | suggested vibe: Nostalgic (proposed); kind: DJ set (proposed)
-    stored jungle, junglist, tape, junglist  -> sound: Jungle (title) | suggested vibe: Nostalgic (proposed); kind: DJ set (proposed)
-    stored jungle, junglist, tape, tape  -> sound: Jungle (proposed) | suggested vibe: Nostalgic (proposed); kind: DJ set (proposed)
-    the Host accepts it on two, jungle  -> sound: Jungle (title); vibe: Nostalgic (proposed, accepted) | suggested kind: DJ set (proposed)
-    the Host accepts it on two, junglist  -> sound: Jungle (title); vibe: Nostalgic (proposed, accepted) | suggested kind: DJ set (proposed)
-    the Host accepts it on two, tape  -> sound: Jungle (proposed); vibe: Nostalgic (proposed) | suggested kind: DJ set (proposed)
-    the Host takes one back, jungle  -> sound: Jungle (title); vibe: Nostalgic (proposed, accepted) | suggested kind: DJ set (proposed)
-    the Host takes one back, junglist  -> sound: Jungle (title) | suggested vibe: Nostalgic (proposed); kind: DJ set (proposed)
-    the Host takes one back, tape  -> sound: Jungle (proposed) | suggested vibe: Nostalgic (proposed); kind: DJ set (proposed)
-    stored tape, junglist, jungle, jungle  -> sound: Jungle (title) | suggested vibe: Nostalgic (proposed); kind: DJ set (proposed)
-    stored tape, junglist, jungle, junglist  -> sound: Jungle (title) | suggested vibe: Nostalgic (proposed); kind: DJ set (proposed)
-    stored tape, junglist, jungle, tape  -> sound: Jungle (proposed) | suggested vibe: Nostalgic (proposed); kind: DJ set (proposed)
+    five similar Sets, by the model alone  -> none | suggested sound: Jungle (proposed); vibe: Nostalgic (proposed); kind: live act (proposed)
+    stored jungle, junglist, tape, jungle  -> sound: Jungle (title) | suggested vibe: Nostalgic (proposed); kind: live act (proposed)
+    stored jungle, junglist, tape, junglist  -> sound: Jungle (title) | suggested vibe: Nostalgic (proposed); kind: live act (proposed)
+    stored jungle, junglist, tape, tape  -> sound: Jungle (proposed) | suggested vibe: Nostalgic (proposed); kind: live act (proposed)
+    the Host accepts it on two, jungle  -> sound: Jungle (title); vibe: Nostalgic (proposed, accepted) | suggested kind: live act (proposed)
+    the Host accepts it on two, junglist  -> sound: Jungle (title); vibe: Nostalgic (proposed, accepted) | suggested kind: live act (proposed)
+    the Host accepts it on two, tape  -> sound: Jungle (proposed); vibe: Nostalgic (proposed) | suggested kind: live act (proposed)
+    the Host takes one back, jungle  -> sound: Jungle (title); vibe: Nostalgic (proposed, accepted) | suggested kind: live act (proposed)
+    the Host takes one back, junglist  -> sound: Jungle (title) | suggested vibe: Nostalgic (proposed); kind: live act (proposed)
+    the Host takes one back, tape  -> sound: Jungle (proposed) | suggested vibe: Nostalgic (proposed); kind: live act (proposed)
+    stored tape, junglist, jungle, jungle  -> sound: Jungle (title) | suggested vibe: Nostalgic (proposed); kind: live act (proposed)
+    stored tape, junglist, jungle, junglist  -> sound: Jungle (title) | suggested vibe: Nostalgic (proposed); kind: live act (proposed)
+    stored tape, junglist, jungle, tape  -> sound: Jungle (proposed) | suggested vibe: Nostalgic (proposed); kind: live act (proposed)
     "
   `);
 });
@@ -1039,7 +1039,7 @@ test("a fact the Host confirms applies where a run heard it, and one the Host ad
     [VIDEOS.basement.title, "artist: Old Pier; sound: Hardwave"],
     [VIDEOS.boiler.title, "artist: Nova Kay; sound: Trance"],
     [VIDEOS.duo.title, "artist: Nova Kay; sound: Trance"],
-    [VIDEOS.tape.title, "kind: mix"],
+    [VIDEOS.tape.title, "kind: album"],
     [VIDEOS.warehouse.title, "artist: Nova Kay; sound: Wave"],
   ]);
 
@@ -1047,7 +1047,7 @@ test("a fact the Host confirms applies where a run heard it, and one the Host ad
     {
       propose: ({ set }) =>
         Effect.succeed(
-          answer(set, heard.get(set.title) ?? "kind: mix", {
+          answer(set, heard.get(set.title) ?? "kind: album", {
             "Nova Kay": "sound: Trance",
           })
         ),
@@ -1134,31 +1134,31 @@ test("a fact the Host confirms applies where a run heard it, and one the Host ad
     "
     before: boiler  -> artist: Nova Kay (title) | suggested sound: Trance (proposed)
     before: warehouse  -> artist: Nova Kay (title) | suggested sound: Wave (proposed); sound: Trance (artist)
-    before: tape  -> artist: Nova Kay (correction, accepted) | suggested sound: Trance (artist); kind: mix (proposed)
+    before: tape  -> artist: Nova Kay (correction, accepted) | suggested sound: Trance (artist); kind: album (proposed)
     confirm Trance, which a run had: boiler  -> artist: Nova Kay (title); sound: Trance (proposed)
     confirm Trance, which a run had: warehouse  -> artist: Nova Kay (title) | suggested sound: Wave (proposed); sound: Trance (artist)
-    confirm Trance, which a run had: tape  -> artist: Nova Kay (correction, accepted) | suggested sound: Trance (artist); kind: mix (proposed)
+    confirm Trance, which a run had: tape  -> artist: Nova Kay (correction, accepted) | suggested sound: Trance (artist); kind: album (proposed)
     confirm Trance, which a run had: duo  -> artist: Nova Kay (title); sound: Trance (artist); tempo: 100–119 BPM (audio)
     Wave only where heard, which no fact had: boiler  -> artist: Nova Kay (title); sound: Trance (proposed) | suggested sound: Wave (artist)
     Wave only where heard, which no fact had: warehouse  -> artist: Nova Kay (title); sound: Wave (proposed) | suggested sound: Trance (artist)
-    Wave only where heard, which no fact had: tape  -> artist: Nova Kay (correction, accepted) | suggested sound: Trance (artist); sound: Wave (artist); kind: mix (proposed)
+    Wave only where heard, which no fact had: tape  -> artist: Nova Kay (correction, accepted) | suggested sound: Trance (artist); sound: Wave (artist); kind: album (proposed)
     confirm Wave again: boiler  -> artist: Nova Kay (title); sound: Trance (proposed) | suggested sound: Wave (artist)
     Trance on every Set: boiler  -> artist: Nova Kay (title); sound: Trance (correction) | suggested sound: Wave (artist)
     Trance on every Set: warehouse  -> artist: Nova Kay (title); sound: Trance (correction); sound: Wave (proposed)
-    Trance on every Set: tape  -> artist: Nova Kay (correction, accepted); sound: Trance (correction) | suggested sound: Wave (artist); kind: mix (proposed)
+    Trance on every Set: tape  -> artist: Nova Kay (correction, accepted); sound: Trance (correction) | suggested sound: Wave (artist); kind: album (proposed)
     back to heard, and refused on one Set: boiler  -> artist: Nova Kay (title); sound: Trance (proposed) | suggested sound: Wave (artist)
     back to heard, and refused on one Set: warehouse  -> artist: Nova Kay (title); sound: Wave (proposed) | rejected sound: Trance (artist)
-    back to heard, and refused on one Set: tape  -> artist: Nova Kay (correction, accepted) | suggested sound: Trance (artist); sound: Wave (artist); kind: mix (proposed)
+    back to heard, and refused on one Set: tape  -> artist: Nova Kay (correction, accepted) | suggested sound: Trance (artist); sound: Wave (artist); kind: album (proposed)
     add House, which nobody had: boiler  -> artist: Nova Kay (title); sound: House (correction); sound: Trance (proposed) | suggested sound: Wave (artist)
     add House, which nobody had: warehouse  -> artist: Nova Kay (title); sound: House (correction); sound: Wave (proposed) | rejected sound: Trance (artist)
-    add House, which nobody had: tape  -> artist: Nova Kay (correction, accepted); sound: House (correction) | suggested sound: Trance (artist); sound: Wave (artist); kind: mix (proposed)
+    add House, which nobody had: tape  -> artist: Nova Kay (correction, accepted); sound: House (correction) | suggested sound: Trance (artist); sound: Wave (artist); kind: album (proposed)
     add House, which nobody had: basement  -> artist: Old Pier (title) | suggested sound: Hardwave (proposed)
     refuse House and Wave: boiler  -> artist: Nova Kay (title); sound: Trance (proposed)
     refuse House and Wave: warehouse  -> artist: Nova Kay (title) | rejected sound: Trance (artist)
-    refuse House and Wave: tape  -> artist: Nova Kay (correction, accepted) | suggested sound: Trance (artist); kind: mix (proposed)
+    refuse House and Wave: tape  -> artist: Nova Kay (correction, accepted) | suggested sound: Trance (artist); kind: album (proposed)
     Hardwave for Trance, where heard: boiler  -> artist: Nova Kay (title) | suggested sound: Hardwave (artist)
     Hardwave for Trance, where heard: warehouse  -> artist: Nova Kay (title) | suggested sound: Hardwave (artist) | rejected sound: Trance (artist)
-    Hardwave for Trance, where heard: tape  -> artist: Nova Kay (correction, accepted) | suggested sound: Hardwave (artist); kind: mix (proposed)
+    Hardwave for Trance, where heard: tape  -> artist: Nova Kay (correction, accepted) | suggested sound: Hardwave (artist); kind: album (proposed)
     "
   `);
 });
@@ -1304,6 +1304,94 @@ test("one tag has one facet and every spelling, and joining or splitting names f
     read  -> scene: Hum & Haze (proposed, accepted) | suggested scene: H'n'H (proposed)
     turn a sound into an artist  -> 400 "An artist or a kind cannot change its facet."
     a tag nobody has  -> 404 "Tag not found."
+    "
+  `);
+});
+
+test("PAL-4582: no edit of the Host makes a tag of a name that fits nearly every Set", async () => {
+  const steps = transcript();
+
+  await withServer(
+    {
+      propose: ({ set }) =>
+        Effect.succeed(
+          answer(set, "artist: Nova Kay; series: Harbour London; sound: House")
+        ),
+    },
+    async ({ call, read, save, settled, sql }) => {
+      const set = await save("boiler");
+      await settled(set);
+
+      const put = async (
+        step: string,
+        url: string,
+        payload: RequestPayload
+      ) => {
+        const response = await call("host", "PUT", url, payload);
+        const { aliases, facts, name } = response.json();
+        steps.step(
+          step,
+          response.statusCode === 200
+            ? `${name} [${aliases.join(", ")}] ${factLine(facts)}`
+            : statusLine(response)
+        );
+      };
+
+      const broad = "Electronic music";
+      const house = { aliases: [], facet: "sound", name: "House" };
+      const artist = "/auto-tags/artist:novakay";
+      const series = "/auto-tags/harbourlondon/facts";
+      const plays = { facet: "sound", relation: "plays", verdict: "right" };
+
+      await put("rename House", "/auto-tags/house", { ...house, name: broad });
+      await put("a fact", `${artist}/facts`, { ...plays, name: broad });
+      await put("a fact in place of another", `${artist}/facts`, {
+        ...plays,
+        instead: broad,
+        name: "House",
+        verdict: "wrong",
+      });
+      steps.step("read", page(await read(set)));
+      await put("an alias", "/auto-tags/house", { ...house, aliases: [broad] });
+      // As when the Host joined a broad tag, from before the rule, to this one.
+      sql(
+        "INSERT INTO set_auto_tags (set_id, name_id, origin, proposed, rank, state) VALUES (?, 'electronicmusic', 'proposed', 1, 9, 'suggested')",
+        set
+      );
+      await put("without the alias", "/auto-tags/house", house);
+      const spelled = { name: "Live set", relation: "spelled" };
+      await put("a spelling", series, { ...spelled, verdict: "right" });
+      await put("not a spelling", series, { ...spelled, verdict: "wrong" });
+      steps.step("read", page(await read(set)));
+      steps.step(
+        "tags with a broad name",
+        JSON.stringify(
+          sql(
+            "SELECT id FROM auto_tag_names WHERE id IN ('electronicmusic', 'liveset')"
+          )
+        )
+      );
+      await put("rename an artist", artist, {
+        aliases: [],
+        facet: "artist",
+        name: "Music",
+      });
+    }
+  );
+
+  expect(steps.text()).toMatchInlineSnapshot(`
+    "
+    rename House  -> 400 "Name a tag this facet can have."
+    a fact  -> 400 "Name a tag this facet can have."
+    a fact in place of another  -> 400 "Name a tag this facet can have."
+    read  -> artist: Nova Kay (title); series: Harbour London (title) | suggested sound: House (proposed)
+    an alias  -> House [Electronic music] 
+    without the alias  -> House [] 
+    a spelling  -> Harbour London [Live set] spelled Live set: host
+    not a spelling  -> Harbour London [] spelled liveset: host, wrong
+    read  -> artist: Nova Kay (title); series: Harbour London (title) | suggested sound: House (proposed)
+    tags with a broad name  -> []
+    rename an artist  -> Music [Nova Kay] 
     "
   `);
 });
@@ -1892,7 +1980,7 @@ test("a personal tag applies when the shared run or two Sets beside it in a Play
 
 test("the Library brings each reader the suggestions they may answer, and is new only when those are", async () => {
   const steps = transcript();
-  const leads = "sound: Hard house; kind: DJ set; vibe: Dark";
+  const leads = "sound: Hard house; kind: live act; vibe: Dark";
   let proposed = `${leads}, Nostalgic`;
 
   await withServer(
@@ -1947,13 +2035,13 @@ test("the Library brings each reader the suggestions they may answer, and is new
 
   expect(steps.text()).toMatchInlineSnapshot(`
     "
-    the Host's Library  -> vibe: Dark (proposed); sound: Hard house (proposed); kind: DJ set (proposed), <etag 1>
+    the Host's Library  -> vibe: Dark (proposed); sound: Hard house (proposed); kind: live act (proposed), <etag 1>
     bob's Library  -> vibe: Euphoric (playlists), <etag 2>
     the Host's Library, read by bob  -> none, no etag
-    the same run once more  -> vibe: Dark (proposed); sound: Hard house (proposed); kind: DJ set (proposed), <etag 1>
-    a run that changes only what comes after  -> vibe: Dark (proposed); sound: Hard house (proposed); kind: DJ set (proposed), <etag 1>
-    the answer to the Host's decision  -> vibe: High-energy (proposed); kind: DJ set (proposed); vibe: Nostalgic (proposed)
-    the Host's Library after it  -> vibe: High-energy (proposed); kind: DJ set (proposed); vibe: Nostalgic (proposed), <etag 3>
+    the same run once more  -> vibe: Dark (proposed); sound: Hard house (proposed); kind: live act (proposed), <etag 1>
+    a run that changes only what comes after  -> vibe: Dark (proposed); sound: Hard house (proposed); kind: live act (proposed), <etag 1>
+    the answer to the Host's decision  -> vibe: High-energy (proposed); kind: live act (proposed); vibe: Nostalgic (proposed)
+    the Host's Library after it  -> vibe: High-energy (proposed); kind: live act (proposed); vibe: Nostalgic (proposed), <etag 3>
     bob's Library after it  -> vibe: Euphoric (playlists), <etag 4>
     "
   `);

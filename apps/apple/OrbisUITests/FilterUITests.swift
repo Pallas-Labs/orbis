@@ -2,8 +2,8 @@ import XCTest
 
 /// Filtering the Library by Tag, from the Library and from Home, and a refused address.
 final class FilterUITests: LibraryJourney {
-  /// The tag tile is the only way to reach either state from the Library. A control that turns a filter off but never on looks alive while
-  /// leaving the Library unfilterable, so both directions are tapped.
+  /// A control that turns a filter off but never on looks alive while leaving the Library
+  /// unfilterable, so both directions are tapped.
   func testFiltersTheLibraryByTag() throws {
     let service = try LaneService()
     // An untagged Set, so the filter has something to hide.
@@ -12,36 +12,39 @@ final class FilterUITests: LibraryJourney {
     addTeardownBlock { _ = try? service.removeSet(untagged.id) }
     let own = try saveOwnSet("Filtered")
     addTeardownBlock { _ = try? service.removeSet(own.set.id) }
+    try seedVibe()
     let app = try launch()
     openLibrary(in: app)
 
-    let tile = app.buttons["tag-filter-\(own.tag)"]
+    let tag = app.buttons["library-tag-\(own.tag)"]
     XCTAssertTrue(
-      tile.waitForExistence(timeout: 60),
-      "the tag filter must appear above the rows\n\(app.debugDescription)")
-    XCTAssertFalse(tile.isSelected, "the Library must open unfiltered\n\(app.debugDescription)")
+      tag.waitForExistence(timeout: 60),
+      "the person's own Tags must stand above the rows\n\(app.debugDescription)")
+    let choice = app.buttons["library-filter-choice"]
+    XCTAssertFalse(choice.exists, "the Library must open unfiltered\n\(app.debugDescription)")
 
-    reveal(tile, in: app)
-    tapAtCentre(of: tile, in: app)
-    let hidden = app.descendants(matching: .any)
-      .matching(NSPredicate(format: "label CONTAINS %@", "tagged \(own.tag)")).firstMatch
+    reveal(tag, in: app)
+    tapAtCentre(of: tag, in: app)
     XCTAssertTrue(
-      hidden.waitForExistence(timeout: 20),
-      "pressing the tile must turn the filter on\n\(app.debugDescription)")
-    XCTAssertTrue(tile.isSelected, "the active tile is selected\n\(app.debugDescription)")
+      choice.waitForExistence(timeout: 20),
+      "pressing the Tag must turn the filter on\n\(app.debugDescription)")
+    XCTAssertTrue(choice.label.contains(own.tag), choice.label)
+    XCTAssertTrue(app.descendants(matching: .any)["set-row-\(own.set.id)"].exists)
+    XCTAssertTrue(app.staticTexts["1 set"].exists, "only the Set with the Tag stays")
     capture("06-library-filtered")
 
-    tapAtCentre(of: tile, in: app)
+    app.buttons["library-clear-filters"].tap()
     XCTAssertTrue(
-      hidden.waitForNonExistence(timeout: 20),
-      "pressing the same tile must clear the filter\n\(app.debugDescription)")
-    XCTAssertFalse(tile.isSelected, "a cleared filter deselects its tile")
+      tag.waitForExistence(timeout: 20),
+      "clearing the filter must bring the Tags back\n\(app.debugDescription)")
+    XCTAssertFalse(choice.exists)
   }
 
   func testHomeTagOpensFilteredLibraryAfterOpeningASet() throws {
     let service = try LaneService()
     let own = try saveOwnSet("Home tag")
     addTeardownBlock { _ = try? service.removeSet(own.set.id) }
+    try seedVibe()
     let app = try launch()
     openLibrary(in: app)
 
@@ -64,9 +67,9 @@ final class FilterUITests: LibraryJourney {
     capture("home")
     tapAtCentre(of: tag, in: app)
 
-    let filter = app.buttons["tag-filter-\(own.tag)"]
-    XCTAssertTrue(filter.waitForExistence(timeout: 15), "the tag must open the Library list")
-    XCTAssertTrue(filter.isSelected, "the Library must filter by the tapped tag")
+    let choice = app.buttons["library-filter-choice"]
+    XCTAssertTrue(choice.waitForExistence(timeout: 15), "the tag must open the Library list")
+    XCTAssertTrue(choice.label.contains(own.tag), "the Library must filter by the tapped tag")
     XCTAssertFalse(app.staticTexts["detail-title"].exists, "the opened Set must be closed")
     capture("home-tag-filtered-library")
   }
@@ -82,6 +85,7 @@ final class FilterUITests: LibraryJourney {
   /// `docs/agents/ui-verification.md`; the model change it makes is `setTagFilter(nil)`, which
   /// `LibraryFilterTests.testShowsOnlySetsCarryingTheActiveTag` covers.
   func testAFilterThatAdmitsNothingIsNotAnEmptyLibrary() throws {
+    try seedVibe()
     let app = try launch(filteringBy: "hardgroove")
     openLibrary(in: app)
 
@@ -95,8 +99,8 @@ final class FilterUITests: LibraryJourney {
       app.buttons["Clear filters"].exists,
       "the state must offer the way back\n\(app.debugDescription)")
     XCTAssertTrue(
-      app.descendants(matching: .any)["tag-filter-techno"].exists,
-      "the filter row must stay, so the filter is still visible where it was set")
+      app.buttons["library-filter-choice"].label.contains("hardgroove"),
+      "the filter must stay visible where it was set")
     capture("15-library-no-matches")
   }
 }

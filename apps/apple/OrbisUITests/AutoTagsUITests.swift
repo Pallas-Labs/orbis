@@ -222,7 +222,8 @@ final class AutoTagsUITests: LibraryJourney {
     XCTAssertFalse(last.exists, "it is not asked again")
   }
 
-  /// The tags sit under whatever the controls say: that the audio is loading, or why it failed.
+  /// The tags stay under the controls while the audio loads, and when it fails, which the mini player
+  /// says.
   func testTheTagsStayUnderTheLoadingSignAndTheFailure() throws {
     guard UIDevice.current.userInterfaceIdiom == .phone else {
       throw XCTSkip("the Set page with tags is an iPhone page")
@@ -262,11 +263,13 @@ final class AutoTagsUITests: LibraryJourney {
     openSet(ids[1], in: app)
     XCTAssertTrue(tag.waitForExistence(timeout: 15), "\(app.debugDescription)")
     play.tap()
-    let failure = app.staticTexts["detail-playback-failure"]
+    let failure = app.buttons.matching(
+      NSPredicate(
+        format: "identifier == %@ AND value == %@", "mini-player", "This audio would not play.")
+    ).firstMatch
     XCTAssertTrue(failure.waitForExistence(timeout: 30), "\(app.debugDescription)")
     capture("auto-tags-13-failure")
-    XCTAssertGreaterThanOrEqual(failure.frame.minY, play.frame.maxY)
-    XCTAssertGreaterThanOrEqual(tag.frame.minY, failure.frame.maxY)
+    XCTAssertGreaterThanOrEqual(tag.frame.minY, play.frame.maxY)
   }
 
   /// Ten playable Sets: Night drive on three, Dark on two of those, UK garage on three with one

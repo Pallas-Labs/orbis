@@ -65,6 +65,11 @@ final class AudioPlayer {
       if state == .playing, oldValue != .playing, let currentSetId {
         onStartedPlaying?(currentSetId, settledPosition ?? elapsed)
       }
+      if oldValue.wantsSound, !state.wantsSound, state != .idle, !completionReported,
+        let currentSetId, let settledPosition
+      {
+        onSettled?(currentSetId, settledPosition)
+      }
     }
   }
   /// Whether the play that waits for the service wants sound, or nil when none waits. The model
@@ -216,6 +221,9 @@ final class AudioPlayer {
   /// Listening Time from the step between two saved places, measured against the time between
   /// them, so the place is saved here and the next step counts from now, not from the pause.
   @ObservationIgnored var onStartedPlaying: ((String, TimeInterval) -> Void)?
+  /// Told where the Set went quiet, by a pause, an interruption or a failure, and where a quiet one
+  /// is moved to. Not told of an end, whose completion sends the Set back to its start.
+  @ObservationIgnored var onSettled: ((String, TimeInterval) -> Void)?
 
   /// Called with the Set, the place a seek leaves and the place it moves to, while sound plays.
   /// Both are saved, so the seconds before the seek and the step after it each count.
@@ -259,7 +267,7 @@ final class AudioPlayer {
       isOnline: { PlaybackDiagnostics.network?.path != .offline }, now: { .now },
       stayAwake: { isWanted in
         #if canImport(UIKit)
-          BackgroundTime.shared.set(isWanted)
+          BackgroundTime.sound.set(isWanted)
         #endif
       })
   }
@@ -1176,6 +1184,8 @@ final class AudioPlayer {
     let target = boundedPosition(seconds)
     if state == .playing, let currentSetId {
       onSeeking?(currentSetId, settledPosition ?? elapsed, target)
+    } else if !state.wantsSound, preparedGeneration == nil, unanswered == nil, let currentSetId {
+      onSettled?(currentSetId, target)
     }
     elapsed = target
     unanswered?.startAt = target
