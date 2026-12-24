@@ -80,6 +80,11 @@ import { type } from "@/styles/type";
 const WIDE = "@media (min-width: 40rem)";
 const RAIL = 4;
 
+/** How long an open page waits before it reads a pending Tracklist again. Each wait is double. */
+const FIRST_WAIT_MS = 2000;
+
+const LONGEST_WAIT_MS = 30_000;
+
 const styles = stylex.create({
   art: {
     aspectRatio: "16 / 9",
@@ -1092,12 +1097,19 @@ export const SetPageV2 = ({
       return;
     }
 
-    const timer = setInterval(() => {
-      void router.invalidate();
-    }, 2000);
+    let timer: number;
+
+    const readAfter = (wait: number) => {
+      timer = window.setTimeout(() => {
+        void router.invalidate();
+        readAfter(Math.min(wait * 2, LONGEST_WAIT_MS));
+      }, wait);
+    };
+
+    readAfter(FIRST_WAIT_MS);
 
     return () => {
-      clearInterval(timer);
+      clearTimeout(timer);
     };
   }, [router, tracklistState]);
 
