@@ -9,10 +9,11 @@ final class DeviceSearchIndex: NSObject, SearchIndex, CSSearchableIndexDelegate,
   /// Readable once the device was unlocked after a restart, as the kept library is.
   private let index = CSSearchableIndex(
     name: "library", protectionClass: .completeUntilFirstUserAuthentication)
-  private let onReindex: @MainActor @Sendable ([String]?) async -> Void
+  private let onReindex: @MainActor @Sendable () async -> Void
 
-  /// `onReindex` gets the ids the system lost, or nil when it lost everything.
-  init(onReindex: @escaping @MainActor @Sendable ([String]?) async -> Void) {
+  /// `onReindex` writes everything again. The system rarely asks, so a request for a few items is
+  /// one for all of them.
+  init(onReindex: @escaping @MainActor @Sendable () async -> Void) {
     self.onReindex = onReindex
     super.init()
     index.indexDelegate = self
@@ -96,22 +97,22 @@ final class DeviceSearchIndex: NSObject, SearchIndex, CSSearchableIndexDelegate,
     _ searchableIndex: CSSearchableIndex,
     reindexAllSearchableItemsWithAcknowledgementHandler acknowledgementHandler: @escaping () -> Void
   ) {
-    reindex(nil, then: acknowledgementHandler)
+    reindex(then: acknowledgementHandler)
   }
 
   func searchableIndex(
     _ searchableIndex: CSSearchableIndex, reindexSearchableItemsWithIdentifiers identifiers: [String],
     acknowledgementHandler: @escaping () -> Void
   ) {
-    reindex(identifiers, then: acknowledgementHandler)
+    reindex(then: acknowledgementHandler)
   }
 
-  private func reindex(_ ids: [String]?, then acknowledge: @escaping () -> Void) {
+  private func reindex(then acknowledge: @escaping () -> Void) {
     // Called once, after the work, and by nothing else.
     nonisolated(unsafe) let acknowledge = acknowledge
     let onReindex = onReindex
     Task {
-      await onReindex(ids)
+      await onReindex()
       acknowledge()
     }
   }

@@ -25,6 +25,8 @@ final class SpotlightTests: XCTestCase {
     private var clears = 0
     private var available = true
     private var isBroken = false
+    private var removalsToFail = 0
+    private var removals = 0
     private var onWrite: (@Sendable () async -> Void)?
 
     var isAvailable: Bool { lock.withLock { available } }
@@ -32,10 +34,13 @@ final class SpotlightTests: XCTestCase {
     var ids: [String] { items.keys.sorted() }
     var batches: [Batch] { lock.withLock { log } }
     var clearCount: Int { lock.withLock { clears } }
+    /// How often a removal of everything was asked for, done or not.
+    var clearTries: Int { lock.withLock { removals } }
 
     func setAvailable(_ value: Bool) { lock.withLock { available = value } }
     /// Every write and removal fails until it is mended.
     func setBroken(_ value: Bool) { lock.withLock { isBroken = value } }
+    func failRemovals(_ count: Int) { lock.withLock { removalsToFail = count } }
     /// Runs inside each write, before it lands.
     func duringWrite(_ work: (@Sendable () async -> Void)?) { lock.withLock { onWrite = work } }
     func forgetLog() { lock.withLock { log = [] } }
@@ -63,11 +68,23 @@ final class SpotlightTests: XCTestCase {
 
     func removeAll() async throws {
       try lock.withLock {
+        removals += 1
+        if removalsToFail > 0 {
+          removalsToFail -= 1
+          throw CocoaError(.fileWriteUnknown)
+        }
         if isBroken { throw CocoaError(.fileWriteUnknown) }
         held = [:]
         clears += 1
       }
     }
+  }
+
+  private final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var value: Int { lock.withLock { count } }
+    func add() { lock.withLock { count += 1 } }
   }
 
   private var index = MemoryIndex()
@@ -113,15 +130,17 @@ final class SpotlightTests: XCTestCase {
 
   /// A launch over the same index and ledger as the one before it.
   private func launch(
-    key: String? = "ada-key", settings: MemoryClientSettings = MemoryClientSettings(),
-    copies: LibraryCopyStore? = nil, cover: @escaping @Sendable (URL) async -> Data? = { _ in nil },
+    key: String? = "ada-key", settings: any ClientSettingsStore = MemoryClientSettings(),
+    copies: LibraryCopyStore? = nil,
+    isKept: @escaping @Sendable (URL) async -> Bool = { _ in false },
+    cover: @escaping @Sendable (URL) async -> Data? = { _ in nil },
     responder: @escaping @Sendable (URLRequest) -> (Int, String) = { SpotlightTests.answer($0) }
   ) -> (model: AppModel, spotlight: Spotlight) {
     if let key { settings.store(deviceToken: key) }
     let model = AppModel(
       settings: settings, session: StubProtocol.session(responder: responder), copies: copies)
     let spotlight = Spotlight(
-      model: model, index: SpotlightIndex(index: index, file: file, cover: cover))
+      model: model, index: SpotlightIndex(index: index, file: file, isKept: isKept, cover: cover))
     model.spotlight = spotlight
     return (model, spotlight)
   }
@@ -231,14 +250,59 @@ final class SpotlightTests: XCTestCase {
     XCTAssertNil(index.items["sets/1"]?.cover)
     index.forgetLog()
 
-    let second = launch(cover: { _ in picture })
+    let reads = Counter()
+    let second = launch(
+      isKept: { _ in true },
+      cover: { _ in
+        reads.add()
+        return picture
+      })
     second.model.library = .loaded(sets)
     await update(second.spotlight)
     XCTAssertEqual(index.items["sets/1"]?.cover, picture)
     XCTAssertEqual(index.batches, [.init(written: ["sets/1"])])
+    XCTAssertEqual(reads.value, 1, "the look for it does not make the picture too")
 
     await update(second.spotlight)
     XCTAssertEqual(index.batches.count, 1)
+  }
+
+  func testACoverThatIsNoPictureIsNotTriedAtEachLaunch() async throws {
+    let sets = [try set("1", "Night session", artwork: "https://images.example.test/1.png")]
+    for _ in 0..<2 {
+      let app = launch(isKept: { _ in true })
+      app.model.library = .loaded(sets)
+      await update(app.spotlight)
+    }
+    XCTAssertEqual(index.batches.count, 1)
+  }
+
+  func testASignOutStopsTheLookForCovers() async throws {
+    let sets = try (1...50).map {
+      try set("\($0)", "Session \($0)", artwork: "https://images.example.test/\($0).png")
+    }
+    let first = launch()
+    first.model.library = .loaded(sets)
+    await update(first.spotlight)
+
+    let looking = expectation(description: "the first cover is looked for")
+    looking.assertForOverFulfill = false
+    let (signedOut, signOut) = AsyncStream<Void>.makeStream()
+    let looks = Counter()
+    let second = launch(isKept: { _ in
+      looks.add()
+      looking.fulfill()
+      for await _ in signedOut {}
+      return false
+    })
+    second.model.library = .loaded(sets)
+    second.spotlight.update()
+    await fulfillment(of: [looking], timeout: 10)
+    second.model.signOut()
+    signOut.finish()
+    await second.spotlight.settled()
+    XCTAssertEqual(looks.value, 1)
+    XCTAssertEqual(index.ids, [])
   }
 
   func testAnswersThatHaveNotComeRemoveNothing() async throws {
@@ -340,11 +404,75 @@ final class SpotlightTests: XCTestCase {
     XCTAssertEqual(index.ids, [])
   }
 
-  func testTheNextPersonNeverFindsTheLastOnesItems() async throws {
+  /// The system may ask for items again at any time, and its request waits behind the update.
+  func testASignOutStopsAnUpdateWithMoreWorkBehindIt() async throws {
+    let app = launch()
+    let writing = expectation(description: "the first batch is being written")
+    writing.assertForOverFulfill = false
+    let (signedOut, signOut) = AsyncStream<Void>.makeStream()
+    index.duringWrite {
+      writing.fulfill()
+      for await _ in signedOut {}
+    }
+    app.model.library = .loaded(try (1...250).map { try set("\($0)", "Session \($0)") })
+    app.spotlight.update()
+    await fulfillment(of: [writing], timeout: 10)
+    // Runs as far as its place in the line before this returns.
+    let rebuilding = Task.immediate { await app.spotlight.rebuild() }
+
+    app.model.signOut()
+    signOut.finish()
+    await rebuilding.value
+    await app.spotlight.settled()
+
+    XCTAssertEqual(index.batches.count, 1, "no batch began after the sign-out")
+    XCTAssertEqual(index.ids, [])
+  }
+
+  func testAClearThatFailsIsTriedAgain() async throws {
+    let app = try await filled()
+    index.failRemovals(Spotlight.clearTries - 1)
+    app.model.signOut()
+    await app.spotlight.settled()
+    XCTAssertEqual(index.ids, [])
+  }
+
+  func testAClearThatKeepsFailingIsGivenUpOn() async throws {
+    let app = try await filled()
+    let before = index.clearTries
+    index.setBroken(true)
+    app.model.signOut()
+    await app.spotlight.settled()
+    XCTAssertEqual(index.clearTries - before, Spotlight.clearTries)
+  }
+
+  /// A phone that restarted and was not unlocked still belongs to somebody.
+  func testAKeyThatCannotBeReadLeavesTheIndexAsItIs() async throws {
+    _ = try await filled()
+    let clears = index.clearTries
+    let locked = launch(key: nil, settings: LockedSettings())
+    XCTAssertTrue(locked.model.isKeyUnreadable)
+    await update(locked.spotlight)
+    XCTAssertEqual(index.clearTries, clears)
+    XCTAssertEqual(index.batches, [])
+    XCTAssertEqual(index.ids.count, 3)
+  }
+
+  func testTheNextPersonSignsInToAnEmptyIndex() async throws {
     let app = try await filled()
     app.model.signOut()
     await app.model.signIn(.code("ABCD-EFGH"))
     XCTAssertTrue(app.model.isConfigured)
+    await app.spotlight.settled()
+    XCTAssertEqual(index.ids, [], "before any of their own Sets has arrived")
+  }
+
+  /// Even if the clear at the sign-out never ran, the owner in the ledger tells them apart.
+  func testAnotherKeyEmptiesTheIndexInTheSameRun() async throws {
+    let app = try await filled()
+    app.model.spotlight = nil
+    app.model.signOut()
+    await app.model.signIn(.code("ABCD-EFGH"))
     app.model.library = .loaded([try set("7", "Grace's session")])
     await update(app.spotlight)
     XCTAssertEqual(index.ids, ["sets/7"])
@@ -425,12 +553,20 @@ final class SpotlightTests: XCTestCase {
 
   func testTheSystemAsksForWhatItLost() async throws {
     let app = try await filled()
-    await app.spotlight.rebuild(["sets/2"])
-    XCTAssertEqual(index.batches, [.init(written: ["sets/2"])])
-
-    index.forgetLog()
     index.lose()
-    await app.spotlight.rebuild(nil)
+    await app.spotlight.rebuild()
+    XCTAssertEqual(index.batches, [.init(written: ["sets/1", "sets/2", "playlists/1"])])
+  }
+
+  func testARequestForLostItemsOutlivesAFailedWrite() async throws {
+    let app = try await filled()
+    index.duringWrite { [index] in index.setBroken(true) }
+    await app.spotlight.rebuild()
+    XCTAssertEqual(index.batches, [], "the write failed")
+
+    index.duringWrite(nil)
+    index.setBroken(false)
+    await update(app.spotlight)
     XCTAssertEqual(index.batches, [.init(written: ["sets/1", "sets/2", "playlists/1"])])
   }
 

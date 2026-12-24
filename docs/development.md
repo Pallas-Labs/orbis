@@ -239,7 +239,7 @@ For a reported jump or repeat, compare `Command seek`, `Seek completed`, `Time j
 - Indexed: each Set's shown title, who plays, its length, and its cover when that is on the device already; each Playlist's name and count. Never an address, a key or a file path.
 - `Spotlight` follows the model and `SpotlightIndex` writes only what changed, 100 items to a batch. A list that has not arrived changes nothing. A cover that arrives after its Set was written goes in at the next launch.
 - The ledger in Caches holds a digest of each item and the stamp of the last batch, which the index holds too. When they differ, or the key is another Person's, the index is emptied and filled again.
-- Signing out stops an update after its batch and empties the index. If the app closes first, the next launch empties it before it writes anything.
+- Signing out stops an update after its batch and empties the index. If the app closes first, as with Cmd-Q on the Mac right after a sign-out, or three tries fail, the next launch empties it before it writes anything.
 
 `OrbisTests/SpotlightTests` runs all of it on an index in memory, and `AppIntentsUITests` asks the system's own. Look at the results themselves on a device.
 

@@ -733,7 +733,7 @@ final class KeptLibraryTests: XCTestCase {
 
 /// A device whose key the keychain will not hand over until the test says so.
 @MainActor
-private final class LockedSettings: ClientSettingsStore {
+final class LockedSettings: ClientSettingsStore {
   var storedKey: StoredKey = .notReadable
   let ownKey: String? = nil
   var isKeyLent = false

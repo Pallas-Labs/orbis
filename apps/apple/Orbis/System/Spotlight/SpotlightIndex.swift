@@ -34,8 +34,9 @@ actor SpotlightIndex {
 
   private struct Ledger: Codable {
     struct Entry: Codable {
-      var digest: UInt64
-      var hasCover: Bool
+      let digest: UInt64
+      /// Whether its cover was on this device, even one that is no picture and was left out.
+      let hasCover: Bool
     }
 
     let owner: String
@@ -48,7 +49,9 @@ actor SpotlightIndex {
 
   private let index: any SearchIndex
   private let file: URL
-  /// A small cover that is on this device already, or nil. It never downloads one.
+  /// Whether a cover is on this device already.
+  private let isKept: @Sendable (URL) async -> Bool
+  /// The small picture of a cover on this device, or nil. It never downloads one.
   private let cover: @Sendable (URL) async -> Data?
   /// Nil until it was compared with the index in this run.
   private var ledger: Ledger?
@@ -56,10 +59,12 @@ actor SpotlightIndex {
   private var hasLookedForCovers = false
 
   init(
-    index: any SearchIndex, file: URL, cover: @escaping @Sendable (URL) async -> Data?
+    index: any SearchIndex, file: URL, isKept: @escaping @Sendable (URL) async -> Bool,
+    cover: @escaping @Sendable (URL) async -> Data?
   ) {
     self.index = index
     self.file = file
+    self.isKept = isKept
     self.cover = cover
   }
 
@@ -79,20 +84,22 @@ actor SpotlightIndex {
     }
   }
 
-  /// Removes everything, for a sign-out. The ledger goes first, so when this is cut off nothing can
-  /// be written until the index was emptied.
-  func removeAll() async {
-    do { try await empty() } catch { log("clear", error) }
+  /// Removes everything, for a sign-out, and answers whether it did. The ledger goes first, so when
+  /// this fails or is cut off nothing can be written until the index was emptied.
+  func removeAll() async -> Bool {
+    do {
+      try await empty()
+      return true
+    } catch {
+      log("clear", error)
+      return false
+    }
   }
 
-  /// The index lost these items, or all of them, so the next update writes them again.
-  func forget(_ ids: [String]?) {
-    guard let ids, ledger != nil else {
-      ledger = nil
-      removeFile()
-      return
-    }
-    for id in ids { ledger?.entries[id]?.digest = 0 }
+  /// The index lost something, so the next update empties it and writes everything again.
+  func forget() {
+    ledger = nil
+    removeFile()
   }
 
   private func open(for owner: String) async throws {
@@ -108,8 +115,7 @@ actor SpotlightIndex {
   }
 
   private func empty() async throws {
-    ledger = nil
-    removeFile()
+    forget()
     if index.isAvailable { try await index.removeAll() }
   }
 
@@ -120,8 +126,9 @@ actor SpotlightIndex {
     for item in Self.items(library) {
       kept.insert(item.id)
       if let entry = ledger.entries[item.id], entry.digest == item.digest {
-        guard !hasLookedForCovers, !entry.hasCover, let url = item.coverURL, await cover(url) != nil
-        else { continue }
+        guard !hasLookedForCovers, !entry.hasCover, let url = item.coverURL else { continue }
+        try Task.checkCancellation()
+        guard await isKept(url) else { continue }
       }
       changed.append(item)
     }
@@ -135,15 +142,18 @@ actor SpotlightIndex {
       try Task.checkCancellation()
       var batch = Array(rest.prefix(Self.batchSize))
       rest = rest.dropFirst(Self.batchSize)
+      var covered: Set<String> = []
       for place in batch.indices {
-        if let url = batch[place].coverURL { batch[place].cover = await cover(url) }
+        guard let url = batch[place].coverURL, await isKept(url) else { continue }
+        covered.insert(batch[place].id)
+        batch[place].cover = await cover(url)
       }
       try Task.checkCancellation()
       ledger.stamp = UUID().uuidString
       try await index.write(batch, removing: gone, state: Data(ledger.stamp.utf8))
       for id in gone { ledger.entries[id] = nil }
       for item in batch {
-        ledger.entries[item.id] = .init(digest: item.digest, hasCover: item.cover != nil)
+        ledger.entries[item.id] = .init(digest: item.digest, hasCover: covered.contains(item.id))
       }
       gone = []
       self.ledger = ledger

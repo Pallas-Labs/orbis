@@ -19,6 +19,8 @@ final class Spotlight {
   /// The newest piece of work. Each one waits for the one before it, so no two touch the index at
   /// once and nothing is written after a sign-out emptied it.
   private var work: Task<Void, Never>?
+  /// How often one sign-out tries to empty the index. After that, the next launch does it.
+  static let clearTries = 3
   /// Whether emptying the index is the last thing asked for.
   private var isEmptied = false
 
@@ -34,11 +36,12 @@ final class Spotlight {
       NSClassFromString("XCTestCase") != nil
       || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
     guard !isTestHost, model.spotlight == nil else { return }
-    let device = DeviceSearchIndex { [weak model] ids in await model?.spotlight?.rebuild(ids) }
+    let device = DeviceSearchIndex { [weak model] in await model?.spotlight?.rebuild() }
     let spotlight = Spotlight(
       model: model,
       index: SpotlightIndex(
         index: device, file: URL.cachesDirectory.appending(path: "Spotlight/ledger.json"),
+        isKept: { url in await ArtworkStore.shared.missing(from: [url], limit: 1).isEmpty },
         cover: { url in
           await ArtworkStore.shared.kept(for: url).flatMap(DeviceSearchIndex.thumbnail)
         }))
@@ -68,7 +71,8 @@ final class Spotlight {
     }
   }
 
-  /// Empties the index. An update still running stops after its batch, and this comes after it.
+  /// Empties the index. Updates running or waiting stop, at most one batch later, and this comes
+  /// after them.
   func clear() {
     isEmptied = true
     work?.cancel()
@@ -77,16 +81,18 @@ final class Spotlight {
       BackgroundTime.search.set(true)
     #endif
     enqueue { [index] in
-      await index.removeAll()
+      for _ in 0..<Self.clearTries {
+        if await index.removeAll() { break }
+      }
       #if canImport(UIKit)
         BackgroundTime.search.set(false)
       #endif
     }
   }
 
-  /// The system lost these items, or all of them, and asks for them again.
-  func rebuild(_ ids: [String]?) async {
-    enqueue { [index] in await index.forget(ids) }
+  /// The system lost something of the index and asks for it again.
+  func rebuild() async {
+    enqueue { [index] in await index.forget() }
     update()
     await settled()
   }
@@ -94,10 +100,15 @@ final class Spotlight {
   /// Returns once all that was asked for so far is done.
   func settled() async { await work?.value }
 
+  /// Cancelling the newest piece of work cancels all that it waits for.
   private func enqueue(_ job: @escaping @MainActor () async -> Void) {
     let before = work
     work = Task {
-      await before?.value
+      await withTaskCancellationHandler {
+        await before?.value
+      } onCancel: {
+        before?.cancel()
+      }
       await job()
     }
   }
