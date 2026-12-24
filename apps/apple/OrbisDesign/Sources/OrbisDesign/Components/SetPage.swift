@@ -95,9 +95,10 @@ public struct SetPage: View {
   /// the controls without scrolling.
   private static let heroShare: CGFloat = 0.4
 
-  /// The hero's height below the top bar.
+  /// The hero's height below the top bar. The mini player's room counts as taken also while there
+  /// is none, so the controls of a phone on its side clear it and the hero keeps its height.
   private var heroHeight: CGFloat {
-    min(width * Self.heroAspect, heightUnderBar * Self.heroShare)
+    min(width * Self.heroAspect, max(heightUnderBar - MiniPlayer.room, 0) * Self.heroShare)
   }
 
   /// Where the words start on the artwork, which runs up under the top bar, from 0 to 1.

@@ -79,14 +79,8 @@ final class ScreenDrawingTests: XCTestCase {
     /// the page by 4 points (PAL-4451). The sizes are those of an iPhone 17 Pro.
     func testASetsPageStaysPutWhenTheSpaceAtItsBottomChanges() throws {
       let probe = PageProbe()
-      let window = NSWindow(
-        contentRect: CGRect(x: 0, y: 0, width: 402, height: 758), styleMask: [.borderless],
-        backing: .buffered, defer: false)
-      window.isReleasedWhenClosed = false
-      window.contentView = NSHostingView(rootView: ProbedPage(probe: probe))
-      window.orderBack(nil)
+      let window = show(probe, width: 402, height: 758)
       defer { window.close() }
-      RunLoop.main.run(until: .now + 0.3)
       let top = try XCTUnwrap(probe.controlsTop, "the page never drew its controls")
 
       for bottom in [203.0, 147, 83, 139] {
@@ -94,6 +88,28 @@ final class ScreenDrawingTests: XCTestCase {
         RunLoop.main.run(until: .now + 0.3)
         XCTAssertEqual(try XCTUnwrap(probe.controlsTop), top, accuracy: 0.5, "\(bottom) at the bottom")
       }
+    }
+
+    /// On an iPhone 17 Pro on its side the bars leave little height. The controls still end a margin
+    /// above the mini player there (PAL-4451). The Mac's letters are smaller, so the margin counts.
+    func testTheMiniPlayerClearsTheControlsOfASetsPageOnItsSide() throws {
+      let probe = PageProbe()
+      probe.bottom = 120
+      let window = show(probe, width: 874, height: 324)
+      defer { window.close() }
+      let top = try XCTUnwrap(probe.controlsTop, "the page never drew its controls")
+      XCTAssertLessThanOrEqual(top + ProbedPage.controlsHeight + 16, 324 - probe.bottom)
+    }
+
+    private func show(_ probe: PageProbe, width: CGFloat, height: CGFloat) -> NSWindow {
+      let window = NSWindow(
+        contentRect: CGRect(x: 0, y: 0, width: width, height: height), styleMask: [.borderless],
+        backing: .buffered, defer: false)
+      window.isReleasedWhenClosed = false
+      window.contentView = NSHostingView(rootView: ProbedPage(probe: probe))
+      window.orderBack(nil)
+      RunLoop.main.run(until: .now + 0.3)
+      return window
     }
 
     /// Up Next with 300 Sets builds the rows on the screen, not all 300. Each row that is built reads
@@ -159,11 +175,12 @@ final class ScreenDrawingTests: XCTestCase {
   }
 
   private struct ProbedPage: View {
+    static let controlsHeight: CGFloat = 48
     let probe: PageProbe
 
     var body: some View {
       OrbisDesign.SetPage(title: "A long evening", source: "YouTube", creator: "Harbour") {
-        Color.clear.frame(height: 48)
+        Color.clear.frame(height: Self.controlsHeight)
           .onGeometryChange(for: CGFloat.self) {
             $0.frame(in: .global).minY
           } action: {

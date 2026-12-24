@@ -1,3 +1,4 @@
+import OrbisDesign
 import SwiftUI
 
 /// Keeps the room at a page's end that the mini player took once the last Set has ended, or a page
@@ -8,13 +9,9 @@ private struct MiniPlayerRoom: ViewModifier {
   let model: AppModel
   @State private var hadMiniPlayer = false
 
-  /// A little more than the 56 points that the tab bar grows by. Spare room moves nothing, and too
-  /// little would.
-  private static let height: CGFloat = 64
-
   func body(content: Content) -> some View {
     content
-      .safeAreaPadding(.bottom, hadMiniPlayer && !model.showsMiniPlayer ? Self.height : 0)
+      .safeAreaPadding(.bottom, hadMiniPlayer && !model.showsMiniPlayer ? MiniPlayer.room : 0)
       .onChange(of: model.showsMiniPlayer, initial: true) { _, shows in
         if shows { hadMiniPlayer = true }
       }
