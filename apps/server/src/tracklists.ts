@@ -30,7 +30,7 @@ import {
 } from "./db/schema.js";
 import { Database } from "./db/service.js";
 import { LibraryError } from "./errors.js";
-import { hasReference } from "./set-jobs.js";
+import { forgetTagJobs, hasReference } from "./set-jobs.js";
 import { afterFailure, afterNone, ASK_GAP_MS } from "./tracklist-plan.js";
 import { Versos } from "./versos.js";
 import type { TracklistPoll, VersosError } from "./versos.js";
@@ -264,6 +264,39 @@ const recordAsk = (
       )
     );
 
+/** Stores a Set's Cues in place of the last ones. Other songs are new evidence for its tags. */
+const replaceCues = Effect.fn("Tracklists.replaceCues")(function* replaceCues(
+  tx: typeof Database.Service,
+  id: string,
+  cues: readonly Cue[]
+) {
+  // bounded-read: one row for each cue of one Set (primary key Set and position).
+  const before = yield* tx
+    .select({ artist: setCues.artist, title: setCues.title })
+    .from(setCues)
+    .where(eq(setCues.setId, id))
+    .orderBy(asc(setCues.position));
+
+  yield* tx.delete(setCues).where(eq(setCues.setId, id));
+
+  const rows = cues.map((cue) => ({ ...cue, setId: id }));
+
+  for (const batch of insertBatches(setCues, rows)) {
+    yield* tx.insert(setCues).values(batch);
+  }
+
+  const sameSongs =
+    before.length === cues.length &&
+    before.every(
+      ({ artist, title }, index) =>
+        artist === cues[index]?.artist && title === cues[index]?.title
+    );
+
+  if (!sameSongs) {
+    yield* forgetTagJobs(tx, id);
+  }
+});
+
 const finishTracklist = Effect.fn("Tracklists.finishTracklist")(
   function* finishTracklistEffect(
     claim: TracklistClaim,
@@ -323,15 +356,11 @@ const finishTracklist = Effect.fn("Tracklists.finishTracklist")(
           return true;
         }
 
-        yield* tx.delete(setCues).where(eq(setCues.setId, claim.id));
-
-        if (result.state === "ready") {
-          const rows = result.cues.map((cue) => ({ ...cue, setId: claim.id }));
-
-          for (const batch of insertBatches(setCues, rows)) {
-            yield* tx.insert(setCues).values(batch);
-          }
-        }
+        yield* replaceCues(
+          tx,
+          claim.id,
+          result.state === "ready" ? result.cues : []
+        );
 
         return true;
       })
@@ -358,12 +387,7 @@ export const savePastedTracklist = Effect.fn("Tracklists.savePasted")(
             tracklistState: "ready",
           })
           .where(eq(sets.id, id));
-        yield* tx.delete(setCues).where(eq(setCues.setId, id));
-        const rows = cues.map((cue) => ({ ...cue, setId: id }));
-
-        for (const batch of insertBatches(setCues, rows)) {
-          yield* tx.insert(setCues).values(batch);
-        }
+        yield* replaceCues(tx, id, cues);
       })
     );
   }
@@ -587,6 +611,40 @@ const nextToAsk = Effect.fn("Tracklists.nextToAsk")(function* nextToAsk(
 
   return row;
 });
+
+/**
+ * Whether Versos is being asked about a Set, or will be as soon as its details are read. The
+ * service ends each of these states by itself.
+ */
+export const isBeingAsked = Effect.fn("Tracklists.isBeingAsked")(
+  function* isBeingAsked(id: string) {
+    const db = yield* Database;
+
+    const [row] = yield* db
+      .select({ id: sets.id })
+      .from(sets)
+      .leftJoin(tracklistAsks, eq(tracklistAsks.setId, sets.id))
+      .where(
+        and(
+          eq(sets.id, id),
+          ne(sets.source, "apple-music"),
+          // A Set with a Tracklist can keep a request that nobody looks at any more.
+          ne(sets.tracklistState, "ready"),
+          or(
+            isNotNull(sets.tracklistRunId),
+            isNotNull(tracklistAsks.requestId),
+            and(
+              eq(sets.tracklistState, "pending"),
+              eq(sets.detailsState, "pending")
+            )
+          )
+        )
+      )
+      .limit(1);
+
+    return row !== undefined;
+  }
+);
 
 /** When the service may start its next ask. Every ask counts, whoever started it. */
 const nextAskAllowedAt = Effect.fn("Tracklists.nextAskAllowedAt")(

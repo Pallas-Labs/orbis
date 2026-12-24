@@ -45,7 +45,7 @@ const logDetailsFailure = (set: SourceSet, reason: string) =>
 export const makeSaveSet = Effect.fn("App.saveSet")(
   function* buildSaveSet(options: {
     readonly logging?: LoggingOptions | undefined;
-    /** Starts the runs that read a Set's facts, once its Tracklist is found or cannot be. */
+    /** Starts the runs that read a Set's facts, each once it has what it needs. */
     readonly startRuns: SetRuns["startRuns"];
     /**
      * Where the service says when it next has a Tracklist to look for. Without it, only a person
@@ -289,7 +289,7 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
       library.recordEnrichment(set.id, enriched).pipe(
         Effect.tap(() => {
           if (enriched.songs) {
-            return options.startRuns(set.id);
+            return Effect.void;
           }
 
           // Only yt-dlp brings extras. An import reads the YouTube Data API, so it never has them.
@@ -297,6 +297,7 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
             ? startTracklist(set.id)
             : fillDetails(set, firstAsk);
         }),
+        Effect.tap(() => options.startRuns(set.id)),
         Effect.flatMap(() => personal.find(set.id))
       );
 
