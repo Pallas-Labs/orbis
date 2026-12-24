@@ -33,7 +33,7 @@ const MAX_FILESIZE = "2G";
 const downloadFailed = (reason: string) =>
   new LibraryError({ message: reason, statusCode: 500 });
 
-const spawnRunner: YtdlpRunner = async (argv, signal) => {
+export const spawnRunner: YtdlpRunner = async (argv, signal) => {
   const proc = Bun.spawn([...argv], {
     signal: AbortSignal.any([signal, AbortSignal.timeout(YTDLP_TIMEOUT_MS)]),
     stderr: "pipe",
@@ -50,6 +50,12 @@ const spawnRunner: YtdlpRunner = async (argv, signal) => {
   return { code, stderr, stdout };
 };
 
+/**
+ * yt-dlp dials every address of a host in turn, IPv6 first, and waits 20 seconds on each. YouTube
+ * has eight IPv6 addresses, so an IPv6 route that leads nowhere delayed a run by 200 seconds.
+ */
+export const FORCE_IPV4 = "--force-ipv4";
+
 // Fixed argument list. The URL is data after `--`, so it can never read as a flag.
 export const ytdlpArgs = (
   bin: string,
@@ -60,6 +66,7 @@ export const ytdlpArgs = (
 ): readonly string[] => [
   bin,
   "--ignore-config",
+  FORCE_IPV4,
   "--no-playlist",
   "--no-progress",
   "--no-warnings",
