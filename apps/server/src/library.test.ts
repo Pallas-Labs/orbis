@@ -27,6 +27,12 @@ import { request, statusLine, transcript } from "./test-http.js";
 
 const savedSet = Schema.decodeUnknownSync(SavedSetSchema);
 
+/** A saved Set as a later answer gives it. Its Tracklist search may have ended since the save. */
+const later = (set: SavedSet) => ({
+  ...set,
+  tracklistState: expect.any(String),
+});
+
 const decodeLibrary = Schema.decodeUnknownSync(
   Schema.Struct({ sets: Schema.Array(SavedSetSchema) })
 );
@@ -618,7 +624,7 @@ test("saves a set with tags and reads it after the server restarts", async () =>
     app = createApp({ databasePath });
     const library = await request(app, { method: "GET", url: "/sets" });
     expect(library.statusCode).toBe(200);
-    expect(library.json()).toEqual({ sets: [savedSet(saved.json())] });
+    expect(library.json()).toEqual({ sets: [later(savedSet(saved.json()))] });
   } finally {
     await app.dispose();
     await rm(directory, { force: true, recursive: true });
@@ -723,7 +729,7 @@ test("duplicate source URLs do not overwrite an existing set", async () => {
       "This set is already in your library."
     );
     const library = await request(app, { method: "GET", url: "/sets" });
-    expect(library.json()).toEqual({ sets: [savedSet(first.json())] });
+    expect(library.json()).toEqual({ sets: [later(savedSet(first.json()))] });
   } finally {
     await app.dispose();
   }
@@ -881,7 +887,7 @@ test("removes a Library Entry while keeping its playlist membership", async () =
       url: "/sets",
     });
 
-    const set = savedSet(saved.json());
+    const set = later(savedSet(saved.json()));
 
     const created = await request(app, {
       method: "POST",
@@ -959,7 +965,7 @@ test("keeps ordered playlists independent of each other and the saved library", 
       url: "/sets",
     });
 
-    const first = savedSet(savedFirst.json());
+    const first = later(savedSet(savedFirst.json()));
 
     const savedSecond = await request(app, {
       method: "POST",
@@ -971,7 +977,7 @@ test("keeps ordered playlists independent of each other and the saved library", 
       url: "/sets",
     });
 
-    const second = savedSet(savedSecond.json());
+    const second = later(savedSet(savedSecond.json()));
 
     const create = await request(app, {
       method: "POST",
@@ -1112,7 +1118,7 @@ test("states a Set's Playlists in one request and lets it leave them", async () 
       url: "/sets",
     });
 
-    const set = savedSet(created.json());
+    const set = later(savedSet(created.json()));
 
     const evenResponse = await request(app, {
       method: "POST",

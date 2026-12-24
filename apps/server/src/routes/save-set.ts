@@ -342,7 +342,6 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
           set.tracklistState !== "pending" ||
           // An Apple Music Tracklist is the album's songs, never a Versos answer.
           set.source === "apple-music" ||
-          !versos.configured ||
           runningTracklists.has(set.id)
         ) {
           return;

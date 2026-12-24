@@ -255,6 +255,7 @@ test("PAL-4552: a pending Set whose details failed long ago asks Versos when som
       1
   );
   await first.dispose();
+  group.sql("UPDATE sets SET tracklist_state = 'pending'");
   const asked: TracklistRequest[] = [];
   const app = group.start(answering(asked, () => READY));
 
@@ -313,6 +314,62 @@ test("PAL-4552: Try again on a server without Versos keeps the Cues a Set has", 
     });
 
     expect(kept.json()).toEqual({ cues: CUES, state: "ready" });
+  } finally {
+    await app.dispose();
+    await group.remove();
+  }
+});
+
+test("PAL-4677: on a server without Versos every search for a Tracklist ends", async () => {
+  const group = await makeGroup();
+  const app = group.start(Versos.unconfigured());
+
+  /** Where the search ends. One that never ends stops the test. */
+  const ended = (id: string) =>
+    pollUntil(async () => {
+      const state = await listed(app, id);
+
+      return state === "pending" ? null : state;
+    });
+
+  try {
+    const id = await save(app);
+    expect(await ended(id)).toBe("failed");
+
+    for (const state of ["none", "failed", "pending"]) {
+      group.sql("UPDATE sets SET tracklist_state = ?", state);
+      // oxlint-disable-next-line no-await-in-loop -- Each search starts from the state set before it.
+      await tryAgain(app, id);
+      // oxlint-disable-next-line no-await-in-loop -- The search must end before the next one starts.
+      expect(await ended(id)).toBe("failed");
+    }
+
+    // A Set that an earlier version left pending ends when somebody opens it.
+    group.sql("UPDATE sets SET tracklist_state = 'pending'");
+    await request(app, { method: "GET", url: `/sets/${id}/tracklist` });
+    expect(await ended(id)).toBe("failed");
+  } finally {
+    await app.dispose();
+    await group.remove();
+  }
+});
+
+test("PAL-4677: a Set saved without Versos is asked about once the server has it", async () => {
+  const group = await makeGroup();
+  group.moveTo(START);
+  const first = group.start(Versos.unconfigured());
+  const id = await save(first);
+  await until(async () => (await listed(first, id)) === "failed");
+  await first.dispose();
+  const { asks, versos } = recording(group, () => READY);
+  const app = group.start(versos);
+
+  try {
+    await app.initialize();
+    await runAlarms(group, app);
+    expect(await listed(app, id)).toBe("ready");
+    // Its turn comes five minutes after the search that could not ask.
+    expect(minutesOf(asks)).toEqual([5]);
   } finally {
     await app.dispose();
     await group.remove();
