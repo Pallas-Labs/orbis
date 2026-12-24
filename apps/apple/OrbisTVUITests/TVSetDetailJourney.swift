@@ -99,7 +99,10 @@ final class TVSetDetailJourney: XCTestCase {
     XCTAssertEqual(place.label, "", "It was never played")
     XCTAssertEqual(place.value as? String ?? "", "", "Nobody asked for a Tracklist")
     XCTAssertTrue(waitUntilSettled(play))
-    let frames = [play.frame, place.frame]
+    // The place is measured by its top: a test sees less of its height while the bar is hidden. Its
+    // room is above Play and its words are in the middle of it, so another height moves both.
+    let button = play.frame
+    let top = place.frame.origin
     capture("set-page-no-tracklist")
 
     // Up from Play finds nothing: the bar passes the remote by.
@@ -113,7 +116,8 @@ final class TVSetDetailJourney: XCTestCase {
         return value.hasSuffix(" of 30 seconds") && !value.hasPrefix("0 seconds")
       }, "\(place.value ?? "")")
     XCTAssertEqual(place.label, "Position")
-    XCTAssertEqual([play.frame, place.frame], frames, "Nothing may move when the sound starts")
+    XCTAssertEqual(play.frame, button, "Nothing may move when the sound starts")
+    XCTAssertEqual(place.frame.origin, top, "Nothing may move when the sound starts")
     capture("set-page-no-tracklist-playing")
 
     // More looks again, and the page says how that ended to the person who asked.
@@ -124,10 +128,14 @@ final class TVSetDetailJourney: XCTestCase {
     for _ in 0..<2 { XCUIRemote.shared.press(.down) }
     XCUIRemote.shared.press(.select)
     XCTAssertTrue(
-      waitUntil(timeout: 60) {
-        let value = place.value as? String ?? ""
-        return value.hasSuffix("No Tracklist found") || value.hasSuffix("Could not look for a Tracklist")
-      }, "\(place.value ?? "")")
+      waitUntil(timeout: 20) { (place.value as? String)?.hasSuffix("Finding Tracklist…") == true },
+      "\(place.value ?? "")")
+    // The lane's service has no Versos, so the test ends the search as Versos would.
+    try service.seedNoTracklist(set.id)
+    // The app asks again after up to 30 s.
+    XCTAssertTrue(
+      waitUntil(timeout: 60) { (place.value as? String)?.hasSuffix("No Tracklist found") == true },
+      "\(place.value ?? "")")
     capture("set-page-tracklist-not-found")
   }
 
