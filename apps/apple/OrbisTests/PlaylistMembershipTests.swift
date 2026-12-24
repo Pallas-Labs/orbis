@@ -13,6 +13,8 @@ final class PlaylistMembershipTests: XCTestCase {
   private final class Service: @unchecked Sendable {
     private let lock = NSLock()
     private var held: [String: [String]]
+    /// The Sets in this Person's Library. Set 5 is someone else's until it is saved.
+    private var library = ["1", "2", "3", "4"]
 
     init(_ members: [String: [String]]) { held = members }
 
@@ -42,9 +44,15 @@ final class PlaylistMembershipTests: XCTestCase {
         switch "\(request.httpMethod ?? "GET") \(shape)" {
         case "GET sets":
           guard let playlist = request.url?.query()?.split(separator: "=").last else {
-            return list(["1", "2", "3", "4"])
+            return list(library)
           }
           return list(held[String(playlist)] ?? [])
+        case "POST sets":
+          guard !library.contains("5") else {
+            return (409, #"{"message":"This set is already in your library."}"#)
+          }
+          library.append("5")
+          return (201, set("5"))
         case "GET sets/:id":
           return (200, set(id))
         case "PUT sets/:id/playlists":
@@ -148,5 +156,45 @@ final class PlaylistMembershipTests: XCTestCase {
 
     XCTAssertNil(model.setFailure)
     XCTAssertEqual(service.members, ["b": ["1"], "c": ["1"]])
+  }
+
+  private func friendsSet() throws -> SavedSet {
+    let json = Fixtures.savedSet(title: "A friend's", tags: [])
+      .replacingOccurrences(of: "\"id\":\"1\"", with: "\"id\":\"5\"")
+    return try JSONDecoder().decode(SavedSet.self, from: Data(json.utf8))
+  }
+
+  /// A Set from a friend's page or the Group Library can play without being saved here.
+  func testASetOutsideTheLibrarySaysWhyItGoesIntoNoPlaylistUntilItIsSaved() async throws {
+    let service = Service(["a": ["1"]])
+    let model = await launch(service)
+    let set = try friendsSet()
+    XCTAssertTrue(model.isOutsideLibrary("5"))
+    XCTAssertFalse(model.isOutsideLibrary("1"))
+
+    let wentIn = await model.choosePlaylist("a", for: "5", isMember: false)
+    XCTAssertFalse(wentIn, "the sheet must stay open")
+    XCTAssertEqual(model.setFailure?.title, "Not in your Library")
+    XCTAssertEqual(service.members["a"], ["1"])
+
+    await model.save(set)
+    XCTAssertNil(model.setFailure)
+    XCTAssertFalse(model.isOutsideLibrary("5"))
+    let goesInOnceSaved = await model.choosePlaylist("a", for: "5", isMember: false)
+    XCTAssertTrue(goesInOnceSaved)
+    XCTAssertEqual(service.members["a"], ["1", "5"])
+  }
+
+  func testSavingASetThatAnotherDeviceSavedFirstPutsItInTheLibrary() async throws {
+    let service = Service([:])
+    let model = await launch(service)
+    let other = await launch(service)
+    let set = try friendsSet()
+    await other.save(set)
+
+    await model.save(set)
+
+    XCTAssertNil(model.setFailure)
+    XCTAssertFalse(model.isOutsideLibrary("5"))
   }
 }

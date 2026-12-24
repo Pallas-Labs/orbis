@@ -2602,6 +2602,29 @@ final class AppModel {
     return sets.first { $0.id == id }
   }
 
+  /// Whether the Library on screen lacks this Set, as it does one played from someone else's. Such
+  /// a Set can be saved; it has no title, Tags or Playlists of this Person's to change.
+  func isOutsideLibrary(_ id: String) -> Bool {
+    guard case .loaded = library else { return false }
+    return savedSet(id) == nil
+  }
+
+  /// Saves a Set from someone else's library to this one.
+  func save(_ set: SavedSet) async {
+    await change(set.id) { client in
+      let saved: SavedSet
+      do {
+        saved = try await client.save(url: set.url)
+      } catch OrbisError.duplicate {
+        // Saved from another device since the Library was read.
+        saved = try await client.setPage(set.id).set
+      }
+      guard self.client?.token == client.token else { throw OrbisError.cancelled }
+      await insert(saved)
+      return saved
+    }
+  }
+
   /// Sets played from someone else's library, which this library does not hold, so the player
   /// can still show what it plays.
   @ObservationIgnored private var visitedSets: [String: SavedSet] = [:]
@@ -2887,7 +2910,13 @@ final class AppModel {
   /// Puts a Set in a Playlist or takes it out. The service takes the Set's whole list of Playlists,
   /// so the list is read first: one from memory can name a Playlist the Set left, or one deleted.
   func setMembership(_ id: String, in playlistId: String, _ included: Bool) async {
-    guard savedSet(id) != nil else { return }
+    guard !isOutsideLibrary(id) else {
+      setFailure = OrbisFailure(
+        title: "Not in your Library",
+        message: "Save this Set to your Library first, then add it to a playlist.",
+        symbol: "text.badge.plus", isRetryable: false, address: serviceAddress.absoluteString)
+      return
+    }
     await inTurn {
       await change(id) { client in
         let current = try await client.setPage(id).set

@@ -108,14 +108,19 @@ struct SetManagementSection: View {
 
   private var actions: some View {
     Menu {
-      Button(set.tags.isEmpty ? "Add Tags" : "Edit Tags", systemImage: "tag") {
-        isEditingTags = true
+      if model.isOutsideLibrary(set.id) {
+        Button("Save to Library", systemImage: "plus") { Task { await model.save(set) } }
+          .accessibilityIdentifier("detail-save")
+      } else {
+        Button(set.tags.isEmpty ? "Add Tags" : "Edit Tags", systemImage: "tag") {
+          isEditingTags = true
+        }
+        .accessibilityIdentifier("detail-edit-tags")
+        Button("Rename", systemImage: "pencil") { isRenaming = true }
+          .accessibilityIdentifier("detail-rename-action")
+        Button("Add to Playlist", systemImage: "text.badge.plus") { isAddingToPlaylist = true }
+          .accessibilityIdentifier("detail-playlist")
       }
-      .accessibilityIdentifier("detail-edit-tags")
-      Button("Rename", systemImage: "pencil") { isRenaming = true }
-        .accessibilityIdentifier("detail-rename-action")
-      Button("Add to Playlist", systemImage: "text.badge.plus") { isAddingToPlaylist = true }
-        .accessibilityIdentifier("detail-playlist")
       if offersFindTracklist {
         // Versos chooses where the Tracklist comes from (ADR 0017); this asks it to look again.
         Button("Find Tracklist", systemImage: "music.note.list") {
@@ -143,11 +148,13 @@ struct SetManagementSection: View {
         Label("Share", systemImage: "square.and.arrow.up")
       }
       .accessibilityIdentifier("detail-share")
-      Divider()
-      Button("Remove from Library", systemImage: "trash", role: .destructive) {
-        isConfirmingRemoval = true
+      if !model.isOutsideLibrary(set.id) {
+        Divider()
+        Button("Remove from Library", systemImage: "trash", role: .destructive) {
+          isConfirmingRemoval = true
+        }
+        .accessibilityIdentifier("detail-remove")
       }
-      .accessibilityIdentifier("detail-remove")
     } label: {
       if style == .inline {
         // A quiet fill, as Now Playing's other controls wear: glass on glass reads as a
