@@ -44,6 +44,7 @@ import type { CleanTitle, TitleFacts } from "./title-lines.js";
 import { TitleReviserError } from "./title-reviser-error.js";
 import { TitleReviser } from "./title-reviser.js";
 import { previewTitle, storeCleanTitles } from "./title-store.js";
+import { isBeingAsked } from "./tracklists.js";
 import { Versos } from "./versos.js";
 
 /** How many Sets the service reads at once in the background. */
@@ -195,11 +196,6 @@ export const makeSetRuns = Effect.fn("App.setRuns")(
       return {
         facts,
         ready: titled || set.detailsState === "filled",
-        // The Tracklist is evidence, so a run waits for one that is still being found.
-        waiting:
-          set.tracklistState === "pending" &&
-          set.source !== "apple-music" &&
-          versos.configured,
       };
     });
 
@@ -480,45 +476,41 @@ export const makeSetRuns = Effect.fn("App.setRuns")(
       }
     });
 
-    const running = new Set<string>();
+    const runAllTags = Effect.fn("SetRuns.allTags")(function* runAllTags(
+      facts: ProposalSet
+    ) {
+      const result = yield* runTags(facts).pipe(logged("tags"));
 
-    const runAll = Effect.fn("SetRuns.runAll")(function* runAll(id: string) {
-      const read = yield* readFacts(id);
-
-      if (!read) {
-        return;
+      if (result.outcome === "stored") {
+        yield* options.announce(facts.id);
       }
 
-      const { facts } = read;
-
-      if (proposer.configured) {
-        const result = yield* runTags(facts).pipe(logged("tags"));
-
-        if (result.outcome === "stored") {
-          yield* options.announce(id);
-        }
-
-        if (
-          proposer.proposeForPerson &&
-          (result.outcome === "stored" || result.outcome === "already-stored")
-        ) {
-          for (const { personId } of yield* listeners(id)) {
-            yield* runPersonal(facts, personId).pipe(logged("personal-tags"));
-          }
-        }
-      }
-
-      if (reviser.configured && hasTitle(facts)) {
-        const result = yield* runTitle(facts).pipe(logged("title"));
-
-        if (result.outcome === "stored") {
-          yield* options.announce(id);
+      if (
+        proposer.proposeForPerson &&
+        (result.outcome === "stored" || result.outcome === "already-stored")
+      ) {
+        for (const { personId } of yield* listeners(facts.id)) {
+          yield* runPersonal(facts, personId).pipe(logged("personal-tags"));
         }
       }
     });
 
-    /** Whether any run of a Set is still to do, so a read of a finished Set starts nothing. */
-    const isDue = Effect.fn("SetRuns.isDue")(function* isDue(id: string) {
+    const runOwnTitle = Effect.fn("SetRuns.ownTitle")(function* runOwnTitle(
+      facts: ProposalSet
+    ) {
+      if (!hasTitle(facts)) {
+        return;
+      }
+
+      const result = yield* runTitle(facts).pipe(logged("title"));
+
+      if (result.outcome === "stored") {
+        yield* options.announce(facts.id);
+      }
+    });
+
+    /** Which runs of a Set are still to do, so a read of a finished Set starts nothing. */
+    const dueRuns = Effect.fn("SetRuns.dueRuns")(function* dueRuns(id: string) {
       // bounded-read: a Set has two jobs, and one more for the Host's Playlists.
       const jobs = yield* db
         .select({ job: setJobs.job, settledAt: setJobs.settledAt })
@@ -529,60 +521,93 @@ export const makeSetRuns = Effect.fn("App.setRuns")(
         jobs.filter(({ settledAt }) => settledAt !== null).map(({ job }) => job)
       );
 
-      if (
-        (proposer.configured && !settled.has("tags")) ||
-        (reviser.configured && !settled.has("title"))
-      ) {
-        return true;
-      }
+      const tags =
+        proposer.configured &&
+        (!settled.has("tags") ||
+          (proposer.proposeForPerson !== undefined &&
+            (yield* listeners(id)).some(
+              ({ personId }) => !settled.has(`tags:${personId}`)
+            )));
 
-      return (
-        proposer.proposeForPerson !== undefined &&
-        (yield* listeners(id)).some(
-          ({ personId }) => !settled.has(`tags:${personId}`)
-        )
-      );
+      return { tags, title: reviser.configured && !settled.has("title") };
     });
+
+    /** The runs that are out, and whether somebody asked for the same one again meanwhile. */
+    const running = new Map<string, { askedAgain: boolean }>();
+
+    /** Starts one run of a Set in the background, or has the one that is out start it again. */
+    const startRun = <E>(
+      id: string,
+      run: "tags" | "title",
+      work: (facts: ProposalSet) => Effect.Effect<void, E>
+    ) =>
+      Effect.suspend(() => {
+        const key = `${run}:${id}`;
+        const current = running.get(key);
+
+        if (current) {
+          current.askedAgain = true;
+
+          return Effect.void;
+        }
+
+        const started = { askedAgain: false };
+        running.set(key, started);
+
+        return permits
+          .withPermits(1)(
+            Effect.flatMap(readFacts(id), (read) =>
+              read ? work(read.facts) : Effect.void
+            )
+          )
+          .pipe(
+            withWideEvent({ job: "set-runs", run, set: id }, options.logging),
+            Effect.interruptible,
+            Effect.ensuring(Effect.sync(() => running.delete(key))),
+            Effect.andThen(
+              Effect.suspend(() =>
+                started.askedAgain ? startRuns(id) : Effect.void
+              )
+            ),
+            Effect.ignore({ log: "Warn", message: "set runs failed" }),
+            Effect.forkIn(scope)
+          );
+      }).pipe(Effect.uninterruptible);
 
     /**
      * Starts a Set's unfinished runs after the answer that called it. A read calls it too, so a run
-     * a restart stopped starts again. `facts-read` says nothing more about the Set is on its way.
+     * a restart stopped starts again. The title needs only the source's words. Tags wait while
+     * Versos is being asked, since the Tracklist is evidence, and else use what is known.
      */
-    const startRuns = Effect.fn("SetRuns.start")(
-      function* startRuns(id: string, known?: "facts-read") {
-        if (
-          (!proposer.configured && !reviser.configured) ||
-          running.has(id) ||
-          !(yield* isDue(id))
-        ) {
+    const startRuns: (id: string) => Effect.Effect<void> = Effect.fn(
+      "SetRuns.start"
+    )(
+      function* startRuns(id: string) {
+        if (!proposer.configured && !reviser.configured) {
+          return;
+        }
+
+        const due = yield* dueRuns(id);
+
+        if (!due.tags && !due.title) {
           return;
         }
 
         const read = yield* readFacts(id);
 
-        if (
-          read?.ready !== true ||
-          (read.waiting && known !== "facts-read") ||
-          running.has(id)
-        ) {
+        if (read?.ready !== true) {
           return;
         }
 
-        yield* Effect.sync(() => running.add(id)).pipe(
-          Effect.andThen(
-            permits
-              .withPermits(1)(runAll(id))
-              .pipe(
-                withWideEvent({ job: "set-runs", set: id }, options.logging),
-                Effect.interruptible,
-                Effect.ensuring(Effect.sync(() => running.delete(id))),
-                Effect.ignore({ log: "Warn", message: "set runs failed" }),
-                Effect.forkIn(scope)
-              )
-          ),
-          Effect.uninterruptible
-        );
+        if (due.title) {
+          yield* startRun(id, "title", runOwnTitle);
+        }
+
+        if (due.tags && !(versos.configured && (yield* isBeingAsked(id)))) {
+          yield* startRun(id, "tags", runAllTags);
+        }
       },
+      Effect.provideService(Database, db),
       // The Set is saved and readable whether or not its runs start.
       Effect.ignore({ log: "Warn", message: "set runs did not start" })
     );

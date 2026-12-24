@@ -30,6 +30,8 @@ import XCTest
 /// - iOS suspends a locked phone's app in the silence, so nothing brings the sound back.
 /// - The app holds on to background time after the silence ends, and iOS ends the app for it.
 /// - A dead item answers 0 for its time, so the Set starts over, or the service is told 0.
+/// - The audio cache breaks, and the clock of the direct audio's new item, 0, counts as the Set's
+///   place (PAL-4620).
 /// - A seek while the Set waits goes to the dead item, whose failure ends the wait.
 /// - The held audio runs out in the middle of a Set, and the Set counts as finished (PAL-4515).
 /// - A Set that ended waits in Loading, because AVPlayer's clock says it is not at its end.
@@ -665,6 +667,83 @@ final class PlaybackRecoveryTests: XCTestCase {
       await player.sessionWork?.value
       XCTAssertEqual(engines.last?.time, 600)
     }
+  }
+
+  /// The direct audio takes the place of a broken cache: a new item, not ready, its clock at 0.
+  private func replaceItem(_ engine: FakeEngine) {
+    engine.time = 0
+    engine.status = .unknown
+    engine.send(.itemReplaced)
+    engine.send(.tick)
+  }
+
+  func testAReplacedItemKeepsTheSetsPlaceAndWhatThePersonDoesMeanwhile() async throws {
+    let acts: [(name: String, act: (AudioPlayer) -> Void, place: TimeInterval, sounds: Bool)] = [
+      ("nothing", { _ in }, 600, true),
+      ("a pause", { $0.pause() }, 600, false),
+      (
+        "a pause and a resume",
+        {
+          $0.pause()
+          $0.resume()
+        }, 600, true
+      ),
+      ("a seek", { $0.seek(to: 900) }, 900, true),
+    ]
+    for (name, act, place, sounds) in acts {
+      let player = try await playing()
+      defer { player.stop() }
+      let engine = try XCTUnwrap(engines.last)
+      sound(player, engine, seconds: 600)
+      replaceItem(engine)
+      act(player)
+      await player.sessionWork?.value
+      XCTAssertFalse(engine.playing, "\(name): the new item sounds before it is at the place")
+      XCTAssertEqual(player.elapsed, place, name)
+      XCTAssertNil(player.settledPosition, "\(name): the new item's clock would be saved")
+
+      engine.ready(duration: 5400)
+      XCTAssertEqual(engine.time, place, name)
+      XCTAssertEqual(player.settledPosition, place, name)
+      XCTAssertEqual(engine.playing, sounds, name)
+      XCTAssertEqual(player.state, sounds ? .playing : .paused, name)
+      XCTAssertEqual(engines.count, 1, name)
+    }
+  }
+
+  func testAnItemReplacedDuringASeekStartsWhereTheSeekWent() async throws {
+    let player = try await playing()
+    defer { player.stop() }
+    let engine = try XCTUnwrap(engines.last)
+    sound(player, engine, seconds: 5)
+    engine.holdsSeeks = true
+    player.seek(to: 900)
+    replaceItem(engine)
+    // The old item's seek ends with it, unfinished, which is no failure of the Set.
+    engine.landSeek(finished: false)
+    XCTAssertEqual(player.state, .loading)
+    engine.holdsSeeks = false
+    engine.ready(duration: 5400)
+    XCTAssertEqual(engine.time, 900)
+    XCTAssertEqual(player.elapsed, 900)
+    XCTAssertEqual(player.state, .playing)
+  }
+
+  func testAReplacedItemThatFailsTooLoadsTheSetAgainAtItsPlace() async throws {
+    let player = try await playing()
+    defer { player.stop() }
+    let engine = try XCTUnwrap(engines.last)
+    sound(player, engine, seconds: 600)
+    replaceItem(engine)
+    engine.status = .failed
+    engine.failure = lost
+    engine.send(.statusChanged)
+    for _ in 0..<PlaybackWatch.reloadLooks { player.look() }
+    XCTAssertEqual(engines.count, 2)
+    try XCTUnwrap(engines.last).ready(duration: 5400)
+    await player.sessionWork?.value
+    XCTAssertEqual(engines.last?.time, 600)
+    XCTAssertEqual(player.state, .playing)
   }
 
   func testASeekWhileTheSetWaitsIsWhereItComesBack() async throws {

@@ -1,8 +1,9 @@
 import { mkdir, readdir, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 
-import { Context, Effect, Layer, Schema } from "effect";
+import { Context, Effect, Layer, Predicate, Schema } from "effect";
 
+import { CommandDidNotRun } from "./command-did-not-run.js";
 import { LibraryError } from "./errors.js";
 import { outputTail } from "./logging.js";
 
@@ -16,6 +17,12 @@ export interface StoredAudio {
   readonly bytes: number;
   readonly durationSeconds: number;
   readonly format: string;
+}
+
+export interface AudioInventory {
+  readonly files: readonly (StoredAudio & { readonly setId: string })[];
+  /** The Sets with a file that is there but that the node could not read. */
+  readonly unread: readonly string[];
 }
 
 export interface MediaFile {
@@ -61,6 +68,12 @@ const storageFailed = () =>
     statusCode: 500,
   });
 
+/** The system's code for a failed file call, such as `ENOENT`. */
+const codeOf = (cause: unknown): string =>
+  Predicate.hasProperty(cause, "code") && Predicate.isString(cause.code)
+    ? cause.code
+    : "unknown";
+
 const downloadFailed = (reason: string) =>
   new LibraryError({ message: reason, statusCode: 500 });
 
@@ -73,6 +86,18 @@ const removeAudioFile = async (
   await rm(path.join(directory, `${id}.${suffix}`), { force: true });
 };
 
+/**
+ * A command that did not start (126 or 127 from a shell or the loader) or that a signal
+ * killed (128 and up through a wrapper). ffprobe exits 1 on a file it refuses.
+ */
+const FIRST_DID_NOT_RUN_EXIT = 126;
+
+const unreadable = () =>
+  downloadFailed("The downloaded audio could not be read.");
+
+/** A remux in progress. The inventory takes no name with a second dot, so it never lists one. */
+const REMUX_SUFFIX = "ogg.part";
+
 const storeStep = <A>(step: () => Promise<A>) =>
   Effect.tryPromise({
     catch: () => downloadFailed("The downloaded audio could not be stored."),
@@ -84,10 +109,7 @@ export class MediaStore extends Context.Service<
   {
     readonly inventory: (
       onlySetId?: string
-    ) => Effect.Effect<
-      readonly (StoredAudio & { readonly setId: string })[],
-      LibraryError
-    >;
+    ) => Effect.Effect<AudioInventory, LibraryError>;
     readonly fileFor: (id: string, format: string) => string;
     readonly partialPath: (id: string) => string;
     readonly ensureDirectory: Effect.Effect<void, LibraryError>;
@@ -160,7 +182,7 @@ export class MediaStore extends Context.Service<
             proc.exited,
           ]);
 
-          return { code, output, stderr };
+          return { code, output, signal: proc.signalCode, stderr };
         },
       }).pipe(
         Effect.tapError((reason) =>
@@ -168,9 +190,7 @@ export class MediaStore extends Context.Service<
             Effect.annotateLogs({ command: path.basename(command), reason })
           )
         ),
-        Effect.mapError(() =>
-          downloadFailed("The downloaded audio could not be read.")
-        )
+        Effect.mapError(() => new CommandDidNotRun())
       );
 
       if (ran.code !== 0) {
@@ -178,12 +198,15 @@ export class MediaStore extends Context.Service<
           Effect.annotateLogs({
             command: path.basename(command),
             exitCode: ran.code,
+            signal: ran.signal,
             stderr: outputTail(ran.stderr),
           })
         );
 
         return yield* Effect.fail(
-          downloadFailed("The downloaded audio could not be read.")
+          ran.signal !== null || ran.code >= FIRST_DID_NOT_RUN_EXIT
+            ? new CommandDidNotRun()
+            : unreadable()
         );
       }
 
@@ -209,9 +232,7 @@ export class MediaStore extends Context.Service<
             Effect.annotateLogs({ output: outputTail(output) })
           )
         ),
-        Effect.mapError(() =>
-          downloadFailed("The downloaded audio could not be read.")
-        )
+        Effect.mapError(unreadable)
       );
 
       const durationSeconds = Number(probed.format.duration);
@@ -221,9 +242,7 @@ export class MediaStore extends Context.Service<
           Effect.annotateLogs({ container: probed.format.format_name })
         );
 
-        return yield* Effect.fail(
-          downloadFailed("The downloaded audio could not be read.")
-        );
+        return yield* Effect.fail(unreadable());
       }
 
       return {
@@ -319,10 +338,14 @@ export class MediaStore extends Context.Service<
           return yield* Effect.fail(downloadFailed("The download was empty."));
         }
 
-        const { container, durationSeconds } = yield* probe(tmpPath);
+        const { container, durationSeconds } = yield* probe(tmpPath).pipe(
+          Effect.mapError(unreadable)
+        );
 
         if (/matroska|webm/u.test(container)) {
           const finalPath = fileFor(setId, "ogg");
+          // ffmpeg that stops part way must not leave a cut file in the place of a whole one.
+          const remuxPath = fileFor(setId, REMUX_SUFFIX);
           yield* runCommand(ffmpegPath, [
             "-y",
             "-v",
@@ -333,15 +356,27 @@ export class MediaStore extends Context.Service<
             "0:a:0",
             "-c:a",
             "copy",
-            finalPath,
+            "-f",
+            "ogg",
+            remuxPath,
           ]).pipe(
             Effect.mapError(() =>
               downloadFailed("The downloaded audio could not be stored.")
+            ),
+            Effect.andThen(
+              storeStep(async () => {
+                await rename(remuxPath, finalPath);
+                await rm(tmpPath, { force: true });
+              })
+            ),
+            Effect.ensuring(
+              Effect.ignore(
+                storeStep(async () => {
+                  await rm(remuxPath, { force: true });
+                })
+              )
             )
           );
-          yield* storeStep(async () => {
-            await rm(tmpPath, { force: true });
-          });
 
           return {
             bytes: Bun.file(finalPath).size,
@@ -425,11 +460,12 @@ export class MediaStore extends Context.Service<
       Effect.tryPromise({
         catch: storageFailed,
         try: async () =>
-          // A stored Set has at most a partial pair, the three audio
+          // A stored Set has at most a partial pair, a remux, the three audio
           // formats and its analysis, so the list at the call names every file it removes.
           await Promise.all([
             removeAudioFile(audioDir, id, "part"),
             removeAudioFile(audioDir, id, "part.ytdl"),
+            removeAudioFile(audioDir, id, REMUX_SUFFIX),
             removeAudioFile(audioDir, id, "ogg"),
             removeAudioFile(audioDir, id, "mp3"),
             removeAudioFile(audioDir, id, "m4a"),
@@ -469,6 +505,7 @@ export class MediaStore extends Context.Service<
       }
 
       const files: (StoredAudio & { readonly setId: string })[] = [];
+      const unread = new Set<string>();
 
       for (const name of names) {
         const match = /^(?<id>[a-zA-Z0-9_-]+)\.(?<format>mp3|ogg|m4a)$/u.exec(
@@ -494,15 +531,23 @@ export class MediaStore extends Context.Service<
         const filePath = fileFor(setId, format);
 
         const stats = yield* Effect.tryPromise({
-          catch: storageFailed,
+          catch: codeOf,
           try: async () => await stat(filePath),
-        }).pipe(Effect.option);
+        }).pipe(Effect.result);
 
-        if (stats._tag === "None") {
+        if (stats._tag === "Failure") {
+          // A file removed since the folder was read is gone; any other file is still there.
+          if (stats.failure !== "ENOENT") {
+            unread.add(setId);
+            yield* Effect.logWarning("stored audio could not be read").pipe(
+              Effect.annotateLogs({ reason: stats.failure, set: setId })
+            );
+          }
+
           continue;
         }
 
-        const { mtimeMs: modifiedMs, size: bytes } = stats.value;
+        const { mtimeMs: modifiedMs, size: bytes } = stats.success;
         const known = probed.get(name);
 
         if (known?.bytes === bytes && known.modifiedMs === modifiedMs) {
@@ -515,23 +560,47 @@ export class MediaStore extends Context.Service<
           continue;
         }
 
-        const metadata = yield* probe(filePath).pipe(Effect.option);
+        const metadata = yield* probe(filePath).pipe(
+          Effect.catchTag("LibraryError", () => Effect.succeed(null)),
+          // The next file would fail the same way, and a short list reads as lost audio.
+          Effect.mapError(storageFailed)
+        );
 
-        if (metadata._tag === "Some") {
-          const { durationSeconds } = metadata.value;
-          probed.set(name, { bytes, durationSeconds, modifiedMs });
-          files.push({ bytes, durationSeconds, format, setId });
+        if (metadata === null) {
+          unread.add(setId);
+          continue;
         }
+
+        const { durationSeconds } = metadata;
+        probed.set(name, { bytes, durationSeconds, modifiedMs });
+        files.push({ bytes, durationSeconds, format, setId });
       }
 
-      return files;
+      return { files, unread: [...unread] };
     });
 
-    const ensureDirectory = Effect.tryPromise({
-      catch: storageFailed,
-      try: async () => {
-        await mkdir(audioDir, { recursive: true });
-      },
+    const ensureDirectory = Effect.gen(function* ensureDirectory() {
+      const names = yield* Effect.tryPromise({
+        catch: storageFailed,
+        try: async () => {
+          await mkdir(audioDir, { recursive: true });
+
+          return await readdir(audioDir);
+        },
+      });
+
+      // Nothing runs yet, so a remux here is one that a stopped process left.
+      yield* Effect.forEach(
+        names.filter((name) => name.endsWith(`.${REMUX_SUFFIX}`)),
+        (name) =>
+          Effect.tryPromise({
+            catch: storageFailed,
+            try: async () => {
+              await rm(path.join(audioDir, name), { force: true });
+            },
+          }),
+        { concurrency: 4, discard: true }
+      );
     }).pipe(Effect.withSpan("MediaStore.ensureDirectory"));
 
     return Layer.succeed(
