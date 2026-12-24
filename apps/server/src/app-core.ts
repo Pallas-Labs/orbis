@@ -37,7 +37,7 @@ import { adminGroup } from "./routes/admin.js";
 import { appleMusicGroup } from "./routes/apple-music.js";
 import { autoTagsGroup } from "./routes/auto-tags.js";
 import { makeRouteDeps } from "./routes/deps.js";
-import type { PortableAppOptions } from "./routes/deps.js";
+import type { PortableAppOptions, RouteDeps } from "./routes/deps.js";
 import { devicesGroup } from "./routes/devices.js";
 import { diagnosticsGroup } from "./routes/diagnostics.js";
 import { eventsGroup } from "./routes/events.js";
@@ -272,6 +272,8 @@ export const createPortableApp = (options: PortableAppOptions) => {
 
   let presenceService: typeof Presence.Service | null = null;
   let importerService: typeof PlaylistImporter.Service | null = null;
+  let readDueDetails: RouteDeps["readDueDetails"] | null = null;
+  let readDueTracklists: RouteDeps["readDueTracklists"] | null = null;
 
   let recordAnalysis:
     | ((
@@ -299,6 +301,8 @@ export const createPortableApp = (options: PortableAppOptions) => {
       ({
         importer: importerService,
         presence: presenceService,
+        readDueDetails,
+        readDueTracklists,
         recordAnalysis,
       } = deps);
       const { db, libraryOf, presence, scope, signals } = deps;
@@ -590,6 +594,22 @@ export const createPortableApp = (options: PortableAppOptions) => {
       );
     },
     initialize,
+    /** Reads the details of one Set whose earlier read failed, when its turn has come. */
+    readDueDetails: async (): Promise<void> => {
+      await initialize();
+
+      if (readDueDetails) {
+        await Effect.runPromise(readDueDetails());
+      }
+    },
+    /** Looks for the Tracklists Versos was still working on. */
+    readDueTracklists: async (): Promise<void> => {
+      await initialize();
+
+      if (readDueTracklists) {
+        await Effect.runPromise(readDueTracklists());
+      }
+    },
     /**
      * Store an analysis the audio node reported and, when it changed, tell every viewer of the Set.
      */

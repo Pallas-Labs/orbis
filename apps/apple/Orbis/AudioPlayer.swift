@@ -41,7 +41,7 @@ final class AudioPlayer {
 
   @ObservationIgnored var onCommand: ((Command) -> Bool)?
   /// Asked for a Set whose item can play no more, with the place to start at, or nil to leave the
-  /// place to the service.
+  /// place to the service. Told when `canResume` is false; a resume in answer would ask again.
   @ObservationIgnored var onReloadNeeded: ((String, TimeInterval?) -> Void)?
   /// Asked before a paused or interrupted Set plays again, with the Set's id and a test that
   /// answers whether the player still waits for this check. Answers a place to move to first,
@@ -64,6 +64,11 @@ final class AudioPlayer {
       if (state == .loading) != (oldValue == .loading) { device.stayAwake(state == .loading) }
       if state == .playing, oldValue != .playing, let currentSetId {
         onStartedPlaying?(currentSetId, settledPosition ?? elapsed)
+      }
+      if oldValue.wantsSound, !state.wantsSound, state != .idle, !completionReported,
+        let currentSetId, let settledPosition
+      {
+        onSettled?(currentSetId, settledPosition)
       }
     }
   }
@@ -216,6 +221,9 @@ final class AudioPlayer {
   /// Listening Time from the step between two saved places, measured against the time between
   /// them, so the place is saved here and the next step counts from now, not from the pause.
   @ObservationIgnored var onStartedPlaying: ((String, TimeInterval) -> Void)?
+  /// Told where the Set went quiet, by a pause, an interruption or a failure, and where a quiet one
+  /// is moved to. Not told of an end, whose completion sends the Set back to its start.
+  @ObservationIgnored var onSettled: ((String, TimeInterval) -> Void)?
 
   /// Called with the Set, the place a seek leaves and the place it moves to, while sound plays.
   /// Both are saved, so the seconds before the seek and the step after it each count.
@@ -259,7 +267,7 @@ final class AudioPlayer {
       isOnline: { PlaybackDiagnostics.network?.path != .offline }, now: { .now },
       stayAwake: { isWanted in
         #if canImport(UIKit)
-          BackgroundTime.shared.set(isWanted)
+          BackgroundTime.sound.set(isWanted)
         #endif
       })
   }
@@ -1048,8 +1056,15 @@ final class AudioPlayer {
     resumePlayback(checkingPosition: false)
   }
 
+  /// Whether Play goes on with the Set in the player. When false, only a new load plays it. A Set
+  /// that waits for the network loads again on its own, so Play leaves it to that.
+  var canResume: Bool {
+    guard let engine else { return false }
+    return (state == .loading && itemNeedsReload) || !isItemDead(engine)
+  }
+
   private func resumePlayback(checkingPosition: Bool = true) {
-    if let currentSetId, itemNeedsReload || engine?.status == .failed {
+    if let currentSetId, !canResume {
       if let unanswered {
         onReloadNeeded?(currentSetId, unanswered.startAt)
       } else {
@@ -1169,6 +1184,8 @@ final class AudioPlayer {
     let target = boundedPosition(seconds)
     if state == .playing, let currentSetId {
       onSeeking?(currentSetId, settledPosition ?? elapsed, target)
+    } else if !state.wantsSound, preparedGeneration == nil, unanswered == nil, let currentSetId {
+      onSettled?(currentSetId, target)
     }
     elapsed = target
     unanswered?.startAt = target
@@ -1358,9 +1375,8 @@ final class AudioPlayer {
   /// Where a resumed Set starts. A position past the end of the audio would leave the item
   /// finished the moment it began, so the seek is bounded by the length the item reports.
   private func applyPendingSeek() {
-    guard let pendingSeek else { return }
+    guard let pendingSeek, engine?.status == .ready else { return }
     self.pendingSeek = nil
-    guard engine != nil else { return }
     let bounded = boundedPosition(pendingSeek)
     logger.debug("Applying held seek to \(clock(bounded), privacy: .public)")
     move(to: bounded)
@@ -1433,6 +1449,15 @@ final class AudioPlayer {
     switch event {
     case .statusChanged:
       itemStatusChanged(engine)
+    case .itemReplaced:
+      // The place waits for the new item as at the start of a Set, so nothing reads its clock. A
+      // seek under way ends with the old item, and `elapsed` is already its target.
+      latestSeek += 1
+      isSeeking = false
+      timelineSample = nil
+      pendingSeek = elapsed
+      perform(send(.seekHeld))
+      publishNowPlaying(isPlaying: false)
     case .durationChanged:
       // The seek bar follows the item's length as it learns or revises it.
       durationChanged(engine.duration)

@@ -38,6 +38,7 @@ fn a_set_that_plays_out_leaves_the_queue_and_the_next_one_plays() {
     fixture::reply("POST /queue/completion", json!({ "queue": { "activeSetId": "s-low-tide", "entries": [set_json("s-low-tide", "Low Tide Dub")] } }));
     fixture::reply("GET /sets/s-low-tide/tracklist", json!({ "cues": [], "state": "none" }));
     press(&mut rt, "play");
+    land(&mut rt);
     assert_eq!(rt.state.playing.status, Status::Playing);
     let left = rt.state.playing.duration.unwrap() - rt.state.playing.position;
     // Rune's clock runs past the Set's end; the silent player moves the place on it.
@@ -87,6 +88,7 @@ fn space_plays_and_pauses() {
     let mut rt = live(Screen::Library);
     rt.key(space());
     rt.frame(1.0 / 60.0);
+    land(&mut rt);
     assert_eq!(rt.state.playing.status, Status::Playing);
     rt.key(space());
     rt.frame(1.0 / 60.0);
@@ -117,7 +119,7 @@ fn trying_a_failed_set_again_resumes_where_the_person_was() {
         s.playing.status = Status::Failed("The stream wouldn't play".to_owned());
     });
     rt.update(|s, _| s.toggle());
-    rt.frame(1.0 / 60.0);
+    land(&mut rt);
     assert_eq!(rt.state.playing.status, Status::Playing);
     assert!((rt.state.playing.position - 2_000.0).abs() < 1.0, "not back at the opening place: {}", rt.state.playing.position);
 }
@@ -129,6 +131,7 @@ fn a_stream_that_ends_early_keeps_the_place_and_ends_the_set_only_the_second_tim
     fixture::reply("PUT /sets/s-sunrise/position", set_json("s-sunrise", "Sunrise on the Pier"));
     rt.key(space());
     rt.frame(1.0 / 60.0);
+    land(&mut rt);
     let generation = rt.state.playing.generation();
     let at = rt.state.playing.position;
     rt.update_if(move |s, _| s.heard(generation, Event::Ended));
@@ -139,7 +142,7 @@ fn a_stream_that_ends_early_keeps_the_place_and_ends_the_set_only_the_second_tim
     // Play again; the stream ends at the same place: now the Set is over.
     fixture::reply("POST /queue/completion", json!({ "queue": { "activeSetId": null, "entries": [] } }));
     rt.update(|s, _| s.toggle());
-    rt.frame(1.0 / 60.0);
+    land(&mut rt);
     let generation = rt.state.playing.generation();
     rt.update(move |s, _| {
         s.playing.position = at;
@@ -203,8 +206,9 @@ fn a_paused_set_another_device_replaced_asks_orbis_again_on_play() {
         s.playing = Default::default();
         s.queue_landed();
         s.toggle();
-        s.toggle();
     });
+    land(&mut rt);
+    rt.update(|s, _| s.toggle());
     land(&mut rt);
     assert_eq!(rt.state.playing.status, Status::Paused);
     let queue: crate::model::Queue = serde_json::from_value(json!({ "activeSetId": "s-ferry", "entries": [set_json("s-ferry", "Night Ferry")] })).unwrap();
@@ -284,6 +288,7 @@ fn a_position_save_carries_the_time_zone_the_app_found() {
     fixture::reply("PUT /sets/s-sunrise/position", set_json("s-sunrise", "Sunrise on the Pier"));
     rt.key(space());
     rt.frame(1.0 / 60.0);
+    land(&mut rt);
     rt.update(|s, _| {
         s.playing.position = 1_800.0;
         s.toggle();
@@ -322,7 +327,7 @@ fn an_idle_set_never_started_here_takes_the_place_another_device_reached() {
     rt.update(|s, _| s.reload_library());
     land(&mut rt);
     rt.update(|s, _| s.toggle());
-    rt.frame(1.0 / 60.0);
+    land(&mut rt);
     assert_eq!(rt.state.playing.status, Status::Playing);
     assert!((rt.state.playing.position - 2_000.0).abs() < 1.0, "from the other device's place: {}", rt.state.playing.position);
 }

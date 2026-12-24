@@ -8,6 +8,8 @@ export const MetadataReason = Schema.Literals([
   "not-found",
   "provider-rejected",
   "provider-unavailable",
+  // Nobody was there to read, which says nothing about the Set.
+  "reader-offline",
   "unexpected-response",
   "unsupported-source",
 ]);

@@ -486,10 +486,10 @@ final class FakeEngine: PlaybackEngine {
     time = seconds
     completion(true)
   }
-  func landSeek() {
+  func landSeek(finished: Bool = true) {
     let landed = heldSeek
     heldSeek = nil
-    landed?(true)
+    landed?(finished)
   }
   func invalidate() {
     invalidated = true

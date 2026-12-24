@@ -149,6 +149,8 @@ const call = async (
     headers: {
       "CF-Connecting-IP": "192.0.2.1",
       authorization: "Bearer importer-token",
+      // The Worker closes a connection that idles for 5 s, and a POST that reuses it is not sent again.
+      connection: "close",
       "content-type": "application/json",
     },
     method,

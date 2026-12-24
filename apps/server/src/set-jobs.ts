@@ -1,11 +1,13 @@
-import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
+import { and, eq, isNull, like, lt, or, sql } from "drizzle-orm";
 import { Clock, Effect } from "effect";
 
 import {
   libraryEntries,
+  listens,
   playlistSets,
   queueEntries,
   setJobs,
+  sets,
 } from "./db/schema.js";
 import { Database } from "./db/service.js";
 import { isoOf } from "./wall-clock.js";
@@ -39,6 +41,18 @@ export const hasReference = (db: typeof Database.Service, id: string) =>
     UNION ALL SELECT 1 AS present FROM ${queueEntries} WHERE ${queueEntries.setId} = ${id}
     LIMIT 1
   `);
+
+/** The same question inside a query over Sets. */
+export const heldBySomebody = sql`EXISTS (
+  SELECT 1 FROM ${libraryEntries} WHERE ${libraryEntries.setId} = ${sets.id}
+  UNION ALL SELECT 1 FROM ${playlistSets} WHERE ${playlistSets.setId} = ${sets.id}
+  UNION ALL SELECT 1 FROM ${queueEntries} WHERE ${queueEntries.setId} = ${sets.id}
+)`;
+
+/** When somebody last started a Set, inside a query over Sets. */
+export const lastListen = sql`(
+  SELECT MAX(${listens.startedAt}) FROM ${listens} WHERE ${listens.setId} = ${sets.id}
+)`;
 
 /**
  * Takes one background job of a Set, or says why not. One statement, so two workers never both take
@@ -144,6 +158,23 @@ export const settleJob = Effect.fn("SetJobs.settle")(function* settleJob(
 
   return kept && settled !== undefined;
 });
+
+/** Makes a Set's tags due again. A run that is out loses its claim, so it stores nothing. */
+export const forgetTagJobs = (tx: typeof Database.Service, setId: string) =>
+  tx
+    .delete(setJobs)
+    .where(
+      and(
+        eq(setJobs.setId, setId),
+        or(eq(setJobs.job, "tags"), like(setJobs.job, "tags:%"))
+      )
+    );
+
+/** Makes a Set's clean title due again. It is read from the title and the creator alone. */
+export const forgetTitleJob = (tx: typeof Database.Service, setId: string) =>
+  tx
+    .delete(setJobs)
+    .where(and(eq(setJobs.setId, setId), eq(setJobs.job, "title")));
 
 /**
  * Gives a job back without an answer. A failure keeps its start time, so the next read waits out the

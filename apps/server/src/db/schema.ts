@@ -253,6 +253,39 @@ export const setJobs = sqliteTable(
   (table) => [primaryKey({ columns: [table.setId, table.job] })]
 );
 
+/**
+ * What Orbis last asked Versos about a Set (`tracklists.ts`). A Set with no row was never asked, so
+ * it waits for its first turn.
+ */
+export const tracklistAsks = sqliteTable("tracklist_asks", {
+  askedAt: text("asked_at").notNull(),
+  /** When the service looks at this Set again by itself. Null when nothing is left to do. */
+  dueAt: text("due_at"),
+  /** How often Versos answered `none`. */
+  nones: integer("nones").notNull().default(0),
+  /** The Versos request that has no answer yet. */
+  requestId: text("request_id"),
+  setId: text("set_id")
+    .primaryKey()
+    .references(() => sets.id, { onDelete: "cascade" }),
+  /** Failures since the last answer. */
+  tries: integer("tries").notNull().default(0),
+});
+
+/**
+ * What the service did about a Set whose details could not be read (`details-reads.ts`). A failed Set
+ * with no row waits for its first turn.
+ */
+export const detailsReads = sqliteTable("details_reads", {
+  /** When the service reads this Set again by itself. Null when it has stopped trying. */
+  dueAt: text("due_at"),
+  readAt: text("read_at").notNull(),
+  setId: text("set_id")
+    .primaryKey()
+    .references(() => sets.id, { onDelete: "cascade" }),
+  tries: integer("tries").notNull(),
+});
+
 export const libraryEntries = sqliteTable(
   "library_entries",
   {
@@ -593,6 +626,8 @@ export const schema = {
   setCues,
   setJobs,
   sets,
+  detailsReads,
+  tracklistAsks,
 };
 
 export const people = sqliteTable("people", {

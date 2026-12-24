@@ -1,12 +1,18 @@
 #if canImport(UIKit)
   import UIKit
 
-  /// Time in the background while wanted sound is silent. The audio background mode covers an app
-  /// that sounds; once the sound stops, iOS suspends it, and nothing could bring the sound back on a
-  /// locked phone. This asks for the short time iOS gives any app, about 30 seconds.
+  /// Time in the background while no sound plays. The audio background mode covers an app that
+  /// sounds; once the sound stops, iOS suspends it. This asks for the short time iOS gives any app,
+  /// about 30 seconds.
   @MainActor
   final class BackgroundTime {
-    static let shared = BackgroundTime()
+    /// While wanted sound is silent: nothing else could bring it back on a locked phone.
+    static let sound = BackgroundTime("Bring the sound back")
+    /// While a Playback Position is on its way to the service.
+    static let place = BackgroundTime("Save the place")
+
+    private let name: String
+    private init(_ name: String) { self.name = name }
 
     private var task = UIBackgroundTaskIdentifier.invalid
 
@@ -16,7 +22,7 @@
       guard isWanted else { return end() }
       guard task == .invalid else { return }
       // iOS ends an app that still holds the time when it is up.
-      task = UIApplication.shared.beginBackgroundTask(withName: "Bring the sound back") {
+      task = UIApplication.shared.beginBackgroundTask(withName: name) {
         MainActor.assumeIsolated { self.end() }
       }
     }
