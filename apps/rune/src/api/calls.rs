@@ -36,6 +36,11 @@ pub fn library() -> Result<Vec<Set>, String> {
     request::<Sets>("GET", "/sets", None).map(|r| r.sets)
 }
 
+/// One Set, with the caller's place in it.
+pub fn set(id: &str) -> Result<Set, String> {
+    request("GET", &set_path(id, ""), None)
+}
+
 /// Saves a Source Link to the Library, and says whether its Download started.
 pub fn save(url: &str) -> Result<(Set, AutoDownload), String> {
     #[derive(Deserialize)]

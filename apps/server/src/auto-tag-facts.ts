@@ -2,9 +2,14 @@ import type { Fact, FactCheck, FactList } from "@orbis/contracts";
 import { and, eq } from "drizzle-orm";
 import { Array as Arr, Clock, Effect, Order, Schema } from "effect";
 
-import { findOrAddTag, loadNames, oneOf } from "./auto-tag-names.js";
+import {
+  findOrAddTag,
+  forgetNames,
+  loadNames,
+  oneOf,
+} from "./auto-tag-names.js";
 import type { Names, Tag } from "./auto-tag-names.js";
-import { acceptTags, cleanName, nameId } from "./auto-tag-rules.js";
+import { acceptTags, cleanName, isBroad, nameId } from "./auto-tag-rules.js";
 import { weighTags } from "./auto-tag-weigh.js";
 import { autoTagFacts, autoTagNames } from "./db/schema.js";
 import { Database } from "./db/service.js";
@@ -173,6 +178,10 @@ const moveSpelling = Effect.fn("AutoTags.moveSpelling")(function* moveSpelling(
     return;
   }
 
+  if (!joined && isBroad(subject.facet, name)) {
+    return yield* forgetNames(tx, [id]);
+  }
+
   const row = { canonicalId: joined ? subject.id : id, facet: subject.facet };
 
   yield* tx
@@ -212,7 +221,11 @@ const valueOf = Effect.fn("AutoTags.factValue")(function* valueOf(
 
   const [named] = acceptTags([{ facet: facet ?? "sound", name: clean }]);
 
-  return named ? (yield* findOrAddTag(tx, names, named)).tag.id : clean;
+  if (!named) {
+    return yield* refused("Name a tag this facet can have.");
+  }
+
+  return (yield* findOrAddTag(tx, names, named)).tag.id;
 });
 
 /**

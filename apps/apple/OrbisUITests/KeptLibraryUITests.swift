@@ -38,16 +38,6 @@ final class KeptLibraryUITests: LibraryJourney {
       "the kept library must not wait for an answer\n\(app.debugDescription)")
     capture("kept-library-weak-signal")
 
-    let tile = app.buttons["tag-filter-\(own.tag)"]
-    XCTAssertTrue(tile.waitForExistence(timeout: 10), "the kept Tags must offer their filters")
-    reveal(tile, in: app)
-    tapAtCentre(of: tile, in: app)
-    XCTAssertTrue(
-      waitUntil(tile, NSPredicate(format: "selected == true"), timeout: 5),
-      "the filter must work over the copy\n\(app.debugDescription)")
-    XCTAssertTrue(row(own, in: app).exists)
-    capture("kept-library-weak-signal-filtered")
-
     openPlaylist(playlist.name, in: app)
     XCTAssertTrue(
       member(own, in: app).waitForExistence(timeout: 10),

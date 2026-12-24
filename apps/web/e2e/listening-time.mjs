@@ -4,7 +4,6 @@
 // leaves before a seek, or the seconds before the seek go uncounted (PAL-2133). The saves, the
 // seconds played and the seconds credited are the artifact, in result.json.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -14,6 +13,7 @@ import { chromium } from "playwright";
 
 import {
   freePort,
+  runSql,
   signInWithKey,
   startApi,
   startPreview,
@@ -56,7 +56,6 @@ const api = async (method, route, body) => {
 };
 
 const dataDirectory = await mkdtemp(path.join(tmpdir(), "orbis-listening-"));
-const databasePath = path.join(dataDirectory, "library.sqlite");
 
 await writeFile(
   path.join(dataDirectory, "devices.json"),
@@ -85,18 +84,12 @@ const web = startPreview({ apiUrl, port: webPort });
 /** The seconds of Listening Time the service holds for `setId`, over every day. */
 const creditedSeconds = (setId) =>
   Number(
-    execFileSync("bun", [
-      "-e",
-      `import { Database } from "bun:sqlite";
-       const db = new Database(process.argv[1], { readonly: true });
-       const row = db.query("SELECT coalesce(sum(seconds), 0) AS seconds FROM listening_time WHERE set_id = ?").get(process.argv[2]);
-       console.log(row.seconds);
-       db.close();`,
-      databasePath,
-      setId,
-    ])
-      .toString()
-      .trim()
+    runSql(
+      dataDirectory,
+      `const row = db.query("SELECT coalesce(sum(seconds), 0) AS seconds FROM listening_time WHERE set_id = ?").get(args[0]);
+       console.log(row.seconds);`,
+      setId
+    )
   );
 
 const steps = [];

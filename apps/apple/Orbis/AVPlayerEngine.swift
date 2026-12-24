@@ -21,9 +21,7 @@ final class AVPlayerEngine: PlaybackEngine {
   private var resourceLoader: AudioResourceLoader?
   private var cacheAsset: AVURLAsset?
   private var loadSource: (set: SavedSet, baseURL: URL, token: String)?
-  private var wantsPlay = false
   private var didFallBackFromCache = false
-  private var fallbackResume: (position: TimeInterval, play: Bool)?
 
   /// The item notifications this engine registered, held nonisolated so `deinit`, which cannot
   /// hop actors, takes them back.
@@ -61,7 +59,6 @@ final class AVPlayerEngine: PlaybackEngine {
     self.onEvent = onEvent
     loadSource = (set, baseURL, token)
     didFallBackFromCache = false
-    fallbackResume = nil
     // The asset is the Set's own audio file, not the service root: loading the
     // root answers 404 and the player fails without ever asking for audio.
     let item: AVPlayerItem
@@ -119,7 +116,7 @@ final class AVPlayerEngine: PlaybackEngine {
     for observation in itemObservations { observation.invalidate() }
     itemObservations = [
       item.observe(\.status, options: [.new]) { [weak self] _, _ in
-        Task { @MainActor in self?.itemStatusChanged() }
+        Task { @MainActor in self?.report(.statusChanged) }
       },
       // The item can learn its length after it is ready, or revise it once more of a stream has
       // arrived.
@@ -133,23 +130,6 @@ final class AVPlayerEngine: PlaybackEngine {
     observe(item)
   }
 
-  private func itemStatusChanged() {
-    if fallbackResume != nil {
-      switch player?.currentItem?.status {
-      case .some(.readyToPlay):
-        resumeFallbackIfReady()
-        return
-      case .some(.failed):
-        fallbackResume = nil
-        report(.statusChanged)
-        return
-      default:
-        return
-      }
-    }
-    report(.statusChanged)
-  }
-
   /// AVPlayer learns nothing of a network fault behind the loader, and fails the item minutes later
   /// with an error of its own that names no network, so the loader's own code is told.
   private func audioCacheStarved(_ code: URLError.Code) {
@@ -157,8 +137,8 @@ final class AVPlayerEngine: PlaybackEngine {
     report(.starved(.init(domain: NSURLErrorDomain, code: code.rawValue)))
   }
 
-  /// A loader fault falls back to today's direct URL once, at the same position and with the
-  /// same play intent.
+  /// A loader fault falls back to today's direct URL once. `AudioPlayer` keeps the Set's place and
+  /// whether sound is wanted, so it brings the new item there.
   private func audioCacheFailed() {
     guard let loader = resourceLoader, !didFallBackFromCache, let source = loadSource,
       let player
@@ -168,40 +148,13 @@ final class AVPlayerEngine: PlaybackEngine {
     loader.invalidate()
     resourceLoader = nil
     cacheAsset = nil
-    let current = player.currentTime().seconds
-    let position = current.isFinite && current > 0 ? current : 0
-    let shouldPlay = wantsPlay
-    if position > 0.01 || shouldPlay {
-      fallbackResume = (position, shouldPlay)
-    }
     let direct = AudioPlayer.asset(
       url: AudioPlayer.fileURL(setID: source.set.id, baseURL: source.baseURL),
       token: source.token)
     let item = AVPlayerItem(asset: direct)
     player.replaceCurrentItem(with: item)
     observeItem(item)
-  }
-
-  private func resumeFallbackIfReady() {
-    guard let resume = fallbackResume, let item = player?.currentItem,
-      item.status == .readyToPlay
-    else { return }
-    fallbackResume = nil
-    let finish: @MainActor () -> Void = { [weak self] in
-      guard let self else { return }
-      if resume.play { self.play() }
-      self.report(.statusChanged)
-    }
-    if resume.position > 0.01 {
-      player?.seek(
-        to: CMTime(seconds: resume.position, preferredTimescale: 600),
-        toleranceBefore: .zero, toleranceAfter: .zero
-      ) { _ in
-        Task { @MainActor in finish() }
-      }
-    } else {
-      finish()
-    }
+    report(.itemReplaced)
   }
 
   private func report(_ event: PlaybackEngineEvent) {
@@ -256,12 +209,10 @@ final class AVPlayerEngine: PlaybackEngine {
   }
 
   func play() {
-    wantsPlay = true
     player?.play()
   }
 
   func pause() {
-    wantsPlay = false
     player?.pause()
   }
 
@@ -281,8 +232,6 @@ final class AVPlayerEngine: PlaybackEngine {
 
   func invalidate() {
     onEvent = nil
-    wantsPlay = false
-    fallbackResume = nil
     cacheAsset?.resourceLoader.setDelegate(nil, queue: nil)
     resourceLoader?.invalidate()
     resourceLoader = nil

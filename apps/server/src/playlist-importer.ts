@@ -179,6 +179,7 @@ export const playlistImportRefusal = (error: MetadataError) => {
 
     case "not-found":
     case "provider-unavailable":
+    case "reader-offline":
     case "unexpected-response":
     case "unsupported-source": {
       return new LibraryError({

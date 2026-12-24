@@ -473,6 +473,11 @@ public struct OrbisClient: Sendable {
     _ = try await send(path: "me/devices/\(id)", method: "DELETE", body: nil)
   }
 
+  /// Signs this device out. The key works no more once this answers.
+  public func revokeThisDevice() async throws {
+    _ = try await send(path: "me/devices/current", method: "DELETE", body: nil)
+  }
+
   /// The device waiting with `code`, so the Person can match it to the one in front of them.
   public func findSignInRequest(code: String) async throws -> ApprovalRequest {
     let body = try Self.encoder.encode(["code": code])
@@ -902,6 +907,17 @@ public struct OrbisClient: Sendable {
     return copy
   }
 
+  /// Asked after each wait for a network; a request it answers false for is not sent.
+  private var isStillWanted: @Sendable () async -> Bool = { true }
+
+  /// This client, asking `isWanted` before it sends a request that waited for a network. For another
+  /// process than the app's, which `forgetAnswers` does not reach.
+  public func sending(while isWanted: @escaping @Sendable () async -> Bool) -> OrbisClient {
+    var copy = self
+    copy.isStillWanted = isWanted
+    return copy
+  }
+
   /// Sends `request`, waiting up to a minute for a network when the device has none. Such a try
   /// fails at once and never leaves the device, so sending it again repeats nothing. Any other
   /// failure is the answer: `waitsForConnectivity` would also hold back a refused connection, and
@@ -917,6 +933,7 @@ public struct OrbisClient: Sendable {
         try await Task.sleep(for: networkWait.interval)
         // No session task stands for this wait, so `forgetAnswers` cannot cancel it.
         if isKeyForgotten.value.withLock({ $0 }) { throw CancellationError() }
+        guard await isStillWanted() else { throw CancellationError() }
       }
     }
   }

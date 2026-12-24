@@ -18,6 +18,7 @@ import {
   withWideEvent,
 } from "./logging.js";
 import { MediaStore } from "./media-store.js";
+import { ytDlpMetadata } from "./ytdlp-metadata.js";
 import { Ytdlp } from "./ytdlp.js";
 
 // TaggedError is a curried schema factory, not an Error constructor.
@@ -38,6 +39,10 @@ class CanaryFailed extends taggedFailure<CanaryFailed>()("CanaryFailed", {
  * that lost its safety net but still downloads is a warning. Each check gets a
  * second try at once, and `firstFailure` keeps the reason a retry hid. A failure listed in
  * KNOWN_UNSUPPORTED logs a warning but fails nothing, so a new fault stands out.
+ *
+ * It also reads the details of one YouTube Set as the node does, in the node's own time limit,
+ * and warns when a YouTube check is slow: a download can arrive minutes late and still pass,
+ * while every details read runs out of time.
  */
 
 interface Fixture {
@@ -47,6 +52,8 @@ interface Fixture {
   readonly url: string;
 }
 
+const SHORT_YOUTUBE_URL = "https://www.youtube.com/watch?v=YE7VzlLtp-4";
+
 // A short and a long Set per source: Cobalt failed only on long YouTube audio.
 // The long YouTube one is a lecture on its university's channel: a music claim can block a mix.
 const FIXTURES: readonly Fixture[] = [
@@ -54,7 +61,7 @@ const FIXTURES: readonly Fixture[] = [
     durationSeconds: 597,
     name: "youtube-short",
     source: "youtube",
-    url: "https://www.youtube.com/watch?v=YE7VzlLtp-4",
+    url: SHORT_YOUTUBE_URL,
   },
   {
     durationSeconds: 7221,
@@ -91,6 +98,13 @@ const knownUnsupported = (backend: BackendName, fixture: Fixture) =>
     (entry) => entry.backend === backend && entry.source === fixture.source
   )?.reason ?? null;
 
+/**
+ * How long a YouTube check may take before it counts as slow. In 106 runs up to 2026-12-23 yt-dlp
+ * took at most 19 seconds on an ordinary night and at least 202 on a slow one, and Cobalt at most
+ * 14. SoundCloud has no limit: its times run from 14 to 319 seconds without such a gap.
+ */
+const SLOW_YOUTUBE_MS = Number(process.env.ORBIS_CANARY_SLOW_MS ?? 40_000);
+
 // Long Ogg files measured up to 9% short of the source; see docs/research/cobalt-audio-format.md.
 const DURATION_TOLERANCE = 0.1;
 
@@ -105,6 +119,8 @@ interface CheckResult {
   readonly knownUnsupported: string | null;
   readonly ok: boolean;
   readonly reason: string | null;
+  /** The check passed or failed as `ok` says, but took longer than its source may. */
+  readonly slow: boolean;
 }
 
 // YouTube refuses a single request now and then (HTTP 403 on 2026-12-10, gone
@@ -156,43 +172,78 @@ const attempt = Effect.fn("Canary.attempt")(function* attempt(
     );
 });
 
+/** Tries until one passes or `allowed` tries are used, and keeps the reason a retry hid. */
+const retried = Effect.fn("Canary.retried")(function* retried<
+  Outcome extends { readonly ok: boolean; readonly reason: string | null },
+  E,
+  R,
+>(allowed: number, tryOnce: Effect.Effect<Outcome, E, R>) {
+  const [elapsed, outcome] = yield* Effect.gen(function* retry() {
+    let firstFailure: string | null = null;
+
+    for (let attempts = 1; ; attempts += 1) {
+      const tried = yield* tryOnce;
+
+      if (tried.ok || attempts >= allowed) {
+        return { ...tried, attempts, firstFailure };
+      }
+
+      firstFailure ??= tried.reason;
+    }
+  }).pipe(Effect.timed);
+
+  return { ...outcome, elapsedMs: Math.round(Duration.toMillis(elapsed)) };
+});
+
 const check = Effect.fn("Canary.check")(function* check(
   backend: BackendName,
   fixture: Fixture
 ) {
   const known = knownUnsupported(backend, fixture);
-  // A known-unsupported pair fails every run, so a second try only costs time.
-  const allowed = known === null ? MAX_ATTEMPTS : 1;
 
-  const [elapsed, [outcome, attempts, firstFailure]] = yield* Effect.gen(
-    function* retry() {
-      let earlier: string | null = null;
-
-      for (let count = 1; ; count += 1) {
-        const tried = yield* attempt(backend, fixture);
-
-        if (tried.ok || count >= allowed) {
-          return [tried, count, earlier] as const;
-        }
-
-        earlier ??= tried.reason;
-      }
-    }
-  ).pipe(Effect.timed);
+  const outcome = yield* retried(
+    // A known-unsupported pair fails every run, so a second try only costs time.
+    known === null ? MAX_ATTEMPTS : 1,
+    attempt(backend, fixture)
+  );
 
   const result: CheckResult = {
     ...outcome,
-    attempts,
     backend,
-    elapsedMs: Math.round(Duration.toMillis(elapsed)),
-    firstFailure,
     fixture: fixture.name,
     knownUnsupported: known,
+    slow: fixture.source === "youtube" && outcome.elapsedMs > SLOW_YOUTUBE_MS,
   };
 
-  yield* (result.ok ? Effect.logInfo : Effect.logWarning)("canary check").pipe(
-    Effect.annotateLogs({ ...result })
+  yield* (result.ok && !result.slow ? Effect.logInfo : Effect.logWarning)(
+    "canary check"
+  ).pipe(Effect.annotateLogs({ ...result }));
+
+  return result;
+});
+
+/** Reads one Set's details through the node's own reader, so with the node's time limit too. */
+const checkDetails = Effect.fn("Canary.checkDetails")(function* checkDetails(
+  binPath: string
+) {
+  const result = yield* retried(
+    MAX_ATTEMPTS,
+    ytDlpMetadata({ binPath })
+      .read(SHORT_YOUTUBE_URL)
+      .pipe(
+        Effect.match({
+          onFailure: (error) => ({ ok: false, reason: error.message }),
+          onSuccess: ({ description }) =>
+            description === null
+              ? { ok: false, reason: "yt-dlp sent no description." }
+              : { ok: true, reason: null },
+        })
+      )
   );
+
+  yield* (result.ok ? Effect.logInfo : Effect.logWarning)(
+    "canary details read"
+  ).pipe(Effect.annotateLogs(result));
 
   return result;
 });
@@ -231,9 +282,21 @@ const program = Effect.gen(function* runCanary() {
     { concurrency: 1 }
   );
 
+  // Without yt-dlp there is no details read to check, on the node either.
+  const details =
+    options.ytdlpBin === undefined || options.ytdlpBin === ""
+      ? null
+      : yield* checkDetails(options.ytdlpBin);
+
+  const detailsRead = details === null || details.ok;
+
   const failed = results.filter(
     (result) => !result.ok && result.knownUnsupported === null
   ).length;
+
+  const slow = results
+    .filter((result) => result.slow)
+    .map((result) => `${result.fixture} with ${result.backend}`);
 
   // A source is down when some fixture of it passed through no backend at all.
   const sourcesWithoutBackend = [
@@ -249,12 +312,20 @@ const program = Effect.gen(function* runCanary() {
   const record = {
     at: DateTime.formatIso(yield* DateTime.now),
     backends,
-    ok: results.length > 0 && failed === 0,
+    details,
+    ok: results.length > 0 && failed === 0 && detailsRead && slow.length === 0,
     results,
+    slow,
     sourcesWithoutBackend,
   };
 
-  yield* annotateWideEvent({ failed, ok: record.ok, sourcesWithoutBackend });
+  yield* annotateWideEvent({
+    detailsRead,
+    failed,
+    ok: record.ok,
+    slow,
+    sourcesWithoutBackend,
+  });
   yield* Effect.tryPromise({
     catch: () =>
       new CanaryFailed({ message: "Could not write the canary record." }),

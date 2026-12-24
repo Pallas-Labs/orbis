@@ -8,7 +8,7 @@ Uploaders pad titles for search, so Orbis shows a Set's performers and a short t
 
 **No two Sets share a name.** Sets that would get the same two lines also get their month and side. When nothing tells them apart, or a title names no performer, the source's title stays.
 
-A run is the `title` job in `set_jobs`, in the background like a tag run ([ADR 0025](0025-automatic-tags.md)).
+A run is the `title` job in `set_jobs`, in the background like a tag run ([ADR 0025](0025-automatic-tags.md)). It reads only the source's words, so it never waits for the Tracklist.
 
 Rejected alternative:
 
