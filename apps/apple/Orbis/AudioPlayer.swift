@@ -497,7 +497,7 @@ final class AudioPlayer {
       MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
     ]
     if let cue {
-      info[MPMediaItemPropertyArtist] = cue.artist
+      if !cue.artist.isEmpty { info[MPMediaItemPropertyArtist] = cue.artist }
       info[MPMediaItemPropertyAlbumTitle] = title
     } else if let artist, !artist.isEmpty {
       info[MPMediaItemPropertyArtist] = artist

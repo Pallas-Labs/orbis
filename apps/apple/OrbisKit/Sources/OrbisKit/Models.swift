@@ -136,6 +136,17 @@ public struct Cue: Decodable, Equatable, Identifiable, Sendable {
   public let artworkUrl: String?
 
   public var id: Int { position }
+
+  /// The parts that say something, on one line. A Cue whose artist is unknown has an empty one, so
+  /// its title stands alone.
+  public static func line(_ parts: [String?], separator: String = " · ") -> String {
+    parts.compactMap(\.self).filter { !$0.isEmpty }.joined(separator: separator)
+  }
+
+  /// The title and artist as VoiceOver reads them, then `more`.
+  public func spoken(_ more: String?...) -> String {
+    Self.line([title, artist] + more, separator: ", ")
+  }
 }
 
 public struct Tracklist: Decodable, Equatable, Sendable {

@@ -106,15 +106,18 @@ import OrbisKit
 
     var body: some View {
       let cue = player.currentCue
+      let byline = cue?.artist ?? set.creator ?? set.source.label
       VStack(alignment: .leading, spacing: TVSpace.words) {
         Text(cue?.title ?? set.title)
           .font(.orbis.largeTitle)
           .lineLimit(2)
           .accessibilityIdentifier(cue == nil ? "now-playing-title" : "now-playing-cue")
-        Text(cue?.artist ?? set.creator ?? set.source.label)
-          .font(.title3)
-          .foregroundStyle(.white.opacity(0.7))
-          .lineLimit(1)
+        if !byline.isEmpty {
+          Text(byline)
+            .font(.title3)
+            .foregroundStyle(.white.opacity(0.7))
+            .lineLimit(1)
+        }
       }
       .orbisAnimation(.cueChanged, value: cue?.position)
     }

@@ -545,14 +545,14 @@ struct TracklistSection: View {
       }
       .buttonStyle(.plain)
       .accessibilityLabel(
-        "\(cue.title), \(cue.artist), starts at \(SetPresentation.timestamp(start))"
+        cue.spoken("starts at \(SetPresentation.timestamp(start))")
       )
       .accessibilityAddTraits(selected ? .isSelected : [])
       .accessibilityIdentifier("cue-\(cue.position)")
     } else {
       cueContent(cue, start: nil, selected: selected)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(cue.title), \(cue.artist)")
+        .accessibilityLabel(cue.spoken())
         .accessibilityIdentifier("cue-\(cue.position)")
     }
   }
@@ -577,13 +577,10 @@ struct TracklistSection: View {
       VStack(alignment: .leading, spacing: 1) {
         Text(cue.title)
           .font(.body.weight(selected ? .semibold : .regular))
-        Text(
-          [cue.artist, start.map(SetPresentation.timestamp)].compactMap { $0 }.joined(
-            separator: " · ")
-        )
-        .font(.footnote)
-        .monospacedDigit()
-        .foregroundStyle(Color.orbis.muted)
+        Text(Cue.line([cue.artist, start.map(SetPresentation.timestamp)]))
+          .font(.footnote)
+          .monospacedDigit()
+          .foregroundStyle(Color.orbis.muted)
       }
       .lineLimit(1)
       Spacer(minLength: 0)

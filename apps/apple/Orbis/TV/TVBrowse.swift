@@ -697,7 +697,7 @@ import OrbisKit
           VStack(alignment: .leading, spacing: 2) {
             Text(match.cue.title)
               .font(.title3.weight(.semibold))
-            Text("\(match.cue.artist) · in \(match.set.title)")
+            Text(Cue.line([match.cue.artist, "in \(match.set.title)"]))
               .font(.body)
               .foregroundStyle(.secondary)
           }
@@ -715,7 +715,7 @@ import OrbisKit
       }
       .buttonStyle(.card)
       .disabled(match.cue.startSeconds == nil || match.set.downloadState != "ready")
-      .accessibilityLabel("\(match.cue.title), \(match.cue.artist), in \(match.set.title)")
+      .accessibilityLabel(match.cue.spoken("in \(match.set.title)"))
       .accessibilityValue(match.cue.startSeconds.map { "starts at \(SetPresentation.spoken($0))" } ?? "")
       .accessibilityHint("Plays the set from this track")
       .accessibilityIdentifier("search-cue-\(match.id)")

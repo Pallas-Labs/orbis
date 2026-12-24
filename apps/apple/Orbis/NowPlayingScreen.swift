@@ -398,7 +398,7 @@ private struct TrackTitle: View {
           Text(cue.title)
             .font(.title3.weight(.bold))
             .lineLimit(1)
-            .accessibilityLabel("\(cue.title) · \(cue.artist)")
+            .accessibilityLabel(Cue.line([cue.title, cue.artist]))
             .accessibilityIdentifier("now-playing-cue")
           Text(set.shownName.title)
             .font(.title3)
@@ -446,7 +446,7 @@ private struct NextCueBar: View {
             .font(.footnote.weight(.semibold))
             .monospacedDigit()
             .foregroundStyle(.secondary)
-          Text("\(next.artist) — \(next.title)")
+          Text(Cue.line([next.artist, next.title], separator: " — "))
             .font(.subheadline.weight(.semibold))
             .lineLimit(1)
           Spacer(minLength: 0)
@@ -490,9 +490,11 @@ private struct LyricsTracklist: View {
                 Text(cue.title)
                   .font(isCurrent ? .largeTitle.weight(.heavy) : .title.weight(.heavy))
                 Text(
-                  isCurrent
-                    ? "\(cue.artist) · playing"
-                    : "\(cue.artist) · \(cue.startSeconds.map(SetPresentation.timestamp) ?? "")"
+                  Cue.line(
+                    [
+                      cue.artist,
+                      isCurrent ? "playing" : cue.startSeconds.map(SetPresentation.timestamp),
+                    ])
                 )
                 .font(.subheadline.weight(.semibold))
                 .monospacedDigit()

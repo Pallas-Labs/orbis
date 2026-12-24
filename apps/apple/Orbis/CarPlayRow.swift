@@ -110,7 +110,7 @@
           let start = cue.startSeconds.map(SetPresentation.timestamp)
           return CarPlayRow(
             id: "\(setId)/\(cue.position)", text: cue.title,
-            detail: [cue.artist, start].compactMap(\.self).joined(separator: " · "),
+            detail: Cue.line([cue.artist, start]),
             isPlaying: cue == current,
             // A Cue with no start time has nowhere to seek to.
             isEnabled: cue.startSeconds != nil, handler: handler(cue))

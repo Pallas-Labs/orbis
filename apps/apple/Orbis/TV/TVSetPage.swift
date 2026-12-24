@@ -321,14 +321,14 @@ import OrbisKit
           cueContent(cue, start: start, selected: selected)
         }
         .buttonStyle(.card)
-        .accessibilityLabel("\(cue.title), \(cue.artist), starts at \(SetPresentation.spoken(start))")
+        .accessibilityLabel(cue.spoken("starts at \(SetPresentation.spoken(start))"))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("cue-\(cue.position)")
       } else {
         cueContent(cue, start: nil, selected: selected)
           .padding(.horizontal, 24)
           .accessibilityElement(children: .ignore)
-          .accessibilityLabel("\(cue.title), \(cue.artist)")
+          .accessibilityLabel(cue.spoken())
           .accessibilityIdentifier("cue-\(cue.position)")
       }
     }
@@ -350,9 +350,11 @@ import OrbisKit
         VStack(alignment: .leading, spacing: 2) {
           Text(cue.title)
             .font(.title3.weight(selected ? .semibold : .regular))
-          Text(cue.artist)
-            .font(.body)
-            .foregroundStyle(.secondary)
+          if !cue.artist.isEmpty {
+            Text(cue.artist)
+              .font(.body)
+              .foregroundStyle(.secondary)
+          }
         }
         .lineLimit(1)
         Spacer(minLength: 0)

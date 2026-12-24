@@ -105,7 +105,7 @@
 
     func testTheMarkMovesOnceWithANewCue() async throws {
       let cues =
-        #"[{"position":1,"startSeconds":0,"artist":"A","title":"One"},"#
+        #"[{"position":1,"startSeconds":0,"artist":"","title":"One"},"#
         + #"{"position":2,"startSeconds":300,"artist":"B","title":"Two"}]"#
       let address = try XCTUnwrap(URL(string: "https://orbis.example.test"))
       let model = AppModel(
@@ -131,6 +131,7 @@
       draw()
       let shown = items(template)
       XCTAssertEqual(shown.map(\.isPlaying), [true, false])
+      XCTAssertEqual(shown.map(\.detailText), ["0:00", "B · 5:00"], "an unknown artist leaves no gap")
 
       player.seek(to: 120)
       XCTAssertEqual(redraws, 0, "the clock redrew the car")
