@@ -410,6 +410,8 @@ final class AppModel {
   /// Where this model keeps the key. Held per model, so a test hands a model a store of its
   /// own instead of writing the device's real one.
   private let settings: any ClientSettingsStore
+  /// The keys of finished sign-outs that the service has not revoked yet.
+  let signedOutKeys: SignedOutKeys
 
   /// Follows the player and reports where playback has reached. One of these exists at a time,
   /// because one Set plays at a time.
@@ -476,9 +478,12 @@ final class AppModel {
     settings: any ClientSettingsStore = ClientSettings.forCurrentProcess(),
     session: URLSession = .orbisAPI,
     recentStore: UserDefaults? = nil,
-    copies: LibraryCopyStore? = nil
+    copies: LibraryCopyStore? = nil,
+    signedOutKeys: any SignedOutKeyStorage = SignedOutMemory()
   ) {
     self.settings = settings
+    let signedOut = SignedOutKeys(storage: signedOutKeys, session: session)
+    self.signedOutKeys = signedOut
     self.session = session
     self.recentStore = recentStore
     self.copies = copies
@@ -499,6 +504,8 @@ final class AppModel {
     }
     libraryFilter = filter
     serviceAddress = OrbisService.address(for: arguments)
+    // The app was killed inside a sign-out, before it forgot the key.
+    if let key = settings.ownKey, signedOut.holds(key) { settings.store(deviceToken: nil) }
     let stored = settings.storedKey
     isKeyUnreadable = stored == .notReadable
     client = stored.client(address: serviceAddress, session: session)
@@ -523,6 +530,7 @@ final class AppModel {
     copies: LibraryCopyStore? = nil
   ) {
     self.settings = settings
+    signedOutKeys = SignedOutKeys(storage: SignedOutMemory(), session: client.session)
     recentStore = nil
     self.copies = copies
     if let player { audioPlayer = player }
@@ -551,6 +559,7 @@ final class AppModel {
         arguments.indices.contains(flag + 1)
       else { return }
       settings.store(deviceToken: arguments[flag + 1])
+      settings.isKeyLent = true
     }
   #endif
 
@@ -690,8 +699,23 @@ final class AppModel {
     await start(with: OrbisClient(address: serviceAddress, token: key, session: session))
   }
 
+  /// Takes back what the last Person was told, so the next one reads none of it and is offered no
+  /// retry of the other's play. Asked for at the sign-out and again at a sign-in, because a change
+  /// that was out at the sign-out can fail after it.
+  private func forgetMessages() {
+    setFailure = nil
+    playlistFailure = nil
+    playlistRefreshError = nil
+    collectionFailure = nil
+    revealFailure = nil
+    fileFailure = nil
+    fileConfirmation = nil
+    pasteNotice = nil
+  }
+
   /// Signs the model in with a client whose key this device holds, and loads the shell.
   private func start(with client: OrbisClient) async {
+    forgetMessages()
     joinPasscode = nil
     self.client = client
     startDiagnosticsSender()
@@ -905,8 +929,17 @@ final class AppModel {
     #endif
   }
 
-  /// Forgets this device's key and everything the signed-in Person's library put on screen.
+  /// What the sign-in screen says while the service has not heard of a sign-out.
+  var signOutNotice: String? {
+    signedOutKeys.isUnanswered
+      ? "Signed out on this device. Orbis will remove it from your account when it can connect." : nil
+  }
+
+  /// Forgets this device's key and everything the signed-in Person's library put on screen. The key
+  /// stays with `signedOutKeys` until the service has revoked it, which the window asks for as soon
+  /// as the app is signed out; nothing here waits for that.
   func signOut() {
+    if let client, settings.ownKey == client.token { signedOutKeys.add(client) }
     // Everything the service could still answer becomes unpublishable the moment this runs, so
     // no pending response repopulates a library this device is no longer signed in to.
     libraryGeneration += 1
@@ -954,21 +987,21 @@ final class AppModel {
     openedCollection = nil
     collections = .idle
     collectionMembers = [:]
-    collectionFailure = nil
-    search = .idle
-    searchResultsFor = nil
+    clearSearch()
     playlists = .idle
     queueStore.reset()
     selectedPlaylistId = nil
     openedPlaylistId = nil
     playlistMembers = .idle
     lastPlaylistMembers = [:]
-    playlistFailure = nil
+    hasReadPlaylistMembers = false
+    visitedSets = [:]
     libraryFilter.clear()
     openedSets = [:]
     openedLink = nil
     reveal = nil
-    revealFailure = nil
+    linkToFile = ""
+    forgetMessages()
     stopFollowingImport()
     playlistImport = .idle
     appleMusicWords = ""
