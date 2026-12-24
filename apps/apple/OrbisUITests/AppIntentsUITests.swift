@@ -87,7 +87,8 @@ final class AppIntentsUITests: LibraryJourney {
   /// The system lists a newly installed app some time after its first launch, up to about 2.5 minutes
   /// on a new simulator. Until then it answers each question with "not present", so this asks again;
   /// any other error fails at once. With `isFound` it also asks again until there is something to find,
-  /// or nothing, and gives the last answer when time is up.
+  /// or nothing, and gives the last answer when time is up. Until nothing is left, a signed-out app
+  /// refuses to look up what the search still finds, so then every error is asked again.
   @MainActor
   private func onceListed<Found>(
     isFound: Bool? = nil, _ ask: @MainActor () async throws -> [Found]
@@ -98,8 +99,9 @@ final class AppIntentsUITests: LibraryJourney {
         let answer = try await ask()
         if isFound != answer.isEmpty || Date() >= deadline { return answer }
       } catch let error as NSError
-        where error.domain == "AppIntentsServicesMetadataErrorDomain" && error.code == 400
-        && Date() < deadline
+        where Date() < deadline
+        && (isFound == false
+          || error.domain == "AppIntentsServicesMetadataErrorDomain" && error.code == 400)
       {
         continue
       }

@@ -523,6 +523,18 @@ final class AppIntentTests: XCTestCase {
     await fails(.signedOut) { try await self.previous(model) }
     await fails(.signedOut) { try await self.find("night", on: model) }
     await fails(.signedOut) { _ = try await self.sets(model).entities(matching: "night") }
+    await fails(.signedOut) { _ = try await self.sets(model).entities(for: ["1"]) }
+  }
+
+  /// What the system asks after its search found nothing.
+  func testSignedOutNoIdsFindNothing() async throws {
+    let model = signedOutModel()
+
+    let sets = try await sets(model).entities(for: [])
+    let playlists = try await playlists(model).entities(for: [])
+
+    XCTAssertEqual(sets, [])
+    XCTAssertEqual(playlists, [])
   }
 
   func testSignedOutNothingIsSuggested() async throws {

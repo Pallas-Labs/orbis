@@ -241,7 +241,7 @@ For a reported jump or repeat, compare `Command seek`, `Seek completed`, `Time j
 - The ledger in Caches holds a digest of each item and the stamp of the last batch, which the index holds too. When they differ, or the key is another Person's, the index is emptied and filled again.
 - Signing out stops an update after its batch and empties the index. If the app closes first, as with Cmd-Q on the Mac right after a sign-out, or three tries fail, the next launch empties it before it writes anything.
 
-`OrbisTests/SpotlightTests` runs all of it on an index in memory, and `AppIntentsUITests` asks the system's own. Look at the results themselves on a device.
+`OrbisTests/SpotlightTests` runs all of it on an index in memory, and `AppIntentsUITests` asks the system's own: lease its simulator with `--except search` too, because a leased simulator starts with its search off and then finds nothing. Look at the results themselves on a device.
 
 ### Mac hosts
 

@@ -41,7 +41,9 @@ struct IntentLibrary {
       refresh: { await model.refreshLibraryQuietly() })
   }
 
+  /// The system asks about no ids when its search found nothing, which needs no sign-in.
   func sets(ids: [String]) async throws -> [SavedSet] {
+    guard !ids.isEmpty else { return [] }
     let sets = try await sets()
     return ids.compactMap { id in sets.first { $0.id == id } }
   }
@@ -71,6 +73,7 @@ struct IntentLibrary {
   }
 
   func playlists(ids: [String]) async throws -> [Playlist] {
+    guard !ids.isEmpty else { return [] }
     let playlists = try await playlists()
     return ids.compactMap { id in playlists.first { $0.id == id } }
   }
