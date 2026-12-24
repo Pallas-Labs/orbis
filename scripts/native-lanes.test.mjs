@@ -15,8 +15,14 @@ import { test } from "node:test";
 const root = path.resolve(import.meta.dirname, "..");
 
 // Stands in for xcodebuild: a journey on clone 1 makes a Playlist and saves a Set, then each
-// clone reads its lists. A clone takes the value its number names, as `LaneService` does.
+// clone reads its lists. A clone takes the value its number names, as `LaneService` does. A build
+// only prints its arguments.
 const xcodebuild = `#!${process.execPath}
+if (process.argv.includes("build-for-testing")) {
+  console.log(process.argv.slice(2).join("\\n"));
+  process.exit();
+}
+
 const values = (name) => process.env["ORBIS_UI_TEST_" + name].split(",");
 
 const call = async (clone, method, route, body) => {
@@ -83,8 +89,9 @@ if (process.argv.includes("test-results")) {
 }
 `;
 
-/// Runs the journeys lane with the stand-ins and returns its result and output folder.
-const runLane = async (t, env = {}) => {
+/// Runs a lane, the journeys unless told otherwise, with the stand-ins and returns its result and
+/// output folder.
+const runLane = async (t, env = {}, lanes = ["--journeys"]) => {
   const directory = await mkdtemp(path.join(tmpdir(), "orbis-lanes-test-"));
   t.after(async () => {
     await rm(directory, { force: true, recursive: true });
@@ -105,7 +112,7 @@ const runLane = async (t, env = {}) => {
 
   const lane = spawnSync(
     process.execPath,
-    ["scripts/native-lanes.mjs", "--journeys", "--out", out],
+    ["scripts/native-lanes.mjs", ...lanes, "--out", out],
     {
       cwd: root,
       encoding: "utf-8",
@@ -173,4 +180,24 @@ test("a failed run whose bundle cannot be read still reports the test failure", 
     await readFile(path.join(out, "xcodebuild.log"), "utf-8"),
     /Test suite 'PeopleUITests' started/u
   );
+});
+
+test("only the macOS host of the unit tests is built as a background app", async (t) => {
+  const built = async (...lanes) => {
+    const { lane } = await runLane(t, {}, [
+      ...lanes,
+      "--build-for-testing",
+      "--only",
+      "OrbisTests",
+    ]);
+
+    assert.equal(lane.status, 0, lane.stderr);
+    assert.match(lane.stdout, /^build-for-testing$/mu);
+
+    return lane.stdout.includes("LSBackgroundOnly");
+  };
+
+  assert.equal(await built("--unit", "--macos"), true);
+  assert.equal(await built("--unit"), false);
+  assert.equal(await built("--tvos"), false);
 });
