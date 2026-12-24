@@ -1,4 +1,5 @@
 import { AnthropicClient, AnthropicLanguageModel } from "@effect/ai-anthropic";
+import { SET_KINDS } from "@orbis/contracts/http-api";
 import { Array as Arr, Effect, Layer, Order } from "effect";
 import type { Duration, Redacted } from "effect";
 import { LanguageModel, Prompt } from "effect/ai";
@@ -35,7 +36,8 @@ Rules:
 - Put each performer (DJ, live act, host) in the artist facet.
 - Put each event, venue, radio station or record label in the series facet.
 - Give 2 to 5 sound tags when the evidence supports them. Add vibe and scene tags when they fit.
-- Give at most one kind tag, chosen from: DJ set, live act, mix, radio show, album.
+- Give at most one kind tag, chosen from: ${SET_KINDS.join(", ")}. Leave it out for a DJ set or a mix.
+- Never give a tag that fits nearly every Set, such as mix, live set or electronic music.
 - At most 12 tags in one facet, best fit first.
 - ${names}
 - Judge the Set by its performer, not by the channel or uploader that posted it.

@@ -5,7 +5,12 @@ import { Array as Arr, Effect, Order } from "effect";
 
 import { nameId } from "./auto-tag-rules.js";
 import type { NamedFacet } from "./auto-tag-rules.js";
-import { autoTagNames } from "./db/schema.js";
+import {
+  autoTagFacts,
+  autoTagNames,
+  setAutoTagDecisions,
+  setAutoTags,
+} from "./db/schema.js";
 import type { Database } from "./db/service.js";
 
 /** The tag itself, joined to the name a row holds. */
@@ -71,6 +76,18 @@ export const loadNames = Effect.fn("AutoTags.loadNames")(function* loadNames(
 });
 
 export type Names = Effect.Success<ReturnType<typeof loadNames>>;
+
+/** Forgets names that can be no tag of their own, with everything that points at them. */
+export const forgetNames = Effect.fn("AutoTags.forgetNames")(
+  function* forgetNames(tx: typeof Database.Service, ids: readonly string[]) {
+    yield* tx.delete(setAutoTags).where(oneOf(setAutoTags.nameId, ids));
+    yield* tx
+      .delete(setAutoTagDecisions)
+      .where(oneOf(setAutoTagDecisions.nameId, ids));
+    yield* tx.delete(autoTagFacts).where(oneOf(autoTagFacts.subjectId, ids));
+    yield* tx.delete(autoTagNames).where(oneOf(autoTagNames.id, ids));
+  }
+);
 
 /** Finds the tag a name belongs to, or adds the name as a tag of its own. */
 export const findOrAddTag = Effect.fn("AutoTags.findOrAdd")(
