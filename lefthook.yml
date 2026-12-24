@@ -1,8 +1,7 @@
 # The fence (PAL-1543): `bun install` runs `prepare`, which installs these hooks. Each commit runs
-# `bun run check`: lint, the lint rule baseline and integrity check, knip, formatting, the
-# bounded-read ratchet, type checks, Effect diagnostics and every test. Each push runs the
-# bounded-read ratchet and the lint integrity check again. scripts/agent-guard.mjs refuses an
-# agent's `--no-verify`, and `bun run ci` runs every check on the commit it marks.
+# `bun run check:commit`: every check of `bun run check` but the tests and the web journeys, which
+# `bun run ci` runs on the commit it marks, before a merge. Each push runs the bounded-read ratchet
+# and the lint integrity check again. scripts/agent-guard.mjs refuses an agent's `--no-verify`.
 #
 # The check runs at `commit-msg`, not `pre-commit`, so the lint integrity check can read a
 # `Lint-weakened:` trailer in the message of the commit it checks (PAL-3243).
@@ -22,11 +21,11 @@ commit-msg:
       # Git exports its own variables to a hook; tests that build temporary repositories must not
       # see them.
       # On Vanta, factory's heavy-slot lets two such checks run at once and has the next one wait. A
-      # commit whose tests are all in Turbo's cache takes no place.
+      # commit whose type checks are all in Turbo's cache takes no place.
       run: |
         slot="$HOME/.local/share/factory/bin/heavy-slot"
-        if [ -x "$slot" ]; then set -- "$slot" --unless-cached "typecheck test test:scripts" "Orbis commit"; fi
-        env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_PREFIX -u GIT_EXEC_PATH ORBIS_COMMIT_MSG_FILE="$(realpath {1})" "$@" bun run check
+        if [ -x "$slot" ]; then set -- "$slot" --unless-cached "typecheck" "Orbis commit"; fi
+        env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_PREFIX -u GIT_EXEC_PATH ORBIS_COMMIT_MSG_FILE="$(realpath {1})" "$@" bun run check:commit
 
 pre-push:
   commands:

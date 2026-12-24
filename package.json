@@ -35,6 +35,7 @@
     "ci": "node scripts/local-ci.mjs",
     "check": "turbo run lint lint:baseline lint:integrity knip format:check tokens:check flags:check bounded-reads swift-concurrency fixed-waits hosts prose-budget fence typecheck test test:scripts diagnostics doctor journey-tools --concurrency=100% --continue=dependencies-successful && turbo run e2e",
     "fix": "ultracite fix",
+    "check:commit": "turbo run lint lint:baseline lint:integrity knip format:check tokens:check flags:check bounded-reads swift-concurrency fixed-waits hosts prose-budget fence typecheck diagnostics doctor --concurrency=100% --continue=dependencies-successful",
     "check:force": "turbo run lint lint:baseline lint:integrity knip format:check tokens:check flags:check bounded-reads swift-concurrency fixed-waits hosts prose-budget fence typecheck test test:scripts diagnostics doctor journey-tools --concurrency=100% --continue=dependencies-successful --force && turbo run e2e --force",
     "native:format": "xcrun swift-format lint --strict --recursive apps/apple/Orbis apps/apple/OrbisTests apps/apple/OrbisUITests apps/apple/OrbisTVUITests apps/apple/OrbisDesign/Sources apps/apple/OrbisDesign/Tests apps/apple/OrbisDesign/Package.swift apps/apple/OrbisKit/Sources apps/apple/OrbisKit/Tests apps/apple/OrbisKit/Package.swift",
     "native:lanes": "node scripts/native-lanes.mjs",

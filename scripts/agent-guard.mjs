@@ -205,7 +205,7 @@ export const refusal = (command) => {
 
   return hit === undefined
     ? null
-    : `agent-guard: ${hit[1]}. The hooks run \`bun run check\` on each commit, the fence every change passes (lefthook.yml). Drop the flag, read the hook's output and fix the failure; a hook that cannot pass goes to Parth.`;
+    : `agent-guard: ${hit[1]}. The hooks run \`bun run check:commit\` on each commit, the fence every change passes (lefthook.yml). Drop the flag, read the hook's output and fix the failure; a hook that cannot pass goes to Parth.`;
 };
 
 /** The hook's stdout for one PreToolUse input. */

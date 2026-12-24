@@ -11,7 +11,7 @@ A private library for long music: a Bun and Effect 4 service, a web app, and one
 
 ## Commands
 
-- `bun run check`: every check; the commit hook runs it.
+- `bun run check`: every check; commits skip its tests.
 - `bun run fence`: the fence's own tests.
 - `bun run ci`: every check; posts `local-ci` and `verify`.
 - `factory journeys`: names the simulator tests a diff needs.

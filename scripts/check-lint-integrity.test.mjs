@@ -111,6 +111,7 @@ describe("scriptFindings", () => {
     },
     "package.json": {
       check: "turbo run lint typecheck --continue && turbo run e2e",
+      "check:commit": "turbo run lint typecheck",
       lint: "oxlint --deny-warnings .",
     },
   };
@@ -133,12 +134,14 @@ describe("scriptFindings", () => {
       "apps/server/package.json": { dev: "bun src/node.ts" },
       "package.json": {
         check: "turbo run lint typecheck",
+        "check:commit": "turbo run lint",
         lint: "oxlint .",
       },
     };
 
     assert.deepEqual(messages(scriptFindings(base, head)), [
       "check no longer runs `e2e`",
+      "check:commit no longer runs `typecheck`",
       "the script typecheck is gone",
       "lint drops --deny-warnings",
     ]);
