@@ -37,7 +37,7 @@ struct SetPlace: Equatable {
   }
 
   static func words(for cue: Cue) -> String {
-    [cue.title, cue.artist].filter { !$0.isEmpty }.joined(separator: " · ")
+    Cue.line([cue.title, cue.artist])
   }
 
   /// Whether half of the page is the Tracklist's: it has tracks, or the Library knows of some that

@@ -12,8 +12,13 @@ import ImageIO
 public actor ArtworkStore {
   public typealias Fetch = @Sendable (URL) async throws -> (Data, URLResponse)
 
+  /// The folder `shared` opens at its first use. A process that must not touch the app's covers,
+  /// such as a test run, sets one of its own before that.
+  nonisolated(unsafe) public static var folder = URL.cachesDirectory.appending(
+    path: "OrbisArtwork", directoryHint: .isDirectory)
+
   public static let shared = ArtworkStore(
-    directory: URL.cachesDirectory.appending(path: "OrbisArtwork", directoryHint: .isDirectory),
+    directory: folder,
     capacity: 200 * 1024 * 1024, fetch: { [session = makeSession()] in try await session.data(from: $0) })
 
   private let directory: URL

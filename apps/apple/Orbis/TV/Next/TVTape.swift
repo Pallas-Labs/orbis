@@ -125,8 +125,10 @@ import OrbisKit
           .layoutPriority(1)
         if let cue {
           Text(cue.title)
-          Text(cue.artist)
-            .foregroundStyle(.black.opacity(0.65))
+          if !cue.artist.isEmpty {
+            Text(cue.artist)
+              .foregroundStyle(.black.opacity(0.65))
+          }
         }
       }
       .font(.body)
