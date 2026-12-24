@@ -235,6 +235,7 @@ import OrbisKit
     /// The creator and length when nil.
     var detail: String?
     var action: (() -> Void)?
+    @Environment(TVStage.self) private var stage
 
     private var status: TVLockup.Status? {
       if let status = TVLockup.Status(playing: set.id, in: model) { return status }
@@ -248,6 +249,7 @@ import OrbisKit
     }
 
     var body: some View {
+      let open = action ?? { model.openSet(set.id) }
       TVLockup(
         title: set.shownName.title,
         detail: detail ?? SetPresentation.subtitle(set),
@@ -258,7 +260,16 @@ import OrbisKit
         nameplate: set.shownName.byline.flatMap { $0.isEmpty ? nil : $0 },
         progress: SetPresentation.progress(of: set),
         status: status,
-        action: action ?? { model.openSet(set.id) })
+        action: open
+      )
+      .contextMenu {
+        TVSetMenu(
+          model: model, set: set, stage: stage, word: set.playbackPositionSeconds > 0 ? "Resume" : "Play",
+          offersPlay: model.offersPlay(set)
+        ) {
+          Button("Go to Set", systemImage: "music.note", action: open)
+        }
+      }
     }
   }
 #endif

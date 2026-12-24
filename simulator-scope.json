@@ -93,7 +93,12 @@
         "apps/apple/OrbisTVUITests/TVPeopleJourney.swift",
         "apps/apple/Orbis/TV/Next/TVPeoplePage.swift",
         "apps/apple/Orbis/TV/Next/TVPersonDetail.swift",
-        "apps/apple/Orbis/TV/Next/TVAccountPage.swift"
+        "apps/apple/Orbis/TV/Next/TVAccountPage.swift",
+        "apps/apple/Orbis/TV/Next/TVSetDetail.swift",
+        "apps/apple/Orbis/TV/Next/TVSetPlace.swift",
+        "apps/apple/Orbis/TV/Next/TVFilterMenus.swift",
+        "apps/apple/Orbis/TV/Next/TVTapeCursor.swift",
+        "apps/apple/Orbis/TV/Next/TVTapePiece.swift"
       ],
       "platform": "tvos",
       "tests": ["OrbisTVUITests/TVPeopleJourney"]
@@ -112,7 +117,12 @@
         "apps/apple/OrbisTVUITests/TVPeopleStatesJourney.swift",
         "apps/apple/Orbis/TV/Next/TVPeoplePage.swift",
         "apps/apple/Orbis/TV/Next/TVPersonDetail.swift",
-        "apps/apple/Orbis/TV/Next/TVAccountPage.swift"
+        "apps/apple/Orbis/TV/Next/TVAccountPage.swift",
+        "apps/apple/Orbis/TV/Next/TVSetDetail.swift",
+        "apps/apple/Orbis/TV/Next/TVSetPlace.swift",
+        "apps/apple/Orbis/TV/Next/TVFilterMenus.swift",
+        "apps/apple/Orbis/TV/Next/TVTapeCursor.swift",
+        "apps/apple/Orbis/TV/Next/TVTapePiece.swift"
       ],
       "platform": "tvos",
       "tests": ["OrbisTVUITests/TVPeopleStatesJourney"]
@@ -161,6 +171,7 @@
         "apps/apple/Orbis/TV/Next/TVBackground.swift",
         "apps/apple/Orbis/TV/Next/TVLockup.swift",
         "apps/apple/Orbis/TV/Next/TVRoot.swift",
+        "apps/apple/Orbis/TV/Next/TVSetMenu.swift",
         "apps/apple/Orbis/TV/Next/TVShelf.swift",
         "apps/apple/Orbis/TV/Next/TVSpace.swift",
         "apps/apple/Orbis/Orbis-tvOS.entitlements"

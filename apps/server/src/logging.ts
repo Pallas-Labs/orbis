@@ -94,6 +94,8 @@ export interface OtlpOptions {
   readonly url: string;
   /** The `orbis.component` resource attribute that tells processes apart. */
   readonly component: "canary" | "group" | "node";
+  /** The commit the process runs, sent as `service.version`. */
+  readonly commit: string;
   readonly headers?: Readonly<Record<string, string>>;
   /** Keeps the runtime alive until queued events are sent, as a Durable Object's `ctx.waitUntil` does. */
   readonly waitUntil?: (promise: Promise<unknown>) => void;
@@ -125,11 +127,14 @@ export interface LoggingOptions {
 
 /** The collector a Bun process sends to: `ORBIS_OTLP_LOGS_URL`, or none when it is unset. */
 export const otlpFromEnvironment = (
-  component: OtlpOptions["component"]
+  component: OtlpOptions["component"],
+  commit: string
 ): OtlpOptions | undefined => {
   const url = process.env.ORBIS_OTLP_LOGS_URL;
 
-  return url === undefined || url === "" ? undefined : { component, url };
+  return url === undefined || url === ""
+    ? undefined
+    : { commit, component, url };
 };
 
 export type RequestOutcome = "success" | "rejected" | "failure" | "cancelled";
@@ -145,6 +150,17 @@ const discardEvent = (_context: DrainContext): void => undefined;
 /** Events queued for the collector, sent in batches of up to 50 or every 5 seconds. */
 // oxlint-disable-next-line orbis/no-module-level-mutable-state -- the process's one drain pipeline, set by configureLogging at startup so flushTelemetry can empty it before exit.
 let otlpBatches: PipelineDrainFn<DrainContext> | undefined;
+
+/**
+ * The resource attributes events and spans share. Only a deployed process has a
+ * collector, so the environment is always production. The older key
+ * `deployment.environment` is no use here: Vanta's collector overwrites it.
+ */
+const resourceAttributes = (otlp: OtlpOptions) => ({
+  "deployment.environment.name": "production",
+  "orbis.component": otlp.component,
+  "service.version": otlp.commit,
+});
 
 /** The collector's base URL: evlog and Effect each append their signal's path. */
 const otlpBase = (otlp: OtlpOptions): string =>
@@ -164,7 +180,7 @@ const otlpDrain = (otlp: OtlpOptions) => {
       // Flat dotted attributes, such as `audio.set`, are what SigNoz filters on.
       // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- evlog names this option.
       recordShape: "compact",
-      resourceAttributes: { "orbis.component": otlp.component },
+      resourceAttributes: resourceAttributes(otlp),
       serviceName: "orbis",
     })
   );
@@ -830,7 +846,7 @@ export const tracingLayer = (
           const tracer = yield* OtlpTracer.make({
             headers: { ...otlp.headers },
             resource: {
-              attributes: { "orbis.component": otlp.component },
+              attributes: resourceAttributes(otlp),
               serviceName: "orbis",
             },
             url: `${otlpBase(otlp)}/v1/traces`,

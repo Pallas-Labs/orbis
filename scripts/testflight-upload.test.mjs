@@ -138,7 +138,9 @@ describe("scripts/testflight/upload.sh", { concurrency: true }, () => {
     assert.equal(leases.length, 3);
     assert.ok(
       leases.every((line) =>
-        line.includes("scripts/testflight/upload.sh archive")
+        /^lease run .*--host mac .*-- bash scripts\/testflight\/upload\.sh archive /u.test(
+          line
+        )
       )
     );
 

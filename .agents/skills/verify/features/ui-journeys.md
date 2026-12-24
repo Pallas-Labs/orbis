@@ -23,4 +23,4 @@ Preconditions:
 ## Gotchas
 
 - On the 8 GB Cortex run one journey class at a time. The MacBook takes tests only from 23:00 to 09:00 America/Los_Angeles, or when Parth opens it.
-- A journey with flags on needs `-flags all-on` in the test's launch arguments, as `TVFrameJourney` sets it.
+- A journey with flags on needs `-flags all-on` in the test's launch arguments, as `AboutThisSetUITests` sets it.

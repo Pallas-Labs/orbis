@@ -1,7 +1,7 @@
 import XCTest
 
-/// The new pages, behind `tv-redesign`, on the library this TV kept while the service does not
-/// answer: each says so, and nothing moves under the remote for it.
+/// The pages on the library this TV kept while the service does not answer: each says so, and
+/// nothing moves under the remote for it.
 final class TVOfflineJourney: XCTestCase {
   private var app: XCUIApplication?
 
@@ -22,7 +22,7 @@ final class TVOfflineJourney: XCTestCase {
     }
     // The copy lives beside the key, so the key has to outlive the launch too.
     let address = try LaneService.quietableAddress("tv-kept")
-    let app = launchOrbis(address: address, token: service.token, keychain: true, arguments: ["-flags", "all-on"])
+    let app = launchOrbis(address: address, token: service.token, keychain: true)
     self.app = app
     let remote = XCUIRemote.shared
     let lead = app.buttons["home-lead-play"]
@@ -35,7 +35,7 @@ final class TVOfflineJourney: XCTestCase {
 
     app.terminate()
     try service.silence("tv-kept")
-    app.launchArguments = ["-orbisServiceAddress", address, "-flags", "all-on"]
+    app.launchArguments = ["-orbisServiceAddress", address]
     app.launch()
     XCTAssertTrue(waitUntil(timeout: 15) { lead.exists && lead.hasFocus }, "The kept library must not wait")
     // The app waits 15 s for an answer.
