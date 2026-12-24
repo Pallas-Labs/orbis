@@ -487,16 +487,19 @@ private struct LandscapeColumns: Layout {
     in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
   ) {
     let size = CGSize(width: (bounds.width - 24) / 2, height: bounds.height)
-    let column = VStackLayout(spacing: 0)
     for isLeading in [true, false] {
-      let parts = subviews[subviews.indices.filter { subviews[$0][IsLeading.self] == isLeading }]
-      var cache = column.makeCache(subviews: parts)
-      column.placeSubviews(
-        in: CGRect(
-          origin: CGPoint(x: isLeading ? bounds.minX : bounds.maxX - size.width, y: bounds.minY),
-          size: size),
-        proposal: ProposedViewSize(size), subviews: parts, cache: &cache)
+      let x = isLeading ? bounds.minX : bounds.maxX - size.width
+      place(
+        subviews[subviews.indices.filter { subviews[$0][IsLeading.self] == isLeading }],
+        with: VStackLayout(spacing: 0), in: CGRect(origin: CGPoint(x: x, y: bounds.minY), size: size))
     }
+  }
+
+  /// Generic, because `VStackLayout` shows its layout methods only through the protocol.
+  private func place(_ subviews: Subviews, with layout: some Layout, in bounds: CGRect) {
+    var cache = layout.makeCache(subviews: subviews)
+    layout.placeSubviews(
+      in: bounds, proposal: ProposedViewSize(bounds.size), subviews: subviews, cache: &cache)
   }
 }
 
