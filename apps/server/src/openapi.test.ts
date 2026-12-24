@@ -269,7 +269,7 @@ const sampleFor = (operationId: string) => {
     return { ...samples.health, commit: "unknown", version: "0.0.0" };
   }
 
-  if (operationId === "diagnostics.playback") {
+  if (operationId.startsWith("diagnostics.")) {
     return { accepted: 2, rejected: 0 };
   }
 
@@ -515,7 +515,7 @@ test("the served OpenAPI document accepts the Swift response samples", async () 
       }
     }
 
-    expect(checked).toBe(75);
+    expect(checked).toBe(76);
     expect(
       special.flatMap(([id, declared]) => (declared === undefined ? [id] : []))
     ).toEqual([]);

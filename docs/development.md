@@ -172,6 +172,7 @@ Record the commit, exact command, target platform and simulator ID, result, and 
 - `OrbisClient`, `OrbisError` and the models (`SavedSet`, `ListeningQueue`, and the rest of the service's contract).
 - `ListeningQueueStore`: the queue's state and its rules. Mutations run one at a time in the order asked, only the newest mutation's answer is published, an answer that arrives after a sign-out is dropped, and a mutation queued under one key is never sent under another. At the end of a Set the queue on show moves on before the service answers (PAL-4350): `AppModel` starts the next Set at once, sends the end behind it, and holds it until it lands. The service's answer replaces the queue on show; it also replaces the Set that plays, but only in its first 10 s. `AppModel` owns one and starts and stops the player from what it answers.
 - `LibraryCopyStore`: one file with what the service last answered for the library, Playlists, queue, Collections and Heavy Rotation, for the one Person signed in (PAL-4294). For each Playlist whose members the service has sent, it also keeps their ids, in order, so a Playlist's page and its CarPlay list open on them; a change to those members reads the Playlist first. Nothing kept waits for the network, also when a service takes the request and never answers. With no copy and no network, a first read shows its failure while it waits. `AppModel` reads it before the first frame, then reads all five from the service at once in `readFirstScreens`. The file names its owner by a digest of the address and the key; another owner, another `version` or a damaged file is no copy. It is in Application Support, or Caches on a TV, outside backups, and readable on a locked device after the first unlock. Two small files beside it hold the places (PAL-4352) and the ends of Sets (PAL-4350) that the service has not confirmed, because a place changes every 5 s while a Set plays with no network. Signing out erases all three, cancels the reads still out and empties `URLCache`. Raise `version` when a stored field changes its meaning.
+- `ServiceClock` and `UnsentPlace`: which device's Playback Position counts (PAL-4361). The place heard last does, by the service's clock. The app works that time out from the `Date` header of the service's answers and `ContinuousClock`, never from the device's wall clock, and keeps it with each place and each end of a Set the service has not confirmed. `Date` has whole seconds, so of two devices within about a second either can win. A service or a place with no time falls back to seconds: a place other than the last one this device knew is another device's, and counts.
 - `OrbisKitTesting`: `StubProtocol`, which answers `URLSession` requests from a test, and `Fixtures`. The app's unit tests use it too.
 - `orbis`: a command line tool over the same client and store, for checking a queue by hand. It reads the device key from `ORBIS_TOKEN` and the address from `ORBIS_ADDRESS`, so the key is not in the process list:
 
@@ -441,6 +442,64 @@ curl --fail-with-body "$FIXTURE_ADDRESS/diagnostics/playback" \
 This checks the shared authenticated relay and exporter; deployed Worker and physical device checks require separate execution.
 
 The runner prints its screenshot directory, defaulting to `orbis-lane-shots` in the host's system temporary directory. Set `--out <unique-directory>` to choose it. Successful exports include `xcodebuild.log`, `lane.json`, attachments, and worker manifests. Follow [evidence retention](#retain-verification-evidence) before another run replaces the result bundle. For manual checks, read [UI verification](agents/ui-verification.md).
+
+### Daily battery, speed and crash metrics
+
+Once a day at most, Apple's MetricKit gives the iPhone and Mac app a report on the last 24 hours. `apps/apple/Orbis/System/Metrics` reads it, [`AppMetrics.swift`](../apps/apple/OrbisKit/Sources/OrbisKit/AppMetrics.swift) in OrbisKit turns it into plain values, and the app sends them to `POST /api/diagnostics/metrics` (PAL-4560). iOS 27 and macOS 27 use the one `MetricManager` with `StateReporting`; iOS 26 and macOS 26 use `MXMetricManager`. tvOS has neither, so the TV sends nothing.
+
+| Event in SigNoz | Attributes |
+| --- | --- |
+| `app.daily_usage` | Seconds: `app.foreground_s`, `app.background_s`, `app.background_audio_s`, `app.cpu_s`, `app.gpu_s`. Bytes: `app.cellular_down_bytes`, `app.cellular_up_bytes`, `app.wifi_down_bytes`, `app.wifi_up_bytes`, `app.disk_write_bytes`, `app.peak_memory_bytes`. `app.pixel_luminance_apl`, from 0 (black) to 100 (white), on OLED screens. Times the system ended the app: `app.exit.foreground_memory`, `app.exit.background_memory`, `app.exit.background_cpu`, `app.exit.background_pressure` |
+| `app.daily_speed` | Median milliseconds and how many samples: `app.launch_ms` and `app.launch_count`, `app.launch_prewarmed_ms` and `app.launch_prewarmed_count`, `app.resume_ms` and `app.resume_count`. `app.hang_ms` (total) and `app.hang_count`. Milliseconds of hitching in each second: `app.hitch_ms_per_s`, and `app.scroll_hitch_ms_per_s` on version 26 only. `app.exit.foreground_watchdog`, `app.exit.background_watchdog`, `app.exit.foreground_crash`, `app.exit.background_crash` |
+| `app.daily_state` (version 27) | One record for each `app.state`: `playingInBackground`, `playingOnScreen` or `browsing`. `app.state_s`, `app.state_limit_exceeded`, and from the two events above the run times, hangs, `app.hitch_ms_per_s` and `app.exit.*` |
+| `app.crash` (ERROR) | `app.crash.signal`, `app.crash.exception_type`, and on version 27 `app.crash.category` and the `app.state` it happened in |
+| `app.hang` (WARN) | `app.hang_ms` and, on version 27, `app.state` |
+
+- Each record also has `orbis.report_id`, `app.period_begin` and `app.period_end` (Unix seconds) and `app.multiple_versions`. Its time is the end of the period. The resource is `service.name=orbis-apple`, and `service.version`, `app.build_id`, `os.version` and `device.model.identifier` name what the report measured, not the build that sent it. When `app.multiple_versions` is true the day covers more than one build, so leave it out of a comparison.
+- A metric the report lacks has no attribute. A 0 is a measured 0. A median, and a hang total, comes from the middles of histogram buckets. A day with a hang in a bucket that has no upper limit has neither `app.hang_ms` nor `app.hang_count`.
+- MetricKit does not split processor time, memory, network or launches by state. The Mac reports no run time, cellular, memory or luminance on version 27.
+- Playing means the person wants sound, so a stall does not change the state. On screen means a phone window in front, or any part of a Mac window in view; CarPlay with the phone locked is `playingInBackground`. In the background with no sound there is no state. No state is `downloading`: the service makes a Download, and the app only watches it.
+- A crash or hang takes its `app.state` from the states Apple lists for Orbis's own domain, `app.orbis.activity`. Apple does not state their order, so when they differ the record has no `app.state`.
+- A crash or hang carries no call stack, exception message or memory map. A full stack does not fit in the body limit, and on a Mac it can name other software. TestFlight and the Xcode Organizer hold the stacks.
+- No record has a person, title, Set id, address or path.
+
+The route takes a signed-in device's key, a fixed shape with no unknown field, at most 8 reports and 32 KiB. Its relay has two export slots of its own, so it never takes one from playback diagnostics. A report the app cannot send waits in memory, at most the 8 newest, with a copy in one file in Application Support, `AppMetrics/reports.json`, and goes at the next launch, sign-in or report. The app holds no timer: a service that is away costs one request each time.
+
+The file names its owner by a digest of the service and the key. Signing out deletes it, and so does a launch that finds no key or another person's. A report that arrives signed out is dropped, because it can describe the person who left. While a stored key cannot be read yet, reports wait in memory only, and go only if that key becomes readable; a sign-in drops them.
+
+Only 400 and 413 refuse a report. When they refuse several at once, the app sends each alone, once, and drops those refused. After a 401, 403 or 404 it keeps the reports and sends nothing more until the next launch or sign-in. Any other answer keeps them too. A request that lost its answer is sent again, so a report can be there twice with one `orbis.report_id`.
+
+Compare builds over two weeks, one row for each report:
+
+```sql
+SELECT
+  build,
+  os,
+  count() AS reports,
+  round(quantile(0.5)(cpu_s), 1) AS cpu_s,
+  round(quantile(0.5)(background_audio_s) / 3600, 2) AS background_audio_h
+FROM (
+  SELECT
+    attributes_string['orbis.report_id'] AS report,
+    any(resources_string['app.build_id']) AS build,
+    any(resources_string['os.name']) AS os,
+    any(if(mapContains(attributes_number, 'app.cpu_s'), attributes_number['app.cpu_s'], NULL)) AS cpu_s,
+    any(if(mapContains(attributes_number, 'app.background_audio_s'), attributes_number['app.background_audio_s'], NULL)) AS background_audio_s
+  FROM signoz_logs.distributed_logs_v2
+  WHERE ts_bucket_start >= toUnixTimestamp(now() - INTERVAL 14 DAY) - 1800
+    AND timestamp >= toUnixTimestamp(now() - INTERVAL 14 DAY) * 1000000000
+    AND resources_string['service.name'] = 'orbis-apple'
+    AND attributes_string['event.name'] = 'app.daily_usage'
+    AND NOT attributes_bool['app.multiple_versions']
+  GROUP BY report
+)
+GROUP BY build, os
+ORDER BY build DESC, os
+```
+
+MetricKit can split a day over several reports, so `reports` is not a count of days. The collector keeps logs for 30 days. `mapContains` matters: a missing key of a ClickHouse map reads as 0. For speed, change the event to `app.daily_speed` and the attributes to `app.launch_ms` or `app.hang_ms`. For states, use `app.daily_state` and group by `attributes_string['app.state']` too. For crashes, count `app.crash` by `app.build_id` and `app.crash.signal`.
+
+`swift test` covers the mapping and the file, and `apps/server/src/app-metrics.test.ts` covers the route. `apps/server/src/fixtures/metrics-upload.json` ties them: the Swift test proves the encoder writes it, and the service test sends it. The simulator gets no reports. On a device, Xcode's Debug, MetricKit, Simulate MetricKit Payloads delivers sample data. Only a TestFlight build, a day or more later, proves that Apple delivers real reports, that a crash arrives at the next launch, that `app.daily_state` follows real use, and which unit the version 26 hitch ratios have. Apple's header calls them dimensionless, so the app reads the unit in the report: it keeps a value in "ms per s" and multiplies any other by 1000.
 
 ## Releases
 

@@ -7,6 +7,7 @@ import OrbisKit
   /// found inside Tracklists.
   struct TVSearchPage: View {
     @Bindable var model: AppModel
+    @Environment(TVStage.self) private var stage
     /// The last queries that led somewhere, newest first, one per line, as the iPhone keeps them.
     @AppStorage(AppModel.recentSearchesKey) private var recentSearches = ""
 
@@ -224,6 +225,7 @@ import OrbisKit
     private func cueRow(_ match: CueMatch) -> some View {
       Button {
         remember()
+        stage.asked.ask(match.set.id, from: .tile, on: stage.top)
         Task { await model.playCue(match.cue, in: match.set.id) }
       } label: {
         HStack(spacing: TVSpace.heading) {

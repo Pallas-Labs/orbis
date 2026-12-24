@@ -43,9 +43,11 @@
         "apps/apple/Orbis/TV/Next/TVPlaylistDetail.swift",
         "apps/apple/Orbis/TV/Next/TVSearchPage.swift",
         "apps/apple/Orbis/TV/Next/TVSetDetail.swift",
+        "apps/apple/Orbis/TV/Next/TVSetPlace.swift",
         "apps/apple/Orbis/TV/Next/TVSetsPage.swift",
         "apps/apple/Orbis/TV/Next/TVTape.swift",
         "apps/apple/Orbis/TV/Next/TVTapeCursor.swift",
+        "apps/apple/Orbis/TV/Next/TVTapePiece.swift",
         "apps/apple/Orbis/TV/Next/TVTapeRemote.swift",
         "apps/apple/Orbis/TV/Next/TVUpNext.swift"
       ],
@@ -58,6 +60,7 @@
         "apps/apple/Orbis/TV/Next/TVPlayerPage.swift",
         "apps/apple/Orbis/TV/Next/TVTape.swift",
         "apps/apple/Orbis/TV/Next/TVTapeCursor.swift",
+        "apps/apple/Orbis/TV/Next/TVTapePiece.swift",
         "apps/apple/Orbis/TV/Next/TVTapeRemote.swift",
         "apps/apple/Orbis/TV/Next/TVUpNext.swift"
       ],
@@ -129,8 +132,10 @@
         "apps/apple/Orbis/TV/Next/TVPlayerPage.swift",
         "apps/apple/Orbis/TV/Next/TVSearchPage.swift",
         "apps/apple/Orbis/TV/Next/TVSetDetail.swift",
+        "apps/apple/Orbis/TV/Next/TVSetPlace.swift",
         "apps/apple/Orbis/TV/Next/TVTape.swift",
         "apps/apple/Orbis/TV/Next/TVTapeCursor.swift",
+        "apps/apple/Orbis/TV/Next/TVTapePiece.swift",
         "apps/apple/Orbis/TV/Next/TVTapeRemote.swift",
         "apps/apple/Orbis/TV/Next/TVUpNext.swift"
       ],
@@ -141,6 +146,9 @@
       "paths": [
         "apps/apple/OrbisTVUITests/TVSetDetailJourney.swift",
         "apps/apple/Orbis/TV/Next/TVSetDetail.swift",
+        "apps/apple/Orbis/TV/Next/TVSetPlace.swift",
+        "apps/apple/Orbis/TV/Next/TVTapePiece.swift",
+        "apps/apple/Orbis/TV/Next/TVTapeCursor.swift",
         "apps/apple/Orbis/TV/Next/TVFilterMenus.swift"
       ],
       "platform": "tvos",
@@ -149,6 +157,7 @@
     {
       "paths": [
         "apps/apple/Orbis/TV/*.swift",
+        "apps/apple/Orbis/TV/Next/TVAskedPlay.swift",
         "apps/apple/Orbis/TV/Next/TVBackground.swift",
         "apps/apple/Orbis/TV/Next/TVLockup.swift",
         "apps/apple/Orbis/TV/Next/TVRoot.swift",
@@ -201,6 +210,11 @@
       "paths": ["apps/apple/Orbis/PlaybackDiagnostics*.swift"],
       "platform": "ios",
       "tests": ["OrbisUITests/PlaybackReportUITests"]
+    },
+    {
+      "paths": ["apps/apple/Orbis/System/Metrics/*.swift"],
+      "platform": "ios",
+      "tests": ["OrbisUITests/SignInUITests"]
     },
     {
       "paths": ["apps/apple/Orbis/AppleMusic*.swift"],

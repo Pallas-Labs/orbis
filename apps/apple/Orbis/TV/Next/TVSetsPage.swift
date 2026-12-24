@@ -44,6 +44,7 @@ import OrbisKit
     /// The play a person asked for while something else plays, held until they confirm.
     @State private var pendingShuffle: Bool?
     @FocusState private var isOnPlay: Bool
+    @Environment(TVStage.self) private var stage
 
     private var first: SavedSet? {
       if case .loaded(let sets) = sets { sets.first } else { nil }
@@ -66,7 +67,7 @@ import OrbisKit
       .tvPage(first)
       .toolbar(.hidden, for: .tabBar)
       .defaultFocus($isOnPlay, true)
-      .tvAsksToPlay("Play \(title)?", pending: $pendingShuffle, play: play)
+      .tvAsksToPlay("Play \(title)?", pending: $pendingShuffle, play: start)
     }
 
     private var header: some View {
@@ -94,13 +95,14 @@ import OrbisKit
             // Offered while the Sets still load, because the service knows them and the remote
             // needs somewhere to be.
             if !isEmpty {
-              Button("Play", systemImage: "play.fill") { ask(shuffled: false) }
+              TVPlayListButton(key: key(shuffled: false), word: "Play", symbol: "play.fill") { ask(shuffled: false) }
                 .focused($isOnPlay)
                 .accessibilityIdentifier("\(identifier)-play")
-              Button("Shuffle", systemImage: "shuffle") { ask(shuffled: true) }
+              TVPlayListButton(key: key(shuffled: true), word: "Shuffle", symbol: "shuffle") { ask(shuffled: true) }
                 .accessibilityIdentifier("\(identifier)-shuffle")
             }
             controls
+            TVPlayFailurePlace(keys: [key(shuffled: false), key(shuffled: true)])
           }
           .buttonBorderShape(.capsule)
         }
@@ -146,8 +148,15 @@ import OrbisKit
       if model.isPlayingNow {
         pendingShuffle = shuffled
       } else {
-        Task { await play(shuffled) }
+        Task { await start(shuffled: shuffled) }
       }
     }
+
+    private func start(shuffled: Bool) async {
+      stage.asked.ask(key(shuffled: shuffled), from: .button, on: stage.top)
+      await play(shuffled)
+    }
+
+    private func key(shuffled: Bool) -> String { "\(identifier)-\(title)-\(shuffled ? "shuffle" : "play")" }
   }
 #endif

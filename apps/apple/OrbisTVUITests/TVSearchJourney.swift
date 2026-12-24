@@ -128,4 +128,44 @@ final class TVSearchJourney: XCTestCase {
     XCTAssertEqual(result.frame, place, "The line must not move the page")
     capture("search-weak-signal-failed")
   }
+
+  /// A track has no word to change, so a line above the page says why its play failed.
+  func testATrackThatDoesNotPlaySaysWhyAboveThePage() throws {
+    let service = try LaneService.settingsPerson()
+    let set = try service.saveReadySet(title: "Attic hours", url: "https://www.youtube.com/watch?v=tvsearch020")
+    addTeardownBlock { _ = try? service.removeSet(set.id) }
+    try service.seedTracklist(set.id)
+    let name = "tv-track-fails"
+    let app = launchOrbis(
+      address: try LaneService.quietableAddress(name), token: service.token, arguments: ["-flags", "all-on"])
+    self.app = app
+    let bar = app.tabBars.buttons
+    let lead = app.buttons["home-lead-play"]
+    XCTAssertTrue(waitUntil(timeout: 30) { lead.exists && lead.hasFocus }, app.debugDescription)
+    XCTAssertTrue(moveFocus(to: bar["Home"], pressing: .menu, limit: 1))
+    XCTAssertTrue(moveFocus(to: bar["Search"], pressing: .right, limit: 5))
+    XCTAssertTrue(
+      app.descendants(matching: .any)["search-untouched"].waitForExistence(timeout: 15), app.debugDescription)
+    let keyboard = app.keyboards.firstMatch
+    XCTAssertTrue(pressUntil(.down, limit: 3) { keyboard.hasFocus }, app.debugDescription)
+    app.typeText("second cue")
+    let track = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'search-cue-'")).firstMatch
+    XCTAssertTrue(track.waitForExistence(timeout: 15), app.debugDescription)
+    XCTAssertTrue(moveFocus(to: track, pressing: .down, limit: 4), app.debugDescription)
+    XCTAssertTrue(waitUntilSettled(track))
+    let place = track.frame
+    try service.silence(name)
+
+    XCUIRemote.shared.press(.select)
+    let reason = app.descendants(matching: .any)["play-failure"].firstMatch
+    // The app waits 15 s for an answer.
+    XCTAssertTrue(reason.waitForExistence(timeout: 40), app.debugDescription)
+    XCTAssertTrue(reason.label.hasSuffix("Press again to try again."), reason.label)
+    XCTAssertTrue(track.hasFocus, "The remote must stay on the track")
+    XCTAssertEqual(track.frame, place, "The line must not move the page")
+    XCTAssertFalse(reason.frame.intersects(track.frame), "The line must not cover the track")
+    capture("search-track-failed")
+    XCUIRemote.shared.press(.select)
+    XCTAssertTrue(waitUntil(timeout: 5) { !reason.exists }, "The line goes when the next play starts")
+  }
 }

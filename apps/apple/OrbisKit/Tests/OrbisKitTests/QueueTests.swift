@@ -44,12 +44,14 @@ final class QueueTests: XCTestCase {
   }
 
   /// The JSON a request carried, as fields, because `JSONEncoder` decides the order of keys and a
-  /// test that compares raw text is testing the encoder rather than the request.
+  /// test that compares raw text is testing the encoder rather than the request. Without the turn of
+  /// a play, which `testEachPlayCarriesTheNextNumberOfItsLaunch` reads.
   private func body(_ data: Data?) -> [String: String] {
     guard let data,
-      let fields = try? JSONSerialization.jsonObject(with: data) as? [String: String]
+      var fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
     else { return [:] }
-    return fields
+    fields["play"] = nil
+    return fields as? [String: String] ?? [:]
   }
 
   private func client(
@@ -478,6 +480,39 @@ final class QueueTests: XCTestCase {
     let replaced = await slow.value
     XCTAssertEqual(replaced, .superseded)
     XCTAssertEqual(loaded(store)?.activeSetId, "b")
+  }
+
+  /// A cancelled play may still reach the service, and after the newer one. The service knows it by
+  /// its number, so each kind of play carries the next one of the same launch (PAL-4358).
+  func testEachPlayCarriesTheNextNumberOfItsLaunch() async throws {
+    let client = try client { _ in (200, Self.queueBody(active: nil, entries: [])) }
+    let store = ListeningQueueStore()
+    var turns: [[String: Any]] = []
+    func note() throws {
+      let fields = try JSONSerialization.jsonObject(with: XCTUnwrap(StubProtocol.lastBody))
+      turns.append(try XCTUnwrap((fields as? [String: Any])?["play"] as? [String: Any]))
+    }
+    _ = await store.play("a", client: client, currentToken: signedIn)
+    try note()
+    _ = await store.playPlaylist("p", client: client, currentToken: signedIn)
+    try note()
+    _ = await store.playCollection("c", client: client, currentToken: signedIn)
+    try note()
+    _ = await store.playSets(["a"], client: client, currentToken: signedIn)
+    try note()
+    _ = await store.playHeavyRotation(.month, client: client, currentToken: signedIn)
+    try note()
+    XCTAssertEqual(turns.compactMap { $0["number"] as? Int }, [1, 2, 3, 4, 5])
+    XCTAssertEqual(Set(turns.compactMap { $0["run"] as? String }).count, 1)
+
+    _ = await store.addToEnd("a", client: client, currentToken: signedIn)
+    XCTAssertEqual(body(StubProtocol.lastBody), ["setId": "a", "placement": "end"])
+
+    let next = ListeningQueueStore()
+    _ = await next.play("a", client: client, currentToken: signedIn)
+    try note()
+    XCTAssertEqual(turns.last?["number"] as? Int, 1)
+    XCTAssertNotEqual(turns.last?["run"] as? String, turns.first?["run"] as? String)
   }
 
   /// A finished Set's Listen counts, so a play waits for its completion instead of cancelling it.

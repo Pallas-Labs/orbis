@@ -57,6 +57,8 @@ public final class StubProtocol: URLProtocol {
     /// Where each held answer is kept as it is delivered. The stub stores it itself, because
     /// Foundation on Linux never stores a `URLProtocol`'s answer.
     var cache: URLCache?
+    /// The service's clock, which each answer then carries in its `Date` header.
+    var clock: (@Sendable () -> Date)?
   }
 
   nonisolated(unsafe) private static var stub = Stub()
@@ -77,13 +79,14 @@ public final class StubProtocol: URLProtocol {
   public static func session(
     responder: @Sendable @escaping (URLRequest) -> (Int, String),
     holding: @Sendable @escaping (URLRequest) -> TimeInterval = { _ in 0 },
-    storesAnswers: Bool = false
+    storesAnswers: Bool = false,
+    clock: (@Sendable () -> Date)? = nil
   ) -> URLSession {
     let session = makeSession()
     observationLock.withLock {
       stub = Stub(
         responder: responder, holdResponse: holding,
-        cache: storesAnswers ? session.configuration.urlCache : nil)
+        cache: storesAnswers ? session.configuration.urlCache : nil, clock: clock)
     }
     Self.lastRequest = nil
     Self.lastBody = nil
@@ -135,7 +138,9 @@ public final class StubProtocol: URLProtocol {
       body = stub.body
     }
     guard let url = request.url,
-      let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)
+      let response = HTTPURLResponse(
+        url: url, statusCode: status, httpVersion: nil,
+        headerFields: stub.clock.map { ["Date": Self.header(of: $0())] })
     else {
       client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
       return
@@ -153,6 +158,15 @@ public final class StubProtocol: URLProtocol {
     client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
     client?.urlProtocol(self, didLoad: data)
     client?.urlProtocolDidFinishLoading(self)
+  }
+
+  /// A moment as an HTTP `Date` header names it, in whole seconds.
+  private static func header(of date: Date) -> String {
+    let format = DateFormatter()
+    format.locale = Locale(identifier: "en_US_POSIX")
+    format.timeZone = TimeZone(identifier: "GMT")
+    format.dateFormat = "EEE, dd MMM yyyy HH:mm:ss 'GMT'"
+    return format.string(from: date)
   }
 
   /// Set once the session has let the request go, as it does on a cancel. Nothing may be delivered

@@ -73,12 +73,14 @@ final class QueueTests: XCTestCase {
   }
 
   /// The JSON a request carried, as fields, because `JSONEncoder` decides the order of keys and a
-  /// test that compares raw text is testing the encoder rather than the request.
+  /// test that compares raw text is testing the encoder rather than the request. Without the turn of
+  /// a play, which OrbisKit's own `QueueTests` read.
   private func body(_ data: Data?) -> [String: String] {
     guard let data,
-      let fields = try? JSONSerialization.jsonObject(with: data) as? [String: String]
+      var fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
     else { return [:] }
-    return fields
+    fields["play"] = nil
+    return fields as? [String: String] ?? [:]
   }
 
   private func model(
