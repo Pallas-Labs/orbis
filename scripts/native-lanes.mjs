@@ -7,7 +7,7 @@
 //   node scripts/native-lanes.mjs --unit        # unit tests only
 //   node scripts/native-lanes.mjs --journeys    # UI journeys on two simulator clones
 //   node scripts/native-lanes.mjs               # both
-//   node scripts/native-lanes.mjs --unit --macos # unit tests on the macOS host
+//   node scripts/native-lanes.mjs --unit --macos # unit tests on the macOS host, two classes at a time
 //   node scripts/native-lanes.mjs --tvos --journeys # the TV journey on the Apple TV 4K simulator
 //
 // Options: --name <simulator name>  --udid <simulator UUID>  --out <screenshot directory>
@@ -103,6 +103,10 @@ const parallelJourneys =
   journeysOnly && !macos && !tvos && !unitOnly && !onlyTest;
 
 const workerCount = parallelJourneys ? 2 : 1;
+
+// The macOS unit tests mostly wait for audio that plays in real time, so a whole run splits their
+// classes over two test processes, which share the one service.
+const parallelClasses = parallelJourneys || (macos && !onlyTest);
 
 if (onlyTest) {
   only.push(...onlyTests.map((test) => `-only-testing:${test}`));
@@ -235,12 +239,12 @@ const xcodebuild = async (action, env = {}) =>
         : ["-resultBundlePath", resultBundle]),
       ...only,
       ...skipTests.map((test) => `-skip-testing:${test}`),
-      ...(parallelJourneys
+      ...(parallelClasses
         ? [
             "-parallel-testing-enabled",
             "YES",
             "-parallel-testing-worker-count",
-            String(workerCount),
+            "2",
           ]
         : []),
       action,
