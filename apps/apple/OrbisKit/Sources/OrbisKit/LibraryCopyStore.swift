@@ -39,9 +39,22 @@ public struct UnsentPlace: Codable, Equatable, Sendable {
   }
 }
 
+/// A Set that played to its end here, until the service confirms it.
+public struct UnsentEnd: Codable, Equatable, Sendable {
+  public let setId: String
+  /// Its last place, and the ones the service may hold from this device.
+  public var place: UnsentPlace
+
+  public init(setId: String, place: UnsentPlace) {
+    self.setId = setId
+    self.place = place
+  }
+}
+
 /// Keeps one `LibraryCopy` on this device, for the one Person signed in at one service address, and
-/// beside it the places the service has not confirmed. Those have a small file of their own: with no
-/// network a Set that plays changes its place every 5 s, and the copy is hundreds of kilobytes.
+/// beside it the places and the ends the service has not confirmed. Those have small files of their
+/// own: with no network a Set that plays changes its place every 5 s, and the copy is hundreds of
+/// kilobytes.
 ///
 /// Every touch of the files runs on one queue, so a read never sees half a write, and `erase`
 /// returns only once an earlier write has landed and been removed. A file this build cannot use is
@@ -54,11 +67,13 @@ public final class LibraryCopyStore: Sendable {
   private let disk = DispatchQueue(label: "app.orbis.library-copy", qos: .utility)
   private let library: KeptFile<LibraryCopy>
   private let places: KeptFile<[String: UnsentPlace]>
+  private let ends: KeptFile<[UnsentEnd]>
 
   public init(directory: URL) {
     self.directory = directory
     library = KeptFile(directory.appending(path: "library.json"), disk: disk)
     places = KeptFile(directory.appending(path: "unsent-places.json"), disk: disk)
+    ends = KeptFile(directory.appending(path: "unsent-ends.json"), disk: disk)
   }
 
   /// Where the app keeps its copy. A TV's data other than settings is purgeable (ADR 0012).
@@ -89,13 +104,22 @@ public final class LibraryCopyStore: Sendable {
     places.write(unsent, owner: owner)
   }
 
-  /// Removes both files, and drops what still waits to be written.
+  /// The Sets that ended on this device and that the service has not confirmed, the oldest first.
+  public func readUnsentEnds(owner: String) -> [UnsentEnd] { ends.read(owner: owner) ?? [] }
+
+  public func writeUnsentEnds(_ unsent: [UnsentEnd], owner: String) {
+    ends.write(unsent, owner: owner)
+  }
+
+  /// Removes the files, and drops what still waits to be written.
   public func erase() {
     library.dropWaiting()
     places.dropWaiting()
+    ends.dropWaiting()
     disk.sync {
       library.remove()
       places.remove()
+      ends.remove()
       try? FileManager.default.removeItem(at: directory)
     }
   }

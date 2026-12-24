@@ -383,7 +383,7 @@ import OrbisKit
           ListingLabel(queue.entries.count == 1 ? "1 set" : "\(queue.entries.count) sets")
             .padding(.bottom, 8)
           ForEach(Array(queue.entries.enumerated()), id: \.element.id) { position, set in
-            entry(set, position: position + 1, isActive: queue.isActive(set.id))
+            entry(set, position: position + 1, isActive: model.isPlayingNow(set.id, in: queue))
           }
         }
       }
