@@ -47,7 +47,7 @@ Background work writes one event per job, named by its `job` field, such as `aud
 The level tells a person whether to look:
 
 - `error` marks a failed download, a failed playlist import, a canary source with no working backend, a node that failed to reconnect five times in a row, and a request that failed with a 5xx status.
-- `warn` marks work that degraded but was handled, such as a lost backend or a lost node link, and a request refused with a 4xx status.
+- `warn` marks work that degraded but was handled, such as a lost backend, a failed details read or a lost node link, and a request refused with a 4xx status.
 - `info` marks everything else, including a cancelled request or download.
 
 An alert on any `error` from service `orbis` stays useful only while new code follows these levels.

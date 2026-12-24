@@ -100,6 +100,8 @@ Expect `200` for both health requests and for `/api/sets` with a valid daily key
 
 `apps/server/src/canary.ts` downloads a short and a long Set per source through each configured backend, using the worker's own code, and checks that each stored file has the expected duration. It catches a backend that stops working before a user's download does: on 2026-09-29, Cobalt returned empty YouTube streams for long videos while short ones still worked.
 
+It also reads the details of the short YouTube Set through the node's own reader, with its 15-second limit, and it marks a YouTube check that takes longer than 40 seconds as slow. A download can arrive minutes late and still have the expected duration, while every details read runs out of time. In the first 106 runs a YouTube check through yt-dlp took at most 19 seconds or at least 202, so 40 separates the two. SoundCloud has no limit, because its times vary from 14 to 319 seconds. `ORBIS_CANARY_SLOW_MS` changes the limit.
+
 Keep the existing canary service and timer. Do not recopy the repository templates over them. For a first install, adapt `orbis-canary.service` before installing it and its timer. Set `WorkingDirectory=%h/Developer/orbis-service/apps/server` and `ORBIS_DATA_DIR=%h/Developer/orbis-service-data`. Start `src/canary.ts` with the Bun binary that matches `packageManager`, through `varlock run` (see [Secrets](#secrets)), and preserve the yt-dlp settings.
 
 For installed units, check and run the timer:
@@ -112,7 +114,7 @@ systemctl --user start orbis-canary.service   # first run now; takes a few minut
 
 It downloads about 400 MB a night and keeps none of it.
 
-`last.json` records `ok`, which is true only when every check passed, and `sourcesWithoutBackend`, the sources for which no backend downloaded a fixture. The canary's event is an `error` only when `sourcesWithoutBackend` is not empty, because users then cannot download from that source. When a source still downloads through one backend but another backend fails, the event is a `warn`: the source has lost its fallback. The unit fails whenever `ok` is false. A backend that `KNOWN_UNSUPPORTED` in `apps/server/src/canary.ts` lists for a source, such as Cobalt for SoundCloud, still runs its checks, and its failures log a warning with a `knownUnsupported` reason, but they leave `ok` true.
+`last.json` records `ok`, which is true only when every check passed, the details read too, and none was slow. `slow` names the slow checks, `details` holds the details read, and `sourcesWithoutBackend` lists the sources for which no backend downloaded a fixture. The canary's event is an `error` only when `sourcesWithoutBackend` is not empty, because users then cannot download from that source. When a source still downloads through one backend but another backend fails, the event is a `warn`: the source has lost its fallback. A slow check and a failed details read are a `warn` too. The unit fails whenever `ok` is false. A backend that `KNOWN_UNSUPPORTED` in `apps/server/src/canary.ts` lists for a source, such as Cobalt for SoundCloud, still runs its checks, and its failures log a warning with a `knownUnsupported` reason, but they leave `ok` true.
 
 Each check gets a second try at once, so one refused request does not fail the unit. A result records `attempts`, and `firstFailure` keeps the reason of a first try that the retry hid. A known-unsupported pair gets one try.
 
@@ -158,6 +160,7 @@ In SigNoz, filter the logs on `service.name = orbis` and `severity_text = ERROR`
 | Name | Component | Level | Fields |
 | --- | --- | --- | --- |
 | `job: audio-download` | node | `info`; `error` on failure | `set`, `source`, `requestId`, `outcome`, `backend`, `attempts` (`backend`, `ok`, `reason`), `logs` |
+| `job: details-read` | node | `info`; `warn` when the read failed | `set`, `requestId`, `ok`, `durationMs`, `reason`, `logs` (yt-dlp's `exitCode` and the end of its error text in `stderr`, or `timedOut: true`) |
 | `event: node-link-connected` | node | `info` | `files` (inventory size), `unread` (Sets with a file the node holds but could not read), `attempt` (failed tries before this one) |
 | `event: node-link-closed` | node | `warn`; `info` at shutdown | `code`, `reason`, `heartbeatTimedOut` |
 | `event: node-link-reconnecting` | node | `info`; `error` from the fifth failed try in a row | `attempt`, `delayMs`, `connectFailed` |
@@ -168,7 +171,7 @@ In SigNoz, filter the logs on `service.name = orbis` and `severity_text = ERROR`
 | `event: group-download-settled` | group | `info`; `warn` when the node reports a failure | `set`, `requestId`, `outcome` |
 | `event: group-audio-missing` | group | `warn`; `error` from three Sets at once | `lost` and `ready` (counts before the change), `sets` (the first 20 lost ids), `files`, `unread` |
 | `event: group-downloads-waiting` | group | `warn` | `queued`, `oldestQueuedMs`, `node` (`missing` or `connecting`) |
-| `job: download-canary` | canary | `info`; `warn` when a backend failed, other than a known-unsupported pair; `error` when a source has no working backend | `ok`, `failed`, `sourcesWithoutBackend`, `logs` |
+| `job: download-canary` | canary | `info`; `warn` when a backend failed, other than a known-unsupported pair, when a YouTube check was slow, or when the details read failed; `error` when a source has no working backend | `ok`, `failed`, `slow`, `detailsRead`, `sourcesWithoutBackend`, `logs` |
 
 `group-node-disconnected` counts each lost link once. The node often sees a drop and reconnects before the Group hears of it, so the Group logs the loss when it accepts the new link. The old link's own close can arrive minutes later; it is `group-node-replaced-closed` and is not a lost link.
 
@@ -194,7 +197,7 @@ On Cloudflare, the Api worker keeps Workers Logs. Filter on `audio.set` in the d
 
 ## Check the yt-dlp configuration
 
-YouTube downloads try yt-dlp first and fall back to Cobalt. Without `ORBIS_YTDLP_BIN`, every YouTube download goes to Cobalt, whose tunnel returned zero bytes for long videos on 2026-09-29. yt-dlp needs Deno, and the service's default PATH does not include `~/.local/bin`, where `uv tool install` puts both.
+Every yt-dlp run uses IPv4 only (`--force-ipv4`), so a broken IPv6 route cannot delay it. YouTube downloads try yt-dlp first and fall back to Cobalt. Without `ORBIS_YTDLP_BIN`, every YouTube download goes to Cobalt, whose tunnel returned zero bytes for long videos on 2026-09-29. yt-dlp needs Deno, and the service's default PATH does not include `~/.local/bin`, where `uv tool install` puts both.
 
 Preserve the installed provider drop-ins, `ORBIS_YTDLP_BIN`, PATH, and cookies. The worker logs `ytdlp: true` at startup when the binary is configured.
 

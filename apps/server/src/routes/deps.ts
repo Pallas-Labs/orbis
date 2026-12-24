@@ -6,6 +6,7 @@ import { Context, Effect, Layer, Option, PubSub, Scope } from "effect";
 import { HttpServerResponse } from "effect/http";
 
 import { AdminError, issueSignInCode } from "../admin.js";
+import type { AlarmSlot } from "../alarm-scheduler.js";
 import type { makeAppMetricsRelay } from "../app-metrics.js";
 import type { makeApprovalRequests } from "../approval-requests.js";
 import type { makeAttemptLimiter } from "../attempt-limiter.js";
@@ -89,6 +90,8 @@ export interface PortableAppOptions {
   /** Answers "propose tags for this Set". Without one, Sets stay untagged. */
   tagProposer?: Layer.Layer<TagProposer>;
   titleReviser?: Layer.Layer<TitleReviser>;
+  /** Wakes the service for a Tracklist that Versos has not answered yet. */
+  tracklistAlarm?: AlarmSlot;
   versos?: Layer.Layer<Versos>;
   /** Hears each Download move; a test records them as a trace of `SetDownload.tla`. */
   observeDownloadMoves?: (move: ObservedMove) => void;
@@ -249,6 +252,7 @@ export const makeRouteDeps = Effect.fn("App.routeDeps")(
     const saveSet = yield* makeSaveSet({
       logging: options.logging,
       startRuns: setRuns.startRuns,
+      tracklistAlarm: options.tracklistAlarm,
     });
 
     const { recordMetadata, autoDownloadSaved } = saveSet;
@@ -315,10 +319,11 @@ export const makeRouteDeps = Effect.fn("App.routeDeps")(
         const known =
           saved.titleEditedByUser || saved.metadataState === "enriched";
 
+        // A long playlist must not ask Versos about all its Sets at once, so each waits its turn.
         return yield* autoDownloadSaved(
           known
             ? saved
-            : yield* recordMetadata(saved, personal, track.metadata),
+            : yield* recordMetadata(saved, personal, track.metadata, "in-turn"),
           person
         );
       },
