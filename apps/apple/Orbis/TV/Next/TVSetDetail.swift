@@ -182,7 +182,8 @@ import OrbisKit
             .accessibilityHint("Shows the Library filtered by them")
             .accessibilityIdentifier("detail-byline")
           if let seconds = set.durationSeconds, seconds > 0 {
-            Text("· \(SetPresentation.length(seconds))")
+            // As far from the dot as the name is, which has its capsule's inset after it.
+            Text("\(Text("·").kerning(TVWordButtonStyle.inset)) \(SetPresentation.length(seconds))")
               .fixedSize()
           }
         }
@@ -245,13 +246,18 @@ import OrbisKit
           isFailedPlay: stage.asked.isFailedPlay, isPlayable: isPlayable,
           wantsSound: model.playbackWantsSound(for: self.set.id))
       {
-        Text(failure.message)
-          .font(.callout)
-          .foregroundStyle(OrbisColor.destructive)
-          .lineLimit(3)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .frame(height: TVSetPlace.height, alignment: .bottomLeading)
-          .accessibilityIdentifier("detail-error")
+        Label {
+          Text(failure.message)
+            .accessibilityIdentifier("detail-error")
+        } icon: {
+          Image(systemName: "exclamationmark.triangle.fill")
+            .accessibilityHidden(true)
+        }
+        .font(.callout)
+        .foregroundStyle(.white)
+        .lineLimit(3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: TVSetPlace.height, alignment: .bottomLeading)
       } else {
         TVSetPlace(place: isPlayable ? place : nil)
       }

@@ -66,6 +66,8 @@ struct SetPlaceTests {
     let place = SetPlace(line: "Low Tide · Mira Vale", elapsed: 60, length: 120)
     #expect(place.spoken == "1 minute of 2 minutes, Low Tide · Mira Vale")
     #expect(SetPlace(elapsed: 60).spoken == "1 minute")
+    #expect(SetPlace(elapsed: 0, length: 120, isStill: true).spoken.isEmpty, "It has no place yet")
+    #expect(SetPlace(line: "Finding Tracklist…", elapsed: 0, isStill: true).spoken == "Finding Tracklist…")
   }
 }
 
@@ -167,8 +169,10 @@ struct BriefWordsTests {
         #expect(try brightness(image, at: 150) > 200)
         #expect(try brightness(image, at: 450) < 100)
       }
-      let start = try draw(SetPlace(elapsed: 0, length: 100, isStill: true))
-      #expect(try brightness(start, at: 150) < 100)
+      let start = try draw(SetPlace(elapsed: 0, length: 100))
+      #expect(try 20..<100 ~= brightness(start, at: 150))
+      let unplayed = try draw(SetPlace(elapsed: 0, length: 100, isStill: true))
+      #expect(try brightness(unplayed, at: 150) == 0, "A Set that was never played has no bar")
     }
   }
 #endif

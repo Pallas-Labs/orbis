@@ -13,7 +13,11 @@ struct SetPlace: Equatable {
   /// Not in the player: the place where it was stopped, or the beginning.
   var isStill = false
 
+  /// There is no place yet, so the bar and the times would only say again how long the Set is.
+  var isUnplayed: Bool { isStill && elapsed == 0 }
+
   var spoken: String {
+    if isUnplayed { return line ?? "" }
     let place =
       length.map { "\(SetPresentation.spoken(elapsed)) of \(SetPresentation.spoken($0))" }
       ?? SetPresentation.spoken(elapsed)
@@ -96,7 +100,7 @@ struct SetPlace: Equatable {
     static let height: CGFloat = 110
     private static let barHeight: CGFloat = 14
 
-    /// Nil while the Set cannot be played.
+    /// Nil while the Set cannot be played. Of a Set that was never played only the line shows.
     let place: SetPlace?
 
     var body: some View {
@@ -108,22 +112,22 @@ struct SetPlace: Equatable {
             .lineLimit(1, reservesSpace: true)
           bar(place)
             .frame(height: Self.barHeight)
-            .opacity(place.isStill ? 0.6 : 1)
+            .opacity(place.isUnplayed ? 0 : place.isStill ? 0.6 : 1)
           HStack {
             Text(SetPresentation.timestamp(place.elapsed))
             Spacer()
             Text(place.length.map { "-\(SetPresentation.timestamp(max($0 - place.elapsed, 0)))" } ?? "--:--")
           }
           .monospacedDigit()
-          .foregroundStyle(.white.opacity(0.7))
+          .foregroundStyle(.white.opacity(place.isUnplayed ? 0 : 0.7))
         }
       }
       .font(.callout)
       .frame(maxWidth: .infinity, alignment: .leading)
       .frame(height: Self.height)
       .accessibilityElement(children: .ignore)
-      .accessibilityHidden(place == nil)
-      .accessibilityLabel("Position")
+      .accessibilityHidden(place?.spoken.isEmpty ?? true)
+      .accessibilityLabel(place?.isUnplayed == true ? "" : "Position")
       .accessibilityValue(place?.spoken ?? "")
       .accessibilityIdentifier("detail-place")
     }
@@ -140,7 +144,8 @@ struct SetPlace: Equatable {
           ForEach(tracks) { track in
             TVTapePiece(
               track: track, elapsed: place.elapsed, length: length, width: proxy.size.width,
-              height: Self.barHeight, isPlain: tracks.count < 2)
+              // White, which can be read over the colours of any cover.
+              height: Self.barHeight, isPlain: true)
           }
         }
       }

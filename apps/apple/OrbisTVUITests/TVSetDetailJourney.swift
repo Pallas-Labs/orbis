@@ -93,9 +93,9 @@ final class TVSetDetailJourney: XCTestCase {
     XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'detail-tag-'")).firstMatch.exists)
     XCTAssertFalse(app.descendants(matching: .any)["tracklist"].exists)
     let place = app.descendants(matching: .any)["detail-place"].firstMatch
-    XCTAssertEqual(place.value as? String, "0 seconds of 30 seconds", "Nobody asked for a Tracklist")
+    XCTAssertFalse(place.exists, "It was never played, and nobody asked for a Tracklist")
     XCTAssertTrue(waitUntilSettled(play))
-    let frames = [play.frame, place.frame]
+    let frame = play.frame
     capture("set-page-no-tracklist")
 
     // Up from Play finds nothing: the bar passes the remote by.
@@ -103,8 +103,9 @@ final class TVSetDetailJourney: XCTestCase {
     XCTAssertFalse(waitUntil(timeout: 1) { !play.hasFocus }, "The bar must take no focus")
     XCUIRemote.shared.press(.select)
     XCTAssertTrue(waitUntil(timeout: 20) { play.label == "Pause" })
-    XCTAssertTrue(waitUntil(timeout: 20) { place.value as? String != "0 seconds of 30 seconds" })
-    XCTAssertEqual([play.frame, place.frame], frames, "Nothing may move when the sound starts")
+    XCTAssertTrue(
+      waitUntil(timeout: 20) { place.exists && (place.value as? String)?.hasPrefix("0 seconds") == false })
+    XCTAssertEqual(play.frame, frame, "Nothing may move when the sound starts")
     capture("set-page-no-tracklist-playing")
 
     // More looks again, and the page says how that ended to the person who asked.
