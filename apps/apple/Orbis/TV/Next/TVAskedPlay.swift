@@ -9,6 +9,8 @@ import Observation
     case button
     /// A tile or a row, which has no word to change.
     case tile
+    /// The menu of a tile, whose press does something else.
+    case menu
     /// The remote's own play/pause button.
     case remote
   }
@@ -75,8 +77,9 @@ import Observation
     guard mayRetry else { return reason }
     switch source {
     case .tile where askedPage == page: return "\(reason) Press again to try again."
+    case .menu where askedPage == page: return "\(reason) Hold the Set to try again."
     case .remote: return "\(reason) Press Play/Pause to try again."
-    case .tile, .button: return reason
+    case .tile, .menu, .button: return reason
     }
   }
 
@@ -88,12 +91,24 @@ import Observation
   import OrbisKit
   import SwiftUI
 
-  /// Why a play failed. Dark behind the words, so they can be read over a bright cover.
+  /// Why a play failed.
   struct TVPlayFailure: View {
     let reason: String
 
     var body: some View {
-      Label(reason, systemImage: "exclamationmark.triangle.fill")
+      TVPageLine(words: reason, symbol: "exclamationmark.triangle.fill")
+        .accessibilityIdentifier("play-failure")
+    }
+  }
+
+  /// How something ended that the person asked for. Dark behind the words, so they can be read over a
+  /// bright cover.
+  struct TVPageLine: View {
+    let words: String
+    let symbol: String
+
+    var body: some View {
+      Label(words, systemImage: symbol)
         .font(.callout)
         .foregroundStyle(.white)
         // The service's own words can be long, and what to do stands at their end.
@@ -102,7 +117,6 @@ import Observation
         .padding(.horizontal, TVSpace.item)
         .padding(.vertical, TVSpace.words)
         .background(.black.opacity(0.75), in: .rect(cornerRadius: Radius.cover))
-        .accessibilityIdentifier("play-failure")
     }
   }
 

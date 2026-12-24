@@ -117,6 +117,45 @@ final class TVPeopleJourney: XCTestCase {
     XCTAssertTrue(waitUntil { listening.exists && listening.hasFocus }, "Menu must return to People")
   }
 
+  func testHoldingWhatAFriendHearsSavesItThenOpensIt() throws {
+    let host = try LaneService()
+    let person = try LaneService.settingsPerson()
+    let friend = try host.me().username
+    let own = try person.saveReadySet(title: "My own Set", url: "https://www.youtube.com/watch?v=tvpeople008")
+    let heard = try host.saveReadySet(title: "Heard next door", url: "https://www.youtube.com/watch?v=tvpeople009")
+    addTeardownBlock {
+      _ = try? host.removeSet(heard.id)
+      for set in [own, heard] { _ = try? person.removeSet(set.id) }
+    }
+    try host.turnOnSocial()
+    try person.turnOnSocial()
+    _ = try host.play(heard.id)
+    let playing = Listener(host, heard.id)
+    defer { playing.stop() }
+
+    let app = openPeople(as: person)
+    let screen = app.descendants(matching: .any)
+    let listening = app.buttons["listening-\(friend)"]
+    XCTAssertTrue(listening.waitForExistence(timeout: 30), app.debugDescription)
+    XCTAssertTrue(moveFocus(to: listening, pressing: .down, limit: 3), app.debugDescription)
+    let entries = ["Play Here", "Play Next", "Add to Queue", "Save to Library"]
+    holdForMenu(entries, in: app)
+    capture("people-hold-menu")
+    press("Save to Library", of: entries)
+    XCTAssertTrue(
+      waitUntil(timeout: 20) { (try? person.library().contains { $0.url == heard.url }) ?? false },
+      "The Set must be in the person's own Library")
+    XCTAssertTrue(waitUntil { listening.hasFocus }, "The remote must be back on the tile")
+
+    let saved = ["Play Here", "Play Next", "Add to Queue", "Go to Set"]
+    holdForMenu(saved, in: app)
+    press("Go to Set", of: saved)
+    XCTAssertTrue(app.staticTexts["detail-title"].waitForExistence(timeout: 15), app.debugDescription)
+    XCTAssertTrue(screen["tv-set-page"].exists)
+    XCUIRemote.shared.press(.menu)
+    XCTAssertTrue(waitUntil { listening.exists && listening.hasFocus }, "Menu must return to the tile")
+  }
+
   func testASaveThatFailsSaysSoAndCanBeTriedAgain() throws {
     let host = try LaneService()
     let person = try LaneService.settingsPerson()

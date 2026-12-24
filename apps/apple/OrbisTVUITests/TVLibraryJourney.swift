@@ -319,6 +319,79 @@ final class TVLibraryJourney: XCTestCase {
     capture("library-real-second-row")
   }
 
+  func testHoldingASetPlaysItQueuesItOrOpensIt() throws {
+    let service = try LaneService.settingsPerson()
+    let sets = try (0..<3).map {
+      try service.saveReadySet(title: "Held \($0)", url: "https://www.youtube.com/watch?v=tvlibrary4\($0)")
+    }
+    addTeardownBlock { for set in sets { _ = try? service.removeSet(set.id) } }
+    try service.emptyQueue(with: sets[0].id)
+    let name = "tv-hold-fails"
+    let app = openLibrary(on: service, address: try LaneService.quietableAddress(name))
+    let remote = XCUIRemote.shared
+    let screen = app.descendants(matching: .any)
+    let line = screen["queue-words"].firstMatch
+    // The newest is the first.
+    let tiles = sets.reversed().map { app.buttons["library-set-\($0.id)"] }
+    let ids = Array(sets.reversed().map(\.id))
+    XCTAssertTrue(tiles[2].waitForExistence(timeout: 30), app.debugDescription)
+    XCTAssertTrue(pressUntil(.down, limit: 3) { tiles.contains { $0.hasFocus } }, app.debugDescription)
+    XCTAssertTrue(moveFocus(to: tiles[0], pressing: .left, limit: 3))
+    XCTAssertTrue(waitUntilSettled(tiles[0]))
+    let place = tiles[0].frame
+    let entries = ["Play", "Play Next", "Add to Queue", "Go to Set"]
+
+    holdForMenu(entries, in: app)
+    capture("hold-menu")
+    press("Play Next", of: entries)
+    XCTAssertTrue(line.waitForExistence(timeout: 20), app.debugDescription)
+    XCTAssertEqual(line.label, "Plays next")
+    XCTAssertTrue(waitUntil { tiles[0].hasFocus }, "The remote must be back on the tile")
+    XCTAssertTrue(waitUntilSettled(tiles[0]))
+    XCTAssertEqual(tiles[0].frame, place, "The line must not move the page")
+    XCTAssertFalse(line.frame.intersects(tiles[0].frame), "The line must not cover the tile")
+    capture("hold-plays-next")
+    XCTAssertEqual(try service.queue().ids, [ids[0]])
+    XCTAssertTrue(waitUntil(timeout: 15) { !line.exists }, "The line goes by itself")
+    XCTAssertTrue(tiles[0].hasFocus, "The remote must stay on the tile")
+
+    XCTAssertTrue(moveFocus(to: tiles[1], pressing: .right, limit: 1))
+    holdForMenu(entries, in: app)
+    press("Add to Queue", of: entries)
+    XCTAssertTrue(waitUntil(timeout: 20) { line.exists && line.label == "Added to the queue" }, app.debugDescription)
+    XCTAssertEqual(try service.queue().ids, [ids[0], ids[1]])
+    XCTAssertTrue(waitUntil { tiles[1].hasFocus })
+
+    // The Set in the player has no place in the queue to choose.
+    holdForMenu(entries, in: app)
+    press("Play", of: entries)
+    XCTAssertTrue(waitUntil(timeout: 20) { tiles[1].value as? String == "Playing" }, app.debugDescription)
+    XCTAssertTrue(waitUntil { tiles[1].hasFocus })
+    holdForMenu(["Pause", "Go to Set"], in: app)
+    XCTAssertFalse(screen["Play Next"].exists)
+    capture("hold-menu-playing")
+    press("Pause", of: ["Pause", "Go to Set"])
+    XCTAssertTrue(waitUntil { tiles[1].value as? String == "Paused" }, app.debugDescription)
+    XCTAssertTrue(waitUntil { tiles[1].hasFocus })
+    holdForMenu(["Resume", "Go to Set"], in: app)
+    press("Go to Set", of: ["Resume", "Go to Set"])
+    XCTAssertTrue(screen["tv-set-page"].waitForExistence(timeout: 15), app.debugDescription)
+    remote.press(.menu)
+    XCTAssertTrue(waitUntil { tiles[1].exists && tiles[1].hasFocus }, "Menu must return to the tile")
+
+    // A play from the menu that fails says so where the press of a tile does.
+    XCTAssertTrue(moveFocus(to: tiles[2], pressing: .right, limit: 1))
+    try service.silence(name)
+    holdForMenu(entries, in: app)
+    press("Play", of: entries)
+    let reason = screen["play-failure"].firstMatch
+    // The app waits 15 s for an answer.
+    XCTAssertTrue(reason.waitForExistence(timeout: 40), app.debugDescription)
+    XCTAssertTrue(reason.label.hasSuffix("Hold the Set to try again."), reason.label)
+    XCTAssertTrue(tiles[2].hasFocus, "The remote must stay on the tile")
+    capture("hold-play-failed")
+  }
+
   func testAPlaylistShufflesIntoTheQueue() throws {
     let service = try LaneService.settingsPerson()
     let members = try (1...5).map {
@@ -577,8 +650,8 @@ final class TVLibraryJourney: XCTestCase {
     XCTAssertTrue(waitUntil { !opener.exists })
   }
 
-  private func openLibrary(on service: LaneService) -> XCUIApplication {
-    let app = launch(service)
+  private func openLibrary(on service: LaneService, address: String? = nil) -> XCUIApplication {
+    let app = launch(service, address: address)
     let bar = app.tabBars.buttons
     let lead = app.buttons["home-lead-play"]
     XCTAssertTrue(waitUntil(timeout: 30) { lead.exists && lead.hasFocus }, app.debugDescription)
@@ -588,8 +661,8 @@ final class TVLibraryJourney: XCTestCase {
     return app
   }
 
-  private func launch(_ service: LaneService) -> XCUIApplication {
-    let app = launchOrbis(address: service.address, token: service.token, arguments: ["-flags", "all-on"])
+  private func launch(_ service: LaneService, address: String? = nil) -> XCUIApplication {
+    let app = launchOrbis(address: address ?? service.address, token: service.token, arguments: ["-flags", "all-on"])
     self.app = app
     return app
   }

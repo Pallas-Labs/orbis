@@ -47,8 +47,12 @@ import OrbisKit
     private(set) var top: UUID?
     private(set) var scene = Scene()
     let asked = TVAskedPlay()
+    /// How a change of the queue from a tile ended, for the line above the page.
+    let queueWords: BriefWords
     /// How much of the picture Home shows, from 1 at the top of its page to 0.
     var homePicture = 1.0
+
+    @MainActor init() { queueWords = BriefWords() }
 
     /// Each picture, and whether it belongs to the page on screen. One that two pages lead with is one
     /// picture, which stays.
@@ -241,8 +245,12 @@ import OrbisKit
       let isTop = stage.top == id
       content
         .overlay(alignment: .topTrailing) {
-          if saysFailure, let reason = stage.asked.line(above: id) {
-            // On the page and not in what scrolls, so it is there wherever the remote is.
+          // On the page and not in what scrolls, so it is there wherever the remote is.
+          if saysFailure, isTop, let words = stage.queueWords.words {
+            TVPageLine(words: words, symbol: "checkmark.circle.fill")
+              .offset(y: -20)
+              .accessibilityIdentifier("queue-words")
+          } else if saysFailure, let reason = stage.asked.line(above: id) {
             TVPlayFailure(reason: reason)
               .offset(y: -20)
           }
