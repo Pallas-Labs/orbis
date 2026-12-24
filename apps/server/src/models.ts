@@ -70,6 +70,13 @@ export const checks: readonly Check[] = [
     spec: "SetDownload",
   },
   {
+    config: "SetDownloadUnread",
+    expect: { name: "NoOrphanAudio", status: "invariant" },
+    reason:
+      "Negative check: an inventory that leaves out a file the node holds but could not read.",
+    spec: "SetDownload",
+  },
+  {
     config: "PlaybackPosition",
     expect: { status: "ok" },
     reason:
