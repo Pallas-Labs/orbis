@@ -719,7 +719,12 @@ export class Library extends Context.Service<
             yield* buildAll(
               yield* builtSets()
                 .where(and(...conditions))
-                .orderBy(desc(sets.createdAt), desc(sql`${sets}.rowid`))
+                .orderBy(
+                  desc(
+                    sql`coalesce(${libraryEntries.savedAt}, ${sets.createdAt})`
+                  ),
+                  desc(sql`${sets}.rowid`)
+                )
             )
           );
         })
@@ -1104,15 +1109,7 @@ export class Library extends Context.Service<
     const recordDetailsFailure = Effect.fn("Library.recordDetailsFailure")(
       (id: string) =>
         execute(
-          db
-            .update(sets)
-            .set({
-              detailsState: "failed",
-              tracklistState: sql`CASE
-                WHEN ${sets.tracklistState} = 'pending' AND ${sets.tracklistRunId} IS NULL
-                THEN 'failed' ELSE ${sets.tracklistState} END`,
-            })
-            .where(eq(sets.id, id))
+          db.update(sets).set({ detailsState: "failed" }).where(eq(sets.id, id))
         ).pipe(Effect.asVoid)
     );
 

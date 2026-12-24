@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { connect, createServer } from "node:net";
@@ -234,6 +234,28 @@ export const runTimesInOrder = async (count, run) => {
   const indexes = Array.from({ length: count }, (_, index) => index);
   await runInOrder(indexes, run);
 };
+
+/**
+ * Runs `script` in Bun on the database of the running API, with `db` and `args` in scope, and
+ * returns what it printed. The API may write at that moment, and SQLite then refuses a second
+ * writer at once unless it is told to wait (PAL-4655).
+ */
+export const runSql = (dataDirectory, script, ...args) =>
+  execFileSync(
+    "bun",
+    [
+      "-e",
+      `import { Database } from "bun:sqlite";
+       const db = new Database(process.argv[1]);
+       db.run("PRAGMA busy_timeout = 5000");
+       const args = JSON.parse(process.argv[2]);
+       ${script}
+       db.close();`,
+      path.join(dataDirectory, "library.sqlite"),
+      JSON.stringify(args),
+    ],
+    { encoding: "utf-8" }
+  );
 
 /** A key as the trust store's `devices.json` seeds it. */
 export const keyRecord = (id, label, personId, token, scope = "daily") => ({

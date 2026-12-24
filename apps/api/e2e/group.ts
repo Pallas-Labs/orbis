@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { HttpServerResponse } from "effect/http";
 import { Miniflare } from "miniflare";
 
@@ -47,6 +47,9 @@ const production = await readFile(
 
 assert.doesNotMatch(production, /bun:sqlite|node:fs|Bun\.|yt-dlp|cobalt/u);
 
+/** What the Group logged; it goes to the console too, for a run that fails. */
+const groupLog: string[] = [];
+
 const options = {
   bindings: {
     AUDIO_NODE_URL: "https://audio.example",
@@ -57,7 +60,28 @@ const options = {
   compatibilityFlags: ["nodejs_compat"],
   durableObjects: { GROUP: { className: "Group", useSQLite: true } },
   durableObjectsPersist: path.join(artifact, "storage"),
+  handleStructuredLogs: ({ message }: { message: string }) => {
+    groupLog.push(message);
+    console.log(message);
+  },
   modules: workerModules(script),
+};
+
+const decodeRequestEvent = Schema.decodeUnknownSync(
+  Schema.Struct({ durationMs: Schema.Finite, timestamp: Schema.String })
+);
+
+/** The Group's event for the `count`th request to `route`: its own times, free of a busy host's delays here. */
+const requestEvent = async (route: string, count = 1) => {
+  const line = await pollUntil(
+    () =>
+      Promise.resolve(
+        groupLog.filter((text) => text.includes(`"path":"${route}"`))[count - 1]
+      ),
+    { message: `the Group logged no request ${count} to ${route}` }
+  );
+
+  return decodeRequestEvent(JSON.parse(line));
 };
 
 /**
@@ -337,6 +361,8 @@ try {
       headers: {
         "CF-Connecting-IP": "192.0.2.1",
         authorization: `Bearer ${token}`,
+        // The Worker closes a connection that idles for 5 s, and a POST that reuses it is not sent again.
+        connection: "close",
         "content-type": "application/json",
       },
       method,
@@ -518,6 +544,7 @@ try {
   ) => {
     const headers = new Headers({
       "CF-Connecting-IP": client,
+      connection: "close",
       "content-type": "application/json",
     });
 
@@ -555,14 +582,14 @@ try {
     approvalCall("/sign-in/requests/wait", { secret }, tvAddress);
 
   const approvalRequest = await startApproval();
-  const waitStarted = performance.now();
   const pendingWait = await waitApproval(approvalRequest.secret);
 
-  const approvalRequestPendingAfterMs = Math.round(
-    performance.now() - waitStarted
+  assert.equal(pendingWait.status, 200, await pendingWait.clone().text());
+
+  const { durationMs: approvalRequestPendingAfterMs } = await requestEvent(
+    "/sign-in/requests/wait"
   );
 
-  assert.equal(pendingWait.status, 200, await pendingWait.clone().text());
   assert.deepEqual(await pendingWait.json(), { status: "pending" });
   assert.ok(
     approvalRequestPendingAfterMs >= 24_500 &&
@@ -589,7 +616,6 @@ try {
   const foundRequest = await found.json();
   assert.equal(foundRequest.label, "Group journey TV");
   assert.equal(openWaitSettled, false, "the wait is open during approval");
-  const approvedAt = performance.now();
 
   const approval = await approvalCall(
     "/me/sign-in-requests/approve",
@@ -600,8 +626,14 @@ try {
 
   assert.equal(approval.status, 200, await approval.clone().text());
   const collected = await openWait;
-  const approvalApprovedWithinMs = Math.round(performance.now() - approvedAt);
   assert.equal(collected.status, 200, await collected.clone().text());
+  const approvalEvent = await requestEvent("/me/sign-in-requests/approve");
+  const collectedEvent = await requestEvent("/sign-in/requests/wait", 2);
+
+  const approvalApprovedWithinMs = Math.abs(
+    Date.parse(collectedEvent.timestamp) - Date.parse(approvalEvent.timestamp)
+  );
+
   assert.ok(
     approvalApprovedWithinMs < 1000,
     `approved after ${approvalApprovedWithinMs} ms`

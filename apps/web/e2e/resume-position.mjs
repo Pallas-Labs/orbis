@@ -2,8 +2,9 @@
 // (e2e/api-server.ts). A resume reads the Set's Playback Position from the
 // service first: when another device saved a newer place, the player moves there
 // before it plays, so the paused page never writes its old place over the newer
-// one (PAL-2130, ADR 0001, ADR 0021). Screenshots and a result.json are the
-// artifact.
+// one (PAL-2130, ADR 0001, ADR 0021). Retry audio and Play on an open Set page
+// do not go back to an old place either (PAL-4588). Screenshots and a
+// result.json are the artifact.
 //
 // The audio fixture is 30 s long and the service bounds a position by the Set's
 // length. Playback goes on until the pause click lands, so on a busy host the
@@ -11,7 +12,10 @@
 // second the page paused at, and the other device saves a place 8 s after it.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { once } from "node:events";
+import { createReadStream } from "node:fs";
+import { mkdir, mkdtemp, rm, truncate, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -62,6 +66,68 @@ const api = async (method, route, body) => {
 
 const dataDirectory = await mkdtemp(path.join(tmpdir(), "orbis-resume-"));
 
+// An hour of silence as 16-bit stereo WAV: far more than the browser buffers, so
+// a seek to its middle asks for audio the page does not have. The file is
+// sparse, so it takes no room.
+const longAudio = path.join(dataDirectory, "long.wav");
+const longRate = 44_100 * 4;
+const longSize = 44 + 3600 * longRate;
+
+// The 44-byte header as little-endian words: "RIFF", size, "WAVE", "fmt ", 16,
+// PCM in 2 channels, rate, bytes a second, 4 bytes a frame of 16 bits, "data", size.
+const wavHeader = Uint32Array.of(
+  0x46_46_49_52,
+  longSize - 8,
+  0x45_56_41_57,
+  0x20_74_6d_66,
+  16,
+  0x00_02_00_01,
+  44_100,
+  longRate,
+  0x00_10_00_04,
+  0x61_74_61_64,
+  longSize - 44
+);
+
+await writeFile(longAudio, wavHeader);
+
+await truncate(longAudio, longSize);
+
+// Serves the long audio by ranges, or refuses every request while it is down.
+let longAudioIsDown = false;
+
+const longAudioServer = createServer((request, response) => {
+  if (longAudioIsDown) {
+    response.writeHead(403).end();
+
+    return;
+  }
+
+  const { from, to } =
+    /^bytes=(?<from>\d+)-(?<to>\d*)$/u.exec(request.headers.range ?? "bytes=0-")
+      ?.groups ?? {};
+
+  const start = Number(from);
+  const end = to ? Number(to) : longSize - 1;
+  response.writeHead(206, {
+    "accept-ranges": "bytes",
+    "content-length": end - start + 1,
+    "content-range": `bytes ${start}-${end}/${longSize}`,
+    "content-type": "audio/wav",
+  });
+  const file = createReadStream(longAudio, { end, start });
+  response.on("close", () => {
+    file.destroy();
+  });
+  file.pipe(response);
+});
+
+longAudioServer.listen(0, "127.0.0.1");
+
+await once(longAudioServer, "listening");
+
+const longAudioUrl = `http://127.0.0.1:${longAudioServer.address().port}/`;
+
 await writeFile(
   path.join(dataDirectory, "devices.json"),
   JSON.stringify({
@@ -90,18 +156,24 @@ try {
     url: "https://www.youtube.com/watch?v=rrrrrrrrrrr",
   });
 
+  const next = await api("POST", "/sets", {
+    url: "https://www.youtube.com/watch?v=nnnnnnnnnnn",
+  });
+
   await api("PATCH", `/sets/${saved.id}/title`, { title: "Resumed set" });
+  await api("PATCH", `/sets/${next.id}/title`, { title: "Next set" });
   await api("POST", `/sets/${saved.id}/audio/download`);
+  await api("POST", `/sets/${next.id}/audio/download`);
   await waitUntil(async () => {
     const { sets } = await api("GET", "/sets");
 
     return sets.every((set) => set.downloadState === "ready");
   }, "the Download did not finish");
 
-  const servicePosition = async () => {
+  const servicePosition = async (id = saved.id) => {
     const { sets } = await api("GET", "/sets");
 
-    return sets.find((set) => set.id === saved.id).playbackPositionSeconds;
+    return sets.find((set) => set.id === id).playbackPositionSeconds;
   };
 
   const browser = await chromium.launch({ headless: true });
@@ -533,6 +605,154 @@ try {
       resumedAt: afterLoss,
       storedWhileLost,
     });
+
+    // 6. Another device plays the Set further, then starts another Set, which
+    // takes this one out of the queue (PAL-4588). The resume still finds the
+    // newer place.
+    const leftPause = await pauseAt(4);
+    const leftOther = otherDevicePlace(leftPause);
+    await api("PUT", `/sets/${saved.id}/position`, { seconds: leftOther });
+
+    const { queue } = await api("PUT", "/queue/active", { setId: next.id });
+    assert.ok(
+      queue.entries.every((entry) => entry.id !== saved.id),
+      "the queue still holds the paused Set"
+    );
+
+    const { seconds: leftResume } = await resume(
+      leftPause,
+      "the page did not resume a Set that left the queue"
+    );
+
+    assert.ok(
+      leftResume >= leftOther && leftResume < leftOther + 4,
+      `the page resumed at ${leftResume} s after the Set left the queue, not at the other device's ${leftOther} s`
+    );
+    step("a resume of a Set that left the queue plays from the newer place", {
+      leftPause,
+      leftResume,
+      otherDevice: leftOther,
+    });
+
+    // 7. The audio fails (PAL-4588). Retry audio goes on from where it was, not
+    // from the place the Set had when the page loaded it, which is its start.
+    // The fixture is in the page's buffer whole, so the page is told of the
+    // failure rather than cut off from the audio.
+    const retryPause = await pauseAt(12);
+    await page.evaluate(() => {
+      document.querySelector("audio").dispatchEvent(new Event("error"));
+    });
+    await page.getByRole("button", { name: "Retry audio" }).click();
+    await waitUntil(async () => {
+      const state = await audioState();
+
+      return state !== null && !state.paused && state.currentTime > 0.5;
+    }, "Retry audio did not play");
+    const { currentTime: retriedAt } = await audioState();
+    assert.ok(
+      retriedAt >= retryPause - 1 && retriedAt < retryPause + 4,
+      `Retry audio played from ${retriedAt} s, not from ${retryPause} s`
+    );
+    step("Retry audio goes on from where the audio failed", {
+      retriedAt,
+      retryPause,
+    });
+
+    // 8. A seek loses the audio (PAL-4588): the page asks for the part it moves
+    // to and is refused. Retry audio goes on from there, not from the place
+    // before the seek, which it would also save over the seek's.
+    const audioRoute = `**/sets/${saved.id}/audio?**`;
+    await page.route(audioRoute, async (route) => {
+      await route.continue({ url: longAudioUrl });
+    });
+    await page.getByRole("button", { name: "Actions for Resumed set" }).click();
+    await page.getByRole("menuitem", { exact: true, name: "Play" }).click();
+    await waitUntil(async () => {
+      const duration = await page.evaluate(
+        () => document.querySelector("audio")?.duration
+      );
+
+      return duration === 3600;
+    }, "the long audio did not load");
+    await waitUntil(async () => {
+      const state = await audioState();
+
+      return !state.paused && !state.seeking && state.currentTime > 0.5;
+    }, "the long audio did not play");
+    const { currentTime: beforeLostSeek } = await audioState();
+    const lostAudioSeek = 1800;
+    longAudioIsDown = true;
+    await page.evaluate((target) => {
+      document.querySelector("audio").currentTime = target;
+    }, lostAudioSeek);
+    await page.getByText("The audio could not load.").waitFor();
+    // Saves go out one at a time, so those from before the seek can still wait
+    // here. The seek's own place is the last of them.
+    await waitUntil(
+      () => positionSaves.at(-1).postDataJSON().seconds === lostAudioSeek,
+      "the lost seek did not save its position"
+    );
+    longAudioIsDown = false;
+    const savesBeforeRetry = positionSaves.length;
+    await page.getByRole("button", { name: "Retry audio" }).click();
+    await waitUntil(async () => {
+      const state = await audioState();
+
+      return !state.paused && !state.seeking && state.currentTime > 0.5;
+    }, "Retry audio did not play after the lost seek");
+    const { currentTime: afterLostSeek } = await audioState();
+    await waitUntil(
+      () => positionSaves.length > savesBeforeRetry,
+      "Retry audio did not save its position"
+    );
+
+    const savedAfterRetry = positionSaves
+      .slice(savesBeforeRetry)
+      .map((request) => request.postDataJSON().seconds);
+
+    await page.unroute(audioRoute);
+    assert.ok(
+      afterLostSeek >= lostAudioSeek && afterLostSeek < lostAudioSeek + 4,
+      `Retry audio played from ${afterLostSeek} s after a seek to ${lostAudioSeek} s lost the audio`
+    );
+    assert.ok(
+      savedAfterRetry.every((seconds) => seconds >= lostAudioSeek),
+      `Retry audio saved ${savedAfterRetry.join(", ")} s over ${lostAudioSeek} s`
+    );
+    step("Retry audio goes on from a seek that lost the audio", {
+      afterLostSeek,
+      beforeLostSeek,
+      lostAudioSeek,
+      savedAfterRetry,
+    });
+
+    // 9. A Set page stays open while another device plays the Set (PAL-4588).
+    // Play starts at that device's place, not at the one the page loaded.
+    await page.goto(`${webUrl}/sets/${next.id}`);
+    await page.getByRole("heading", { level: 1, name: "Next set" }).waitFor();
+    const openPagePlace = 14;
+    await api("PUT", `/sets/${next.id}/position`, { seconds: openPagePlace });
+    await page.getByRole("button", { exact: true, name: "Play" }).click();
+    await waitUntil(async () => {
+      const state = await audioState();
+
+      return state !== null && !state.paused && state.currentTime > 0.5;
+    }, "the open Set page did not play");
+    const { currentTime: openPagePlay } = await audioState();
+    assert.ok(
+      openPagePlay >= openPagePlace && openPagePlay < openPagePlace + 4,
+      `the open Set page played from ${openPagePlay} s, not from the other device's ${openPagePlace} s`
+    );
+    const openPageService = await servicePosition(next.id);
+    assert.ok(
+      openPageService >= openPagePlace,
+      `the service holds ${openPageService} s after the open Set page played, not ${openPagePlace} s or more`
+    );
+    step("Play on an open Set page starts at the newer place", {
+      openPagePlace,
+      openPagePlay,
+      openPageService,
+    });
   } finally {
     await browser.close();
   }
@@ -547,5 +767,7 @@ try {
 } finally {
   server.kill("SIGTERM");
   web.kill("SIGTERM");
+  longAudioServer.close();
+  longAudioServer.closeAllConnections();
   await rm(dataDirectory, { force: true, recursive: true });
 }

@@ -108,6 +108,8 @@ const request = (
     body: body === undefined ? undefined : JSON.stringify(body),
     headers: {
       authorization: `Bearer ${token}`,
+      // The Worker closes a connection that idles for 5 s, and a POST that reuses it is not sent again.
+      connection: "close",
       "content-type": "application/json",
     },
     method,
@@ -159,7 +161,9 @@ const until = <T>(
   read: () => Promise<T> | T,
   matches: (value: T) => boolean
 ): Promise<T> => {
-  const deadline = Date.now() + 10_000;
+  // The Group holds its replies until a write is on disk, and one commit has taken 9 s on a busy
+  // host. A read that arrives ends the wait at once, so only a failure takes this long.
+  const deadline = Date.now() + 30_000;
 
   const attempt = async (): Promise<T> => {
     const value = await read();
@@ -180,6 +184,7 @@ const until = <T>(
   return attempt();
 };
 
+/** A node link whose inventory has no `unread` list, as a node older than PAL-4585 sends it. */
 const connect = async (
   files: Extract<NodeMessage, { kind: "inventory" }>["files"] = []
 ) => {
@@ -308,6 +313,44 @@ const detailsFilled = (setId: string) =>
     },
     (value) => value.details_state === "filled"
   );
+
+/**
+ * Refuses each details read the link carries until none of these Sets waits for one. The Group
+ * runs two reads at a time, and an open one holds its place for 15 s, so a read left open here
+ * keeps a later link's read waiting.
+ */
+const refuseDetails = async (
+  link: Awaited<ReturnType<typeof connect>>,
+  ids: readonly string[]
+) => {
+  const refused = new Set<string>();
+
+  await runInOrder(ids, async (id) => {
+    await until(
+      async () => {
+        for (const command of link.commands) {
+          if (
+            command.kind === "read-details" &&
+            !refused.has(command.requestId)
+          ) {
+            refused.add(command.requestId);
+            link.send({
+              kind: "failed",
+              reason: "fixture refusal",
+              requestId: command.requestId,
+              setId: command.setId,
+            });
+          }
+        }
+
+        const response = await request(`/__node-set?id=${id}`);
+
+        return decodeDetailsState(await response.json()).details_state;
+      },
+      (details) => details !== "pending"
+    );
+  });
+};
 
 /** The row's state, for a Set no Person keeps any more. */
 const rowState = async (id: string) => {
@@ -607,6 +650,10 @@ try {
   await runInOrder(queued, async (pending) => {
     await request(`/sets/${pending.id}/audio/download`, "DELETE");
   });
+  await refuseDetails(
+    fair,
+    [second, peerSet, ...queued].map((each) => each.id)
+  );
   fair.socket.close();
   transcript.push({
     nextPerson: following.setId,
@@ -628,7 +675,10 @@ try {
   const silent = await connectSilent();
   const replacedSet = await save("replaced-link");
   await until(silent.received, (text) =>
-    text.includes(`"kind":"read-details"`)
+    new RegExp(
+      `"kind":"read-details","requestId":"[^"]+","setId":"${replacedSet.id}"`,
+      "u"
+    ).test(text)
   );
   // On Vanta the node sees the link drop first and reconnects before the
   // Group hears of it, as here: the Group still holds the old link open.
@@ -787,14 +837,14 @@ try {
   };
 
   const analyzer = path.join(artifact, "orbis-analyze");
-  // While the hold file exists, the stand-in marks its start, works for 3 s, then writes its
-  // analysis and a finished mark, as the real one writes its output at the end of a long run.
+  // The stand-in marks its start, works while the hold file exists (a minute at most), then
+  // writes its analysis and a finished mark, as the real one writes at the end of a long run.
   const analysisHold = path.join(artifact, "analysis-hold");
   const analysisMarks = path.join(artifact, "analysis-marks");
   await mkdir(analysisMarks, { recursive: true });
   await writeFile(
     analyzer,
-    `#!/usr/bin/env python3\nimport os, sys, time\nmark=os.path.join(${JSON.stringify(analysisMarks)}, os.path.basename(sys.argv[2]))\nif os.path.exists(${JSON.stringify(analysisHold)}):\n open(mark+'.started','w').close(); time.sleep(3)\nopen(sys.argv[2], 'w').write(${JSON.stringify(JSON.stringify(measured))})\nopen(mark+'.finished','w').close()\n`,
+    `#!/usr/bin/env python3\nimport os, sys, time\nmark=os.path.join(${JSON.stringify(analysisMarks)}, os.path.basename(sys.argv[2]))\nif os.path.exists(${JSON.stringify(analysisHold)}):\n open(mark+'.started','w').close()\n for _ in range(3000):\n  if not os.path.exists(${JSON.stringify(analysisHold)}): break\n  time.sleep(0.02)\nopen(sys.argv[2], 'w').write(${JSON.stringify(JSON.stringify(measured))})\nopen(mark+'.finished','w').close()\n`,
     { mode: 0o755 }
   );
   const audioDir = path.join(artifact, "audio");
@@ -979,7 +1029,22 @@ try {
       () => readdir(audioDir),
       (files) => !files.includes(`${analysingSet.id}.mp3`)
     );
-    await Bun.sleep(4000);
+    // An analyser that the release did not stop finishes now, and its run logs that it did.
+    await rm(analysisHold);
+
+    const analysingEvents = await until(
+      () =>
+        nodeLog
+          .join("")
+          .split("\n")
+          .filter(
+            (line) =>
+              line.includes('"job":"audio-analysis"') &&
+              line.includes(analysingSet.id)
+          ),
+      (events) => events.length > 0
+    );
+
     const afterAnalysisRelease = await readdir(audioDir);
     assert.equal(
       afterAnalysisRelease.includes(`${analysingSet.id}.analysis.json`),
@@ -991,15 +1056,6 @@ try {
       false
     );
 
-    const analysingEvents = nodeLog
-      .join("")
-      .split("\n")
-      .filter(
-        (line) =>
-          line.includes('"job":"audio-analysis"') &&
-          line.includes(analysingSet.id)
-      );
-
     assert.equal(analysingEvents.length, 1, analysingEvents.join("\n"));
     assert.match(analysingEvents[0] ?? "", /"outcome":"cancelled"/u);
     assert.equal(
@@ -1010,7 +1066,6 @@ try {
       ),
       false
     );
-    await rm(analysisHold);
     transcript.push(
       { groupRestart: true, resumedSameJob: true },
       {
