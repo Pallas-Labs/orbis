@@ -67,7 +67,8 @@
     {
       "paths": [
         "apps/apple/OrbisTVUITests/TVHomeJourney.swift",
-        "apps/apple/Orbis/TV/Next/TVHomePage.swift"
+        "apps/apple/Orbis/TV/Next/TVHomePage.swift",
+        "apps/apple/Orbis/TV/Next/TVFilterMenus.swift"
       ],
       "platform": "tvos",
       "tests": ["OrbisTVUITests/TVHomeJourney"]
@@ -97,7 +98,8 @@
     {
       "paths": [
         "apps/apple/OrbisTVUITests/TVSearchJourney.swift",
-        "apps/apple/Orbis/TV/Next/TVSearchPage.swift"
+        "apps/apple/Orbis/TV/Next/TVSearchPage.swift",
+        "apps/apple/Orbis/TV/Next/TVFilterMenus.swift"
       ],
       "platform": "tvos",
       "tests": ["OrbisTVUITests/TVSearchJourney"]
@@ -138,7 +140,8 @@
     {
       "paths": [
         "apps/apple/OrbisTVUITests/TVSetDetailJourney.swift",
-        "apps/apple/Orbis/TV/Next/TVSetDetail.swift"
+        "apps/apple/Orbis/TV/Next/TVSetDetail.swift",
+        "apps/apple/Orbis/TV/Next/TVFilterMenus.swift"
       ],
       "platform": "tvos",
       "tests": ["OrbisTVUITests/TVSetDetailJourney"]

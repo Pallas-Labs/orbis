@@ -93,7 +93,7 @@
           TVShelf(title: "Listening Now") {
             ForEach(people.listening, id: \.personId) { presence in
               TVLockup(
-                title: presence.set.title, detail: presence.username,
+                title: presence.set.shownName.title, detail: presence.username,
                 artwork: presence.set.artworkUrl.flatMap(URL.init(string:)),
                 isSquare: presence.set.hasSquareArtwork
               ) { route = .person(presence.personId) }

@@ -73,6 +73,12 @@ import OrbisKit
 
     private func follow(_ destination: Destination) {
       if tab == .nowPlaying, destination == .people { return }
+      if destination == .library, libraryPlace == .playlists {
+        // A tag pressed on a page above the Playlists: they show their first page the next time.
+        model.closePlaylist()
+        if model.openedCollection?.place == .playlists { model.closeCollection() }
+        model.openedSets[.playlists] = nil
+      }
       if destination == .library || destination == .playlists { libraryPlace = destination }
       tab = TVRootTab(destination)
     }

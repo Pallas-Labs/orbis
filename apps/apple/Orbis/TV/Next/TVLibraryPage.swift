@@ -10,6 +10,8 @@ import OrbisKit
     @Binding var place: Destination
     @FocusState private var isOnFilter: Bool
     @State private var isPastControls = false
+    /// The play asked for while something else plays, held until the person confirms.
+    @State private var pendingShuffle: Bool?
 
     var body: some View {
       ScrollView {
@@ -42,6 +44,22 @@ import OrbisKit
       .tvPage(nil)
       .accessibilityElement(children: .contain)
       .accessibilityIdentifier(place == .playlists ? "tv-playlists" : "tv-library")
+      // Here and not on the grid: a tag pressed above a Playlist closes it and shows the Sets at once,
+      // and a page whose rule goes away with the grid would stay up.
+      .navigationDestination(item: openedPlaylist) { id in
+        TVPlaylistDetail(model: model, playlistId: id).id(id)
+      }
+      .tvCollectionDetail(model, in: .playlists)
+    }
+
+    /// Popping the page with Menu closes the Playlist, so its members and any failure do not wait
+    /// for the next one.
+    private var openedPlaylist: Binding<String?> {
+      Binding(
+        get: { model.openedPlaylistId },
+        set: { id in
+          if id == nil { model.closePlaylist() } else { model.openedPlaylistId = id }
+        })
     }
 
     private var controls: some View {
@@ -51,6 +69,8 @@ import OrbisKit
           identifier: { "library-place-\(placeTitle($0))" })
         Spacer(minLength: 0)
         if place == .library {
+          // In this row, so that the Sets below stay where they are when a filter is chosen.
+          if model.isFilteringLibrary, shown.contains(where: \.isPlayable) { playButtons }
           let groups = TVFilterGroup.all(in: model)
           if !groups.isEmpty {
             TVFilterMenu(groups: groups, isFiltering: model.isFilteringLibrary, clear: model.clearLibraryFilters)
@@ -80,6 +100,33 @@ import OrbisKit
       return "No \(sets) has all the tags you chose."
     }
 
+    /// The Sets on the page, in their order.
+    private var shown: [SavedSet] {
+      guard case .loaded(let sets) = model.visibleSets else { return [] }
+      return model.librarySort.ordered(sets)
+    }
+
+    /// Plays the Sets shown, in their order or shuffled.
+    private var playButtons: some View {
+      HStack(spacing: TVSpace.heading) {
+        Button("Play", systemImage: "play.fill") { play(shuffled: false) }
+          .accessibilityIdentifier("library-play-shown")
+        Button("Shuffle", systemImage: "shuffle") { play(shuffled: true) }
+          .accessibilityIdentifier("library-shuffle-shown")
+      }
+      .font(.body)
+      .buttonBorderShape(.capsule)
+      .tvAsksToPlay("Play these Sets?", pending: $pendingShuffle) { await model.playSets(shown, shuffled: $0) }
+    }
+
+    private func play(shuffled: Bool) {
+      if model.isPlayingNow {
+        pendingShuffle = shuffled
+      } else {
+        Task { await model.playSets(shown, shuffled: shuffled) }
+      }
+    }
+
     @ViewBuilder private var sets: some View {
       switch model.visibleSets {
       case .idle, .loading:
@@ -97,7 +144,7 @@ import OrbisKit
           TVHeading([tvSetCount(loaded.count), model.activeCreator?.name].compactMap { $0 }.joined(separator: " by "))
             .accessibilityIdentifier("library-count")
           TVGrid {
-            ForEach(model.librarySort.ordered(loaded)) { set in
+            ForEach(shown) { set in
               TVSetLockup(model: model, set: set)
                 .accessibilityIdentifier("library-set-\(set.id)")
             }
@@ -128,28 +175,10 @@ import OrbisKit
   private struct TVPlaylistGrid: View {
     let model: AppModel
 
-    /// Popping the page with Menu closes the Playlist, so its members and any failure do not wait
-    /// for the next one.
-    private var openedPlaylist: Binding<String?> {
-      Binding(
-        get: { model.openedPlaylistId },
-        set: { id in
-          if id == nil { model.closePlaylist() } else { model.openedPlaylistId = id }
-        })
-    }
-
     /// Each Playlist's first Set, whose cover its page shows too.
     @State private var firstSets: [String: SavedSet] = [:]
 
     var body: some View {
-      content
-        .navigationDestination(item: openedPlaylist) { id in
-          TVPlaylistDetail(model: model, playlistId: id).id(id)
-        }
-        .tvCollectionDetail(model, in: .playlists)
-    }
-
-    @ViewBuilder private var content: some View {
       switch model.playlists {
       case .idle, .loading:
         TVPageState { TVLoading() }
