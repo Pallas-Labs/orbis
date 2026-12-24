@@ -51,18 +51,33 @@ final class AppIntentsUITests: LibraryJourney {
     #endif
   }
 
-  /// A saved Set can be found in Spotlight, and signing out leaves nothing to find. `SpotlightTests`
+  /// A Set and a Playlist can be found in Spotlight, and signing out leaves nothing to find. `SpotlightTests`
   /// covers what is written and when; this proves that the system's own index takes it and lets go.
   @MainActor
-  func testSpotlightFindsASetUntilTheSignOut() async throws {
+  func testSpotlightFindsTheLibraryUntilTheSignOut() async throws {
     #if canImport(AppIntentsTesting)
       guard #available(iOS 27.0, *) else { throw XCTSkip("AppIntentsTesting needs iOS 27") }
+      let service = try LaneService()
       let own = try saveOwnSet("Searched for")
+      let playlist = try service.createPlaylist(named: "List of \(own.word)")
+      addTeardownBlock {
+        try? service.deletePlaylist(playlist.id)
+        _ = try? service.removeSet(own.set.id)
+      }
       let app = try launch()
-      let sets = IntentDefinitions(bundleIdentifier: "app.orbis.client").entities["SetEntity"]
+      let entities = IntentDefinitions(bundleIdentifier: "app.orbis.client").entities
+      let sets = entities["SetEntity"]
+      let playlists = entities["PlaylistEntity"]
 
       let found = try await onceListed(isFound: true) { try await sets.spotlightQuery(own.word) }
-      XCTAssertEqual(found.count, 1, "the word is in one title only")
+      XCTAssertEqual(found.count, 1, "the word is in one Set's title only")
+      let lists = try await onceListed(isFound: true) {
+        try await playlists.spotlightQuery(own.word)
+      }
+      XCTAssertEqual(lists.count, 1, "the word is in one Playlist's name only")
+      // Asked without a word, the search answers with all it holds. The end of this test needs that.
+      let held = try await onceListed(isFound: true) { try await sets.spotlightQuery(nil) }
+      XCTAssertFalse(held.isEmpty, "a question without a word must find the Set too")
 
       let gear = app.buttons["settings-open"].firstMatch
       XCTAssertTrue(gear.waitForExistence(timeout: 30), "Home must offer Settings")
@@ -78,7 +93,11 @@ final class AppIntentsUITests: LibraryJourney {
       XCTAssertTrue(app.buttons["signin-new"].waitForExistence(timeout: 15))
 
       let left = try await onceListed(isFound: false) { try await sets.spotlightQuery(nil) }
-      XCTAssertEqual(left.count, 0, "nothing of the Person's is left to find")
+      XCTAssertEqual(left.count, 0, "no Set of the Person's is left to find")
+      let leftLists = try await onceListed(isFound: false) {
+        try await playlists.spotlightQuery(nil)
+      }
+      XCTAssertEqual(leftLists.count, 0, "no Playlist of the Person's is left to find")
     #else
       throw XCTSkip("AppIntentsTesting needs the iOS 27 SDK")
     #endif

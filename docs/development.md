@@ -230,7 +230,7 @@ For a reported jump or repeat, compare `Command seek`, `Seek completed`, `Time j
 - `Schemas27.swift` holds the audio schemas of iOS 27 and macOS 27. The build checks their shapes only after all Swift compiles, in its `ExtractAppIntentsMetadata` step.
 - An intent never asks for Apple Music access: a question with no window may never be seen. It says to play the Set once in the app.
 
-`OrbisTests/AppIntentTests` calls each intent in memory. `OrbisUITests/AppIntentsUITests` runs them through the system with `AppIntentsTesting`, and skips below iOS 27; lease its simulator with `--keep com.apple.linkd`, the daemon that lists an app's intents. Neither hears a phrase: say those to a device.
+`OrbisTests/AppIntentTests` calls each intent in memory. `OrbisUITests/AppIntentsUITests` runs them through the system with `AppIntentsTesting`, and skips below iOS 27; lease its simulator with `--except siri,search --keep com.apple.linkd`. A leased simulator starts without `linkd`, the daemon that lists an app's intents, and without its search. Neither hears a phrase: say those to a device.
 
 ### Spotlight
 
@@ -241,7 +241,7 @@ For a reported jump or repeat, compare `Command seek`, `Seek completed`, `Time j
 - The ledger in Caches holds a digest of each item and the stamp of the last batch, which the index holds too. When they differ, or the key is another Person's, the index is emptied and filled again.
 - Signing out stops an update after its batch and empties the index. If the app closes first, as with Cmd-Q on the Mac right after a sign-out, or three tries fail, the next launch empties it before it writes anything.
 
-`OrbisTests/SpotlightTests` runs all of it on an index in memory, and `AppIntentsUITests` asks the system's own: lease its simulator with `--except search` too, because a leased simulator starts with its search off and then finds nothing. Look at the results themselves on a device.
+`OrbisTests/SpotlightTests` runs all of it on an index in memory, and `AppIntentsUITests` asks the system's own, on a simulator leased as [above](#siri-and-shortcuts). Look at the results themselves on a device.
 
 ### Mac hosts
 
