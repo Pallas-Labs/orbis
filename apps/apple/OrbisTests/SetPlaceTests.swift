@@ -161,9 +161,12 @@ struct BriefWordsTests {
     }
 
     @Test func theBarIsFullUpToThePlace() throws {
-      let image = try draw(SetPlace(elapsed: 50, length: 100))
-      #expect(try brightness(image, at: 150) > 200)
-      #expect(try brightness(image, at: 450) < 100)
+      // The bar stays where it is when words come above it.
+      for line in [nil, "A track"] {
+        let image = try draw(SetPlace(line: line, elapsed: 50, length: 100))
+        #expect(try brightness(image, at: 150) > 200)
+        #expect(try brightness(image, at: 450) < 100)
+      }
       let start = try draw(SetPlace(elapsed: 0, length: 100, isStill: true))
       #expect(try brightness(start, at: 150) < 100)
     }

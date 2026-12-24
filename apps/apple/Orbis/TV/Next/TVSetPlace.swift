@@ -102,7 +102,8 @@ struct SetPlace: Equatable {
     var body: some View {
       VStack(alignment: .leading, spacing: TVSpace.words) {
         if let place {
-          Text(place.line ?? "")
+          // An empty text gets less room than a line, so the bar would move when words come.
+          Text(place.line ?? " ")
             .foregroundStyle(.white.opacity(0.7))
             .lineLimit(1, reservesSpace: true)
           bar(place)
