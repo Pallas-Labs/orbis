@@ -534,7 +534,7 @@ private struct TrackTitle: View {
           Text(cue.title)
             .font(.title3.weight(.bold))
             .lineLimit(1)
-            .accessibilityLabel("\(cue.title) · \(cue.artist)")
+            .accessibilityLabel(Cue.line([cue.title, cue.artist]))
             .accessibilityIdentifier("now-playing-cue")
           Text(set.shownName.title)
             .font(.title3)
@@ -594,7 +594,7 @@ private struct NextCueBar: View {
               .font(.footnote.weight(.semibold))
               .monospacedDigit()
               .foregroundStyle(.secondary)
-            Text("\(next.artist) — \(next.title)")
+            Text(Cue.line([next.artist, next.title], separator: " — "))
               .font(.subheadline.weight(.semibold))
               .multilineTextAlignment(.leading)
               .lineLimit(isLarge ? nil : 1)
@@ -660,6 +660,9 @@ private struct LyricsTracklist: View {
           ForEach(cues) { cue in
             let isCurrent = cue.position == current
             let isHeard = current.map { cue.position < $0 } ?? false
+            let line = Cue.line([
+              cue.artist, isCurrent ? "playing" : cue.startSeconds.map(SetPresentation.timestamp),
+            ])
             VStack(spacing: 0) {
               if isLarge {
                 // Keeps the title clear of the fade.
@@ -671,14 +674,12 @@ private struct LyricsTracklist: View {
                 VStack(alignment: .leading, spacing: 4) {
                   Text(cue.title)
                     .font(isCurrent ? .largeTitle.weight(.heavy) : .title.weight(.heavy))
-                  Text(
-                    isCurrent
-                      ? "\(cue.artist) · playing"
-                      : "\(cue.artist) · \(cue.startSeconds.map(SetPresentation.timestamp) ?? "")"
-                  )
-                  .font(.subheadline.weight(.semibold))
-                  .monospacedDigit()
-                  .foregroundStyle(.secondary)
+                  if !line.isEmpty {
+                    Text(line)
+                      .font(.subheadline.weight(.semibold))
+                      .monospacedDigit()
+                      .foregroundStyle(.secondary)
+                  }
                 }
                 .opacity(isCurrent ? 1 : isHeard ? 0.4 : 0.65)
                 .frame(maxWidth: .infinity, alignment: .leading)

@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import OrbisDesign
 import OrbisKit
 
 #if canImport(UIKit)
@@ -10,8 +11,12 @@ import OrbisKit
 enum OrbisSession {
   static let model: AppModel = {
     let settings = ClientSettings.forCurrentProcess()
-    // A journey whose settings live in memory keeps no library and no signed-out key either: nothing
-    // it does may outlive the launch.
+    // A journey whose settings live in memory keeps no library, no signed-out key and no covers
+    // either: nothing it does may outlive the launch.
+    if settings is MemoryClientSettings {
+      ArtworkStore.folder = URL.temporaryDirectory.appending(
+        path: "OrbisArtwork-\(UUID())", directoryHint: .isDirectory)
+    }
     let model = AppModel(
       settings: settings, recentStore: .standard,
       copies: settings is MemoryClientSettings

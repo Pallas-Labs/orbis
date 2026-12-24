@@ -1,4 +1,5 @@
 import OrbisDesign
+import OrbisKit
 import SwiftUI
 
 @main
@@ -306,7 +307,7 @@ struct NowPlayingBar: View {
     let player = model.audioPlayer
     MiniPlayer(
       title: player.currentTitle,
-      subtitle: player.currentCue.map { "\($0.title) · \($0.artist)" },
+      subtitle: player.currentCue.map { Cue.line([$0.title, $0.artist]) },
       artwork: model.playingSet?.artworkUrl
         .flatMap(URL.init(string:)),
       isPlaying: player.shownState.wantsSound,

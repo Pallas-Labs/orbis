@@ -229,6 +229,16 @@ final class AudioDownloadTests: XCTestCase {
     XCTAssertNil(paused[MPMediaItemPropertyPlaybackDuration])
   }
 
+  func testNowPlayingInfoLeavesOutAnArtistNobodyKnows() throws {
+    let json = #"[{"position":0,"artist":"","title":"One"},{"position":1,"artist":"B","title":"Two"}]"#
+    let artists = try JSONDecoder().decode([Cue].self, from: Data(json.utf8)).map { cue in
+      AudioPlayer.nowPlayingInfo(
+        title: "Seeded set", cue: cue, duration: nil, elapsed: 0, isPlaying: true
+      )[MPMediaItemPropertyArtist] as? String
+    }
+    XCTAssertEqual(artists, [nil, "B"])
+  }
+
   func testLetterboxedThumbnailsAreCroppedToTheirPicture() throws {
     let letterboxed = try XCTUnwrap(solidImage(width: 480, height: 360))
     let cropped = AudioPlayer.widescreen(letterboxed)

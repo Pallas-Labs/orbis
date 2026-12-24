@@ -158,7 +158,7 @@ import OrbisKit
           Text(cue.title)
             .font(.orbis.title)
             .lineLimit(1)
-            .accessibilityLabel("\(cue.title), \(cue.artist)")
+            .accessibilityLabel(cue.spoken())
             .accessibilityIdentifier("now-playing-cue")
           Text(set.title)
             .font(.title3)
@@ -260,8 +260,7 @@ import OrbisKit
             .buttonStyle(TVLyricButtonStyle())
             .focused($focusedCue, equals: cue.position)
             .accessibilityLabel(
-              "\(cue.title), \(cue.artist)"
-                + (cue.startSeconds.map { ", starts at \(SetPresentation.spoken($0))" } ?? "")
+              cue.spoken(cue.startSeconds.map { "starts at \(SetPresentation.spoken($0))" })
             )
             .accessibilityAddTraits(isCurrent ? .isSelected : [])
             .accessibilityIdentifier("now-playing-cue-\(cue.position)")
@@ -308,14 +307,15 @@ import OrbisKit
         // step is title (76 pt) over title2 (57 pt).
         Text(cue.title)
           .font(isCurrent ? .title.weight(.heavy) : .title2.weight(.heavy))
-        Text(
-          isCurrent
-            ? "\(cue.artist) · playing"
-            : "\(cue.artist) · \(cue.startSeconds.map(SetPresentation.timestamp) ?? "")"
-        )
-        .font(.title3.weight(.semibold))
-        .monospacedDigit()
-        .foregroundStyle(.secondary)
+        let line = Cue.line([
+          cue.artist, isCurrent ? "playing" : cue.startSeconds.map(SetPresentation.timestamp),
+        ])
+        if !line.isEmpty {
+          Text(line)
+            .font(.title3.weight(.semibold))
+            .monospacedDigit()
+            .foregroundStyle(.secondary)
+        }
       }
       .opacity(isCurrent ? 1 : isFocused ? 0.85 : isHeard ? 0.4 : 0.65)
       .frame(maxWidth: .infinity, alignment: .leading)

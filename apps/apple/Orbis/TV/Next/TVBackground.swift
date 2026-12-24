@@ -46,6 +46,7 @@ import OrbisKit
     private var pages: [Page] = []
     private(set) var top: UUID?
     private(set) var scene = Scene()
+    let asked = TVAskedPlay()
     /// How much of the picture Home shows, from 1 at the top of its page to 0.
     var homePicture = 1.0
 
@@ -232,12 +233,20 @@ import OrbisKit
 
   private struct TVPage: ViewModifier {
     let scene: TVStage.Scene
+    let saysFailure: Bool
     @Environment(TVStage.self) private var stage
     @State private var id = UUID()
 
     func body(content: Content) -> some View {
       let isTop = stage.top == id
       content
+        .overlay(alignment: .topTrailing) {
+          if saysFailure, let reason = stage.asked.line(above: id) {
+            // On the page and not in what scrolls, so it is there wherever the remote is.
+            TVPlayFailure(reason: reason)
+              .offset(y: -20)
+          }
+        }
         .animation(isTop ? nil : TVStage.going) {
           // Only this, or the page would slide its contents into place as it comes. Never 0: a press of
           // the remote right after a change of tabs would find nothing to go to.
@@ -252,9 +261,11 @@ import OrbisKit
   extension View {
     /// Makes this a page of the TV: the page before it goes as it comes, and while it is on
     /// screen the background has the light of this Set's artwork, or of none, and the artwork itself
-    /// where the page leads with it.
+    /// where the page leads with it. `saysFailure` is false on a page with a place of its own for the
+    /// reason a play failed.
     func tvPage(
-      _ set: SavedSet?, leads: Bool = false, words: Double = 0.44, scrolls: Bool = false
+      _ set: SavedSet?, leads: Bool = false, words: Double = 0.44, scrolls: Bool = false,
+      saysFailure: Bool = true
     ) -> some View {
       modifier(
         TVPage(
@@ -263,7 +274,8 @@ import OrbisKit
             picture: leads ? set.flatMap(SetPresentation.pageArtwork) : nil,
             isSquare: set?.hasSquareArtwork ?? false,
             words: words,
-            scrolls: scrolls)))
+            scrolls: scrolls),
+          saysFailure: saysFailure))
     }
   }
 #endif

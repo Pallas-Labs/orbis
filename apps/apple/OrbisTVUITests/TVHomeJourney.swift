@@ -116,6 +116,47 @@ final class TVHomeJourney: XCTestCase {
     capture("set-page-play-failed")
   }
 
+  /// The reason comes beside the button that was pressed, which becomes Try Again under the remote.
+  func testAPlayThatFailsSaysWhyAndOffersToTryAgain() throws {
+    let service = try LaneService.settingsPerson()
+    // Covers, because the words must be readable over a bright one.
+    let sets = try service.saveDressedLibrary("tvpf")
+    addTeardownBlock { for set in sets { _ = try? service.removeSet(set.id) } }
+    try service.setPosition(of: sets[0].id, to: 600)
+    let name = "tv-play-fails"
+    let app = launchOrbis(
+      address: try LaneService.quietableAddress(name), token: service.token, arguments: ["-flags", "all-on"])
+    self.app = app
+    let remote = XCUIRemote.shared
+    let play = app.buttons["home-lead-play"]
+    let open = app.buttons["home-lead-open"]
+    XCTAssertTrue(waitUntil(timeout: 30) { play.exists && play.hasFocus }, app.debugDescription)
+    XCTAssertEqual(play.label, "Resume")
+    XCTAssertTrue(waitUntilSettled(open))
+    let place = open.frame
+    let title = app.staticTexts["home-lead-title"].frame
+    capture("home-play-before")
+    try service.silence(name)
+
+    remote.press(.select)
+    XCTAssertTrue(waitUntil(timeout: 5) { play.label == "Pause" }, "The press must show at once")
+    XCTAssertEqual(open.frame, place, "Pause must not move the next button")
+    let reason = app.descendants(matching: .any)["play-failure"].firstMatch
+    // The app waits 15 s for an answer.
+    XCTAssertTrue(reason.waitForExistence(timeout: 40), "Home must say why\n\(app.debugDescription)")
+    XCTAssertEqual(play.label, "Try Again")
+    XCTAssertTrue(play.hasFocus, "The remote must stay on the button")
+    XCTAssertEqual(open.frame, place, "Try Again must not move the next button")
+    XCTAssertEqual(app.staticTexts["home-lead-title"].frame, title, "The reason must not move the page")
+    XCTAssertGreaterThan(reason.frame.minX, open.frame.maxX, "The reason stands beside the buttons")
+    capture("home-play-failed")
+
+    remote.press(.select)
+    XCTAssertTrue(waitUntil(timeout: 5) { play.label == "Pause" }, "Try Again must ask again")
+    XCTAssertFalse(reason.exists, "The reason goes when the next play starts")
+    XCTAssertTrue(play.hasFocus)
+  }
+
   /// The bar has the remote while the Library loads, and Home takes it when the Library arrives. The
   /// label then took the app's purple on about half the launches, so this opens the app three times.
   func testTheSelectedTabStaysWhiteWhenTheLibraryIsLate() throws {

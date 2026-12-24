@@ -656,16 +656,18 @@ const CueList = ({
             >
               {cue.title}
             </span>
-            <span
-              {...stylex.props(
-                styles.block,
-                type.truncate,
-                type.sm,
-                type.muted
-              )}
-            >
-              {cue.artist}
-            </span>
+            {cue.artist === "" ? null : (
+              <span
+                {...stylex.props(
+                  styles.block,
+                  type.truncate,
+                  type.sm,
+                  type.muted
+                )}
+              >
+                {cue.artist}
+              </span>
+            )}
           </span>
         </>
       );
@@ -682,7 +684,13 @@ const CueList = ({
           ) : (
             <button
               aria-current={isCurrent ? "true" : undefined}
-              aria-label={`${cue.title}, ${cue.artist}, starts at ${timeLabel(startSeconds)}`}
+              aria-label={[
+                cue.title,
+                cue.artist,
+                `starts at ${timeLabel(startSeconds)}`,
+              ]
+                .filter((part) => part !== "")
+                .join(", ")}
               onClick={() => {
                 onSeek(startSeconds);
               }}

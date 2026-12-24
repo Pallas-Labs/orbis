@@ -7,6 +7,7 @@ import OrbisKit
   /// found inside Tracklists.
   struct TVSearchPage: View {
     @Bindable var model: AppModel
+    @Environment(TVStage.self) private var stage
     /// The last queries that led somewhere, newest first, one per line, as the iPhone keeps them.
     @AppStorage(AppModel.recentSearchesKey) private var recentSearches = ""
 
@@ -224,13 +225,14 @@ import OrbisKit
     private func cueRow(_ match: CueMatch) -> some View {
       Button {
         remember()
+        stage.asked.ask(match.set.id, from: .tile, on: stage.top)
         Task { await model.playCue(match.cue, in: match.set.id) }
       } label: {
         HStack(spacing: TVSpace.heading) {
           VStack(alignment: .leading, spacing: TVSpace.words) {
             Text(match.cue.title)
               .font(.body.weight(.semibold))
-            Text("\(match.cue.artist) · in \(match.set.shownName.title)")
+            Text(Cue.line([match.cue.artist, "in \(match.set.shownName.title)"]))
               .font(.callout)
               .foregroundStyle(.secondary)
           }
@@ -247,7 +249,7 @@ import OrbisKit
       }
       .buttonStyle(.card)
       .disabled(match.cue.startSeconds == nil || !match.set.isPlayable)
-      .accessibilityLabel("\(match.cue.title), \(match.cue.artist), in \(match.set.shownName.title)")
+      .accessibilityLabel(match.cue.spoken("in \(match.set.shownName.title)"))
       .accessibilityValue(match.cue.startSeconds.map { "starts at \(SetPresentation.spoken($0))" } ?? "")
       .accessibilityHint("Plays the Set from this track")
       .accessibilityIdentifier("search-cue-\(match.id)")

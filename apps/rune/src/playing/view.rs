@@ -163,12 +163,12 @@ fn cues(list: &Tracklist, p: &State, l: &Look) -> El {
             .shrink()
             .gap(2.0)
             .child(text(cue.title.clone()).font(l.title).color(if on { l.accent } else { l.fg }).wrap())
-            .child(text(cue.artist.clone()).font(l.k.ty.small).color(l.muted).wrap());
+            .children((!cue.artist.is_empty()).then(|| text(cue.artist.clone()).font(l.k.ty.small).color(l.muted).wrap()));
         let time = text(start.map_or_else(String::new, clock_time)).font(l.figures).color(l.faint);
         let r = row()
             .key(format!("cue-{i}"))
             .role("button")
-            .label(format!("{} by {}", cue.title, cue.artist))
+            .label(cue.spoken())
             .w_full()
             .gap(12.0)
             .px(size::ROW_X)

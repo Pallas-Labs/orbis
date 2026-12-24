@@ -12,6 +12,10 @@ import OrbisKit
     @State private var isPastControls = false
     /// The play asked for while something else plays, held until the person confirms.
     @State private var pendingShuffle: Bool?
+    @Environment(TVStage.self) private var stage
+
+    private static let playKey = "library-play"
+    private static let shuffleKey = "library-shuffle"
 
     var body: some View {
       ScrollView {
@@ -109,22 +113,28 @@ import OrbisKit
     /// Plays the Sets shown, in their order or shuffled.
     private var playButtons: some View {
       HStack(spacing: TVSpace.heading) {
-        Button("Play", systemImage: "play.fill") { play(shuffled: false) }
+        TVPlayListButton(key: Self.playKey, word: "Play", symbol: "play.fill") { play(shuffled: false) }
           .accessibilityIdentifier("library-play-shown")
-        Button("Shuffle", systemImage: "shuffle") { play(shuffled: true) }
+        TVPlayListButton(key: Self.shuffleKey, word: "Shuffle", symbol: "shuffle") { play(shuffled: true) }
           .accessibilityIdentifier("library-shuffle-shown")
       }
       .font(.body)
       .buttonBorderShape(.capsule)
-      .tvAsksToPlay("Play these Sets?", pending: $pendingShuffle) { await model.playSets(shown, shuffled: $0) }
+      .tvAsksToPlay("Play these Sets?", pending: $pendingShuffle, play: start)
     }
 
     private func play(shuffled: Bool) {
       if model.isPlayingNow {
         pendingShuffle = shuffled
       } else {
-        Task { await model.playSets(shown, shuffled: shuffled) }
+        Task { await start(shuffled: shuffled) }
       }
+    }
+
+    /// The row has no room for a reason, so the line above the page says it.
+    private func start(shuffled: Bool) async {
+      stage.asked.ask(shuffled ? Self.shuffleKey : Self.playKey, from: .button, on: stage.top)
+      await model.playSets(shown, shuffled: shuffled)
     }
 
     @ViewBuilder private var sets: some View {

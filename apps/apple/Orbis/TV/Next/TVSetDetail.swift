@@ -3,6 +3,7 @@ import OrbisKit
 #if os(tvOS)
   import OrbisDesign
   import SwiftUI
+  import UIKit
 
   /// One Set's page: its picture, its words and what a person does to it on the left, and its whole
   /// Tracklist on the right, open where they stopped. It fills the screen, so the tab bar leaves
@@ -17,7 +18,7 @@ import OrbisKit
     var body: some View {
       Group {
         if let set = model.savedSet(setId) {
-          page(set)
+          TVLibrarySet(model: model, set: set)
         } else if case .loaded = model.library, let link = model.openedLink, link.setId == setId {
           TVLinkedSet(model: model, state: link.state)
         } else if case .loaded = model.library {
@@ -33,50 +34,129 @@ import OrbisKit
         }
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
-      .tvPage(model.savedSet(setId))
+      .tvPage(model.savedSet(setId), saysFailure: false)
       // A page with nothing to press keeps the bar, or the remote would have nowhere to be.
       .toolbar(model.savedSet(setId) == nil ? .automatic : .hidden, for: .tabBar)
-      .onChange(of: model.setFailure) { _, failure in
-        if let failure { AccessibilityNotification.Announcement(failure.message).post() }
-      }
       .onChange(of: model.queueNotice) { _, notice in
-        if let notice { AccessibilityNotification.Announcement(notice).post() }
+        guard let notice else { return }
+        // The remote goes back to More as the menu closes, and its name must not cut this off.
+        var words = AttributedString(notice)
+        words.accessibilitySpeechAnnouncementPriority = .high
+        AccessibilityNotification.Announcement(words).post()
       }
       .accessibilityElement(children: .contain)
       .accessibilityIdentifier("tv-set-page")
     }
+  }
 
-    private func page(_ set: SavedSet) -> some View {
+  /// The page of a Set in this Library: in two halves with a Tracklist, and one group without. The
+  /// buttons are the same views in both, so the remote stays on its button when a Tracklist arrives.
+  private struct TVLibrarySet: View {
+    let model: AppModel
+    let set: SavedSet
+    /// How the page is laid out. Nil before it appears.
+    @State private var isHalved: Bool?
+    @State private var pageFocus = TVPageFocus()
+    @State private var isAsking = false
+    @State private var hasAsked = false
+    /// Whether the person changed the queue from this page. The model's notice is not of one Set.
+    @State private var hasQueued = false
+    @State private var queueWords = BriefWords()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// Artwork beside a Tracklist leaves room for the place and the buttons under it.
+    private static let besideTracklist: CGFloat = 640
+    private static let alone = CGSize(width: 960, height: 540)
+
+    private var tracklist: Tracklist? { model.tracklists[self.set.id] }
+    private var hasTracklist: Bool { SetPlace.hasTracklist(tracklist, saved: self.set.tracklistState) }
+
+    var body: some View {
+      let isHalved = isHalved ?? hasTracklist
+      let group =
+        isHalved
+        ? AnyLayout(VStackLayout(alignment: .leading, spacing: TVSpace.heading))
+        : AnyLayout(HStackLayout(alignment: .center, spacing: TVSpace.halves))
       HStack(alignment: .top, spacing: TVSpace.halves) {
-        VStack(alignment: .leading, spacing: TVSpace.heading) {
-          TVPicture(
-            url: SetPresentation.pageArtwork(set), isSquare: set.hasSquareArtwork,
-            nameplate: set.shownName.byline.flatMap { $0.isEmpty ? nil : $0 } ?? set.shownName.title,
-            progress: SetPresentation.progress(of: set)
-          )
-          .shadow(color: .black.opacity(0.45), radius: 36, y: 20)
-          .accessibilityHidden(true)
-          words(set)
-          TVSetActions(model: model, set: set)
-            .padding(.top, TVSpace.controls - TVSpace.heading)
+        group {
+          artwork
+            .frame(maxWidth: isHalved ? Self.besideTracklist : Self.alone.width, alignment: .leading)
+            // Over the words it takes the height they leave, which is less with a long title. Beside
+            // them it takes its width first.
+            .layoutPriority(isHalved ? -1 : 1)
+          VStack(alignment: .leading, spacing: TVSpace.heading) {
+            words(self.set)
+            if !isHalved { Spacer(minLength: 0) }
+            TVSetProgress(model: model, set: self.set, cues: tracklist?.cues ?? [], note: note, queueWords: queueWords)
+            TVSetActions(
+              model: model, set: self.set, offersSearch: !hasTracklist, isSearching: isAsking || state == .pending,
+              findTracklist: findTracklist, hasQueued: $hasQueued)
+          }
+          .frame(maxWidth: isHalved ? .infinity : nil, alignment: .leading)
+          .frame(height: isHalved ? nil : Self.alone.height)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: isHalved ? .topLeading : .leading)
         .focusSection()
-        TVSetTracklist(model: model, set: set)
-          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-          .focusSection()
+        if isHalved {
+          TVSetTracklist(model: model, set: self.set)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .focusSection()
+            .transition(.opacity)
+        }
       }
       .padding(.top, TVSpace.controls)
-      .task(id: setId) {
-        if set.source == .appleMusic { await model.checkAppleMusicAccess() }
+      .background { TVPageFocusMarker(focus: pageFocus) }
+      .onAppear { arrange(isAnimated: false) }
+      .onChange(of: hasTracklist) { arrange(isAnimated: true) }
+      .onChange(of: model.queueNotice) { _, notice in
+        if hasQueued { queueWords.say(notice) }
       }
-      .task(id: model.tracklistRead(setId)) {
-        if model.followsTracklist(set) { await model.loadTracklist(setId) }
+      .task(id: queueWords.turn) { await queueWords.end() }
+      // An open menu has closed, or the remote moved.
+      .onReceive(NotificationCenter.default.publisher(for: UIFocusSystem.didUpdateNotification)) { _ in
+        arrange(isAnimated: true)
+      }
+      .task(id: self.set.id) {
+        if self.set.source == .appleMusic { await model.checkAppleMusicAccess() }
+      }
+      .task(id: model.tracklistRead(self.set.id)) {
+        if model.followsTracklist(self.set) { await model.loadTracklist(self.set.id) }
       }
       // Keyed on whether the Set is downloading, so a download asked for on this page is followed
       // from the moment the service accepts it, and moving from queued to downloading does not
       // start the watch over.
-      .task(id: set.isDownloading ? setId : nil) { await model.followDownload(setId) }
+      .task(id: self.set.isDownloading ? self.set.id : nil) { await model.followDownload(self.set.id) }
+    }
+
+    private var artwork: some View {
+      TVPicture(
+        url: SetPresentation.pageArtwork(self.set), isSquare: self.set.hasSquareArtwork,
+        nameplate: self.set.shownName.byline.flatMap { $0.isEmpty ? nil : $0 } ?? self.set.shownName.title
+      )
+      .shadow(color: .black.opacity(0.45), radius: 36, y: 20)
+      .accessibilityHidden(true)
+    }
+
+    /// Gives the page the layout for what it has, but not under an open menu, which would lose its
+    /// button.
+    private func arrange(isAnimated: Bool) {
+      guard isHalved != hasTracklist, isHalved == nil || !pageFocus.isElsewhere else { return }
+      withAnimation(isAnimated && !reduceMotion ? .easeInOut(duration: 0.5) : nil) { isHalved = hasTracklist }
+    }
+
+    private var state: TracklistState { tracklist?.state ?? self.set.tracklistState }
+
+    private var note: String? {
+      hasTracklist ? nil : SetPlace.note(on: state, isAsking: isAsking, hasAsked: hasAsked)
+    }
+
+    private func findTracklist() {
+      isAsking = true
+      hasAsked = true
+      Task {
+        await model.retryTracklist(self.set.id)
+        isAsking = false
+      }
     }
 
     private func words(_ set: SavedSet) -> some View {
@@ -102,7 +182,8 @@ import OrbisKit
             .accessibilityHint("Shows the Library filtered by them")
             .accessibilityIdentifier("detail-byline")
           if let seconds = set.durationSeconds, seconds > 0 {
-            Text("· \(SetPresentation.length(seconds))")
+            // As far from the dot as the name is, which has its capsule's inset after it.
+            Text("\(Text("·").kerning(TVWordButtonStyle.inset)) \(SetPresentation.length(seconds))")
               .fixedSize()
           }
         }
@@ -140,12 +221,75 @@ import OrbisKit
     }
   }
 
+  extension AppModel {
+    /// Whether the Set can be played on this TV now.
+    fileprivate func offersPlay(_ set: SavedSet) -> Bool {
+      set.isPlayable && (set.source != .appleMusic || appleMusicAccess.offersPlay)
+    }
+  }
+
+  /// The place in the Set, from the player or as it was saved, or why its play failed. In its own view,
+  /// because the player publishes elapsed time twice a second and only this should redraw with it.
+  private struct TVSetProgress: View {
+    let model: AppModel
+    let set: SavedSet
+    let cues: [Cue]
+    /// Said while the place has no track.
+    let note: String?
+    let queueWords: BriefWords
+    @Environment(TVStage.self) private var stage
+
+    var body: some View {
+      let isPlayable = model.offersPlay(self.set)
+      if let failure = model.setFailure,
+        SetPlace.failureTakesAll(
+          isFailedPlay: stage.asked.isFailedPlay, isPlayable: isPlayable,
+          wantsSound: model.playbackWantsSound(for: self.set.id))
+      {
+        Label {
+          Text(failure.message)
+            .accessibilityIdentifier("detail-error")
+        } icon: {
+          Image(systemName: "exclamationmark.triangle.fill")
+            .accessibilityHidden(true)
+        }
+        .font(.callout)
+        .foregroundStyle(.white)
+        .lineLimit(3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: TVSetPlace.height, alignment: .bottomLeading)
+      } else {
+        TVSetPlace(place: isPlayable ? place : nil)
+      }
+    }
+
+    private var place: SetPlace {
+      let player = model.audioPlayer
+      let isInPlayer = player.currentSetId == self.set.id
+      let elapsed = isInPlayer ? player.elapsed : TimeInterval(self.set.playbackPositionSeconds)
+      let cue = isInPlayer ? player.currentCue : SetPlace.cue(at: elapsed, in: cues)
+      // The title of a failure, because its message is longer than the line.
+      let message = model.setFailure?.title ?? queueWords.words
+      return SetPlace(
+        line: message ?? cue.map(SetPlace.words) ?? note, elapsed: elapsed,
+        length: (isInPlayer ? player.duration : nil) ?? self.set.durationSeconds.map(TimeInterval.init),
+        cues: cues, isStill: !isInPlayer)
+    }
+  }
+
   /// Play, Start Over and More; or the download, while the audio is not kept yet. The service does
   /// the work, so the TV may ask. An Apple Music Set this TV cannot play says why instead.
   private struct TVSetActions: View {
     let model: AppModel
     let set: SavedSet
+    /// Whether More has Find Tracklist, which stays there, dimmed, while Orbis looks for one: without
+    /// it a Set that cannot be played yet would lose More from under the remote.
+    let offersSearch: Bool
+    let isSearching: Bool
+    let findTracklist: () -> Void
+    @Binding var hasQueued: Bool
     @FocusState private var focus: Focus?
+    @Environment(TVStage.self) private var stage
 
     private enum Focus {
       case play
@@ -153,39 +297,39 @@ import OrbisKit
     }
 
     var body: some View {
-      VStack(alignment: .leading, spacing: TVSpace.item) {
-        HStack(spacing: TVSpace.heading) {
-          if self.set.source == .appleMusic, !model.appleMusicAccess.offersPlay {
-            appleMusicNote
-          } else if self.set.isPlayable {
-            playButton
-            if model.canPlayFromBeginning(self.set) {
-              Button("Start Over") { Task { await model.playFromBeginning(self.set.id) } }
-                .accessibilityIdentifier("detail-play-from-beginning")
+      HStack(spacing: TVSpace.heading) {
+        if self.set.source == .appleMusic, !model.appleMusicAccess.offersPlay {
+          appleMusicNote
+        } else if self.set.isPlayable {
+          playButton
+          if model.canPlayFromBeginning(self.set) {
+            Button("Start Over") {
+              stage.asked.ask(self.set.id, from: .button, on: stage.top)
+              Task { await model.playFromBeginning(self.set.id) }
             }
-            more
-          } else if self.set.source.isDownloadable {
-            downloadButtons
+            .accessibilityIdentifier("detail-play-from-beginning")
           }
+        } else if self.set.source.isDownloadable {
+          downloadButtons
         }
-        .buttonBorderShape(.capsule)
-        .defaultFocus($focus, isDownloading ? .cancel : .play)
-        // An Orbis Link that changes tabs sends focus to the bar, which this page hides.
-        .onAppear { focus = isDownloading ? .cancel : .play }
-        .onChange(of: model.downloadPhase(self.set)) { _, phase in
-          model.downloadControlShowed(phase, for: self.set.id)
-        }
-        if let failure = model.setFailure {
-          Text(failure.message)
-            .foregroundStyle(OrbisColor.destructive)
-            .accessibilityIdentifier("detail-error")
-        } else if let notice = model.queueNotice {
-          Text(notice)
-            .foregroundStyle(.white.opacity(0.7))
-            .accessibilityIdentifier("detail-queue-notice")
-        }
+        if model.offersPlay(self.set) || offersSearch { more }
+      }
+      .buttonBorderShape(.capsule)
+      .defaultFocus($focus, isDownloading ? .cancel : .play)
+      // An Orbis Link that changes tabs sends focus to the bar, which this page hides.
+      .onAppear { focus = isDownloading ? .cancel : .play }
+      .onChange(of: model.downloadPhase(self.set)) { _, phase in
+        model.downloadControlShowed(phase, for: self.set.id)
       }
       .font(.body)
+    }
+
+    private func changeQueue(_ change: @escaping () async -> Void) {
+      hasQueued = true
+      // An older failure would hide how this ends. One of a play stays until the next play.
+      if !stage.asked.isFailedPlay { model.setFailure = nil }
+      stage.asked.askOther()
+      Task { await change() }
     }
 
     private var isDownloading: Bool {
@@ -207,14 +351,21 @@ import OrbisKit
 
     private var more: some View {
       Menu {
-        Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") {
-          Task { await model.playNext(self.set.id) }
+        if model.offersPlay(self.set) {
+          Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") {
+            changeQueue { await model.playNext(self.set.id) }
+          }
+          .accessibilityIdentifier("detail-play-next")
+          Button("Add to Queue", systemImage: "text.line.last.and.arrowtriangle.forward") {
+            changeQueue { await model.addToQueue(self.set.id) }
+          }
+          .accessibilityIdentifier("detail-add-to-queue")
         }
-        .accessibilityIdentifier("detail-play-next")
-        Button("Add to Queue", systemImage: "text.line.last.and.arrowtriangle.forward") {
-          Task { await model.addToQueue(self.set.id) }
+        if offersSearch {
+          Button("Find Tracklist", systemImage: "music.note.list", action: findTracklist)
+            .disabled(isSearching)
+            .accessibilityIdentifier("detail-find-tracklist")
         }
-        .accessibilityIdentifier("detail-add-to-queue")
       } label: {
         Image(systemName: "ellipsis")
       }
@@ -269,40 +420,15 @@ import OrbisKit
     let model: AppModel
     let set: SavedSet
     @FocusState private var focus: Int?
+    @Environment(TVStage.self) private var stage
 
     var body: some View {
-      let tracklist = model.tracklists[self.set.id]
-      let cues = tracklist?.cues ?? []
+      let cues = model.tracklists[self.set.id]?.cues ?? []
       if !cues.isEmpty {
         list(cues)
       } else {
-        Group {
-          switch tracklist?.state ?? self.set.tracklistState {
-          case .pending:
-            HStack(spacing: TVSpace.item) {
-              ProgressView()
-              Text("Finding tracklist…")
-            }
-            .foregroundStyle(.white.opacity(0.7))
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("tracklist-pending")
-          case .none:
-            Text("No tracklist found")
-              .foregroundStyle(.white.opacity(0.7))
-              .accessibilityIdentifier("tracklist-none")
-          case .failed:
-            VStack(alignment: .leading, spacing: TVSpace.heading) {
-              Text("Tracklist unavailable")
-                .foregroundStyle(.white.opacity(0.7))
-              Button("Try again") { Task { await model.retryTracklist(self.set.id) } }
-                .buttonBorderShape(.capsule)
-            }
-            .accessibilityIdentifier("tracklist-retry")
-          case .ready:
-            EmptyView()
-          }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        TVLoading()
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
       }
     }
 
@@ -311,9 +437,7 @@ import OrbisKit
     /// The track that plays, or the one a saved position is inside.
     private func markedPosition(_ cues: [Cue]) -> Int? {
       if isInPlayer { return model.audioPlayer.currentCue?.position }
-      let stopped = TimeInterval(self.set.playbackPositionSeconds)
-      guard stopped > 0 else { return nil }
-      return cues.last { ($0.startSeconds ?? .infinity) <= stopped }?.position
+      return SetPlace.cue(at: TimeInterval(self.set.playbackPositionSeconds), in: cues)?.position
     }
 
     private func list(_ cues: [Cue]) -> some View {
@@ -344,19 +468,19 @@ import OrbisKit
       Group {
         if let start = cue.startSeconds {
           Button {
+            stage.asked.ask(self.set.id, from: .button, on: stage.top)
             Task { await model.playCue(cue, in: self.set.id) }
           } label: {
             content(cue, state: state)
           }
           .accessibilityLabel(
-            [cue.title, cue.artist, "starts at \(SetPresentation.spoken(start))", state]
-              .compactMap { $0 }.joined(separator: ", "))
+            cue.spoken("starts at \(SetPresentation.spoken(start))", state))
         } else {
           // It has no place to go to, but the remote must be able to scroll past it.
           content(cue, state: nil)
             .focusable()
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(cue.title), \(cue.artist)")
+            .accessibilityLabel(cue.spoken())
         }
       }
       .focused($focus, equals: cue.position)
@@ -376,9 +500,11 @@ import OrbisKit
         VStack(alignment: .leading, spacing: TVSpace.words) {
           Text(cue.title)
             .font(.body.weight(.medium))
-          Text(cue.artist)
-            .font(.caption)
-            .foregroundStyle(.secondary)
+          if !cue.artist.isEmpty {
+            Text(cue.artist)
+              .font(.caption)
+              .foregroundStyle(.secondary)
+          }
         }
         Spacer(minLength: 0)
         if let state {
