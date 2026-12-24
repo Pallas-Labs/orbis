@@ -99,10 +99,10 @@ final class TVSetDetailJourney: XCTestCase {
     XCTAssertEqual(place.label, "", "It was never played")
     XCTAssertEqual(place.value as? String ?? "", "", "Nobody asked for a Tracklist")
     XCTAssertTrue(waitUntilSettled(play))
-    // The place is measured by its top: a test sees less of its height while the bar is hidden. Its
-    // room is above Play and its words are in the middle of it, so another height moves both.
+    // Not the height of the place: a test sees less of it while the bar is hidden. Its room is above
+    // Play and its words are in the middle of it, so another height moves Play or its top.
     let button = play.frame
-    let top = place.frame.origin
+    let bar = place.frame
     capture("set-page-no-tracklist")
 
     // Up from Play finds nothing: the bar passes the remote by.
@@ -117,7 +117,8 @@ final class TVSetDetailJourney: XCTestCase {
       }, "\(place.value ?? "")")
     XCTAssertEqual(place.label, "Position")
     XCTAssertEqual(play.frame, button, "Nothing may move when the sound starts")
-    XCTAssertEqual(place.frame.origin, top, "Nothing may move when the sound starts")
+    XCTAssertEqual(place.frame.origin, bar.origin, "Nothing may move when the sound starts")
+    XCTAssertEqual(place.frame.width, bar.width, "Nothing may move when the sound starts")
     capture("set-page-no-tracklist-playing")
 
     // More looks again, and the page says how that ended to the person who asked.
