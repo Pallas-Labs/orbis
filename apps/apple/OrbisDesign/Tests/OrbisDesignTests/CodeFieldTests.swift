@@ -52,6 +52,10 @@ import Testing
     #expect(!signIn.isNumeric)
   }
 
+  @Test func `a digit code keeps only digits, as many as it has slots`() {
+    #expect(digits.code(from: "48a2-71 9x3") == "482719")
+  }
+
   @Test func `slots are numbered across the groups`() {
     #expect(passcode.slotGroups == [0..<4, 4..<8, 8..<12])
     #expect(digits.slotGroups == [0..<3, 3..<6])

@@ -159,6 +159,12 @@ struct PlaybackStateMachineTests {
     #expect(ready.effects == [.playIfReady])
   }
 
+  @Test func aSeekThatFailsShowsItsOwnSentence() {
+    #expect(
+      PlaybackStateMachine.reduce(.playing, .engineFailed(.seek)).state
+        == .failed("The audio could not move to that position."))
+  }
+
   static func name(_ state: PlaybackState) -> String {
     switch state {
     case .idle: "idle"
