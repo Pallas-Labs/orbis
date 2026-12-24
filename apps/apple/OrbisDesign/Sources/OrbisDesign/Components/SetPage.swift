@@ -360,7 +360,7 @@ public struct MoreFromCreator<Cards: View>: View {
         .accessibilityIdentifier("more-from-creator-see-all")
       }
       ScrollView(.horizontal, showsIndicators: false) {
-        LazyHStack(alignment: .top, spacing: 14) { cards }
+        LazyHStack(alignment: .top, spacing: CardColumn.gap) { cards }
           .padding(.horizontal)
           .scrollTargetLayout()
       }

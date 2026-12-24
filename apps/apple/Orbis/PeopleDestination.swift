@@ -696,7 +696,7 @@ struct PersonScreen: View {
     VStack(alignment: .leading, spacing: 14) {
       SectionHeading(name)
       ScrollView(.horizontal, showsIndicators: false) {
-        LazyHStack(alignment: .top, spacing: 14) { cards() }
+        LazyHStack(alignment: .top, spacing: CardColumn.gap) { cards() }
           .padding(.horizontal, 16)
           .scrollTargetLayout()
       }

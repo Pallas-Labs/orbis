@@ -154,7 +154,14 @@ struct CardGrid<Content: View>: View {
   @Environment(\.dynamicTypeSize) private var typeSize
   @State private var width: CGFloat = 0
 
-  private static var gutter: CGFloat { 14 }
+  private static var gutter: CGFloat { CardColumn.gap }
+  private static var minimum: CGFloat {
+    #if os(macOS)
+      CardColumn.width
+    #else
+      160
+    #endif
+  }
 
   /// The columns for a grid this wide: the adaptive column a phone has always had, or a fixed
   /// even count.
@@ -171,7 +178,7 @@ struct CardGrid<Content: View>: View {
   var body: some View {
     LazyVGrid(
       columns: Self.columns(
-        width: width, minimum: typeSize.isAccessibilitySize ? 300 : 160,
+        width: width, minimum: typeSize.isAccessibilitySize ? 300 : Self.minimum,
         prefersEven: prefersEvenColumns),
       spacing: spacing
     ) {
@@ -835,16 +842,15 @@ struct HomeRails: View {
         tagRow
       }
       if !home.continueRail.isEmpty {
-        rail("Continue listening", subtitle: "Pick up where you left off.") { continueCards }
+        rail("Continue listening") { continueCards }
       }
       if !home.heavyRotation.isEmpty {
-        rail(
-          HeavyRotationView.title, subtitle: ListeningRange.month.summary,
-          seeAll: { model.openHeavyRotation(in: .home) }
-        ) { rotationCards }
+        rail(HeavyRotationView.title, seeAll: { model.openHeavyRotation(in: .home) }) {
+          rotationCards
+        }
       }
       if !home.recentlyFiled.isEmpty {
-        rail("Recently filed", subtitle: "The newest links in your library.") { recentCards }
+        rail("Recently filed") { recentCards }
       }
       if !model.playlistItems.isEmpty {
         playlistGrid
@@ -1027,7 +1033,7 @@ struct HomeRails: View {
 
   private var playlistGrid: some View {
     VStack(alignment: .leading, spacing: 14) {
-      SectionHeading("Playlists", subtitle: "Your sets, sorted for the moment.")
+      SectionHeading("Playlists")
       // Two folders across a phone, as on the Playlists page; a Mac or iPad window fits more
       // rather than stretching two.
       CardGrid(spacing: 18) {
@@ -1062,12 +1068,12 @@ struct HomeRails: View {
   }
 
   private func rail<Cards: View>(
-    _ name: String, subtitle: String, seeAll: (() -> Void)? = nil,
+    _ name: String, seeAll: (() -> Void)? = nil,
     @ViewBuilder cards: () -> Cards
   ) -> some View {
     VStack(alignment: .leading, spacing: 14) {
       HStack(alignment: .firstTextBaseline) {
-        SectionHeading(name, subtitle: subtitle)
+        SectionHeading(name)
         if let seeAll {
           Button("See All", action: seeAll)
             .font(.subheadline.weight(.semibold))
@@ -1078,7 +1084,7 @@ struct HomeRails: View {
         }
       }
       ScrollView(.horizontal, showsIndicators: false) {
-        LazyHStack(alignment: .top, spacing: 14) { cards() }
+        LazyHStack(alignment: .top, spacing: CardColumn.gap) { cards() }
           .padding(.horizontal, Self.edgeInset)
           .scrollTargetLayout()
       }
@@ -1104,7 +1110,21 @@ private struct HomeHero: View {
 
   private var hero: HeroLayout { HeroLayout(sizeClass) }
   /// The artwork spans a phone's width; beside the words in a wide window it is a cover's size.
-  private var maxArtworkWidth: CGFloat { hero.isBeside ? 440 : 560 }
+  /// On a Mac it is two card columns wide, so the words start where the third card under them does.
+  private var maxArtworkWidth: CGFloat {
+    #if os(macOS)
+      CardColumn.double
+    #else
+      hero.isBeside ? 440 : 560
+    #endif
+  }
+  private var layout: AnyLayout {
+    #if os(macOS)
+      AnyLayout(HStackLayout(alignment: .center, spacing: CardColumn.gap))
+    #else
+      hero.stack(spacing: 16)
+    #endif
+  }
 
   private var isPlaying: Bool { model.playbackWantsSound(for: self.set.id) }
   private var isLoading: Bool { model.isPlaybackLoading(for: self.set.id) }
@@ -1117,7 +1137,6 @@ private struct HomeHero: View {
   }
 
   var body: some View {
-    let layout = hero.stack(spacing: 16)
     layout {
       Button {
         zoom?.open(from: nil)
@@ -1136,14 +1155,14 @@ private struct HomeHero: View {
       .accessibilityIdentifier("home-hero-\(set.id)")
       VStack(alignment: hero.alignment, spacing: 16) {
         VStack(alignment: hero.alignment, spacing: 6) {
-          Eyebrow(isResume ? "Continue listening" : "Fresh in your library")
+          // Under the page's own title, so a step smaller than it on a Mac.
           Text(set.shownName.title)
-            .font(hero.isBeside ? Font.orbis.largeTitle : Font.orbis.title)
+            .font(titleFont)
             .multilineTextAlignment(hero.textAlignment)
             .lineLimit(3)
           if let byline = set.shownName.byline, !byline.isEmpty {
             Text(byline)
-              .font(.subheadline)
+              .font(bylineFont)
               .foregroundStyle(Color.orbis.muted)
           }
         }
@@ -1153,6 +1172,23 @@ private struct HomeHero: View {
     }
   }
 
+  private var titleFont: Font {
+    #if os(macOS)
+      Font.orbis.hero(compact: false)
+    #else
+      hero.isBeside ? Font.orbis.largeTitle : Font.orbis.title
+    #endif
+  }
+
+  private var bylineFont: Font {
+    #if os(macOS)
+      .title3
+    #else
+      .subheadline
+    #endif
+  }
+
+  /// The cover opens the Set's page, so a Set that can play needs no button for it.
   private var actions: some View {
     HStack(spacing: 10) {
       if canPlay {
@@ -1184,17 +1220,18 @@ private struct HomeHero: View {
           .controlSize(.large)
           .accessibilityIdentifier("home-hero-play-from-beginning")
         }
+      } else {
+        Button {
+          zoom?.open(from: nil)
+          model.openSet(set.id)
+        } label: {
+          Label("Open set", systemImage: "arrow.right")
+            .font(.headline)
+            .labelStyle(.titleAndIcon)
+        }
+        .buttonStyle(.glass)
+        .controlSize(.large)
       }
-      Button {
-        zoom?.open(from: nil)
-        model.openSet(set.id)
-      } label: {
-        Label(canPlay ? "Details" : "Open set", systemImage: canPlay ? "ellipsis" : "arrow.right")
-          .font(.headline)
-          .labelStyle(.titleAndIcon)
-      }
-      .buttonStyle(.glass)
-      .controlSize(.large)
     }
   }
 }
