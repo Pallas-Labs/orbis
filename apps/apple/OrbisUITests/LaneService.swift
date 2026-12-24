@@ -328,11 +328,17 @@ struct LaneService {
         isSquare
         ? "https://soundcloud.com/orbis-lane/\(id)-\(number)" : "https://www.youtube.com/watch?v=\(id)drss\(number)"
       let set = try saveReadySet(title: titles[index % titles.count], url: link)
-      let dress = Dress(
-        index: index, square: isSquare, creator: creators[index % creators.count], seconds: 2400 + index * 311)
-      try seed("dress/\(set.id)", body: JSONEncoder().encode(dress))
+      try dress(
+        set.id, index: index, square: isSquare, creator: creators[index % creators.count],
+        seconds: 2400 + index * 311)
       return set
     }
+  }
+
+  /// Gives a Set a cover, a creator and a length, as a real one has.
+  func dress(_ id: String, index: Int, square: Bool = false, creator: String, seconds: Int) throws {
+    let dress = Dress(index: index, square: square, creator: creator, seconds: seconds)
+    try seed("dress/\(id)", body: JSONEncoder().encode(dress))
   }
 
   /// Settles the Set's Tracklist as none found, as Versos leaves a Set it has no source for.
@@ -439,6 +445,13 @@ struct LaneService {
   func addToQueue(_ id: String) throws -> Queue {
     let response: QueueResponse = try send("POST", "queue/entries", ["placement": "end", "setId": id])
     return response.queue
+  }
+
+  /// Takes out what another journey left in the queue, which would play on after this one's Set.
+  /// This Set replaces it all and then ends, so its position goes back to the start.
+  func emptyQueue(with id: String) throws {
+    let _: QueueResponse = try send("PUT", "queue/sets", ["setIds": [id]])
+    let _: QueueResponse = try send("POST", "queue/completion", ["setId": id])
   }
 
   func library() throws -> [Set] {

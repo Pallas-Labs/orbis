@@ -706,7 +706,7 @@ final class KeptLibraryTests: XCTestCase {
 
     await model.networkChanged(to: Self.wifi)
     await model.readFirstScreens()
-    model.returnedToApp()
+    model.openedByPerson(returning: true)
 
     let entries = try openings(model)
     XCTAssertEqual(entries.map(\.event.start), [.cold, .warm])

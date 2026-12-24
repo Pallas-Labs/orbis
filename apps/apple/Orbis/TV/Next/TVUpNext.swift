@@ -62,7 +62,7 @@ import OrbisKit
           .accessibilityIdentifier("queue-empty")
         } else {
           ForEach(Array(queue.entries.enumerated()), id: \.element.id) { index, set in
-            entry(set, position: index + 1, isActive: queue.isActive(set.id))
+            entry(set, position: index + 1, isActive: model.isPlayingNow(set.id, in: queue))
           }
         }
       }
@@ -89,7 +89,7 @@ import OrbisKit
           .frame(minWidth: 48, alignment: .trailing)
           Artwork(url: SetPresentation.row(set).artwork, seed: set.title, size: .lead)
           VStack(alignment: .leading, spacing: TVSpace.words) {
-            Text(set.title)
+            Text(set.shownName.title)
               .font(.headline)
             Text(SetPresentation.subtitle(set) ?? "")
               .font(.body)
@@ -102,7 +102,7 @@ import OrbisKit
         .padding(.vertical, TVSpace.item)
       }
       .buttonStyle(.card)
-      .accessibilityLabel(isActive ? "\(set.title), playing" : "\(set.title), position \(position)")
+      .accessibilityLabel(isActive ? "\(set.shownName.title), playing" : "\(set.shownName.title), position \(position)")
       .accessibilityAddTraits(isActive ? .isSelected : [])
       .accessibilityIdentifier("queue-entry-\(set.id)")
     }

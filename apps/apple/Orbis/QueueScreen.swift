@@ -74,7 +74,7 @@ struct QueueList: View {
           .padding(.bottom, 8)
         ListingRule()
         ForEach(Array(queue.entries.enumerated()), id: \.element.id) { position, set in
-          entry(set, position: position + 1, isActive: queue.isActive(set.id))
+          entry(set, position: position + 1, isActive: model.isPlayingNow(set.id, in: queue))
         }
       }
       .padding()

@@ -231,7 +231,7 @@ final class PlaylistScreensUITests: PlaylistJourney {
   }
 }
 
-extension PlaylistJourney {
+extension XCTestCase {
   /// Waits until two pictures in a row are the same, because artwork fades in and pages zoom. A
   /// blinking caret or a playing Set never rests, so a screen still moving after 6 s is kept too.
   func settle() {

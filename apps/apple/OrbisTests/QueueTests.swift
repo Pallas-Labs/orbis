@@ -261,6 +261,29 @@ final class QueueTests: XCTestCase {
     XCTAssertTrue(engine.playing)
   }
 
+  /// The mini player holds the Set that did not play and says why, so no card says it again
+  /// (PAL-4392). It does not tell of a Playlist that failed after it, nor of anything on the page
+  /// where it stands aside.
+  func testTheMiniPlayerTellsOfTheFailedPlayOfItsOwnSet() async throws {
+    let (model, made) = try preloadingModel { (503, #"{"message":"Try again."}"#) }
+    defer { model.signOut() }
+    let play = try await startPlay(model)
+    try XCTUnwrap(made().last).ready(duration: 5400)
+    XCTAssertFalse(model.miniPlayerTellsFailure, "nothing has failed yet")
+    await play.value
+    XCTAssertNotNil(model.setFailure)
+    XCTAssertTrue(model.miniPlayerTellsFailure)
+
+    #if os(macOS)
+      model.openedSetId = "a"
+      XCTAssertFalse(model.miniPlayerTellsFailure, "the mini player is not on this page")
+      model.openedSetId = nil
+    #endif
+
+    model.setFailure = OrbisError.unreachable.failure()
+    XCTAssertFalse(model.miniPlayerTellsFailure, "a change that failed is not the play")
+  }
+
   /// The retry of a play that named a place starts there, not at the service's place.
   func testTheRetryOfAnUnansweredPlayKeepsTheChosenPlace() async throws {
     let answers = Answers([(503, #"{"message":"Try again."}"#), Self.answerAt900])
@@ -374,6 +397,37 @@ final class QueueTests: XCTestCase {
     XCTAssertEqual(player.state, .paused)
     XCTAssertEqual(player.shownState, .paused)
     XCTAssertEqual(made().last?.playing, false, "the press did not cancel the play")
+  }
+
+  /// An iPhone's Set page has no seek bar, so the mini player stays on it (PAL-4387). The Mac's page
+  /// has one, so there the mini player stands aside.
+  func testTheMiniPlayerOnThePageOfTheSetInThePlayer() async throws {
+    let model = try model { _ in
+      (200, Self.queueBody(active: "a", entries: [Self.set(id: "a")]))
+    }
+    XCTAssertFalse(model.showsMiniPlayer, "nothing is in the player")
+
+    await model.playSet("a")
+    XCTAssertTrue(model.showsMiniPlayer)
+    model.openedSetId = "b"
+    XCTAssertTrue(model.showsMiniPlayer)
+
+    model.openedSetId = "a"
+    #if os(macOS)
+      XCTAssertFalse(model.showsMiniPlayer)
+    #else
+      XCTAssertTrue(model.showsMiniPlayer)
+    #endif
+
+    // Another Set's page lies over it, until Back.
+    model.openSet("b", above: 0, in: model.destination)
+    XCTAssertTrue(model.showsMiniPlayer)
+    model.closeSets(above: 0, in: model.destination)
+    #if os(macOS)
+      XCTAssertFalse(model.showsMiniPlayer)
+    #else
+      XCTAssertTrue(model.showsMiniPlayer)
+    #endif
   }
 
   /// The card of a failed play offers the play again, and goes when a play starts.

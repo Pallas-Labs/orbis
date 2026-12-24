@@ -27,7 +27,7 @@ public struct SavedSet: Identifiable, Codable, Hashable, Sendable {
   public let durationSeconds: Int?
   public let metadataState: String
   public let downloadState: String
-  public let playlistIds: [String]
+  public var playlistIds: [String]
   public let playbackPositionSeconds: Int
   public let listenCount: Int
   public let finishCount: Int
