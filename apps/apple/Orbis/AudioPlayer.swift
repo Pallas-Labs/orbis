@@ -1358,9 +1358,8 @@ final class AudioPlayer {
   /// Where a resumed Set starts. A position past the end of the audio would leave the item
   /// finished the moment it began, so the seek is bounded by the length the item reports.
   private func applyPendingSeek() {
-    guard let pendingSeek else { return }
+    guard let pendingSeek, engine?.status == .ready else { return }
     self.pendingSeek = nil
-    guard engine != nil else { return }
     let bounded = boundedPosition(pendingSeek)
     logger.debug("Applying held seek to \(clock(bounded), privacy: .public)")
     move(to: bounded)
@@ -1433,6 +1432,15 @@ final class AudioPlayer {
     switch event {
     case .statusChanged:
       itemStatusChanged(engine)
+    case .itemReplaced:
+      // The place waits for the new item as at the start of a Set, so nothing reads its clock. A
+      // seek under way ends with the old item, and `elapsed` is already its target.
+      latestSeek += 1
+      isSeeking = false
+      timelineSample = nil
+      pendingSeek = elapsed
+      perform(send(.seekHeld))
+      publishNowPlaying(isPlaying: false)
     case .durationChanged:
       // The seek bar follows the item's length as it learns or revises it.
       durationChanged(engine.duration)

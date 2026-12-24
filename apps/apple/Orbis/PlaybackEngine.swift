@@ -50,6 +50,9 @@ protocol PlaybackEngine: AnyObject {
 /// of undoing it.
 enum PlaybackEngineEvent {
   case statusChanged
+  /// The engine put another item in the player for the same Set. Its clock starts at 0 and it is not
+  /// ready yet.
+  case itemReplaced
   case durationChanged
   case bufferChanged
   case rateChanged
@@ -84,7 +87,8 @@ struct PlaybackEngineBuffer {
   var isEmpty = false
   var isFull = false
   var isLikelyToKeepUp = false
-  /// The first eight loaded ranges, in seconds.
+  /// The first eight loaded ranges, in seconds. AVPlayer's own can claim an Ogg file to its end that
+  /// it holds only in part; the audio cache gives what it handed over.
   var ranges: [(start: TimeInterval, duration: TimeInterval)] = []
   /// How many loaded ranges there are, including any past the first eight.
   var rangeCount = 0

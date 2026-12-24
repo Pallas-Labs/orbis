@@ -51,8 +51,20 @@ const Tracklist = Schema.Struct({
 
 const decodeTracklist = Schema.decodeUnknownSync(Tracklist);
 
-const requestedAt = new Map<string, number>();
-const forced = new Set<string>();
+const LATE_SET = "https://www.youtube.com/watch?v=late-set";
+
+const decodeLibrary = Schema.decodeUnknownSync(
+  Schema.Struct({
+    sets: Schema.Array(
+      Schema.Struct({ id: Schema.String, tracklistState: Schema.String })
+    ),
+  })
+);
+
+const requestedAt = new Map([[LATE_SET, 0]]);
+
+/** How often Versos was asked to scan each Set. */
+const scans = new Map<string, number>();
 const calls: string[] = [];
 
 const versos = Bun.serve({
@@ -65,7 +77,7 @@ const versos = Bun.serve({
       requestedAt.set(body.url, Date.now());
 
       if (body.force) {
-        forced.add(body.url);
+        scans.set(body.url, (scans.get(body.url) ?? 0) + 1);
       }
 
       return Response.json({ requestId: body.url });
@@ -85,7 +97,7 @@ const versos = Bun.serve({
       Date.now() - started < READY_AFTER_MS
         ? { state: "pending" }
         : {
-            cues: forced.has(requestId) ? REFRESHED_CUES : CUES,
+            cues: (scans.get(requestId) ?? 0) > 1 ? REFRESHED_CUES : CUES,
             state: "ready",
           }
     );
@@ -176,11 +188,28 @@ try {
   assert.equal(again.status, 200, again.text);
   const refreshedReady = await waitForReady("slow-set");
   assert.equal(refreshedReady.cues.length, REFRESHED_CUES.length);
-  assert.ok(forced.has("https://www.youtube.com/watch?v=slow-set"));
+  assert.equal(scans.get("https://www.youtube.com/watch?v=slow-set"), 2);
   assert.equal(
     calls.filter((entry) => entry.endsWith("POST /orbis/tracklists")).length,
     3
   );
+  // Nobody opened this Set. The Group's own alarm looked for the answer.
+  await pollUntil(
+    async () => {
+      const library = await call("/sets");
+      const { sets } = decodeLibrary(JSON.parse(library.text));
+
+      return sets.some(
+        ({ id, tracklistState }) =>
+          id === "late-set" && tracklistState === "ready"
+      )
+        ? true
+        : null;
+    },
+    { interval: 250, message: "The alarm never found the late answer." }
+  );
+  // It read the open request and asked nothing again.
+  assert.equal(requestedAt.get(LATE_SET), 0);
   await writeFile(
     path.join(artifact, "result.json"),
     `${JSON.stringify(

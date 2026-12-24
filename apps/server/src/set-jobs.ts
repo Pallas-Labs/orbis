@@ -1,4 +1,4 @@
-import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
+import { and, eq, isNull, like, lt, or, sql } from "drizzle-orm";
 import { Clock, Effect } from "effect";
 
 import {
@@ -144,6 +144,17 @@ export const settleJob = Effect.fn("SetJobs.settle")(function* settleJob(
 
   return kept && settled !== undefined;
 });
+
+/** Makes a Set's tags due again. A run that is out loses its claim, so it stores nothing. */
+export const forgetTagJobs = (tx: typeof Database.Service, setId: string) =>
+  tx
+    .delete(setJobs)
+    .where(
+      and(
+        eq(setJobs.setId, setId),
+        or(eq(setJobs.job, "tags"), like(setJobs.job, "tags:%"))
+      )
+    );
 
 /**
  * Gives a job back without an answer. A failure keeps its start time, so the next read waits out the

@@ -1,14 +1,20 @@
 import { expect, test } from "bun:test";
 
-import { Effect } from "effect";
+import { Effect, Fiber, Logger, References } from "effect";
+import { TestClock } from "effect/testing";
 
-import type { RunYtDlp } from "./ytdlp-metadata.js";
 import { ytDlpMetadata } from "./ytdlp-metadata.js";
+import type { YtdlpRunner } from "./ytdlp.js";
 
-const read = (run: RunYtDlp, url = "https://soundcloud.com/a/b") =>
+const read = (run: YtdlpRunner, url = "https://soundcloud.com/a/b") =>
   Effect.runPromise(
     Effect.result(ytDlpMetadata({ binPath: "/opt/yt-dlp", run }).read(url))
   );
+
+const answers =
+  (stdout: string): YtdlpRunner =>
+  () =>
+    Promise.resolve({ code: 0, stdout });
 
 const SOUNDCLOUD = {
   description: " Recorded live. ",
@@ -24,7 +30,7 @@ const SOUNDCLOUD = {
 };
 
 test("maps a SoundCloud dump to source details", async () => {
-  const result = await read(() => Promise.resolve(JSON.stringify(SOUNDCLOUD)));
+  const result = await read(answers(JSON.stringify(SOUNDCLOUD)));
   expect(result._tag).toBe("Success");
 
   if (result._tag !== "Success") {
@@ -47,8 +53,8 @@ test("maps a SoundCloud dump to source details", async () => {
 });
 
 test("prefers the YouTube channel over the uploader and keeps chapters", async () => {
-  const result = await read(() =>
-    Promise.resolve(
+  const result = await read(
+    answers(
       JSON.stringify({
         channel: "Boiler Room",
         channel_id: "UC1",
@@ -79,16 +85,19 @@ test("prefers the YouTube channel over the uploader and keeps chapters", async (
 
 test("passes the URL after `--` so it cannot be read as a flag", async () => {
   let seen: readonly string[] = [];
-  await read((_bin, args) => {
-    seen = args;
+  await read((argv) => {
+    seen = argv;
 
-    return Promise.resolve(JSON.stringify(SOUNDCLOUD));
+    return Promise.resolve({ code: 0, stdout: JSON.stringify(SOUNDCLOUD) });
   }, "--exec=evil");
+  expect(seen[0]).toBe("/opt/yt-dlp");
   expect(seen.slice(-2)).toEqual(["--", "--exec=evil"]);
+  // An IPv6 route that leads nowhere costs 20 seconds an address, and the read has 15.
+  expect(seen.slice(0, -2)).toContain("--force-ipv4");
 });
 
 test("fails as provider-unavailable when yt-dlp exits non-zero", async () => {
-  const result = await read(() => Promise.resolve(null));
+  const result = await read(() => Promise.resolve({ code: 1, stdout: "" }));
   expect(result._tag).toBe("Failure");
 
   if (result._tag !== "Failure") {
@@ -101,7 +110,7 @@ test("fails as provider-unavailable when yt-dlp exits non-zero", async () => {
 test.each([["not json"], [JSON.stringify({ uploader: "Ada" })]])(
   "fails as unexpected-response on %s",
   async (output) => {
-    const result = await read(() => Promise.resolve(output));
+    const result = await read(answers(output));
     expect(result._tag).toBe("Failure");
 
     if (result._tag !== "Failure") {
@@ -113,8 +122,8 @@ test.each([["not json"], [JSON.stringify({ uploader: "Ada" })]])(
 );
 
 test("decodes HTML entities in the description and turns nbsp into a space", async () => {
-  const result = await read(() =>
-    Promise.resolve(
+  const result = await read(
+    answers(
       JSON.stringify({
         ...SOUNDCLOUD,
         description:
@@ -141,7 +150,7 @@ test("never runs more yt-dlp processes than maxConcurrent", async () => {
   // overlap the first two.
   const full = Promise.withResolvers<true>();
 
-  const run: RunYtDlp = async () => {
+  const run: YtdlpRunner = async () => {
     active += 1;
     peak = Math.max(peak, active);
 
@@ -152,7 +161,7 @@ test("never runs more yt-dlp processes than maxConcurrent", async () => {
     await full.promise;
     active -= 1;
 
-    return JSON.stringify(SOUNDCLOUD);
+    return { code: 0, stdout: JSON.stringify(SOUNDCLOUD) };
   };
 
   const service = ytDlpMetadata({
@@ -172,4 +181,79 @@ test("never runs more yt-dlp processes than maxConcurrent", async () => {
 
   expect(results.every((result) => result._tag === "Success")).toBe(true);
   expect(peak).toBe(2);
+});
+
+/** Reads with `run`, lets `seconds` pass on a test clock, and returns the failure and the warnings. */
+const failedRead = async (run: YtdlpRunner, seconds: number) => {
+  const warnings: { annotations: object; message: unknown }[] = [];
+
+  const capture = Logger.make((options) => {
+    if (options.logLevel === "Warn") {
+      warnings.push({
+        annotations: options.fiber.getRef(References.CurrentLogAnnotations),
+        message: options.message,
+      });
+    }
+  });
+
+  const error = await Effect.runPromise(
+    Effect.gen(function* readOnTestClock() {
+      const reading = yield* ytDlpMetadata({ binPath: "/opt/yt-dlp", run })
+        .read("https://soundcloud.com/a/b")
+        .pipe(Effect.flip, Effect.forkChild({ startImmediately: true }));
+
+      yield* TestClock.adjust(`${seconds} seconds`);
+
+      return yield* Fiber.join(reading);
+    }).pipe(Effect.provide([TestClock.layer(), Logger.layer([capture])]))
+  );
+
+  return { message: error.message, warnings };
+};
+
+test("a refused read logs the exit code and the end of yt-dlp's error text", async () => {
+  const refused = await failedRead(
+    () =>
+      Promise.resolve({
+        code: 1,
+        stderr: `${"noise ".repeat(2000)}ERROR: Sign in to confirm\n`,
+        stdout: "",
+      }),
+    0
+  );
+
+  expect(refused.message).toBe("yt-dlp could not read this link.");
+  expect(refused.warnings).toEqual([
+    {
+      annotations: {
+        exitCode: 1,
+        stderr: expect.stringMatching(/^….*ERROR: Sign in to confirm$/u),
+      },
+      message: ["yt-dlp details read failed"],
+    },
+  ]);
+});
+
+test("a read that is still running after 15 seconds is stopped and logged as a timeout", async () => {
+  let stopped = false;
+
+  const stuck = await failedRead(async (_argv, signal) => {
+    const { promise, resolve } = Promise.withResolvers<undefined>();
+    signal.addEventListener("abort", () => {
+      stopped = true;
+      resolve(undefined);
+    });
+    await promise;
+
+    return { code: 143, stdout: "" };
+  }, 15);
+
+  expect(stuck.message).toBe("yt-dlp did not answer in time.");
+  expect(stopped).toBe(true);
+  expect(stuck.warnings).toEqual([
+    {
+      annotations: { timedOut: true },
+      message: ["yt-dlp details read failed"],
+    },
+  ]);
 });

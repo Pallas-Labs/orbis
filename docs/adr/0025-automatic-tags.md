@@ -24,6 +24,8 @@ That call uses only names the vocabulary has, and its answer needs a second sign
 
 A run is a leased job in `set_jobs`. The service tries three times, a read starts a lost run again, and the Host can ask for one at any time.
 
+**When tags are worked out (PAL-4578).** A Tracklist is evidence, so the tags wait while Versos is being asked about a Set, and a normal save costs one run. A Set that nobody is asking about, such as one that waits for its turn, is tagged at once with what is known. When a Tracklist arrives later, or the Host pastes one, its songs make the tags due once more. The same songs again change nothing. What the Host or a Person decided stays, as after every run.
+
 Rejected alternatives:
 
 - **Use a Person's Tags.** A run would then overwrite what somebody typed, and every Person would need their own run.

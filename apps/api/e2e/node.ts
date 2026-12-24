@@ -180,6 +180,7 @@ const until = <T>(
   return attempt();
 };
 
+/** A node link whose inventory has no `unread` list, as a node older than PAL-4585 sends it. */
 const connect = async (
   files: Extract<NodeMessage, { kind: "inventory" }>["files"] = []
 ) => {

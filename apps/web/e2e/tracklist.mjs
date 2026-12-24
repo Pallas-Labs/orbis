@@ -1,6 +1,5 @@
 // A real browser, API, and SQLite database verify the Set page and Cue seek.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -10,6 +9,8 @@ import { chromium } from "playwright";
 
 import {
   freePort,
+  runSql,
+  runTimesInOrder,
   signInWithKey,
   startApi,
   startPreview,
@@ -18,10 +19,29 @@ import {
 } from "./helpers.mjs";
 
 // Answers a Tracklist read as pending, as the service does while Versos scans.
+let pendingReads = 0;
+
 const answerPending = async (route) => {
+  pendingReads += 1;
   const response = await route.fetch();
   const body = await response.json();
   await route.fulfill({ json: { ...body, state: "pending" }, response });
+};
+
+/** Follows a page's requests, but for its live stream, which never ends. */
+const followRequests = (page) => {
+  const open = new Set();
+  page.on("request", (sent) => {
+    if (new URL(sent.url()).pathname !== "/events") {
+      open.add(sent);
+    }
+  });
+
+  for (const ended of ["requestfinished", "requestfailed"]) {
+    page.on(ended, (sent) => open.delete(sent));
+  }
+
+  return open;
 };
 
 const root = path.resolve(import.meta.dirname, "../../..");
@@ -98,19 +118,16 @@ try {
     return state.state === "ready";
   }, "audio Download did not finish");
 
-  execFileSync("bun", [
-    "-e",
-    `import { Database } from "bun:sqlite";
-     const db = new Database(process.argv[1]);
-     db.query("UPDATE sets SET tracklist_state = 'ready' WHERE id = ?").run(process.argv[2]);
+  runSql(
+    dataDirectory,
+    `const [id] = args;
+     db.query("UPDATE sets SET tracklist_state = 'ready' WHERE id = ?").run(id);
      const insert = db.query("INSERT INTO set_cues (set_id, position, start_seconds, artist, title, artwork_url) VALUES (?, ?, ?, ?, ?, ?)");
-     insert.run(process.argv[2], 0, 0, "First Artist", "Opening", null);
-     insert.run(process.argv[2], 1, 12, "Second Artist", "Middle", null);
-     insert.run(process.argv[2], 2, null, "Third Artist", "Untimed", null);
-     db.close();`,
-    path.join(dataDirectory, "library.sqlite"),
-    saved.id,
-  ]);
+     insert.run(id, 0, 0, "First Artist", "Opening", null);
+     insert.run(id, 1, 12, "Second Artist", "Middle", null);
+     insert.run(id, 2, null, "Third Artist", "Untimed", null);`,
+    saved.id
+  );
   steps.push("a saved Set has playable audio and three persisted Cues");
 
   const browser = await chromium.launch({ headless: true });
@@ -245,6 +262,8 @@ try {
     // and the player bar both read the Tracklist, so one routed read is not enough.
     const tracklistRoute = `**/sets/${saved.id}/tracklist`;
     await page.route(tracklistRoute, answerPending);
+    // From here the journey can move the page's clock on; it still runs by itself.
+    await page.clock.install();
 
     const refreshed = page.waitForResponse(
       (response) =>
@@ -265,7 +284,27 @@ try {
       fullPage: true,
       path: path.join(artifacts, "tracklist-refreshing.png"),
     });
+    // A scan can take minutes, so an open page reads less and less often.
+    pendingReads = 0;
+
+    const openRequests = followRequests(page);
+    await runTimesInOrder(30, async () => {
+      await page.clock.runFor(2000);
+      await waitUntil(async () => {
+        // The page answers once it has sent what its last answer led to.
+        await page.evaluate(() => document.readyState);
+
+        return openRequests.size === 0;
+      }, "the page's reads did not end");
+    });
+
+    // A read every two seconds would be about 60, since the page and the player both read.
+    assert.ok(
+      pendingReads > 0 && pendingReads <= 15,
+      `${pendingReads} reads in a minute`
+    );
     await page.unroute(tracklistRoute, answerPending);
+    await page.clock.runFor("00:30");
     await page
       .getByRole("status")
       .filter({ hasText: "Finding tracklist…" })
@@ -277,7 +316,8 @@ try {
       path: path.join(artifacts, "tracklist-refresh.png"),
     });
     steps.push(
-      "a ready Tracklist refreshes, keeps its Cues while pending, and stays ready when the scan finds none"
+      "a ready Tracklist refreshes, keeps its Cues while pending, and stays ready when the scan finds none",
+      "an open page reads a pending Tracklist less and less often"
     );
 
     await page.route(
@@ -292,16 +332,12 @@ try {
       "a failed Tracklist load can be retried without requesting a new analysis"
     );
 
-    execFileSync("bun", [
-      "-e",
-      `import { Database } from "bun:sqlite";
-       const db = new Database(process.argv[1]);
-       db.query("UPDATE sets SET tracklist_state = 'failed' WHERE id = ?").run(process.argv[2]);
-       db.query("DELETE FROM set_cues WHERE set_id = ?").run(process.argv[2]);
-       db.close();`,
-      path.join(dataDirectory, "library.sqlite"),
-      saved.id,
-    ]);
+    runSql(
+      dataDirectory,
+      `db.query("UPDATE sets SET tracklist_state = 'failed' WHERE id = ?").run(args[0]);
+       db.query("DELETE FROM set_cues WHERE set_id = ?").run(args[0]);`,
+      saved.id
+    );
     await page.reload();
     await list.waitFor({ state: "detached" });
 

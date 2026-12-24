@@ -1,7 +1,11 @@
 import { Effect, Option, Schema, Semaphore } from "effect";
 
+import { outputTail } from "./logging.js";
+import type { LoggedRecord } from "./logging.js";
 import { MetadataError } from "./metadata-error.js";
 import { isoOf } from "./wall-clock.js";
+import { FORCE_IPV4, spawnRunner } from "./ytdlp.js";
+import type { YtdlpRunner } from "./ytdlp.js";
 
 /** Everything yt-dlp reports about one Source Link that Orbis can group, tag, or search by. */
 export interface SourceDetails {
@@ -28,19 +32,12 @@ export interface YtDlpMetadataService {
   readonly read: (url: string) => Effect.Effect<SourceDetails, MetadataError>;
 }
 
-/** Runs the binary with these arguments and returns its stdout, or `null` when it exits non-zero. */
-export type RunYtDlp = (
-  binPath: string,
-  args: readonly string[],
-  signal: AbortSignal
-) => Promise<string | null>;
-
 export interface YtDlpMetadataOptions {
   /** Absolute path to the pinned binary. It is never resolved through `PATH`. */
   readonly binPath: string;
   /** How many yt-dlp processes may run at once. Further reads wait for a free slot. */
   readonly maxConcurrent?: number;
-  readonly run?: RunYtDlp;
+  readonly run?: YtdlpRunner;
 }
 
 const TIMEOUT = "15 seconds";
@@ -169,37 +166,31 @@ export const sourceDetailsFrom = (dumped: Dumped): SourceDetails => ({
   title: dumped.title.trim(),
 });
 
-const bunRun: RunYtDlp = async (binPath, args, signal) => {
-  const proc = Bun.spawn([binPath, ...args], {
-    signal,
-    stderr: "ignore",
-    stdout: "pipe",
-  });
-
-  const [output, code] = await Promise.all([
-    new Response(proc.stdout).text(),
-    proc.exited,
-  ]);
-
-  return code === 0 ? output : null;
-};
-
 const failure = (
   message: string,
   reason: MetadataError["reason"] = "provider-unavailable"
 ) => new MetadataError({ message, reason });
 
+/** Fails the read, and logs why: the Group learns only that the provider was unavailable. */
+const failedRun = (message: string, evidence: LoggedRecord) =>
+  Effect.logWarning("yt-dlp details read failed").pipe(
+    Effect.annotateLogs(evidence),
+    Effect.andThen(Effect.fail(failure(message)))
+  );
+
 export const ytDlpMetadata = (
   options: YtDlpMetadataOptions
 ): YtDlpMetadataService => {
-  const run = options.run ?? bunRun;
+  const run = options.run ?? spawnRunner;
   const slots = Semaphore.makeUnsafe(Math.max(1, options.maxConcurrent ?? 2));
 
   const read = Effect.fn("YtDlpMetadata.read")(function* read(url: string) {
     // `--` ends option parsing so a URL can never be read as a flag. No shell is involved.
     // `--ignore-config` keeps a config file on the host from adding flags such as `--exec`.
-    const args = [
+    const argv = [
+      options.binPath,
       "--ignore-config",
+      FORCE_IPV4,
       "--dump-single-json",
       "--skip-download",
       "--no-playlist",
@@ -208,26 +199,30 @@ export const ytDlpMetadata = (
       url,
     ];
 
-    const output = yield* Effect.tryPromise({
+    const ran = yield* Effect.tryPromise({
       catch: () => failure("yt-dlp could not be run."),
-      try: async (signal) => await run(options.binPath, args, signal),
+      try: async (signal) => await run(argv, signal),
     }).pipe(
       Effect.timeoutOrElse({
         duration: TIMEOUT,
-        orElse: () => Effect.fail(failure("yt-dlp did not answer in time.")),
+        orElse: () =>
+          failedRun("yt-dlp did not answer in time.", { timedOut: true }),
       }),
       // The permit wraps the timeout, so the 15 seconds count from the start of the run.
       slots.withPermits(1)
     );
 
-    if (output === null) {
-      return yield* Effect.fail(failure("yt-dlp could not read this link."));
+    if (ran.code !== 0) {
+      return yield* failedRun("yt-dlp could not read this link.", {
+        exitCode: ran.code,
+        stderr: outputTail(ran.stderr ?? ""),
+      });
     }
 
     const body: unknown = yield* Effect.try({
       catch: () =>
         failure("yt-dlp did not answer with JSON.", "unexpected-response"),
-      try: () => parseJson(output),
+      try: () => parseJson(ran.stdout),
     });
 
     const decoded = decodeDumpedJsonOption(body);
