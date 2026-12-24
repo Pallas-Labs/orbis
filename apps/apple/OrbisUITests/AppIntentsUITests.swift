@@ -31,7 +31,10 @@ final class AppIntentsUITests: LibraryJourney {
           format: "identifier == %@ AND label == %@", "mini-player", "Now playing, \(title)")
       ).firstMatch
       XCTAssertTrue(player.waitForExistence(timeout: 10))
-      let toggle = app.buttons["mini-player-toggle"]
+      // The mini player's identifier covers the ones of its buttons.
+      let toggle = app.buttons.matching(
+        NSPredicate(format: "identifier == %@ AND label IN %@", "mini-player", ["Play", "Pause"])
+      ).firstMatch
       XCTAssertTrue(waitUntil(toggle, NSPredicate(format: "label == 'Pause'"), timeout: 10))
       capture("intent-played")
 
