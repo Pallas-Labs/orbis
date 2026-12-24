@@ -127,11 +127,12 @@ final class TVSetDetailJourney: XCTestCase {
     XCTAssertTrue(find.waitForExistence(timeout: 10), app.debugDescription)
     capture("set-page-find-tracklist")
     for _ in 0..<2 { XCUIRemote.shared.press(.down) }
+    // The lane's service has no Versos, so the test holds the search, and ends it as Versos would.
+    try service.holdTracklistRun(set.id)
     XCUIRemote.shared.press(.select)
     XCTAssertTrue(
       waitUntil(timeout: 20) { (place.value as? String)?.hasSuffix("Finding Tracklist…") == true },
       "\(place.value ?? "")")
-    // The lane's service has no Versos, so the test ends the search as Versos would.
     try service.seedNoTracklist(set.id)
     // The app asks again after up to 30 s.
     XCTAssertTrue(
