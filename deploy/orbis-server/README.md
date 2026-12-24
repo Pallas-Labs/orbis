@@ -200,7 +200,7 @@ Preserve the installed provider drop-ins, `ORBIS_YTDLP_BIN`, PATH, and cookies. 
 
 ## Back up the Group
 
-After cutover, the nightly timer calls `scripts/data-transfer.ts backup`, which fetches the Group's SQL export with the node key and retains the newest 14 SQL files. The existing script then rsyncs the staging directory to `ORBIS_BACKUP_DEST`. SQL includes library and trust tables, so new backups do not need `devices.json`.
+After cutover, the nightly timer calls `scripts/data-transfer.ts backup`, which fetches the Group's SQL export with the node key and retains the newest 14 SQL files. The existing script then copies the staging directory to `ORBIS_BACKUP_DEST` and prunes the copy to its own newest 14 files, so a lost staging directory does not delete older backups there. SQL includes library and trust tables, so new backups do not need `devices.json`.
 
 Keep the installed service, timer, destination, and environment file. Do not recopy the repository templates over them. The existing private environment file needs this value alongside its destination; the node key comes from 1Password through `varlock run --path <checkout>/apps/server/` (see [Secrets](#secrets)):
 
