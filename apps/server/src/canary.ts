@@ -7,6 +7,7 @@ import { DateTime, Duration, Effect, Exit, Layer, Schema } from "effect";
 import { Cobalt } from "./cobalt.js";
 import { DownloadBackends } from "./download-backends.js";
 import type { BackendName } from "./download-backends.js";
+import { hostCommit } from "./host-commit.js";
 import {
   annotateWideEvent,
   configureLogging,
@@ -254,7 +255,7 @@ const canaryDirectory = path.join(dataDirectory, "canary");
 await mkdir(canaryDirectory, { recursive: true });
 
 const workDirectory = await mkdtemp(path.join(canaryDirectory, "run-"));
-const otlp = otlpFromEnvironment("canary");
+const otlp = otlpFromEnvironment("canary", hostCommit());
 
 configureLogging({
   environment: process.env.NODE_ENV ?? "development",

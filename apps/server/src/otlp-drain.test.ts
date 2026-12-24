@@ -105,6 +105,7 @@ test("drains events, request events, and plain Effect logs to the OTLP collector
   const { received, server } = startCollector();
 
   const otlp = {
+    commit: "abc1234",
     component: "node",
     headers: { "x-probe": "fixture" },
     url: `http://127.0.0.1:${server.port}/v1/logs`,
@@ -144,6 +145,10 @@ test("drains events, request events, and plain Effect logs to the OTLP collector
   for (const record of all) {
     expect(attribute(record.resource, "service.name")).toBe("orbis");
     expect(attribute(record.resource, "orbis.component")).toBe("node");
+    expect(attribute(record.resource, "service.version")).toBe("abc1234");
+    expect(attribute(record.resource, "deployment.environment.name")).toBe(
+      "production"
+    );
   }
 
   const probe = all.find(
@@ -171,6 +176,7 @@ test("drains events, request events, and plain Effect logs to the OTLP collector
 
 const collectorOptions = (port: number | undefined) =>
   ({
+    commit: "abc1234",
     component: "node",
     url: `http://127.0.0.1:${port}/v1/logs`,
   }) as const;
@@ -235,6 +241,7 @@ test("exports request spans to the collector's traces endpoint, joined to the ev
   const { received, server } = startCollector();
 
   const otlp = {
+    commit: "abc1234",
     component: "group",
     headers: { "x-probe": "fixture" },
     url: `http://127.0.0.1:${server.port}/v1/logs`,
@@ -260,6 +267,10 @@ test("exports request spans to the collector's traces endpoint, joined to the ev
   for (const span of exported) {
     expect(attribute(span.resource, "service.name")).toBe("orbis");
     expect(attribute(span.resource, "orbis.component")).toBe("group");
+    expect(attribute(span.resource, "service.version")).toBe("abc1234");
+    expect(attribute(span.resource, "deployment.environment.name")).toBe(
+      "production"
+    );
   }
 
   const requestSpan = exported.find(
