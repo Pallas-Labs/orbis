@@ -297,6 +297,17 @@ try {
     });
     steps.push("a line past the end of the Set shows the service's message");
 
+    await text.fill("0:25 Glass Harbour");
+    await dialog.getByRole("button", { name: "Preview" }).click();
+    const preview = dialog.getByRole("list", { name: "Preview" });
+    assert.equal(
+      await preview.getByRole("listitem").textContent(),
+      "0:25Glass Harbour",
+      "a line with only a title previews with no dash"
+    );
+    await dialog.getByRole("button", { name: "Edit" }).click();
+    steps.push("a line with only a title previews as its title alone");
+
     await text.fill(TRACKLIST);
     assert.equal(await dialog.getByRole("alert").count(), 0);
     await page.screenshot({
@@ -304,7 +315,6 @@ try {
       path: path.join(artifacts, "3-pasted.png"),
     });
     await dialog.getByRole("button", { name: "Preview" }).click();
-    const preview = dialog.getByRole("list", { name: "Preview" });
     await preview.getByRole("listitem").nth(23).waitFor();
     assert.equal(await preview.getByRole("listitem").count(), 24);
     await preview

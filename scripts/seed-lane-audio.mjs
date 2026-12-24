@@ -559,7 +559,8 @@ const seedTracklist = (action, setId) => {
       "Second Artist",
       "Second Cue"
     );
-    insert.run(setId, 2, null, "Untimed Artist", "Untimed Cue");
+    // Versos does not know who made this one.
+    insert.run(setId, 2, null, "", "Untimed Cue");
   })();
 
   return true;

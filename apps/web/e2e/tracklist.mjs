@@ -123,7 +123,7 @@ try {
     `const [id] = args;
      db.query("UPDATE sets SET tracklist_state = 'ready' WHERE id = ?").run(id);
      const insert = db.query("INSERT INTO set_cues (set_id, position, start_seconds, artist, title, artwork_url) VALUES (?, ?, ?, ?, ?, ?)");
-     insert.run(id, 0, 0, "First Artist", "Opening", null);
+     insert.run(id, 0, 0, "", "Opening", null);
      insert.run(id, 1, 12, "Second Artist", "Middle", null);
      insert.run(id, 2, null, "Third Artist", "Untimed", null);`,
     saved.id
@@ -149,7 +149,14 @@ try {
       fullPage: true,
       path: path.join(artifacts, "set-tracklist.png"),
     });
-    steps.push("Set page shows three Cues; the untimed Cue is not a button");
+    // The artist of the first Cue is unknown, so its title stands alone.
+    assert.equal(
+      await list.getByRole("listitem").first().textContent(),
+      "0:00Opening"
+    );
+    steps.push(
+      "Set page shows three Cues; the untimed Cue is not a button, and a title without an artist stands alone"
+    );
 
     const firstPlayHeld = Promise.withResolvers();
     const firstPlayObserved = Promise.withResolvers();
@@ -171,9 +178,7 @@ try {
         firstPlayDelivered.resolve();
       }
     });
-    await list
-      .getByRole("button", { name: "Opening, First Artist, starts at 0:00" })
-      .click();
+    await list.getByRole("button", { name: "Opening, starts at 0:00" }).click();
     await firstPlayObserved.promise;
     await list
       .getByRole("button", { name: "Middle, Second Artist, starts at 0:12" })
@@ -212,7 +217,7 @@ try {
     steps.push("the latest rapid Cue tap wins and seeks audio to 12 seconds");
 
     const opening = list.getByRole("button", {
-      name: "Opening, First Artist, starts at 0:00",
+      name: "Opening, starts at 0:00",
     });
 
     await opening.focus();
