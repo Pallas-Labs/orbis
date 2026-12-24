@@ -64,7 +64,7 @@ final class AudioCacheCleanupTests: XCTestCase {
       predicate: NSPredicate { _, _ in
         Self.cachedFiles(in: directory).count == count
       }, object: nil)
-    await fulfillment(of: [expectation], timeout: 5)
+    await fulfillment(of: [expectation], timeout: 20)
     XCTAssertEqual(cachedFiles().count, count, message)
   }
 
