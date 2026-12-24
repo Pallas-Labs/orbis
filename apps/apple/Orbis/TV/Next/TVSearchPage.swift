@@ -70,8 +70,7 @@ import OrbisKit
 
     /// The names of the Automatic Tags that say something, the most used first in each facet.
     private func automatic(_ facets: [AutoTagFacet]) -> [String] {
-      guard TVTags.isAutomatic else { return [] }
-      return facets.flatMap { facet in
+      facets.flatMap { facet in
         model.tagOptions.offered.filter { $0.choice.facet == facet && !$0.isCommon }.map(\.choice.name)
       }
     }
@@ -116,8 +115,8 @@ import OrbisKit
       guard case .loaded(let sets) = model.library, let query = model.searchResultsFor else { return [] }
       let words = query.drop { $0 == "#" }.trimmingCharacters(in: .whitespacesAndNewlines)
       guard !words.isEmpty else { return [] }
-      let options = TVTags.isAutomatic ? model.tagOptions.offered : []
-      let automatic = options.filter { $0.choice.name.localizedStandardContains(words) }.compactMap { option in
+      let named = model.tagOptions.offered.filter { $0.choice.name.localizedStandardContains(words) }
+      let automatic = named.compactMap { option in
         TVTags.automatic(option.id, in: sets).map { tag in
           Match(id: "auto-\(tag.id)", name: tag.name) { model.showAutoTags([tag]) }
         }

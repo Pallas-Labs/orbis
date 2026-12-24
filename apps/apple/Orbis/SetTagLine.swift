@@ -9,9 +9,7 @@ struct SetTagLine: View {
   let set: SavedSet
 
   /// Orbis has tagged the Set, so its page shows these tags in place of the Person's own section.
-  static func isShown(for set: SavedSet) -> Bool {
-    Flags.client.getBooleanValue(.automaticTags) && !set.autoTags.isEmpty
-  }
+  static func isShown(for set: SavedSet) -> Bool { !set.autoTags.isEmpty }
 
   /// The artists and the series are in the Set's name already, and its kind says little.
   static func lineTags(of set: SavedSet) -> [AutoTag] {

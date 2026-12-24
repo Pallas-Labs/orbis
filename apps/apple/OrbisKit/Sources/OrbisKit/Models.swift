@@ -37,7 +37,7 @@ public struct SavedSet: Identifiable, Codable, Hashable, Sendable {
   public let lastListenedAt: String?
   public var tracklistState: TracklistState = .none
   /// Whether the reader wrote `title`, which then always names the Set. Read a Set's name from
-  /// `name(clean:)`.
+  /// `shownName`.
   public var titleEditedByUser = false
   public var cleanTitle: String? = nil
   public var artistLine: String? = nil

@@ -107,9 +107,7 @@ import OrbisKit
 
     /// Whether the ready-made lists get a tab. Apple allows an audio app four today and says to
     /// ask; with fewer, the lists lead the Library.
-    private var hasBrowseTab: Bool {
-      Flags.client.getBooleanValue(.automaticTags) && CPTabBarTemplate.maximumTabCount >= 4
-    }
+    private var hasBrowseTab: Bool { CPTabBarTemplate.maximumTabCount >= 4 }
 
     /// The most lists that lead the Library, so its Sets still show below them.
     private static let leadingTagLists = 4

@@ -17,22 +17,21 @@ final class AutoTagModelTests: XCTestCase {
   private let garage =
     #"{"id":"ukgarage","facet":"sound","name":"UK garage","origin":"title","state":"applied"}"#
 
-  /// The clean title needs both lines, the flag, and a title nobody wrote. Anything else is the
-  /// name the app has always shown.
+  /// The clean title needs both lines and a title nobody wrote. Anything else shows the
+  /// Set's `title` and `creator`.
   func testTheCleanTitleNamesASetOnlyWhenBothLinesAreThere() throws {
     let source = SetName(title: "Uploader's title | FULL SET", byline: "Ada Lovelace")
     let clean = #","cleanTitle":"Night Session 12","artistLine":"Ada b2b Grace""#
     XCTAssertEqual(
-      try set(clean).name(clean: true),
+      try set(clean).shownName,
       SetName(title: "Night Session 12", byline: "Ada b2b Grace"))
-    XCTAssertEqual(try set(clean).name(clean: false), source)
-    XCTAssertEqual(try set(clean + #","titleEditedByUser":true"#).name(clean: true), source)
+    XCTAssertEqual(try set(clean + #","titleEditedByUser":true"#).shownName, source)
     for partial in [
       "", #","cleanTitle":"Night Session 12""#, #","cleanTitle":"Night Session 12","artistLine":null"#,
       #","cleanTitle":"Night Session 12","artistLine":"""#, #","artistLine":"Ada b2b Grace""#,
       #","cleanTitle":"","artistLine":"Ada b2b Grace""#,
     ] {
-      XCTAssertEqual(try set(partial).name(clean: true), source, partial)
+      XCTAssertEqual(try set(partial).shownName, source, partial)
     }
   }
 

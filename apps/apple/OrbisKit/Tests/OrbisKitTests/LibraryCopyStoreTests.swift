@@ -106,7 +106,7 @@ final class LibraryCopyStoreTests: XCTestCase {
     XCTAssertEqual(back, set)
     XCTAssertEqual(back.autoTags.map(\.name), ["Dark"])
     XCTAssertEqual(back.leadSuggestions?.map(\.name), ["Rave"])
-    XCTAssertEqual(back.name(clean: true), SetName(title: "Night Session 12", byline: "Ada"))
+    XCTAssertEqual(back.shownName, SetName(title: "Night Session 12", byline: "Ada"))
   }
 
   func testAnEmptyLibraryIsACopyAndAnUnansweredOneIsNot() throws {

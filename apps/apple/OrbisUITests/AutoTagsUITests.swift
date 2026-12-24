@@ -150,9 +150,7 @@ final class AutoTagsUITests: LibraryJourney {
       return set.id
     }
     let name = words.joined()
-    let app = launchOrbis(
-      address: try LaneService.quietableAddress(name), token: service.token,
-      arguments: ["-flags", "automatic-tags"])
+    let app = launchOrbis(address: try LaneService.quietableAddress(name), token: service.token)
     let tracklist = app.descendants(matching: .any)["tracklist"]
 
     for (index, id) in ids.enumerated() {
@@ -245,9 +243,7 @@ final class AutoTagsUITests: LibraryJourney {
     }
     try service.fault(ids[0], with: .heldBody)
     try service.markAudioUnavailable(ids[1])
-    let app = launchOrbis(
-      address: try LaneService.proxyAddress(), token: service.token,
-      arguments: ["-flags", "automatic-tags"])
+    let app = launchOrbis(address: try LaneService.proxyAddress(), token: service.token)
     let play = app.buttons["detail-play-toggle"]
     let tag = app.buttons["detail-auto-tag-nightdrive"]
 
@@ -363,8 +359,7 @@ final class AutoTagsUITests: LibraryJourney {
     _ = try seedLibrary(service)
     let own = try saveOwnSet("Own")
     addTeardownBlock { _ = try? service.removeSet(own.set.id) }
-    let app = launchOrbis(
-      address: service.address, token: service.token, arguments: ["-flags", "automatic-tags"])
+    let app = launchOrbis(address: service.address, token: service.token)
     openLibrary(in: app)
     let vibe = app.buttons["library-vibe-nightdrive"]
     XCTAssertTrue(vibe.waitForExistence(timeout: 60), "\(app.debugDescription)")
@@ -419,8 +414,7 @@ final class AutoTagsUITests: LibraryJourney {
     let app = launchOrbis(
       address: service.address, token: service.token,
       arguments: [
-        "-flags", "automatic-tags", "-UIPreferredContentSizeCategoryName",
-        "UICTContentSizeCategoryAccessibilityXXXL",
+        "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
       ])
     openLibrary(in: app)
     let vibe = app.buttons["library-vibe-nightdrive"]

@@ -641,9 +641,10 @@ struct DestinationView: View {
     #endif
   }
 
-  /// Automatic Tags lead the Library once it has some; until then the Person's own do.
+  /// On an iPhone, Automatic Tags lead the Library once it has some; until then, and on every other
+  /// device, the Person's own do.
   private var usesFilterSheet: Bool {
-    TagFilter.usesSheet && !model.tagOptions.offered.isEmpty
+    SetDetailScreen.usesPageV2 && !model.tagOptions.offered.isEmpty
   }
 
   /// The list keeps still under the open sheet, and goes to its top once the sheet is closed.

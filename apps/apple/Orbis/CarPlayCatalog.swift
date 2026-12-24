@@ -24,7 +24,7 @@ struct CarPlayCatalog: Equatable {
   let playlists: [Playlist]
   /// The Person's saved Collections, listed after Heavy Rotation.
   let collections: [ListeningCollection]
-  /// The ready-made lists, vibes before sounds. Empty while `automatic-tags` is off.
+  /// The ready-made lists, vibes before sounds.
   let tagLists: [TagList]
   /// Every playable Set, in the Library's order.
   let sets: [SavedSet]
@@ -56,7 +56,7 @@ struct CarPlayCatalog: Equatable {
     library = Self.status(of: model.library)
     playlistsStatus = Self.status(of: model.playlists)
     sets = all.filter(Self.isPlayable)
-    tagLists = Flags.client.getBooleanValue(.automaticTags) ? Self.tagLists(of: sets) : []
+    tagLists = Self.tagLists(of: sets)
     home = HomeSelection(
       library: sets, visible: visible.filter(Self.isPlayable),
       heavyRotation: model.heavyRotation.filter(Self.isPlayable))

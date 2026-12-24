@@ -2013,21 +2013,19 @@ final class AppModel {
     return task
   }
 
-  /// Reads a Set's tempo and loudness for its page. A measured Set does not change, so it is read
-  /// once; a Set the node has not measured is read again each time its page opens.
+  /// Reads a Set's tempo, loudness and Automatic Tags each time its page opens.
   func loadSetPage(_ id: String) async {
-    let readsTags = Flags.client.getBooleanValue(.automaticTags)
-    guard let client, readsTags || analyses[id] == nil else { return }
+    guard let client else { return }
     // A sign-out moves the generation on, so it drops an answer that arrives after it.
     let generation = tracklistGeneration
     let known = suggestedTags[id]
     guard let page = try? await client.setPage(id) else { return }
-    let host = readsTags && isHost == nil ? try? await client.me().host : isHost
+    let host = isHost == nil ? try? await client.me().host : isHost
     guard generation == tracklistGeneration else { return }
     if let analysis = page.analysis { analyses[id] = analysis }
     isHost = host
     // A tag decided on while the page was read is newer than what the page says.
-    guard readsTags, host != nil, suggestedTags[id] == known else { return }
+    guard host != nil, suggestedTags[id] == known else { return }
     takeTags(from: page, of: id)
     guard var set = savedSet(id) else { return }
     set.autoTags = page.set.autoTags
@@ -2044,8 +2042,7 @@ final class AppModel {
   /// What a Set's page asks about when it opens. The Library brings it, so it is there from the
   /// first frame and with no network; an older service says it only once the page was read.
   func leadSuggestions(of set: SavedSet) -> [AutoTag] {
-    guard Flags.client.getBooleanValue(.automaticTags) else { return [] }
-    return set.leadSuggestions ?? AutoTag.strongest(suggestedTags[set.id] ?? [], limit: 3)
+    set.leadSuggestions ?? AutoTag.strongest(suggestedTags[set.id] ?? [], limit: 3)
   }
 
   /// The Host decides on every Automatic Tag, and each Person on those their own Playlists gave.

@@ -5,13 +5,10 @@ import OrbisKit
 
   /// What the TV pages ask about Automatic Tags.
   @MainActor enum TVTags {
-    static var isAutomatic: Bool { Flags.client.getBooleanValue(.automaticTags) }
-
     /// The Automatic Tags on a Set's page. Its artists and series are in its name already, and its
     /// kind says little.
     static func line(of set: SavedSet) -> [AutoTag] {
-      guard isAutomatic else { return [] }
-      return [AutoTagFacet.vibe, .sound, .scene, .tempo].flatMap { facet in
+      [AutoTagFacet.vibe, .sound, .scene, .tempo].flatMap { facet in
         set.autoTags.filter { $0.facet == facet }
       }
     }
@@ -41,7 +38,7 @@ import OrbisKit
     /// The groups that have something to choose: each kind of Automatic Tag, then the Tags a person
     /// typed.
     @MainActor static func all(in model: AppModel) -> [TVFilterGroup] {
-      let facets: [AutoTagFacet] = TVTags.isAutomatic ? [.vibe, .sound, .artist, .series, .scene, .tempo, .kind] : []
+      let facets: [AutoTagFacet] = [.vibe, .sound, .artist, .series, .scene, .tempo, .kind]
       let automatic = facets.map { facet in
         TVFilterGroup(
           name: facet.title,

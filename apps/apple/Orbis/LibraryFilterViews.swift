@@ -2,13 +2,6 @@ import OrbisDesign
 import OrbisKit
 import SwiftUI
 
-extension TagFilter {
-  /// Whether this device filters by Automatic Tags with the sheet: an iPhone, with the flag on.
-  @MainActor static var usesSheet: Bool {
-    Flags.client.getBooleanValue(.automaticTags) && SetDetailScreen.usesPageV2
-  }
-}
-
 /// What leads the Library's list: the most used vibes and the Person's own Tags while nothing is
 /// filtered, or the choice in words with Play and Shuffle for exactly the Sets under it.
 struct LibraryFilterHeader: View {

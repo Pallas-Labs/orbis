@@ -2,7 +2,7 @@
 
 export type FlagState = "off" | "internal" | "on";
 
-export type FlagKey = "audio-cache" | "automatic-tags";
+export type FlagKey = "audio-cache";
 
 /** Who reads the flag: `internal` is the owner or a named tester. */
 export interface FlagViewer {
@@ -14,7 +14,6 @@ export const anonymous: FlagViewer = { internal: false };
 /** Each flag's declared state on this commit: the compiled default. */
 export const declared: Readonly<Record<FlagKey, FlagState>> = {
   "audio-cache": "off",
-  "automatic-tags": "on",
 };
 
 export const evaluate = (state: FlagState, viewer: FlagViewer): boolean =>
@@ -60,15 +59,11 @@ export const makeClient = (provider: FlagProvider): FlagClient => ({
 export interface Flags {
   /** Play a Set's retained Ogg audio through the on-device page cache, streaming network bytes and falling back to the direct URL on a fault. (PAL-4295, release). */
   readonly audioCache: (viewer?: FlagViewer) => boolean;
-  /** Automatic tags and clean titles in the Apple apps: names, the Set page, the Library filter, facts to check and CarPlay lists. (PAL-4325, release). */
-  readonly automaticTags: (viewer?: FlagViewer) => boolean;
 }
 
 export const makeFlags = (client: FlagClient): Flags => ({
   audioCache: (viewer) =>
     client.getBooleanValue("audio-cache", declared["audio-cache"] === "on", viewer),
-  automaticTags: (viewer) =>
-    client.getBooleanValue("automatic-tags", declared["automatic-tags"] === "on", viewer),
 });
 
 /** The accessors over the declared states. A server or a debug build passes its own client. */

@@ -25,13 +25,10 @@ public func evaluateFlag(_ state: FlagState, _ viewer: FlagViewer) -> Bool {
 public enum Flag: CaseIterable, Sendable {
     /// Play a Set's retained Ogg audio through the on-device page cache, streaming network bytes and falling back to the direct URL on a fault. (PAL-4295, release).
     case audioCache
-    /// Automatic tags and clean titles in the Apple apps: names, the Set page, the Library filter, facts to check and CarPlay lists. (PAL-4325, release).
-    case automaticTags
 
     public var key: String {
         switch self {
         case .audioCache: "audio-cache"
-        case .automaticTags: "automatic-tags"
         }
     }
 
@@ -39,7 +36,6 @@ public enum Flag: CaseIterable, Sendable {
     public var declared: FlagState {
         switch self {
         case .audioCache: .off
-        case .automaticTags: .on
         }
     }
 }

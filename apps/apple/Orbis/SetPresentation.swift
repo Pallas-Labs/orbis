@@ -46,12 +46,6 @@ struct HomeSelection: Equatable {
   var continueRail: [SavedSet] { Array(continueListening.dropFirst()) }
 }
 
-extension SavedSet {
-  /// The two lines that name this Set on screen. Read these, never `title` and `creator`, wherever
-  /// a Set is named; those two stay for the source's own words and for who uploaded it.
-  var shownName: SetName { name(clean: Flags.client.getBooleanValue(.automaticTags)) }
-}
-
 enum SetPresentation {
   /// The design package defaults its types to the main actor, so the mapper that builds them
   /// is main actor too.

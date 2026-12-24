@@ -41,7 +41,7 @@ import OrbisKit
 
     /// Automatic Tags first, then the Tags a person typed that are not one of them by another case.
     private var tagShelves: [TagShelf] {
-      let automatic = TVTags.isAutomatic ? model.tagOptions.leading(each: 2, atLeast: Self.tagShelfMinimum) : []
+      let automatic = model.tagOptions.leading(each: 2, atLeast: Self.tagShelfMinimum)
       let named = automatic.compactMap { option -> TagShelf? in
         let sets = library.filter { $0.autoTags.contains { $0.id == option.id } }
         guard let tag = TVTags.automatic(option.id, in: sets) else { return nil }
