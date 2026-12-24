@@ -733,6 +733,8 @@ export const AdminPersonPayload = Schema.Struct({
 
 export const AdminKeyPayload = Schema.Struct({
   label: Schema.String.check(Schema.isMaxLength(100)),
+  /** Makes a key the service refuses for every request but a read. */
+  readOnly: Schema.optionalKey(Schema.Boolean),
 });
 
 const AdminPerson = Schema.Struct({
@@ -746,6 +748,7 @@ const AdminKey = Schema.Struct({
   label: Schema.String,
   lastUsedAt: Schema.NullOr(Schema.String),
   personId: Schema.String,
+  readOnly: Schema.optionalKey(Schema.Boolean),
   scope: Schema.Literals(["daily", "node"]),
 });
 

@@ -14,7 +14,12 @@ import { routePath, withConditionalLibraryRead } from "./conditional-read.js";
 import { Database } from "./db/service.js";
 import { DownloadMoveObserver } from "./download-state.js";
 import type { AccessDecision, AccessMode, TrustStore } from "./identity.js";
-import { decideAccess, markKeyUsed, readTrustRegistry } from "./identity.js";
+import {
+  decideAccess,
+  holdsReadOnlyKey,
+  markKeyUsed,
+  readTrustRegistry,
+} from "./identity.js";
 import { Library } from "./library.js";
 import type { LoggedRecord } from "./logging.js";
 import {
@@ -180,7 +185,8 @@ const boundedBody = async (request: Request): Promise<Request | null> => {
 
 /**
  * Routes a new device calls before it has a key (ADR 0020). They run whatever
- * the Authorization header says, so a key cannot skip the failed-key limit.
+ * the Authorization header says, so a key cannot skip the failed-key limit. Only
+ * a read-only key is refused first, as it is on every route that changes something.
  * Most count as a sign-in attempt before they run. A wait counts only when its
  * secret is unknown, so a device waiting on its own Approval Request never
  * locks itself out.
@@ -193,6 +199,21 @@ const OPEN_ROUTES: ReadonlyMap<string, "counted" | "counts-failures"> = new Map(
     ["/sign-in/requests/wait", "counts-failures"],
   ]
 );
+
+const openRouteFor = (request: Request, trustPath: string | undefined) => {
+  const open =
+    request.method === "POST"
+      ? OPEN_ROUTES.get(routePath(request.url))
+      : undefined;
+
+  const authorization = request.headers.get("authorization");
+
+  return open !== undefined &&
+    authorization !== null &&
+    holdsReadOnlyKey(readTrustRegistry(trustPath).store, authorization)
+    ? undefined
+    : open;
+};
 
 const APPROVER_ROUTES: ReadonlySet<string> = new Set([
   "/me/sign-in-requests/approve",
@@ -483,10 +504,7 @@ export const createPortableApp = (options: PortableAppOptions) => {
       const host = request.headers.get("host") ?? new URL(request.url).host;
       const authorization = request.headers.get("authorization");
 
-      const open =
-        request.method === "POST"
-          ? OPEN_ROUTES.get(routePath(request.url))
-          : undefined;
+      const open = openRouteFor(request, trustPath);
 
       if (open !== undefined) {
         return await openRoute(request, clientAddress, open);
@@ -541,6 +559,7 @@ export const createPortableApp = (options: PortableAppOptions) => {
           authorization,
           hasOrigin: false,
           host,
+          method: request.method,
           mode,
           store: registry.store,
         });

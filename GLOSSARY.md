@@ -94,6 +94,10 @@ A Playlist flag, set by its creator, that lets named editors add, remove, and re
 A member of the Group with a username and one or more API keys.
 _Avoid_: User, account
 
+**Read-only Key**:
+An API key that reads as its Person and is refused every request that changes something. Design looks at the real Library use one.
+_Avoid_: Viewer key, guest key
+
 **Group**:
 Everyone the Host admits to one Orbis deployment. One Group per deployment.
 _Avoid_: Team, org, server

@@ -37,6 +37,8 @@ const Key = Schema.Struct({
   label: Schema.String,
   lastUsedAt: Schema.NullOr(Schema.String),
   personId: Schema.String,
+  /** The service refuses every request but a read made with this key. */
+  readOnly: Schema.optionalKey(Schema.Boolean),
   scope: Schema.Literals(["daily", "admin", "node"]),
   tokenHash: TokenHash,
 });
@@ -108,6 +110,8 @@ export type AccessDecision =
 
 const LOCAL_ONLY = "Only local app requests are allowed.";
 const NOT_PAIRED = "This device is not paired with your library.";
+const READ_ONLY = "This key can only read, so nothing was changed.";
+const READ_METHODS: ReadonlySet<string> = new Set(["GET", "HEAD"]);
 const BEARER = /^Bearer[ \t]+(?<token>.+)$/iu;
 const USAGE_INTERVAL_MS = 60 * 60 * 1000;
 
@@ -254,9 +258,38 @@ export const decideNodeAccess = (
   input: Omit<Parameters<typeof authenticate>[0], "requiredScope">
 ) => authenticate({ ...input, requiredScope: "node" });
 
-export const decideAccess = (
-  input: Omit<Parameters<typeof authenticate>[0], "requiredScope">
-): AccessDecision => authenticate(input);
+export const holdsReadOnlyKey = (
+  store: TrustStore,
+  authorization: string | null
+): boolean => {
+  const token = BEARER.exec(authorization ?? "")?.groups?.token;
+
+  return (
+    token !== undefined &&
+    store.keys.some(
+      (key) => key.readOnly === true && matchesTokenHash(key.tokenHash, token)
+    )
+  );
+};
+
+/**
+ * A read-only key is refused by method, not by route, so a new route that changes something is
+ * refused without being listed anywhere.
+ */
+export const decideAccess = ({
+  method,
+  ...input
+}: Omit<Parameters<typeof authenticate>[0], "requiredScope"> & {
+  readonly method: string;
+}): AccessDecision => {
+  const decision = authenticate(input);
+
+  return decision.kind === "accepted" &&
+    !READ_METHODS.has(method) &&
+    holdsReadOnlyKey(input.store, input.authorization)
+    ? rejected(READ_ONLY, 403)
+    : decision;
+};
 
 export const markKeyUsed = (
   storePath: string | undefined,

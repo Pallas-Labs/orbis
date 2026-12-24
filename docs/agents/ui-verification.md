@@ -20,11 +20,13 @@ For a Mac-hosted CLI session outside T3, select an explicit target:
 
 ## Use isolated data
 
-A Debug build on the Mac or the iOS simulator reads the live pairing from `~/.orbis/config.json` on the Mac, so it opens on the live library with no typed key. The file holds `serviceAddress` and `deviceToken`. A key stored in the app wins over the file. Use the live library to read, browse, and play only.
+Open the live library only with the read-only key. A Debug build on the Mac or the iOS simulator reads it from `~/.orbis/config.json` on the Mac, which holds `serviceAddress` and `deviceToken`, so nobody types a key. A key stored in the app wins over the file, so look in a build that stores none, such as one on a lease's fresh simulator.
 
-For filing, renaming, and removal, use the native lane's disposable service and pairing. [Development](../development.md#find-the-implementation) identifies the fixture runner and client. The production library is in the Group, not the local development SQLite database.
+The service answers `403` to every request made with this key that is not a read, playing included, and the app shows its usual failure line. Go on with the look; never swap in another key to get past it. If a change goes through, the file holds the wrong key: stop and report it.
 
-For a production acceptance check, use the issue's approved scope and existing key handling. Record the original pairing and restore it afterwards. Verify the restored connection before finishing.
+The Host makes the key with `POST /admin/people/host/keys` and the body `{"label":"Design looks","readOnly":true}`, then writes the file with `scripts/orbis-device-config.mjs --address <url> --token-file <path>`.
+
+For playing, filing, renaming, and removal, use the native lane's disposable service and pairing. [Development](../development.md#find-the-implementation) identifies the fixture runner and client. The production library is in the Group, not the local development SQLite database.
 
 ## Check the environment before the product
 

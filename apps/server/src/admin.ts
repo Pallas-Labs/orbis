@@ -114,7 +114,7 @@ const newPerson = (store: TrustStore, username: string): PersonRecord => {
   };
 };
 
-const newDailyKey = (personId: string, label: string) => {
+const newDailyKey = (personId: string, label: string, readOnly = false) => {
   const token = Buffer.from(randomBytes(32)).toString("base64url");
 
   const record: KeyRecord = {
@@ -123,6 +123,7 @@ const newDailyKey = (personId: string, label: string) => {
     label,
     lastUsedAt: null,
     personId,
+    readOnly,
     scope: "daily",
     tokenHash: hashToken(token),
   };
@@ -152,7 +153,7 @@ export const addPerson = (path: string, input: string) => {
 export const addKey = (
   path: string,
   personId: string,
-  input: { readonly label: string }
+  input: { readonly label: string; readonly readOnly?: boolean }
 ) => {
   const label = validLabel(input.label);
 
@@ -161,7 +162,7 @@ export const addKey = (
     () => read(path),
     (store) => {
       requirePerson(store, personId);
-      const key = newDailyKey(personId, label);
+      const key = newDailyKey(personId, label, input.readOnly);
 
       return {
         store: { ...store, keys: [...store.keys, key.record] },

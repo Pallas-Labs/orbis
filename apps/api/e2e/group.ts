@@ -353,7 +353,7 @@ try {
   const call = (
     route: string,
     method = "GET",
-    body?: Record<string, string | string[]>,
+    body?: Record<string, string | string[] | boolean>,
     token = "smoke-token"
   ) =>
     runtime.dispatchFetch(`http://orbis/api${route}`, {
@@ -409,6 +409,14 @@ try {
 
   assert.equal(renamed.status, 200, await renamed.clone().text());
 
+  const lookResponse = await call("/admin/people/host/keys", "POST", {
+    label: "design looks",
+    readOnly: true,
+  });
+
+  assert.equal(lookResponse.status, 201, await lookResponse.clone().text());
+  const lookKey = await lookResponse.json();
+
   const keyResponse = await call("/admin/people/host/keys", "POST", {
     label: "event reader",
   });
@@ -433,6 +441,19 @@ try {
   assert.equal(revoked.status, 200, await revoked.clone().text());
   const end = await readUntil(reader, () => false, 35_000);
   assert.equal(end?.done, true);
+
+  // The Group wrote every key again for the two changes above, and this one still only reads.
+  const lookRead = await call("/playlists", "GET", undefined, lookKey.token);
+  assert.equal(lookRead.status, 200);
+
+  const lookWrite = await call(
+    `/playlists/${playlist.id}`,
+    "PATCH",
+    { name: "Changed by a look" },
+    lookKey.token
+  );
+
+  assert.equal(lookWrite.status, 403, await lookWrite.clone().text());
   const revokedSignIn = await call("/me", "GET", undefined, eventKey.token);
   assert.equal(revokedSignIn.status, 401);
   await Promise.all(

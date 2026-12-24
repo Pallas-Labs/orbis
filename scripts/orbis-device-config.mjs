@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Writes ~/.orbis/config.json, which a Debug build of the Apple app reads for the service
-// address and a device token. The file lives outside the repository so no credential is
-// committed, and the app only reads it when nothing is stored.
+// address and a device token. Give it the read-only key (docs/agents/ui-verification.md). The file
+// lives outside the repository so no credential is committed, and the app only reads it when
+// nothing is stored.
 //
 //   node scripts/orbis-device-config.mjs --address https://host:8444 --token-file ~/.orbis/token
 //   ORBIS_SERVICE_ADDRESS=... ORBIS_DEVICE_TOKEN=... node scripts/orbis-device-config.mjs

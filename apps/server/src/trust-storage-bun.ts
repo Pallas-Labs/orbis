@@ -37,6 +37,7 @@ const withDatabase = <T>(target: string, action: (db: Database) => T): T => {
 
 const writeStore = (db: Database, store: TrustStore): void => {
   db.run("DELETE FROM sign_in_codes");
+  db.run("DELETE FROM read_only_keys");
   db.run("DELETE FROM api_keys");
   db.run("DELETE FROM people");
 
@@ -59,6 +60,10 @@ const writeStore = (db: Database, store: TrustStore): void => {
     "INSERT INTO api_keys (id, digest, label, scope, person_id, added_at, last_used_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
   );
 
+  const readOnlyKey = db.query(
+    "INSERT INTO read_only_keys (key_id) VALUES (?)"
+  );
+
   for (const record of store.keys) {
     key.run(
       record.id,
@@ -69,6 +74,10 @@ const writeStore = (db: Database, store: TrustStore): void => {
       record.addedAt,
       record.lastUsedAt
     );
+
+    if (record.readOnly === true) {
+      readOnlyKey.run(record.id);
+    }
   }
 
   const code = db.query(
@@ -93,6 +102,9 @@ const SIGN_IN_CODES = `CREATE TABLE IF NOT EXISTS sign_in_codes (
   expires_at TEXT NOT NULL
 )`;
 
+const READ_ONLY_KEYS =
+  "CREATE TABLE IF NOT EXISTS read_only_keys (key_id TEXT PRIMARY KEY NOT NULL)";
+
 const hasTable = (db: Database, name: string) =>
   db
     .query(
@@ -101,6 +113,8 @@ const hasTable = (db: Database, name: string) =>
     .get(name) !== null;
 
 const upgradeTrustTables = (db: Database): void => {
+  db.run(READ_ONLY_KEYS);
+
   const definition = db
     .query<{ sql: string }, []>(
       "SELECT sql FROM sqlite_master WHERE name = 'api_keys' LIMIT 1"
@@ -172,6 +186,7 @@ export const initializeTrustDatabase = (input: {
     )`);
     db.run(GROUP_SETTINGS);
     db.run(SIGN_IN_CODES);
+    db.run(READ_ONLY_KEYS);
     db.run(
       "CREATE TABLE IF NOT EXISTS trust_migrations (id INTEGER PRIMARY KEY CHECK (id = 1))"
     );
@@ -236,11 +251,12 @@ const readStore = (db: Database, decode: typeof decodeTrust): TrustStore => {
     }));
 
   const keys = db
-    .query(
+    .query<{ readOnly: number }, []>(
       // bounded-read: the trust snapshot holds every API key, a few for each Person.
-      "SELECT id, digest AS tokenHash, label, scope, person_id AS personId, added_at AS addedAt, last_used_at AS lastUsedAt FROM api_keys ORDER BY rowid"
+      "SELECT id, digest AS tokenHash, label, scope, person_id AS personId, added_at AS addedAt, last_used_at AS lastUsedAt, EXISTS (SELECT 1 FROM read_only_keys WHERE key_id = api_keys.id) AS readOnly FROM api_keys ORDER BY rowid"
     )
-    .all();
+    .all()
+    .map((key) => ({ ...key, readOnly: Boolean(key.readOnly) }));
 
   const settings = db
     .query<{ passcode: string | null }, []>(

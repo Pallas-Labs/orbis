@@ -45,11 +45,12 @@ const readStore = (
     }));
 
   const keys = storage.sql
-    .exec(
+    .exec<{ readOnly: number }>(
       // bounded-read: the trust snapshot holds every API key, a few for each Person.
-      "SELECT id, digest AS tokenHash, label, scope, person_id AS personId, added_at AS addedAt, last_used_at AS lastUsedAt FROM api_keys ORDER BY rowid"
+      "SELECT id, digest AS tokenHash, label, scope, person_id AS personId, added_at AS addedAt, last_used_at AS lastUsedAt, EXISTS (SELECT 1 FROM read_only_keys WHERE key_id = api_keys.id) AS readOnly FROM api_keys ORDER BY rowid"
     )
-    .toArray();
+    .toArray()
+    .map((key) => ({ ...key, readOnly: Boolean(key.readOnly) }));
 
   const [settings] = storage.sql
     .exec<{ passcode: string | null }>(
@@ -75,6 +76,7 @@ const readStore = (
 
 const writeStore = (storage: DurableObjectStorage, store: TrustStore) => {
   storage.sql.exec("DELETE FROM sign_in_codes");
+  storage.sql.exec("DELETE FROM read_only_keys");
   storage.sql.exec("DELETE FROM api_keys");
   storage.sql.exec("DELETE FROM people");
 
@@ -101,6 +103,13 @@ const writeStore = (storage: DurableObjectStorage, store: TrustStore) => {
       key.addedAt,
       key.lastUsedAt
     );
+
+    if (key.readOnly === true) {
+      storage.sql.exec(
+        "INSERT INTO read_only_keys (key_id) VALUES (?)",
+        key.id
+      );
+    }
   }
 
   for (const code of store.signInCodes ?? []) {

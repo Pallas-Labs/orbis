@@ -4,15 +4,20 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { GroupPasscodeSchema } from "@orbis/contracts/http-api";
+import { GroupPasscodeSchema, OrbisApi } from "@orbis/contracts/http-api";
 import { Schema } from "effect";
+import { HttpApi } from "effect/http-api";
 
 import { createApp } from "./app.js";
 import { hashToken, mutateTrustStore, readTrustStrict } from "./identity.js";
-import { request } from "./test-http.js";
+import { request, runInOrder } from "./test-http.js";
 
 const decodeIdOnly = Schema.decodeUnknownSync(
   Schema.Struct({ id: Schema.String })
+);
+
+const decodeAddedKey = Schema.decodeUnknownSync(
+  Schema.Struct({ readOnly: Schema.Boolean, token: Schema.String })
 );
 
 const decodeGroupPasscode = Schema.decodeUnknownSync(GroupPasscodeSchema);
@@ -546,6 +551,93 @@ test("a key stored as admin reports Presence after the upgrade and keeps Host po
     } finally {
       upgraded.close();
     }
+  } finally {
+    await app.dispose();
+    await rm(directory, { force: true, recursive: true });
+  }
+});
+
+/** Every request of the HTTP API that is not a read, so a new route joins this list by itself. */
+const changingRequests = () => {
+  const found: { readonly method: string; readonly url: string }[] = [];
+
+  HttpApi.reflect(OrbisApi, {
+    onEndpoint: ({ endpoint }) => {
+      if (endpoint.method !== "GET") {
+        found.push({
+          method: endpoint.method,
+          url: endpoint.path.replaceAll(/:\w+/gu, "host"),
+        });
+      }
+    },
+    onGroup: () => {
+      // Only the endpoints matter here.
+    },
+  });
+
+  return found;
+};
+
+test("a read-only key reads the Library and is refused every request that changes something", async () => {
+  const { app, directory } = await withTrustStore([
+    { id: "host-laptop", label: "Laptop", token: "read-only-test-host" },
+  ]);
+
+  const host = { authorization: "Bearer read-only-test-host" };
+
+  try {
+    const added = await request(app, {
+      headers: host,
+      method: "POST",
+      payload: { label: "Design looks", readOnly: true },
+      url: "/admin/people/host/keys",
+    });
+
+    expect(added.statusCode).toBe(201);
+    const key = decodeAddedKey(added.json());
+    expect(key.readOnly).toBe(true);
+    const looking = { authorization: `Bearer ${key.token}` };
+
+    const routes = changingRequests();
+    expect(routes).toContainEqual({
+      method: "PUT",
+      url: "/playlists/host/sets",
+    });
+    expect(routes).toContainEqual({ method: "POST", url: "/sign-in/join" });
+
+    await runInOrder(routes, async ({ method, url }) => {
+      const answer = await request(app, {
+        headers: looking,
+        method,
+        payload: {},
+        url,
+      });
+
+      expect({
+        body: answer.json(),
+        method,
+        status: answer.statusCode,
+        url,
+      }).toEqual({
+        body: { message: "This key can only read, so nothing was changed." },
+        method,
+        status: 403,
+        url,
+      });
+    });
+
+    await runInOrder(
+      ["/sets", "/playlists", "/queue", "/collections", "/heavy-rotation"],
+      async (url) => {
+        const read = await request(app, {
+          headers: looking,
+          method: "GET",
+          url,
+        });
+
+        expect({ status: read.statusCode, url }).toEqual({ status: 200, url });
+      }
+    );
   } finally {
     await app.dispose();
     await rm(directory, { force: true, recursive: true });
