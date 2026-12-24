@@ -45,7 +45,7 @@ public enum Flag: CaseIterable, Sendable {
     public var declared: FlagState {
         switch self {
         case .webPasteTracklist: .on
-        case .audioCache: .off
+        case .audioCache: .on
         case .tvRedesign: .on
         case .automaticTags: .on
         }

@@ -16,9 +16,9 @@
       "issue": "PAL-4295",
       "owner": "Parth",
       "purpose": "Play a Set's retained Ogg audio through the on-device page cache, streaming network bytes and falling back to the direct URL on a fault.",
-      "state": "off",
-      "onAt": null,
-      "removeBy": null
+      "state": "on",
+      "onAt": "2026-12-23",
+      "removeBy": "2026-12-30"
     },
     {
       "key": "tv-redesign",
