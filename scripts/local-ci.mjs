@@ -335,6 +335,10 @@ const leasedMacStep = (withApp) => [
     "run",
     "--needs",
     "xcode",
+    // Without it the factory counts 90 minutes, and refuses the lease when less is left of the
+    // MacBook's hours. The step takes about 10 minutes; 20 leaves room for a busy Mac.
+    "--expect",
+    "20m",
     ...(macHost === undefined ? [] : ["--host", macHost]),
     "--",
     "sh",
