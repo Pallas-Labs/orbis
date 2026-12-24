@@ -121,6 +121,14 @@ import OrbisKit
         let said = stage.asked.line(above: stage.top) ?? failure.message
         AccessibilityNotification.Announcement(said).post()
       }
+      .onChange(of: model.queueNotice) { _, notice in
+        guard let notice else { return }
+        // The remote goes back to its button as the menu closes, and its name must not cut this off.
+        var words = AttributedString(notice)
+        words.accessibilitySpeechAnnouncementPriority = .high
+        AccessibilityNotification.Announcement(words).post()
+      }
+      .task(id: stage.queueWords.turn) { await stage.queueWords.end() }
     }
 
     @ViewBuilder private func page(_ tab: TVRootTab) -> some View {

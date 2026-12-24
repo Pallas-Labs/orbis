@@ -8,6 +8,7 @@
     private enum Route: Hashable {
       case you
       case person(String)
+      case set(String)
     }
 
     @Bindable var model: AppModel
@@ -33,6 +34,8 @@
         switch route {
         case .you: TVAccountPage(model: model)
         case .person(let id): TVPersonDetail(model: model, people: people, personId: id).id(id)
+        // Not `model.openSet`: a friend's page, which this one pushes, has the rule for that.
+        case .set(let id): TVSetDetail(model: model, setId: id).id(id)
         }
       }
       .onChange(of: model.peopleRootRequests) { route = nil }
@@ -92,11 +95,12 @@
         if !people.listening.isEmpty {
           TVShelf(title: "Listening Now") {
             ForEach(people.listening, id: \.personId) { presence in
-              TVLockup(
-                title: presence.set.shownName.title, detail: presence.username,
-                artwork: presence.set.artworkUrl.flatMap(URL.init(string:)),
-                isSquare: presence.set.hasSquareArtwork
-              ) { route = .person(presence.personId) }
+              TVListeningLockup(model: model, presence: presence) {
+                model.setFailure = nil
+                route = .set(presence.set.id)
+              } action: {
+                route = .person(presence.personId)
+              }
               .accessibilityIdentifier("listening-\(presence.username)")
             }
           }

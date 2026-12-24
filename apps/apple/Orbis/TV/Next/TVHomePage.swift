@@ -115,12 +115,11 @@ import OrbisKit
       if !people.listening.isEmpty {
         TVShelf(title: "Listening Now") {
           ForEach(people.listening, id: \.personId) { presence in
-            // Not `TVSetLockup`, whose progress and download are this person's own.
-            TVLockup(
-              title: presence.set.shownName.title, detail: presence.username,
-              artwork: presence.set.artworkUrl.flatMap(URL.init(string:)),
-              isSquare: presence.set.hasSquareArtwork
-            ) { model.destination = .people }
+            TVListeningLockup(model: model, presence: presence) {
+              model.openSet(presence.set.id)
+            } action: {
+              model.destination = .people
+            }
             .accessibilityIdentifier("home-listening-\(presence.username)")
           }
         }

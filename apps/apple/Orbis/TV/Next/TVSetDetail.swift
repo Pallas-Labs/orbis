@@ -37,13 +37,6 @@ import OrbisKit
       .tvPage(model.savedSet(setId), saysFailure: false)
       // A page with nothing to press keeps the bar, or the remote would have nowhere to be.
       .toolbar(model.savedSet(setId) == nil ? .automatic : .hidden, for: .tabBar)
-      .onChange(of: model.queueNotice) { _, notice in
-        guard let notice else { return }
-        // The remote goes back to More as the menu closes, and its name must not cut this off.
-        var words = AttributedString(notice)
-        words.accessibilitySpeechAnnouncementPriority = .high
-        AccessibilityNotification.Announcement(words).post()
-      }
       .accessibilityElement(children: .contain)
       .accessibilityIdentifier("tv-set-page")
     }
@@ -223,7 +216,7 @@ import OrbisKit
 
   extension AppModel {
     /// Whether the Set can be played on this TV now.
-    fileprivate func offersPlay(_ set: SavedSet) -> Bool {
+    func offersPlay(_ set: SavedSet) -> Bool {
       set.isPlayable && (set.source != .appleMusic || appleMusicAccess.offersPlay)
     }
   }
@@ -326,10 +319,7 @@ import OrbisKit
 
     private func changeQueue(_ change: @escaping () async -> Void) {
       hasQueued = true
-      // An older failure would hide how this ends. One of a play stays until the next play.
-      if !stage.asked.isFailedPlay { model.setFailure = nil }
-      stage.asked.askOther()
-      Task { await change() }
+      Task { await stage.changeQueue(in: model, change) }
     }
 
     private var isDownloading: Bool {

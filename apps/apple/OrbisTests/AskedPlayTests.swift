@@ -61,6 +61,11 @@ struct AskedPlayTests {
     tile.failed("No answer.", mayRetry: true, on: library)
     #expect(tile.line(above: library) == "No answer.")
 
+    let menu = asked(.menu)
+    menu.hide(button)
+    menu.failed("No answer.", mayRetry: true, on: home)
+    #expect(menu.line(above: home) == "No answer. Hold the Set to try again.")
+
     let remote = asked(.remote)
     remote.hide(button)
     remote.failed("No answer.", mayRetry: true, on: library)
