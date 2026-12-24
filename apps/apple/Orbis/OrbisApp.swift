@@ -9,6 +9,7 @@ struct OrbisApp: App {
     AudioCache.prepare()
     #if !os(tvOS)
       OrbisShortcuts.register(OrbisSession.model)
+      Spotlight.start(for: OrbisSession.model)
     #endif
   }
 

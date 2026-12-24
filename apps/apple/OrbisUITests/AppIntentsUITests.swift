@@ -51,16 +51,52 @@ final class AppIntentsUITests: LibraryJourney {
     #endif
   }
 
-  /// The system lists a newly installed app a moment after its first launch. Until then it answers
-  /// each question with "not present", so this asks again; any other error fails at once.
+  /// A saved Set can be found in Spotlight, and signing out leaves nothing to find. `SpotlightTests`
+  /// covers what is written and when; this proves that the system's own index takes it and lets go.
   @MainActor
-  private func onceListed<Answer>(
-    _ ask: @MainActor () async throws -> Answer
-  ) async throws -> Answer {
-    let deadline = Date().addingTimeInterval(30)
+  func testSpotlightFindsASetUntilTheSignOut() async throws {
+    #if canImport(AppIntentsTesting)
+      guard #available(iOS 27.0, *) else { throw XCTSkip("AppIntentsTesting needs iOS 27") }
+      let own = try saveOwnSet("Searched for")
+      let app = try launch()
+      let sets = IntentDefinitions(bundleIdentifier: "app.orbis.client").entities["SetEntity"]
+
+      let found = try await onceListed(isFound: true) { try await sets.spotlightQuery(own.word) }
+      XCTAssertEqual(found.count, 1, "the word is in one title only")
+
+      let gear = app.buttons["settings-open"].firstMatch
+      XCTAssertTrue(gear.waitForExistence(timeout: 30), "Home must offer Settings")
+      gear.tap()
+      let signOut = app.buttons["settings-sign-out"]
+      for _ in 0..<6 where !(signOut.exists && signOut.isHittable) { app.swipeUp() }
+      signOut.tap()
+      let confirm = app.buttons.matching(
+        NSPredicate(format: "label == %@ AND identifier != %@", "Sign Out", "settings-sign-out")
+      ).firstMatch
+      XCTAssertTrue(confirm.waitForExistence(timeout: 10), "the dialog must ask first")
+      confirm.tap()
+      XCTAssertTrue(app.buttons["signin-new"].waitForExistence(timeout: 15))
+
+      let left = try await onceListed(isFound: false) { try await sets.spotlightQuery(nil) }
+      XCTAssertEqual(left.count, 0, "nothing of the Person's is left to find")
+    #else
+      throw XCTSkip("AppIntentsTesting needs the iOS 27 SDK")
+    #endif
+  }
+
+  /// The system lists a newly installed app some time after its first launch, up to about 2.5 minutes
+  /// on a new simulator. Until then it answers each question with "not present", so this asks again;
+  /// any other error fails at once. With `isFound` it also asks again until there is something to find,
+  /// or nothing, and gives the last answer when time is up.
+  @MainActor
+  private func onceListed<Found>(
+    isFound: Bool? = nil, _ ask: @MainActor () async throws -> [Found]
+  ) async throws -> [Found] {
+    let deadline = Date().addingTimeInterval(180)
     while true {
       do {
-        return try await ask()
+        let answer = try await ask()
+        if isFound != answer.isEmpty || Date() >= deadline { return answer }
       } catch let error as NSError
         where error.domain == "AppIntentsServicesMetadataErrorDomain" && error.code == 400
         && Date() < deadline

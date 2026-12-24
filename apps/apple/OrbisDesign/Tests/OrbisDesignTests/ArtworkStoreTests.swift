@@ -94,6 +94,19 @@ import UniformTypeIdentifiers
     await #expect(throws: URLError.self) { try await next.data(for: try cover("b")) }
   }
 
+  @Test func `asking for what is kept fetches nothing`() async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let picture = try picture()
+    let provider = Provider(picture)
+    let store = store(provider)
+    #expect(await store.kept(for: try cover("a")) == nil)
+    #expect(provider.asked.isEmpty)
+
+    _ = try await store.data(for: try cover("a"))
+    #expect(await store.kept(for: try cover("a")) == picture)
+    #expect(provider.asked.count == 1)
+  }
+
   @Test func `a page's tone is read from the kept cover`() async throws {
     defer { try? FileManager.default.removeItem(at: directory) }
     let provider = Provider(try picture())

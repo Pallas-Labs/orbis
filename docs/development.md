@@ -21,6 +21,7 @@ Source ownership, local setup, and verification.
 | Orbis service client, models and Listening Queue state (Swift, no simulator) | [`apps/apple/OrbisKit`](../apps/apple/OrbisKit) and [OrbisKit](#orbiskit) |
 | Apple client and project specification | [`apps/apple/Orbis`](../apps/apple/Orbis) and [`project.yml`](../apps/apple/project.yml) |
 | Siri, Shortcuts and Spotlight playback | [`apps/apple/Orbis/System/Intents`](../apps/apple/Orbis/System/Intents) and [Siri and Shortcuts](#siri-and-shortcuts) |
+| What Spotlight finds | [`apps/apple/Orbis/System/Spotlight`](../apps/apple/Orbis/System/Spotlight) and [Spotlight](#spotlight) |
 | Code Mode MCP server (`search` and `execute` over the API) | [`apps/mcp`](../apps/mcp) and its [README](../apps/mcp/README.md) |
 | Rune desktop client | [`apps/rune`](../apps/rune) and its [README](../apps/rune/README.md) |
 | Native fixture setup and HTTP client | [`scripts/native-lanes.mjs`](../scripts/native-lanes.mjs), [`seed-lane-audio.mjs`](../scripts/seed-lane-audio.mjs) with its audio faults and `/via` proxy in [`lane-audio-faults.mjs`](../scripts/lane-audio-faults.mjs), and [`LaneService.swift`](../apps/apple/OrbisUITests/LaneService.swift) |
@@ -230,6 +231,17 @@ For a reported jump or repeat, compare `Command seek`, `Seek completed`, `Time j
 - An intent never asks for Apple Music access: a question with no window may never be seen. It says to play the Set once in the app.
 
 `OrbisTests/AppIntentTests` calls each intent in memory. `OrbisUITests/AppIntentsUITests` runs them through the system with `AppIntentsTesting`, and skips below iOS 27; lease its simulator with `--keep com.apple.linkd`, the daemon that lists an app's intents. Neither hears a phrase: say those to a device.
+
+### Spotlight
+
+`apps/apple/Orbis/System/Spotlight` puts the Library in the device's search on iOS and macOS (PAL-4558), and `OpenSetIntent` and `OpenPlaylistIntent` open what a person taps. An artist has no page in Orbis, so an artist's name finds the Sets they play.
+
+- Indexed: each Set's shown title, who plays, its length, and its cover when that is on the device already; each Playlist's name and count. Never an address, a key or a file path.
+- `Spotlight` follows the model and `SpotlightIndex` writes only what changed, 100 items to a batch. A list that has not arrived changes nothing. A cover that arrives after its Set was written goes in at the next launch.
+- The ledger in Caches holds a digest of each item and the stamp of the last batch, which the index holds too. When they differ, or the key is another Person's, the index is emptied and filled again.
+- Signing out stops an update after its batch and empties the index. If the app closes first, the next launch empties it before it writes anything.
+
+`OrbisTests/SpotlightTests` runs all of it on an index in memory, and `AppIntentsUITests` asks the system's own. Look at the results themselves on a device.
 
 ### Mac hosts
 

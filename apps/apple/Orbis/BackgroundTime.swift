@@ -10,6 +10,8 @@
     static let sound = BackgroundTime("Bring the sound back")
     /// While a Playback Position is on its way to the service.
     static let place = BackgroundTime("Save the place")
+    /// While a sign-out empties the device's search.
+    static let search = BackgroundTime("Empty the search")
 
     private let name: String
     private init(_ name: String) { self.name = name }

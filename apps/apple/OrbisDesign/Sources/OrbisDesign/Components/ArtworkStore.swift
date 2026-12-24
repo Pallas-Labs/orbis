@@ -65,6 +65,12 @@ public actor ArtworkStore {
     return try await read.value
   }
 
+  /// The cover's bytes if they are on this device. Never fetches, and does not count as a use, so a
+  /// reader of the whole library leaves the sweep's order alone.
+  @concurrent public nonisolated func kept(for url: URL) async -> Data? {
+    try? Data(contentsOf: file(for: url))
+  }
+
   /// The first `limit` of `urls` that have no kept cover, in order.
   @concurrent public nonisolated func missing(from urls: [URL], limit: Int) async -> [URL] {
     Array(

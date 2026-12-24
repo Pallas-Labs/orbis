@@ -1,9 +1,10 @@
 import AppIntents
+import CoreSpotlight
 import OrbisKit
 
 /// A Playlist as Siri, Shortcuts and Spotlight know it. The type's name and the id are saved in
 /// people's shortcuts, so neither may change.
-struct PlaylistEntity: AppEntity, Equatable {
+struct PlaylistEntity: IndexedEntity, Equatable {
   static let typeDisplayRepresentation: TypeDisplayRepresentation = "Playlist"
   static let defaultQuery = PlaylistQuery()
 
@@ -11,9 +12,10 @@ struct PlaylistEntity: AppEntity, Equatable {
   let name: String
   let setCount: Int
 
+  var subtitle: String { setCount == 1 ? "1 set" : "\(setCount) sets" }
+
   var displayRepresentation: DisplayRepresentation {
-    DisplayRepresentation(
-      title: "\(name)", subtitle: setCount == 1 ? "1 set" : "\(setCount) sets")
+    DisplayRepresentation(title: "\(name)", subtitle: "\(subtitle)")
   }
 
   init(_ playlist: Playlist) {

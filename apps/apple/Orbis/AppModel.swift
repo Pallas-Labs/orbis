@@ -502,6 +502,10 @@ final class AppModel {
     /// Reads the library again while the app is closed.
     @ObservationIgnored lazy var backgroundRefresh = BackgroundRefresh(model: self)
   #endif
+  #if !os(tvOS)
+    /// Keeps the device's search in step with this model. Nil in a test that gives it none.
+    @ObservationIgnored var spotlight: Spotlight?
+  #endif
 
   init(
     settings: any ClientSettingsStore = ClientSettings.forCurrentProcess(),
@@ -760,7 +764,7 @@ final class AppModel {
   // MARK: - The library this device keeps
 
   /// Whose copy it is: a digest of the service and the key, so the file never holds the key.
-  private static func owner(of client: OrbisClient) -> String {
+  static func owner(of client: OrbisClient) -> String {
     let identity = Data("\(client.address.absoluteString)\n\(client.token)".utf8)
     return SHA256.hash(data: identity).map { String(format: "%02x", $0) }.joined()
   }
@@ -1041,6 +1045,9 @@ final class AppModel {
     forgetKeptCopy()
     #if os(iOS)
       backgroundRefresh.cancel()
+    #endif
+    #if !os(tvOS)
+      spotlight?.clear()
     #endif
     AudioCache.clear()
     client = nil

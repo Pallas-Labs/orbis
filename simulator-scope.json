@@ -184,6 +184,7 @@
     {
       "paths": [
         "apps/apple/Orbis/System/Intents/*.swift",
+        "apps/apple/Orbis/System/Spotlight/*.swift",
         "apps/apple/Orbis/AVPlayerEngine.swift",
         "apps/apple/Orbis/AudioCache.swift",
         "apps/apple/Orbis/AudioPlayer.swift",
