@@ -137,8 +137,9 @@ final class QueueTests: XCTestCase {
   }
 
   /// A model whose player makes `FakeEngine`s, whose Library holds Set a saved at 600 s, and whose
-  /// service holds `PUT /queue/active` for 2 s, then answers `activation`.
+  /// service holds `PUT /queue/active` for `seconds`, then answers `activation`.
   private func preloadingModel(
+    device: AudioPlayer.Device = .system, holding seconds: TimeInterval = 2,
     activation: @Sendable @escaping () -> (Int, String)
   ) throws -> (AppModel, () -> [FakeEngine]) {
     var made: [FakeEngine] = []
@@ -148,7 +149,7 @@ final class QueueTests: XCTestCase {
         let engine = FakeEngine(source: set.source)
         made.append(engine)
         return engine
-      })
+      }, device: device)
     let client = OrbisClient(
       address: try XCTUnwrap(URL(string: "https://orbis.example.test")),
       token: "token",
@@ -160,7 +161,7 @@ final class QueueTests: XCTestCase {
           default: return (200, "{}")
           }
         },
-        holding: { $0.url?.path() == "/queue/active" ? 2 : 0 }))
+        holding: { $0.url?.path() == "/queue/active" ? seconds : 0 }))
     let model = AppModel(client: client, settings: MemoryClientSettings(), player: player)
     model.library = .loaded([
       try JSONDecoder().decode(SavedSet.self, from: Data(Self.set(id: "a", position: 600).utf8))
@@ -274,6 +275,79 @@ final class QueueTests: XCTestCase {
     engine.ready(duration: 5400)
     await whenObserved { model.audioPlayer.state == .playing }
     XCTAssertEqual(engine.time, 1200)
+  }
+
+  /// The network breaks a playing Set at 950 s. `asks` counts how often the player then asks the
+  /// model to load it.
+  private func brokenOffline(_ device: AudioPlayer.Device) async throws -> (
+    model: AppModel, made: () -> [FakeEngine], asks: () -> Int
+  ) {
+    let (model, made) = try preloadingModel(device: device, holding: 0) { Self.answerAt900 }
+    let player = model.audioPlayer
+    var asks = 0
+    let reload = player.onReloadNeeded
+    player.onReloadNeeded = {
+      asks += 1
+      reload?($0, $1)
+    }
+    await model.playSet("a")
+    let engine = try XCTUnwrap(made().last)
+    engine.ready(duration: 5400)
+    await whenObserved { player.state == .playing }
+    engine.time = 950
+    engine.send(.tick)
+    engine.send(
+      .failed(
+        PlaybackDiagnostics.NormalizedError(
+          domain: NSURLErrorDomain, code: NSURLErrorNetworkConnectionLost)))
+    XCTAssertEqual(player.state, .loading)
+    return (model, made, { asks })
+  }
+
+  /// PAL-4587: a pause while the Set waits for the network ends that wait, so the next Play has an
+  /// item that can play no more and must load the Set again. It asked for itself for ever.
+  func testPlayAfterAPauseInADeadStretchLoadsTheSetAgainAtItsPlace() async throws {
+    var online = false
+    var device = AudioPlayer.Device.system
+    device.isOnline = { online }
+    let (model, made, asks) = try await brokenOffline(device)
+    defer { model.signOut() }
+    let player = model.audioPlayer
+    player.pause()
+    online = true
+    model.togglePlayback()
+    let deadline = ContinuousClock.now + .seconds(5)
+    while made().count < 2, ContinuousClock.now < deadline { await Task.yield() }
+    XCTAssertEqual(made().count, 2, "Play did not load the Set again")
+    XCTAssertEqual(asks(), 1, "Play went round in a circle")
+    try XCTUnwrap(made().last).ready(duration: 5400)
+    let sounded = ContinuousClock.now + .seconds(5)
+    while player.state != .playing, ContinuousClock.now < sounded { await Task.yield() }
+    XCTAssertEqual(player.state, .playing)
+    XCTAssertEqual(made().last?.time, 950)
+    XCTAssertEqual(made().count, 2)
+  }
+
+  /// Play for a Set that still waits for the network, as a tap on it in the car, leaves it waiting:
+  /// a load now would fail and end the wait.
+  func testPlayWhileTheSetWaitsForTheNetworkKeepsItWaiting() async throws {
+    var online = false
+    var device = AudioPlayer.Device.system
+    device.isOnline = { online }
+    let (model, made, asks) = try await brokenOffline(device)
+    defer { model.signOut() }
+    let player = model.audioPlayer
+    await model.playSet("a")
+    XCTAssertEqual(asks(), 0, "Play went round in a circle")
+    XCTAssertEqual(made().count, 1, "the Set loaded with no network")
+    XCTAssertEqual(player.state, .loading)
+
+    online = true
+    for _ in 0..<PlaybackWatch.reloadLooks { player.look() }
+    XCTAssertEqual(made().count, 2)
+    try XCTUnwrap(made().last).ready(duration: 5400)
+    await whenObserved { player.state == .playing }
+    XCTAssertEqual(made().last?.time, 950)
   }
 
   /// While the service is out the mini player shows a wait, and a press takes the sound back: the
