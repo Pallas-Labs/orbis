@@ -110,6 +110,19 @@ try {
   const location = new URL(response.headers.get("location") ?? "");
   assert.equal(location.origin, node.url.origin);
   assert.equal(location.searchParams.get("grant"), grant);
+  // A player that asks for the audio in pieces keeps that word on its way to the node.
+  assert.equal(location.searchParams.get("hls"), null);
+
+  const list = await runtime.dispatchFetch(
+    `http://orbis/api/sets/${saved.id}/audio?hls=list`,
+    { headers: { authorization: "Bearer smoke-token" }, redirect: "manual" }
+  );
+
+  assert.equal(list.status, 302);
+  const listLocation = new URL(list.headers.get("location") ?? "");
+  assert.equal(listLocation.origin, node.url.origin);
+  assert.equal(listLocation.searchParams.get("hls"), "list");
+  assert.notEqual(listLocation.searchParams.get("grant"), null);
 
   const keyed = await runtime.dispatchFetch(
     `http://orbis/api/sets/${saved.id}/audio`,

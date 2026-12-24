@@ -175,9 +175,7 @@ export const setGroup = ({
                   Option.getOrUndefined(Headers.get(request.headers, "range")),
                   params.id,
                   caller.person.id,
-                  new URL(request.url, "http://localhost").searchParams.get(
-                    "grant"
-                  )
+                  new URL(request.url, "http://localhost").searchParams
                 )
               ),
               Effect.tap((response) => annotateAudio(audioDelivery(response))),

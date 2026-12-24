@@ -127,7 +127,7 @@ export class GroupCore {
     });
     this.app = createPortableApp({
       audio: makeAudioLayer(this.node),
-      audioResponse: (_file, _range, setId, personId, grant) => {
+      audioResponse: (_file, _range, setId, personId, query) => {
         const url = new URL(
           `/api/sets/${encodeURIComponent(setId)}/audio`,
           audioNode
@@ -135,8 +135,15 @@ export class GroupCore {
 
         url.searchParams.set(
           "grant",
-          grant ?? issueStreamGrant(streamSecret, setId, personId)
+          query.get("grant") ?? issueStreamGrant(streamSecret, setId, personId)
         );
+
+        // The node answers these as HLS (PAL-4710); without it the address is the audio file's.
+        const hls = query.get("hls");
+
+        if (hls !== null) {
+          url.searchParams.set("hls", hls);
+        }
 
         return HttpServerResponse.redirect(url.toString(), { status: 302 });
       },

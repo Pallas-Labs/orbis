@@ -56,7 +56,7 @@ export interface PortableAppOptions {
     range: string | undefined,
     setId: string,
     personId: string,
-    grant: string | null
+    query: URLSearchParams
   ) => HttpServerResponse.HttpServerResponse;
   releaseAudio: (id: string) => Effect.Effect<void, LibraryError, Database>;
   streamSecret: Buffer;
