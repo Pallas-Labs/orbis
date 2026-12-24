@@ -229,6 +229,28 @@ test("revoking the current device signs it out", async () => {
   }
 });
 
+test("a device signs itself out by the name current, and only itself", async () => {
+  const { aliceKey, app, cleanup, laptop, phone } = await setup();
+
+  const signOut = () =>
+    call(app, laptop.token, "DELETE", "/me/devices/current");
+
+  try {
+    const revoked = await signOut();
+
+    expect(revoked.statusCode).toBe(200);
+    expect(decodeDevice(revoked.json())).toMatchObject({
+      current: true,
+      id: laptop.id,
+    });
+    expect(await statusOf(signOut())).toBe(401);
+    expect(await statusOf(call(app, phone.token, "GET", "/me"))).toBe(200);
+    expect(await statusOf(call(app, aliceKey.token, "GET", "/me"))).toBe(200);
+  } finally {
+    await cleanup();
+  }
+});
+
 test("a Person cannot revoke another Person's key or a node key", async () => {
   const { aliceKey, app, cleanup, laptop, node } = await setup();
 

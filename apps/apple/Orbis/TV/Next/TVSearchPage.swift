@@ -13,6 +13,7 @@ import OrbisKit
     private static let recentLimit = 6
     private static let suggestionLimit = 4
     private static let cueLimit = 8
+    private static let matchLimit = 6
 
     var body: some View {
       ScrollView {
@@ -38,8 +39,9 @@ import OrbisKit
 
     private var recents: [String] { recentSearches.split(separator: "\n").map(String.init) }
 
-    /// Before a letter is typed, the latest searches and the most common creators and Tags. After
-    /// one, those that hold it. The system shows each as the text it fills in, so a Tag has its #.
+    /// Before a letter is typed, the latest searches and the most common creators and tags. After
+    /// one, those that hold it. The system shows each as the text it fills in, so a Tag a person typed
+    /// has its #.
     @ViewBuilder private var suggestions: some View {
       let query = model.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
       let recents = matching(recents, query)
@@ -49,7 +51,11 @@ import OrbisKit
       ForEach(matching(creators, query).filter { !recents.contains($0) }, id: \.self) { creator in
         Text(creator).searchCompletion(creator)
       }
-      ForEach(tags(for: query), id: \.self) { tag in
+      let names = matching(automatic([.vibe, .sound, .scene]), query)
+      ForEach(names, id: \.self) { name in
+        Text(name).searchCompletion(name)
+      }
+      ForEach(tags(for: query).prefix(Self.suggestionLimit - names.count), id: \.self) { tag in
         Text("#\(tag)").searchCompletion("#\(tag)")
       }
     }
@@ -61,8 +67,18 @@ import OrbisKit
         }.prefix(Self.suggestionLimit))
     }
 
-    /// The creators with the most Sets first.
+    /// The names of the Automatic Tags that say something, the most used first in each facet.
+    private func automatic(_ facets: [AutoTagFacet]) -> [String] {
+      guard TVTags.isAutomatic else { return [] }
+      return facets.flatMap { facet in
+        model.tagOptions.offered.filter { $0.choice.facet == facet && !$0.isCommon }.map(\.choice.name)
+      }
+    }
+
+    /// The artists, or the creators while no Set has one, with the most Sets first.
     private var creators: [String] {
+      let artists = automatic([.artist])
+      guard artists.isEmpty else { return artists }
       guard case .loaded(let sets) = model.library else { return [] }
       let counts = sets.compactMap(\.creator).filter { !$0.isEmpty }
         .reduce(into: [String: Int]()) { $0[$1, default: 0] += 1 }
@@ -84,6 +100,64 @@ import OrbisKit
       guard !query.isEmpty, !SetPresentation.isTagQuery(query) else { return }
       let kept = recents.filter { $0.caseInsensitiveCompare(query) != .orderedSame }
       recentSearches = ([query] + kept).prefix(Self.recentLimit).joined(separator: "\n")
+    }
+
+    // MARK: The way to the Library
+
+    /// A name the query holds that the Library can be filtered by.
+    private struct Match: Identifiable {
+      let id: String
+      let name: String
+      let show: () -> Void
+    }
+
+    private var matches: [Match] {
+      guard case .loaded(let sets) = model.library, let query = model.searchResultsFor else { return [] }
+      let words = query.drop { $0 == "#" }.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !words.isEmpty else { return [] }
+      let options = TVTags.isAutomatic ? model.tagOptions.offered : []
+      let automatic = options.filter { $0.choice.name.localizedStandardContains(words) }.compactMap { option in
+        TVTags.automatic(option.id, in: sets).map { tag in
+          Match(id: "auto-\(tag.id)", name: tag.name) { model.showAutoTags([tag]) }
+        }
+      }
+      var names = Set(automatic.map { $0.name.lowercased() })
+      let creators = sets.compactMap { set -> Match? in
+        guard let creator = set.creator, creator.localizedStandardContains(words),
+          names.insert(creator.lowercased()).inserted
+        else { return nil }
+        return Match(id: "creator-\(creator)", name: creator) { model.showCreator(of: set) }
+      }
+      let typed = SetPresentation.tagsMatching(words, in: model.availableTags).map { tag in
+        Match(id: "tag-\(tag)", name: "#\(tag)") { model.showTag(tag) }
+      }
+      return Array((automatic + creators + typed).prefix(Self.matchLimit))
+    }
+
+    @ViewBuilder private var libraryMatches: some View {
+      let matches = matches
+      if !matches.isEmpty {
+        VStack(alignment: .leading, spacing: TVSpace.item) {
+          Text("Show in Library")
+            .font(.headline.bold())
+            .accessibilityAddTraits(.isHeader)
+          ScrollView(.horizontal) {
+            HStack(spacing: TVSpace.item) {
+              ForEach(matches) { match in
+                Button(match.name) {
+                  remember()
+                  match.show()
+                }
+                .accessibilityHint("Shows the Library filtered by it")
+                .accessibilityIdentifier("search-library-\(match.id)")
+              }
+            }
+            .buttonStyle(TVWordButtonStyle())
+          }
+          .scrollIndicators(.hidden)
+        }
+        .focusSection()
+      }
     }
 
     // MARK: Results
@@ -125,6 +199,7 @@ import OrbisKit
         }
         .accessibilityIdentifier("search-no-results")
       }
+      libraryMatches
       if !sets.isEmpty {
         TVGrid {
           ForEach(sets) { set in
@@ -155,7 +230,7 @@ import OrbisKit
           VStack(alignment: .leading, spacing: TVSpace.words) {
             Text(match.cue.title)
               .font(.body.weight(.semibold))
-            Text("\(match.cue.artist) · in \(match.set.title)")
+            Text("\(match.cue.artist) · in \(match.set.shownName.title)")
               .font(.callout)
               .foregroundStyle(.secondary)
           }
@@ -172,7 +247,7 @@ import OrbisKit
       }
       .buttonStyle(.card)
       .disabled(match.cue.startSeconds == nil || !match.set.isPlayable)
-      .accessibilityLabel("\(match.cue.title), \(match.cue.artist), in \(match.set.title)")
+      .accessibilityLabel("\(match.cue.title), \(match.cue.artist), in \(match.set.shownName.title)")
       .accessibilityValue(match.cue.startSeconds.map { "starts at \(SetPresentation.spoken($0))" } ?? "")
       .accessibilityHint("Plays the Set from this track")
       .accessibilityIdentifier("search-cue-\(match.id)")

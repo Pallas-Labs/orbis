@@ -498,21 +498,20 @@ final class PlaybackReliabilityTests: XCTestCase {
     model.audioPlayer.player?.volume = 0
   }
 
-  /// Moves the playing Set to `seconds`, pauses it with the mini player's button, and waits until
-  /// the service holds the paused place. Answers that place.
+  /// Plays the Set up to `seconds`, pauses it with the mini player's button, and waits until the
+  /// service holds the paused place. Answers that place. The seek lands a second earlier: its own
+  /// report must not pass for the pause's, which would then land on what another device saves next.
   private func pause(
     _ model: AppModel, at seconds: TimeInterval, _ fixture: Fixture
   ) async throws -> Int {
-    model.audioPlayer.seek(to: seconds)
-    try await waitUntil("The seek to \(seconds) s must land") {
-      model.audioPlayer.settledPosition.map { $0 >= seconds && $0 < seconds + 1 } ?? false
+    model.audioPlayer.seek(to: seconds - 1)
+    try await waitUntil("The Set must play up to \(seconds) s") {
+      model.audioPlayer.settledPosition.map { $0 >= seconds && $0 < seconds + 3 } ?? false
     }
     model.togglePlayback()
     try await waitUntil("The Set must pause") { model.audioPlayer.state == .paused }
-    let paused = Int(try XCTUnwrap(model.audioPlayer.settledPosition).rounded())
-    return try await waitForService(fixture, "The pause must reach the service") {
-      abs($0 - paused) <= 1
-    }
+    let paused = Int(try XCTUnwrap(model.audioPlayer.settledPosition))
+    return try await waitForService(fixture, "The pause must reach the service") { $0 == paused }
   }
 
   /// Waits until the resumed Set plays half a second past its pause, and answers where it plays.

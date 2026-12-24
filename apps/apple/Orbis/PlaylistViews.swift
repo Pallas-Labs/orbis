@@ -401,6 +401,7 @@ struct PlaylistDetailView: View {
 
   var body: some View {
     memberList
+      .keepsMiniPlayerRoom(model)
       // Play and Shuffle start from here, so their refusals show here.
       .setChangeStatus(model)
       // Kept for the Back button of a Set opened from here; the bar shows it only once the hero's

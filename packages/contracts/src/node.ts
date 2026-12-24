@@ -73,6 +73,9 @@ export const NodeMessageSchema = Schema.Union([
   Schema.Struct({
     files: Schema.Array(Schema.Struct({ setId: SetId, ...Audio })),
     kind: Schema.Literal("inventory"),
+    // Files the node holds but could not read, so the Group must not take them as missing. A node
+    // older than PAL-4585 sends no list.
+    unread: Schema.optionalKey(Schema.Array(SetId)),
   }),
   // Sent after a Download's analysis finishes, and after the inventory for every stored analysis.
   Schema.Struct({

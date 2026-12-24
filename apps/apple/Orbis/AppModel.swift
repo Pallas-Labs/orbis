@@ -410,6 +410,8 @@ final class AppModel {
   /// Where this model keeps the key. Held per model, so a test hands a model a store of its
   /// own instead of writing the device's real one.
   private let settings: any ClientSettingsStore
+  /// The keys of finished sign-outs that the service has not revoked yet.
+  let signedOutKeys: SignedOutKeys
 
   /// Follows the player and reports where playback has reached. One of these exists at a time,
   /// because one Set plays at a time.
@@ -474,6 +476,8 @@ final class AppModel {
   @ObservationIgnored private var readingFor: String?
   /// Whether the first screens were asked for again while they were being read.
   @ObservationIgnored private var isAskedAgain = false
+  /// Whether a wake-up in the background is what reads them.
+  @ObservationIgnored private var isWakeUpReading = false
   /// Whether the last read of the Heavy Rotation shelf failed, which no screen says.
   @ObservationIgnored private var hasRotationFailed = false
 
@@ -482,16 +486,33 @@ final class AppModel {
   /// What the first look for a key found.
   @ObservationIgnored private var launchKey = PlaybackDiagnostics.AppOpenedEvent.Key.found
   @ObservationIgnored private var hasOpened = false
-  /// Openings to record once the system has named the network, which their snapshots carry.
+  /// Openings to record once the system has named the network, which their snapshots carry, and a
+  /// person has opened the app.
   @ObservationIgnored private var unrecordedOpenings: [PlaybackDiagnostics.AppOpenedEvent] = []
+
+  /// Who this launch has been for so far. Only iOS launches the app for a wake-up.
+  private enum Visit { case nobodyYet, onlyAWakeUp, aPerson }
+  #if os(iOS)
+    @ObservationIgnored private var visit = Visit.nobodyYet
+  #else
+    @ObservationIgnored private var visit = Visit.aPerson
+  #endif
+
+  #if os(iOS)
+    /// Reads the library again while the app is closed.
+    @ObservationIgnored lazy var backgroundRefresh = BackgroundRefresh(model: self)
+  #endif
 
   init(
     settings: any ClientSettingsStore = ClientSettings.forCurrentProcess(),
     session: URLSession = .orbisAPI,
     recentStore: UserDefaults? = nil,
-    copies: LibraryCopyStore? = nil
+    copies: LibraryCopyStore? = nil,
+    signedOutKeys: any SignedOutKeyStorage = SignedOutMemory()
   ) {
     self.settings = settings
+    let signedOut = SignedOutKeys(storage: signedOutKeys, session: session)
+    self.signedOutKeys = signedOut
     self.session = session
     self.recentStore = recentStore
     self.copies = copies
@@ -512,6 +533,8 @@ final class AppModel {
     }
     libraryFilter = filter
     serviceAddress = OrbisService.address(for: arguments)
+    // The app was killed inside a sign-out, before it forgot the key.
+    if let key = settings.ownKey, signedOut.holds(key) { settings.store(deviceToken: nil) }
     let stored = settings.storedKey
     isKeyUnreadable = stored == .notReadable
     client = stored.client(address: serviceAddress, session: session)
@@ -536,6 +559,7 @@ final class AppModel {
     copies: LibraryCopyStore? = nil
   ) {
     self.settings = settings
+    signedOutKeys = SignedOutKeys(storage: SignedOutMemory(), session: client.session)
     recentStore = nil
     self.copies = copies
     if let player { audioPlayer = player }
@@ -564,6 +588,7 @@ final class AppModel {
         arguments.indices.contains(flag + 1)
       else { return }
       settings.store(deviceToken: arguments[flag + 1])
+      settings.isKeyLent = true
     }
   #endif
 
@@ -703,8 +728,23 @@ final class AppModel {
     await start(with: OrbisClient(address: serviceAddress, token: key, session: session))
   }
 
+  /// Takes back what the last Person was told, so the next one reads none of it and is offered no
+  /// retry of the other's play. Asked for at the sign-out and again at a sign-in, because a change
+  /// that was out at the sign-out can fail after it.
+  private func forgetMessages() {
+    setFailure = nil
+    playlistFailure = nil
+    playlistRefreshError = nil
+    collectionFailure = nil
+    revealFailure = nil
+    fileFailure = nil
+    fileConfirmation = nil
+    pasteNotice = nil
+  }
+
   /// Signs the model in with a client whose key this device holds, and loads the shell.
   private func start(with client: OrbisClient) async {
+    forgetMessages()
     joinPasscode = nil
     self.client = client
     startDiagnosticsSender()
@@ -782,13 +822,25 @@ final class AppModel {
   /// What is on screen stays there until its own answer arrives. The window and the car both ask as
   /// they open, and share the reads. If the library or the shelf then fails, whoever asked second
   /// gets a read of their own.
-  func readFirstScreens() async {
+  ///
+  /// A wake-up in the background asks for `listsOnly`: a link and Settings wait for a window. iOS
+  /// suspends the app once a wake-up returns, so it waits for reads already out. iOS can also stop
+  /// it halfway, so whoever opens the app meanwhile waits for it, and then they share one read.
+  func readFirstScreens(listsOnly: Bool = false) async {
     guard let client else { return }
     guard readingFor != client.token else {
-      isAskedAgain = true
+      if !isWakeUpReading {
+        isAskedAgain = true
+        guard listsOnly else { return }
+      }
+      while readingFor == client.token, listsOnly || isWakeUpReading {
+        guard (try? await sleep(.milliseconds(50))) != nil else { return }
+      }
+      if !listsOnly { await readFirstScreens() }
       return
     }
     readingFor = client.token
+    isWakeUpReading = listsOnly
     defer { if readingFor == client.token { readingFor = nil } }
     repeat {
       isAskedAgain = false
@@ -800,6 +852,7 @@ final class AppModel {
       _ = await (library, playlists, queue, collections, places)
     } while isAskedAgain && (hasLibraryFailed || hasRotationFailed) && !Task.isCancelled
       && self.client?.token == client.token
+    guard !listsOnly else { return }
     await readOpenedLink()
     #if !os(tvOS)
       // Once on a device, so that Settings has its rows in place the first time it opens.
@@ -865,14 +918,29 @@ final class AppModel {
     if hasLibraryFailed { await readFirstScreens() }
   }
 
-  /// The app came back from the background, to whatever library it still holds.
-  func returnedToApp() {
-    let isShowing = if case .loaded = library { true } else { false }
-    unrecordedOpenings.append(
-      .init(
-        start: .warm, key: isKeyUnreadable ? .unavailable : isConfigured ? .found : .absent,
-        librarySource: !isShowing ? .absent : hasReadLibrary ? .network : .disk,
-        msToLibrary: isShowing ? .init(0) : nil))
+  /// iOS woke the app in the background, which is nobody opening it.
+  func wokenInBackground() {
+    if visit == .nobodyYet { visit = .onlyAWakeUp }
+  }
+
+  /// A window is active, or the car has connected. Records the launch, which waited for this, and a
+  /// return from the background, to whatever library the app still holds. A person who comes after
+  /// a wake-up launched the app returns to one already running, so that launch is not recorded.
+  func openedByPerson(returning: Bool = false) {
+    let followsWakeUp = visit == .onlyAWakeUp
+    visit = .aPerson
+    if followsWakeUp {
+      hasOpened = true
+      unrecordedOpenings.removeAll()
+    }
+    if returning || followsWakeUp {
+      let isShowing = if case .loaded = library { true } else { false }
+      unrecordedOpenings.append(
+        .init(
+          start: .warm, key: isKeyUnreadable ? .unavailable : isConfigured ? .found : .absent,
+          librarySource: !isShowing ? .absent : hasReadLibrary ? .network : .disk,
+          msToLibrary: isShowing ? .init(0) : nil))
+    }
     recordOpenings()
   }
 
@@ -890,7 +958,7 @@ final class AppModel {
   }
 
   private func recordOpenings() {
-    guard network != nil else { return }
+    guard network != nil, visit == .aPerson else { return }
     for opening in unrecordedOpenings { audioPlayer.recordAppOpened(opening) }
     unrecordedOpenings.removeAll()
   }
@@ -929,8 +997,17 @@ final class AppModel {
     #endif
   }
 
-  /// Forgets this device's key and everything the signed-in Person's library put on screen.
+  /// What the sign-in screen says while the service has not heard of a sign-out.
+  var signOutNotice: String? {
+    signedOutKeys.isUnanswered
+      ? "Signed out on this device. Orbis will remove it from your account when it can connect." : nil
+  }
+
+  /// Forgets this device's key and everything the signed-in Person's library put on screen. The key
+  /// stays with `signedOutKeys` until the service has revoked it, which the window asks for as soon
+  /// as the app is signed out; nothing here waits for that.
   func signOut() {
+    if let client, settings.ownKey == client.token { signedOutKeys.add(client) }
     // Everything the service could still answer becomes unpublishable the moment this runs, so
     // no pending response repopulates a library this device is no longer signed in to.
     libraryGeneration += 1
@@ -962,6 +1039,9 @@ final class AppModel {
     isHost = nil
     settings.store(deviceToken: nil)
     forgetKeptCopy()
+    #if os(iOS)
+      backgroundRefresh.cancel()
+    #endif
     AudioCache.clear()
     client = nil
     signInFailure = nil
@@ -978,21 +1058,21 @@ final class AppModel {
     openedCollection = nil
     collections = .idle
     collectionMembers = [:]
-    collectionFailure = nil
-    search = .idle
-    searchResultsFor = nil
+    clearSearch()
     playlists = .idle
     queueStore.reset()
     selectedPlaylistId = nil
     openedPlaylistId = nil
     playlistMembers = .idle
     lastPlaylistMembers = [:]
-    playlistFailure = nil
+    hasReadPlaylistMembers = false
+    visitedSets = [:]
     libraryFilter.clear()
     openedSets = [:]
     openedLink = nil
     reveal = nil
-    revealFailure = nil
+    linkToFile = ""
+    forgetMessages()
     stopFollowingImport()
     playlistImport = .idle
     appleMusicWords = ""
@@ -1022,12 +1102,18 @@ final class AppModel {
     library = waiting(for: client)
     do {
       let sets = try await client.library(playlistId: selectedPlaylistId)
-      guard generation == libraryGeneration, !Task.isCancelled else { return }
+      guard generation == libraryGeneration else { return }
+      guard !Task.isCancelled else { throw OrbisError.cancelled }
       publishRead(sets)
       reloadsAfterCancellation = 0
       await readOpenedLink()
     } catch OrbisError.cancelled {
-      guard generation == libraryGeneration, !Task.isCancelled else { return }
+      guard generation == libraryGeneration else { return }
+      guard !Task.isCancelled else {
+        // Left as loading, every later quiet refresh would wait for an answer nobody asked for.
+        if case .loading = library { library = .idle }
+        return
+      }
       // The screen that asked for this went away, which is not a failure. The retry runs
       // in a task that is not a child of this one, because a cancelled task cancels
       // everything it waits on, and it is bounded so a screen that keeps vanishing cannot
@@ -1672,9 +1758,11 @@ final class AppModel {
   }
 
   /// Records how a play's queue action ended, and answers the queue to play from when it applied.
-  /// `retry` is offered beside the failure when asking again may help.
+  /// `retry` is offered beside the failure when asking again may help. `setId` is the Set the play
+  /// was for, or nil for a play of many.
   private func acceptedQueue(
-    _ outcome: QueueOutcome, at address: URL, retry: (@MainActor () async -> Void)? = nil
+    _ outcome: QueueOutcome, at address: URL, playing setId: String? = nil,
+    retry: (@MainActor () async -> Void)? = nil
   ) -> ListeningQueue? {
     switch outcome {
     case .applied(let queue):
@@ -1686,7 +1774,10 @@ final class AppModel {
     case .failed(let error):
       recordPendingActivation(.failed)
       setFailure = error.failure(at: address)
-      if !ListeningQueueStore.isRefusal(error) { retryFailedPlay = retry }
+      if !ListeningQueueStore.isRefusal(error) {
+        retryFailedPlay = retry
+        failedPlaySetId = setId
+      }
       return nil
     }
   }
@@ -1725,7 +1816,7 @@ final class AppModel {
       recordPendingActivation(.intentChanged)
       return
     }
-    if audioPlayer.currentSetId == id {
+    if audioPlayer.currentSetId == id, audioPlayer.canResume {
       switch audioPlayer.state {
       case .loading, .playing, .paused, .interrupted:
         supersedePendingActivation(reassertCurrent: true)
@@ -1771,7 +1862,7 @@ final class AppModel {
     }
     guard
       let loaded = acceptedQueue(
-        outcome, at: client.address,
+        outcome, at: client.address, playing: id,
         retry: { [weak self] in await self?.playSet(id, startAt: chosenStart) })
     else { return }
     guard let playing = loaded.entries.first(where: { $0.id == id }) else { return }
@@ -2806,10 +2897,15 @@ final class AppModel {
   /// The Sets opened from the page of the tab's open Set, and from theirs, the last one on top.
   private(set) var setsAbove: [Destination: [String]] = [:]
 
-  /// The mini player stands aside while the page on screen is the Set it would show.
+  /// The mini player shows on every page while a Set is in the player. On the Mac it stands aside
+  /// on that Set's own page, which has the seek bar.
   var showsMiniPlayer: Bool {
     guard let current = audioPlayer.currentSetId else { return false }
-    return openedSetId != current
+    #if os(macOS)
+      return openedSetId != current
+    #else
+      return true
+    #endif
   }
 
   /// The Set whose page is on top in the tab on screen. Setting it closes the pages above the first.
@@ -2834,11 +2930,24 @@ final class AppModel {
   /// What the last change from the page said. The Set stays where it is and the message stays
   /// in front of the person, who can try the same action again.
   var setFailure: OrbisFailure? {
-    didSet { retryFailedPlay = nil }
+    didSet {
+      retryFailedPlay = nil
+      failedPlaySetId = nil
+    }
   }
   /// Asks again for the play `setFailure` tells of, or nil when it tells of something else or the
   /// service refused.
   private(set) var retryFailedPlay: (@MainActor () async -> Void)?
+  /// The Set whose play `setFailure` tells of, when that play may be asked again.
+  private var failedPlaySetId: String?
+  /// Whether the mini player already tells of `setFailure`: it holds the Set that did not play, says
+  /// why, and its Play button asks again.
+  var miniPlayerTellsFailure: Bool {
+    guard showsMiniPlayer, let failedPlaySetId, failedPlaySetId == audioPlayer.currentSetId,
+      case .failed = audioPlayer.shownState
+    else { return false }
+    return true
+  }
   var isWorkingOnSet = false
 
   func savedSet(_ id: String) -> SavedSet? {

@@ -63,7 +63,11 @@ const call = (
   route: string,
   options: { method?: string; key?: string; body?: unknown } = {}
 ) => {
-  const headers = new Headers({ "CF-Connecting-IP": "192.0.2.1" });
+  const headers = new Headers({
+    "CF-Connecting-IP": "192.0.2.1",
+    // The Worker closes a connection that idles for 5 s, and a POST that reuses it is not sent again.
+    connection: "close",
+  });
 
   if (options.key !== undefined) {
     headers.set("authorization", `Bearer ${options.key}`);

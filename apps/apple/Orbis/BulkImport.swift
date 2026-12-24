@@ -138,8 +138,10 @@ final class BulkImport {
   }
 
   /// Files every importable link, at most `concurrency` at a time. A refusal or failure lands on
-  /// its own row and the rest carry on.
-  func run(client: OrbisClient, filed: [String]) async {
+  /// its own row and the rest carry on. Once `isSignedIn` answers false, no further link is sent.
+  func run(
+    client: OrbisClient, filed: [String], isSignedIn: @MainActor () -> Bool = { true }
+  ) async {
     guard !isImporting else { return }
     isImporting = true
     defer { isImporting = false }
@@ -152,6 +154,10 @@ final class BulkImport {
       var running = 0
       repeat {
         while running < Self.concurrency, let (id, link) = queue.next() {
+          guard isSignedIn() else {
+            results?[id].outcome = .skipped(Self.signedOut)
+            continue
+          }
           results?[id].outcome = .filing
           group.addTask { (id, await Self.file(link, tags: tags, client: client)) }
           running += 1
@@ -183,6 +189,8 @@ final class BulkImport {
     }
   }
 
+  nonisolated static let signedOut = "You signed out"
+
   nonisolated private static func file(_ link: String, tags: [String], client: OrbisClient) async
     -> Row.Outcome
   {
@@ -191,6 +199,9 @@ final class BulkImport {
       return .filed(title: saved.title, download: download.flatMap(note))
     } catch OrbisError.duplicate {
       return .skipped("Already in your Library")
+    } catch OrbisError.cancelled {
+      // A sign-out ends the wait for a network, so this one was not sent either.
+      return .skipped(signedOut)
     } catch let error as OrbisError {
       return .failed(error.message)
     } catch {

@@ -14,13 +14,7 @@ export const NAMED_FACETS = [
 export const AUTO_TAG_FACETS = [...NAMED_FACETS, "tempo"] as const;
 
 /** The only values of the `kind` facet. Every other named facet is open. */
-export const SET_KINDS = [
-  "DJ set",
-  "live act",
-  "mix",
-  "radio show",
-  "album",
-] as const;
+export const SET_KINDS = ["live act", "radio show", "album"] as const;
 
 /** What an artist or a series can say about each of its Sets. */
 export const DESCRIPTIVE_FACETS = ["sound", "vibe", "scene"] as const;

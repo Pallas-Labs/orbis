@@ -32,7 +32,22 @@
     {
       "paths": [
         "apps/apple/OrbisTVUITests/TVFrameJourney.swift",
-        "apps/apple/Orbis/TV/Next/**"
+        "apps/apple/Orbis/TV/Next/TVAccountPage.swift",
+        "apps/apple/Orbis/TV/Next/TVCollectionDetail.swift",
+        "apps/apple/Orbis/TV/Next/TVFilterMenus.swift",
+        "apps/apple/Orbis/TV/Next/TVHomePage.swift",
+        "apps/apple/Orbis/TV/Next/TVLibraryPage.swift",
+        "apps/apple/Orbis/TV/Next/TVPeoplePage.swift",
+        "apps/apple/Orbis/TV/Next/TVPersonDetail.swift",
+        "apps/apple/Orbis/TV/Next/TVPlayerPage.swift",
+        "apps/apple/Orbis/TV/Next/TVPlaylistDetail.swift",
+        "apps/apple/Orbis/TV/Next/TVSearchPage.swift",
+        "apps/apple/Orbis/TV/Next/TVSetDetail.swift",
+        "apps/apple/Orbis/TV/Next/TVSetsPage.swift",
+        "apps/apple/Orbis/TV/Next/TVTape.swift",
+        "apps/apple/Orbis/TV/Next/TVTapeCursor.swift",
+        "apps/apple/Orbis/TV/Next/TVTapeRemote.swift",
+        "apps/apple/Orbis/TV/Next/TVUpNext.swift"
       ],
       "platform": "tvos",
       "tests": ["OrbisTVUITests/TVFrameJourney"]
@@ -41,7 +56,6 @@
       "paths": [
         "apps/apple/OrbisTVUITests/TVPlayerJourney.swift",
         "apps/apple/Orbis/TV/Next/TVPlayerPage.swift",
-        "apps/apple/Orbis/TV/Next/TVBackground.swift",
         "apps/apple/Orbis/TV/Next/TVTape.swift",
         "apps/apple/Orbis/TV/Next/TVTapeCursor.swift",
         "apps/apple/Orbis/TV/Next/TVTapeRemote.swift",
@@ -53,8 +67,8 @@
     {
       "paths": [
         "apps/apple/OrbisTVUITests/TVHomeJourney.swift",
-        "apps/apple/Orbis/TV/Next/TVBackground.swift",
-        "apps/apple/Orbis/TV/Next/TVHomePage.swift"
+        "apps/apple/Orbis/TV/Next/TVHomePage.swift",
+        "apps/apple/Orbis/TV/Next/TVFilterMenus.swift"
       ],
       "platform": "tvos",
       "tests": ["OrbisTVUITests/TVHomeJourney"]
@@ -84,7 +98,8 @@
     {
       "paths": [
         "apps/apple/OrbisTVUITests/TVSearchJourney.swift",
-        "apps/apple/Orbis/TV/Next/TVSearchPage.swift"
+        "apps/apple/Orbis/TV/Next/TVSearchPage.swift",
+        "apps/apple/Orbis/TV/Next/TVFilterMenus.swift"
       ],
       "platform": "tvos",
       "tests": ["OrbisTVUITests/TVSearchJourney"]
@@ -102,12 +117,22 @@
     {
       "paths": [
         "apps/apple/OrbisTVUITests/TVOfflineJourney.swift",
-        "apps/apple/Orbis/TV/Next/TVRoot.swift",
         "apps/apple/Orbis/TV/Next/TVHomePage.swift",
         "apps/apple/Orbis/TV/Next/TVLibraryPage.swift",
         "apps/apple/Orbis/TV/Next/TVSetsPage.swift",
         "apps/apple/Orbis/TV/Next/TVPlaylistDetail.swift",
-        "apps/apple/Orbis/TV/Next/TVCollectionDetail.swift"
+        "apps/apple/Orbis/TV/Next/TVCollectionDetail.swift",
+        "apps/apple/Orbis/TV/Next/TVAccountPage.swift",
+        "apps/apple/Orbis/TV/Next/TVFilterMenus.swift",
+        "apps/apple/Orbis/TV/Next/TVPeoplePage.swift",
+        "apps/apple/Orbis/TV/Next/TVPersonDetail.swift",
+        "apps/apple/Orbis/TV/Next/TVPlayerPage.swift",
+        "apps/apple/Orbis/TV/Next/TVSearchPage.swift",
+        "apps/apple/Orbis/TV/Next/TVSetDetail.swift",
+        "apps/apple/Orbis/TV/Next/TVTape.swift",
+        "apps/apple/Orbis/TV/Next/TVTapeCursor.swift",
+        "apps/apple/Orbis/TV/Next/TVTapeRemote.swift",
+        "apps/apple/Orbis/TV/Next/TVUpNext.swift"
       ],
       "platform": "tvos",
       "tests": ["OrbisTVUITests/TVOfflineJourney"]
@@ -115,15 +140,20 @@
     {
       "paths": [
         "apps/apple/OrbisTVUITests/TVSetDetailJourney.swift",
-        "apps/apple/Orbis/TV/Next/TVSetDetail.swift"
+        "apps/apple/Orbis/TV/Next/TVSetDetail.swift",
+        "apps/apple/Orbis/TV/Next/TVFilterMenus.swift"
       ],
       "platform": "tvos",
       "tests": ["OrbisTVUITests/TVSetDetailJourney"]
     },
     {
       "paths": [
-        "apps/apple/OrbisTVUITests/**",
-        "apps/apple/Orbis/TV/**",
+        "apps/apple/Orbis/TV/*.swift",
+        "apps/apple/Orbis/TV/Next/TVBackground.swift",
+        "apps/apple/Orbis/TV/Next/TVLockup.swift",
+        "apps/apple/Orbis/TV/Next/TVRoot.swift",
+        "apps/apple/Orbis/TV/Next/TVShelf.swift",
+        "apps/apple/Orbis/TV/Next/TVSpace.swift",
         "apps/apple/Orbis/Orbis-tvOS.entitlements"
       ],
       "platform": "tvos",
@@ -152,6 +182,22 @@
       ]
     },
     {
+      "paths": [
+        "apps/apple/Orbis/System/Intents/*.swift",
+        "apps/apple/Orbis/AVPlayerEngine.swift",
+        "apps/apple/Orbis/AudioCache.swift",
+        "apps/apple/Orbis/AudioPlayer.swift",
+        "apps/apple/Orbis/AudioResourceLoader.swift",
+        "apps/apple/Orbis/BackgroundTime.swift",
+        "apps/apple/Orbis/MusicKitEngine.swift",
+        "apps/apple/Orbis/OrbisLink.swift",
+        "apps/apple/Orbis/PlaybackDiagnostics.swift",
+        "apps/apple/Orbis/PlaybackEngine.swift"
+      ],
+      "platform": "ios",
+      "tests": ["OrbisUITests/AppIntentsUITests"]
+    },
+    {
       "paths": ["apps/apple/Orbis/PlaybackDiagnostics*.swift"],
       "platform": "ios",
       "tests": ["OrbisUITests/PlaybackReportUITests"]
@@ -168,6 +214,11 @@
       "paths": ["apps/apple/Orbis/Approval*.swift"],
       "platform": "ios",
       "tests": ["OrbisUITests/ApprovalUITests"]
+    },
+    {
+      "paths": ["apps/apple/Orbis/System/Background/Refresh.swift"],
+      "platform": "ios",
+      "tests": ["OrbisUITests/SignInUITests"]
     },
     {
       "paths": ["apps/apple/Orbis/CollectionViews.swift"],
@@ -324,6 +375,7 @@
       ],
       "platform": "ios",
       "tests": [
+        "OrbisUITests/AutoTagsUITests",
         "OrbisUITests/PlaybackReportUITests",
         "OrbisUITests/SetPageUITests",
         "OrbisUITests/SetPageV2UITests"
@@ -480,6 +532,7 @@
     {
       "paths": [
         "apps/apple/Flags/**",
+        "apps/apple/Orbis/Assets.xcassets/**",
         "apps/apple/Orbis/AVPlayerEngine.swift",
         "apps/apple/Orbis/AppModel.swift",
         "apps/apple/Orbis/AppleMusicAccess.swift",
@@ -489,6 +542,7 @@
         "apps/apple/Orbis/BackgroundTime.swift",
         "apps/apple/Orbis/AudioResourceLoader.swift",
         "apps/apple/Orbis/ClientSettings.swift",
+        "apps/apple/Orbis/SignedOutKeychain.swift",
         "apps/apple/Orbis/CollectionViews.swift",
         "apps/apple/Orbis/FactsModel.swift",
         "apps/apple/Orbis/FactsView.swift",
@@ -518,7 +572,9 @@
         "apps/apple/Orbis/ZoomTransition.swift",
         "apps/apple/OrbisDesign/Sources/**",
         "apps/apple/OrbisKit/Sources/**",
-        "flags.json"
+        "apps/apple/project.yml",
+        "flags.json",
+        "scripts/native-lanes.mjs"
       ],
       "platform": "tvos",
       "tests": ["OrbisTVUITests"]
@@ -526,8 +582,10 @@
     {
       "paths": [
         "apps/apple/Flags/**",
+        "apps/apple/Orbis/Assets.xcassets/**",
         "apps/apple/Orbis/AppModel.swift",
         "apps/apple/Orbis/ClientSettings.swift",
+        "apps/apple/Orbis/SignedOutKeychain.swift",
         "apps/apple/Orbis/Flags.swift",
         "apps/apple/Orbis/LibraryFilter.swift",
         "apps/apple/Orbis/LibrarySearch.swift",
@@ -539,10 +597,18 @@
         "apps/apple/Orbis/SettingsView.swift",
         "apps/apple/OrbisDesign/Sources/**",
         "apps/apple/OrbisKit/Sources/**",
-        "flags.json"
+        "apps/apple/project.yml",
+        "flags.json",
+        "scripts/native-lanes.mjs"
       ],
       "platform": "ios",
       "tests": ["OrbisUITests"]
+    },
+    {
+      "fallback": true,
+      "paths": ["apps/apple/OrbisTVUITests/**", "apps/apple/Orbis/TV/**"],
+      "platform": "tvos",
+      "tests": ["OrbisTVUITests"]
     },
     {
       "fallback": true,

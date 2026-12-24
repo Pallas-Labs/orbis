@@ -22,6 +22,8 @@ struct Transport: View {
   /// Play as the tinted glass disc, or, on Now Playing, as a large plain glyph over the artwork's
   /// colour.
   var prominentPlay = true
+  /// How much wider the plain glyph's round target is than the glyph.
+  var playMargin: CGFloat = 28
   /// Previous and next track beside Play, the way a music player lays them out; the skips
   /// move outward. Only Now Playing asks for it.
   var showsCueSkips = false
@@ -31,10 +33,6 @@ struct Transport: View {
   /// Where the Set's Cues start. Each one is a mark on the seek bar, so the shape of the mix
   /// is visible before it is heard.
   var cueStarts: [TimeInterval] = []
-
-  /// The track skips and the plain Play glyph grow with the text size from these default sizes.
-  @ScaledMetric(relativeTo: .title) private var cueSkipSize: CGFloat = 30
-  @ScaledMetric(relativeTo: .largeTitle) private var plainPlaySize: CGFloat = 48
 
   private var isPlaying: Bool {
     isCurrent && player.shownState.wantsSound
@@ -51,45 +49,57 @@ struct Transport: View {
         cueStarts: cueStarts
       )
       if showsControls {
-        HStack {
-          if showsCueSkips {
-            backButton
-            Spacer()
-            Button("Previous track", systemImage: "backward.fill") { player.skipToPreviousCue() }
-              .font(.system(size: cueSkipSize))
-              .disabled(!isCurrent || cueStarts.isEmpty)
-              .accessibilityIdentifier("\(identifierPrefix)-previous-cue")
-            Spacer()
-            playButton
-            Spacer()
-            Button("Next track", systemImage: "forward.fill") { player.skipToNextCue() }
-              .font(.system(size: cueSkipSize))
-              .disabled(!isCurrent || player.nextCue == nil)
-              .accessibilityIdentifier("\(identifierPrefix)-next-cue")
-            Spacer()
-            forwardButton
-          } else {
-            slot(leading)
-            Spacer()
-            backButton
-            Spacer()
-            playButton
-            Spacer()
-            forwardButton
-            Spacer()
-            slot(trailing)
-          }
+        // The row grows no further than a toolbar's, so its five buttons never lie over each
+        // other. The second is for a page too narrow for that, such as a zoomed display.
+        ViewThatFits(in: .horizontal) {
+          controls.dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+          controls.dynamicTypeSize(...DynamicTypeSize.large)
         }
-        .buttonStyle(.orbisIcon)
-        .labelStyle(.iconOnly)
-        .font(prominentPlay ? .title2 : .title3)
       }
       if isCurrent, case .failed(let message) = player.state {
         Text(message)
           .font(.orbis.detail)
+          .modifier(ShrinksAtLargeText())
           .foregroundStyle(.secondary)
       }
     }
+  }
+
+  private var controls: some View {
+    HStack {
+      if showsCueSkips {
+        backButton
+        Spacer(minLength: 0)
+        Button("Previous track", systemImage: "backward.fill") { player.skipToPreviousCue() }
+          .modifier(CueSkipGlyph())
+          .disabled(!isCurrent || cueStarts.isEmpty)
+          .accessibilityShowsLargeContentViewer()
+          .accessibilityIdentifier("\(identifierPrefix)-previous-cue")
+        Spacer(minLength: 0)
+        playButton
+        Spacer(minLength: 0)
+        Button("Next track", systemImage: "forward.fill") { player.skipToNextCue() }
+          .modifier(CueSkipGlyph())
+          .disabled(!isCurrent || player.nextCue == nil)
+          .accessibilityShowsLargeContentViewer()
+          .accessibilityIdentifier("\(identifierPrefix)-next-cue")
+        Spacer(minLength: 0)
+        forwardButton
+      } else {
+        slot(leading)
+        Spacer()
+        backButton
+        Spacer()
+        playButton
+        Spacer()
+        forwardButton
+        Spacer()
+        slot(trailing)
+      }
+    }
+    .buttonStyle(.orbisIcon)
+    .labelStyle(.iconOnly)
+    .font(prominentPlay ? .title2 : .title3)
   }
 
   private var backButton: some View {
@@ -97,6 +107,7 @@ struct Transport: View {
       player.skip(by: -AudioPlayer.skipBack)
     }
     .disabled(!isCurrent)
+    .accessibilityShowsLargeContentViewer()
     .accessibilityIdentifier("\(identifierPrefix)-back")
   }
 
@@ -105,6 +116,7 @@ struct Transport: View {
       player.skip(by: AudioPlayer.skipAhead)
     }
     .disabled(!isCurrent)
+    .accessibilityShowsLargeContentViewer()
     .accessibilityIdentifier("\(identifierPrefix)-forward")
   }
 
@@ -119,7 +131,8 @@ struct Transport: View {
       }
     }
     .orbisSymbolReplace()
-    .playStyle(prominent: prominentPlay, plainSize: plainPlaySize)
+    .playStyle(prominent: prominentPlay, margin: playMargin)
+    .accessibilityShowsLargeContentViewer()
     .sensoryFeedback(.impact(weight: .medium), trigger: isPlaying)
     .accessibilityIdentifier("\(identifierPrefix)-play-toggle")
   }
@@ -240,6 +253,8 @@ private struct PlaybackProgress: View {
       }
       .font(.orbis.detail)
       .monospacedDigit()
+      .lineLimit(1)
+      .modifier(ShrinksAtLargeText())
       .foregroundStyle(.secondary)
       .accessibilityHidden(true)
     }
@@ -262,16 +277,46 @@ private struct PlaybackProgress: View {
 }
 
 extension View {
-  @ViewBuilder fileprivate func playStyle(prominent: Bool, plainSize: CGFloat) -> some View {
+  @ViewBuilder fileprivate func playStyle(prominent: Bool, margin: CGFloat) -> some View {
     if prominent {
       buttonStyle(.glassProminent)
         .tint(Color.orbis.tint)
         .controlSize(.extraLarge)
     } else {
-      font(.system(size: plainSize))
-        .frame(width: plainSize + 28, height: plainSize + 28)
-        .contentShape(.circle)
+      modifier(PlainPlayGlyph(margin: margin))
     }
+  }
+}
+
+/// Small text that shrinks rather than lose its end where the largest text sizes leave it too little
+/// room, but never below its XXXL size. Up to that size the page gives way instead.
+private struct ShrinksAtLargeText: ViewModifier {
+  @ScaledMetric(relativeTo: .footnote) private var size: CGFloat = 13
+  private static let xxxLargeSize: CGFloat = 19
+
+  func body(content: Content) -> some View {
+    content.minimumScaleFactor(min(1, Self.xxxLargeSize / size))
+  }
+}
+
+/// The track skips' glyph, which grows with the text size of the row it is in.
+private struct CueSkipGlyph: ViewModifier {
+  @ScaledMetric(relativeTo: .title) private var size: CGFloat = 30
+
+  func body(content: Content) -> some View {
+    content.font(.system(size: size))
+  }
+}
+
+/// Play's plain glyph and its round target, which grow with the text size of the row they are in.
+private struct PlainPlayGlyph: ViewModifier {
+  let margin: CGFloat
+  @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 48
+
+  func body(content: Content) -> some View {
+    content.font(.system(size: size))
+      .frame(width: size + margin, height: size + margin)
+      .contentShape(.circle)
   }
 }
 

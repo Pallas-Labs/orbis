@@ -78,6 +78,7 @@ test("the argument list is fixed and the URL follows --", () => {
     "-f",
     "bestaudio",
   ]);
+  expect(argv.slice(0, -2)).toContain("--force-ipv4");
   expect(argv).not.toContain("--cookies");
   expect(ytdlpArgs(bin, "/m/a.part", url, "/c.txt")).toContain("--cookies");
 

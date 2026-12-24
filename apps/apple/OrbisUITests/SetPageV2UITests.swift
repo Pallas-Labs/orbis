@@ -41,6 +41,47 @@ final class SetPageV2UITests: LibraryJourney {
     XCTAssertFalse(app.sliders["detail-seek"].exists, "no seek bar", file: file, line: line)
   }
 
+  /// The colour of one point of the screen: red, green and blue from 0 to 255.
+  @MainActor private func colour(at point: CGPoint, in app: XCUIApplication) throws -> [Int] {
+    let screen = try XCTUnwrap(XCUIScreen.main.screenshot().image.cgImage)
+    let scale = CGFloat(screen.width) / app.windows.firstMatch.frame.width
+    let spot = try XCTUnwrap(
+      screen.cropping(
+        to: CGRect(x: point.x * scale, y: point.y * scale, width: 1, height: 1)))
+    var pixel = [UInt8](repeating: 0, count: 4)
+    let context = try XCTUnwrap(
+      CGContext(
+        data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+        space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.draw(spot, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+    return pixel.prefix(3).map(Int.init)
+  }
+
+  /// The cover has faded out where the words start, so the creator's name reads over any cover
+  /// (PAL-4399). Beside the words, where no letter is, the page has its own colour.
+  @MainActor func testNoCoverShinesThroughTheWords() throws {
+    try skipUnlessPhone()
+    let service = try LaneService()
+    let set = try service.saveReadySet(
+      title: "", url: "https://www.youtube.com/watch?v=laneSetPg01")
+    addTeardownBlock { try? service.removeSet(set.id) }
+    XCTAssertEqual(try service.named(set.id)?.creator, "Kai Moreno")
+    try service.rename(set.id, to: "Sunrise Session")
+    let app = try launchWithFlagsOn()
+    openSet(set.id, in: app)
+    let play = app.buttons["detail-play-toggle"]
+    XCTAssertTrue(play.waitForExistence(timeout: 15))
+    let title = app.staticTexts["detail-title"].frame
+    capture("set-page-v2-11-words-clear-of-the-cover")
+
+    let page = try colour(at: CGPoint(x: 6, y: play.frame.minY - 6), in: app)
+    let beside = try colour(at: CGPoint(x: 6, y: title.minY + 2), in: app)
+    for (a, b) in zip(page, beside) {
+      XCTAssertEqual(a, b, accuracy: 5, "the page is \(page), and \(beside) beside the title")
+    }
+  }
+
   func testFirstScreenHoldsTheControlsAndTheRestFollowsOnScroll() throws {
     try skipUnlessPhone()
     let service = try LaneService()

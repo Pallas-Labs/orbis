@@ -52,8 +52,7 @@ struct SetPageV2<Controls: View>: View {
       moreFromCreator: { moreFromCreator },
       tags: { SetManagementSection(model: model, set: set, isRenaming: $isRenaming, style: .pageV2) }
     )
-    // The artwork runs under the bar, so the bar does not blur what sits behind it.
-    .scrollEdgeEffectHidden(true, for: .top)
+    .scrollEdgeEffectStyle(.soft, for: .top)
     .scrollEdgeEffectStyle(.soft, for: .bottom)
     .toolbarTitleDisplayMode(.inline)
     .task(id: set.id) { await model.loadSetPage(set.id) }

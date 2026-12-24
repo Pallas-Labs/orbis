@@ -20,6 +20,7 @@ Source ownership, local setup, and verification.
 | Web routes and player | [`apps/web/src/routes`](../apps/web/src/routes) and [`player.tsx`](../apps/web/src/components/player/player.tsx) |
 | Orbis service client, models and Listening Queue state (Swift, no simulator) | [`apps/apple/OrbisKit`](../apps/apple/OrbisKit) and [OrbisKit](#orbiskit) |
 | Apple client and project specification | [`apps/apple/Orbis`](../apps/apple/Orbis) and [`project.yml`](../apps/apple/project.yml) |
+| Siri, Shortcuts and Spotlight playback | [`apps/apple/Orbis/System/Intents`](../apps/apple/Orbis/System/Intents) and [Siri and Shortcuts](#siri-and-shortcuts) |
 | Code Mode MCP server (`search` and `execute` over the API) | [`apps/mcp`](../apps/mcp) and its [README](../apps/mcp/README.md) |
 | Rune desktop client | [`apps/rune`](../apps/rune) and its [README](../apps/rune/README.md) |
 | Native fixture setup and HTTP client | [`scripts/native-lanes.mjs`](../scripts/native-lanes.mjs), [`seed-lane-audio.mjs`](../scripts/seed-lane-audio.mjs) with its audio faults and `/via` proxy in [`lane-audio-faults.mjs`](../scripts/lane-audio-faults.mjs), and [`LaneService.swift`](../apps/apple/OrbisUITests/LaneService.swift) |
@@ -47,7 +48,7 @@ Background work writes one event per job, named by its `job` field, such as `aud
 The level tells a person whether to look:
 
 - `error` marks a failed download, a failed playlist import, a canary source with no working backend, a node that failed to reconnect five times in a row, and a request that failed with a 5xx status.
-- `warn` marks work that degraded but was handled, such as a lost backend or a lost node link, and a request refused with a 4xx status.
+- `warn` marks work that degraded but was handled, such as a lost backend, a failed details read or a lost node link, and a request refused with a 4xx status.
 - `info` marks everything else, including a cancelled request or download.
 
 An alert on any `error` from service `orbis` stays useful only while new code follows these levels.
@@ -219,6 +220,17 @@ log stream --level debug --predicate 'subsystem == "app.orbis" AND category == "
 
 For a reported jump or repeat, compare `Command seek`, `Seek completed`, `Time jumped`, and `Timeline discontinuity` with the numeric buffer and access records. A generation identifies one player item and a seek number identifies an app-requested seek. A discontinuity compares actual media time with monotonic time during uninterrupted playback. These records can distinguish requested seeks from unexplained timeline movement; they cannot prove that the audio file contains no repeated sound.
 
+### Siri and Shortcuts
+
+`apps/apple/Orbis/System/Intents` holds the App Intents behind Siri, Shortcuts, Spotlight and the Action button, on iOS and macOS. Each `perform()` is one call into `IntentPlayback`, which plays only through `AppModel`, as CarPlay does, and turns what became of the play into an `IntentFailure` that Siri speaks. An intent gives up after 25 seconds, because the system stops it at about 30. It then stops only a play that an intent started and no other intent still waits for (`IntentPlay`).
+
+- `OrbisShortcuts.register` runs in `OrbisApp.init`, so an intent works in an app started with no window. It gives the intents the one model and tells the system the names to listen for whenever the library, the Playlists or the sign-in changes.
+- `SetEntity` and `PlaylistEntity` answer from the library the model holds, or its kept copy. People's shortcuts save the type names and the ids, so never rename an intent, a parameter or an entity.
+- `Schemas27.swift` holds the audio schemas of iOS 27 and macOS 27. The build checks their shapes only after all Swift compiles, in its `ExtractAppIntentsMetadata` step.
+- An intent never asks for Apple Music access: a question with no window may never be seen. It says to play the Set once in the app.
+
+`OrbisTests/AppIntentTests` calls each intent in memory. `OrbisUITests/AppIntentsUITests` runs them through the system with `AppIntentsTesting`, and skips below iOS 27; lease its simulator with `--keep com.apple.linkd`, the daemon that lists an app's intents. Neither hears a phrase: say those to a device.
+
 ### Mac hosts
 
 Run each Xcode or simulator step on a Mac host (Cortex or the MacBook) through `~/.local/share/factory/bin/factory lease run`; `factory lease run --help` lists its flags. On Anvil, update `~/Developer/factory` to `origin/main`, run `bun install` there, and use `FACTORY_LEASE_LOG=vanta bun ~/Developer/factory/apps/observer/src/cli/main.ts`.
@@ -245,7 +257,31 @@ $f lease release <lease>
 - `LayoutUITests/testMainScreensInLandscape` runs only on an iPad, so it skips on the lease devices.
 - Cortex takes Xcode steps only, such as `--needs xcode` for `--unit --macos` or `swift test`. Simulators go to the MacBook, which holds 2 booted simulators at most and takes tests only from 23:00 to 09:00 America/Los_Angeles, or when Parth opens it. On the 8 GB Cortex, run one journey class at a time.
 - A wait over 30 min exits 75 and prints why; report that reason on the issue.
+- An internal TestFlight build goes through `scripts/testflight/upload.sh all`: each platform archives under its own Xcode lease, ahead of waiting tests, and uploads after it. Its header lists the options.
 - For a UI check by hand, hold the simulator: [Verify the Apple UI](agents/ui-verification.md).
+
+### Background refresh
+
+iOS may wake the iPhone app while it is closed, so that a change made on another device is there the next time it opens (PAL-4561). `apps/apple/Orbis/System/Background/Refresh.swift` books the wake-up and does the work: `AppModel.readFirstScreens(listsOnly:)`, which keeps its answers in the library copy the next launch opens on, and then covers.
+
+- The app books one request, `app.orbis.client.refresh`, when it leaves the screen with somebody signed in, and again at the start of each wake-up. A new booking replaces the pending one. Never rename the id; it is also in `Info.plist`.
+- A wake-up comes 4 hours after the booking at the soonest, so there are at most 6 a day. iOS decides, from how the app is used, and may give none. It gives none while Background App Refresh is off, or after the person swipes the app away in the app switcher until they open it again.
+- A wake-up has about 30 seconds. When iOS stops it, a list that has not arrived stays as it was.
+- It never fetches audio, touches the player or writes to the service. Signing out cancels the request and drops what a wake-up still has in flight.
+
+| Network | Read |
+| --- | --- |
+| Low Data Mode, or none | Nothing |
+| Mobile data, a hotspot, or one the system does not name | Library, Heavy Rotation, Playlists, queue and Collections |
+| Wi-Fi or a cable | The same lists, then the small covers of at most 20 Sets that have none on the device, newest first, 4 at a time |
+
+`OrbisTests/BackgroundRefreshTests` covers the work with a stand-in for iOS, whose scheduler refuses every request on a simulator. To see a real wake-up, run the app on an iPhone from Xcode, sign in, go to the Home Screen so that the app books, pause in the debugger, and enter this, then continue:
+
+```text
+e -l objc -- (void)[[BGTaskScheduler sharedScheduler] _simulateLaunchForTaskWithIdentifier:@"app.orbis.client.refresh"]
+```
+
+`_simulateExpirationForTaskWithIdentifier:` with the same id stops it early. Both are private calls for the debugger only: never put them in the app. A refused booking is logged under subsystem `app.orbis`, category `refresh`, with its error code.
 
 ### Playback reports
 
@@ -374,7 +410,7 @@ GROUP BY network_path
 ORDER BY stalls_per_hour DESC
 ```
 
-The Apple app fills `network` and `carPlay` on every snapshot as the entry is recorded; `network` is absent until the system first names it. It sends `appOpened` once that has happened: `cold` once per launch, when the library first has an answer, and `warm` on each return from the background, whose `msToLibrary` is 0 because the library is still in memory. For `cold`, `msToLibrary` counts from the start of `AppModel`, so it leaves out process start and dyld, and the first frame that follows; it is absent when no library arrived or the person had to sign in first. `librarySource` is `disk` for the copy this device kept. A device that never signs in sends nothing, because the relay needs its key.
+The Apple app fills `network` and `carPlay` on every snapshot as the entry is recorded; `network` is absent until the system first names it. It sends `appOpened` once that has happened and, on iOS, a window is active or the car has connected: `cold` once per launch, when the library first has an answer, and `warm` on each return from the background, whose `msToLibrary` is 0 because the library is still in memory. A launch that iOS made for a [background refresh](#background-refresh) is not an opening; the person who comes after it counts as `warm`. For `cold`, `msToLibrary` counts from the start of `AppModel`, so it leaves out process start and dyld, and the first frame that follows; it is absent when no library arrived or the person had to sign in first. `librarySource` is `disk` for the copy this device kept. A device that never signs in sends nothing, because the relay needs its key.
 
 The Apple app records the five timing entries as follows. `playHeld` names the first guard in `AudioPlayer.playIfReady` that refuses while sound is wanted, in the order listed above; `activationPending` comes from `AppModel` while a play waits for `PUT /queue/active`. Each change of reason is recorded once, and a pause, a stop or the start of the sound clears it. `soundStarted` counts from the tap for a play that waits for its queue request, and from the command for a resume. The player reads the media clock at its ticks, twice a second, so the start is recorded up to one tick late. `download` `tapped` is recorded in the tap's turn and `shown` when the Download control's phase first changes past Download after it, from the control's `onChange`; both carry the player's snapshot, not the downloaded Set's. `scrub` `began` comes from the first value change or the start of editing, whichever is first, and `ended` from the end of editing, before the seek. `api` timings come from `OrbisClient` and cover the request only, from the moment it is handed to `URLSession` to the answer or failure. Only the resume check's `GET /queue` is timed. `apps/server/src/fixtures/playback-timing-native-upload.json` is the `playback-timing-native-upload.json` attachment that `AudioPlayerTests` keeps; replace it from the lane's output when these entries change.
 

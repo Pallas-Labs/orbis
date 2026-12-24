@@ -109,6 +109,17 @@ export const keyOf = (id: string): string =>
 
 export const TEMPO_PREFIX = "tempo:";
 
+/**
+ * A name made only of words that fit nearly every Set, in any spelling: "mix", "DJ-set", "Full live
+ * set", "electronic music". Such a tag sorts nothing.
+ */
+const BROAD_NAME =
+  /^(?:dance|dj|electronic|full|live|mix(?:es|tape)?|music|sets?)+$/u;
+
+/** An act can be called anything, so an artist's name is never too broad. */
+export const isBroad = (facet: NamedFacet, name: string): boolean =>
+  facet !== "artist" && BROAD_NAME.test(nameKey(name));
+
 const kindByKey = new Map<string, string>(
   SET_KINDS.map((kind) => [nameKey(kind), kind])
 );
@@ -119,8 +130,8 @@ interface Named {
 }
 
 /**
- * The tags of an answer worth storing: clean names, each once, a kind only from the fixed list, and
- * a bounded number in each facet. The order stays.
+ * The tags of an answer worth storing: clean names, each once, none too broad to sort by, a kind only
+ * from the fixed list, and a bounded number in each facet. The order stays.
  */
 export const acceptTags = <Tag extends Named>(tags: readonly Tag[]): Tag[] => {
   const seen = new Set<string>();
@@ -134,7 +145,7 @@ export const acceptTags = <Tag extends Named>(tags: readonly Tag[]): Tag[] => {
         ? (kindByKey.get(nameKey(clean)) ?? null)
         : clean;
 
-    if (name === null) {
+    if (name === null || isBroad(tag.facet, name)) {
       return [];
     }
 

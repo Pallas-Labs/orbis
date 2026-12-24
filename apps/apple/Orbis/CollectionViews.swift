@@ -94,6 +94,7 @@ enum HeavyRotationView {
           }
         }
       }
+      .keepsMiniPlayerRoom(model)
       // Play and Shuffle start from here, so their refusals show here.
       .setChangeStatus(model)
       .confirmationDialog(

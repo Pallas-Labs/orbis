@@ -3,6 +3,7 @@ import path from "node:path";
 import type { Layer } from "effect";
 import { HttpServerResponse } from "effect/http";
 
+import type { AlarmSlot } from "./alarm-scheduler.js";
 import { createPortableApp } from "./app-core.js";
 import { releaseAudio } from "./audio-release.js";
 import { Audio } from "./audio.js";
@@ -161,6 +162,10 @@ export const createApp = (
     shortLinkFetch?: (url: string, signal: AbortSignal) => Promise<Response>;
     tagProposer?: Layer.Layer<TagProposer>;
     titleReviser?: Layer.Layer<TitleReviser>;
+    /** Wakes the service to read failed details again. This host has no alarm; tests pass one. */
+    detailsAlarm?: AlarmSlot;
+    /** Wakes the service for late Tracklists. This host has no alarm of its own; tests pass one. */
+    tracklistAlarm?: AlarmSlot;
     versos?: Layer.Layer<Versos>;
     /** Hears each Download move; a test records them as a trace of `SetDownload.tla`. */
     observeDownloadMoves?: (move: ObservedMove) => void;

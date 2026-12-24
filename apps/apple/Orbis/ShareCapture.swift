@@ -53,13 +53,22 @@ enum ShareCapture {
     settings: any ClientSettingsStore,
     client: OrbisClient? = nil
   ) async -> ShareSaveOutcome {
-    let stored = client == nil ? settings.storedKey : nil
-    guard let client = client ?? stored?.client(address: serviceAddress) else {
+    let stored = settings.storedKey
+    guard let client = client ?? stored.client(address: serviceAddress) else {
       return stored == .notReadable ? .keyNotReadable : .notConfigured
+    }
+    // The person can sign out in the app while the save waits for a network.
+    let isSignedIn: @MainActor @Sendable () -> Bool = {
+      let now = settings.storedKey
+      return now == stored || now == .notReadable
     }
     var saved: SavedSet
     do {
-      saved = try await client.save(url: url.absoluteString, tags: tags)
+      saved = try await client.sending(while: { await isSignedIn() })
+        .save(url: url.absoluteString, tags: tags)
+    } catch _ where !isSignedIn() {
+      preserveOnClipboard(url.absoluteString)
+      return .notConfigured
     } catch let error as OrbisError {
       switch error {
       case .duplicate:
