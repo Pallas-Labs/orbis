@@ -81,7 +81,7 @@ public struct SetPage: View {
 
   @State private var width: CGFloat = 0
   @State private var topInset: CGFloat = 0
-  @State private var visibleHeight: CGFloat = 0
+  @State private var heightUnderBar: CGFloat = 0
   @State private var titleBottom = CGFloat.infinity
   @State private var showsBarTitle = false
   private static let content = "set-page-content"
@@ -91,13 +91,13 @@ public struct SetPage: View {
   /// The hero's height below the top bar, as a fraction of its width: 16:9, the shape of most
   /// Sets' artwork.
   private static let heroAspect: CGFloat = 9 / 16
-  /// The most of the visible height the hero takes below the bar, so a wide, short window
-  /// still shows the controls without scrolling.
+  /// The most of the height under the top bar the hero takes, so a wide, short window still shows
+  /// the controls without scrolling.
   private static let heroShare: CGFloat = 0.4
 
   /// The hero's height below the top bar.
   private var heroHeight: CGFloat {
-    min(width * Self.heroAspect, visibleHeight * Self.heroShare)
+    min(width * Self.heroAspect, heightUnderBar * Self.heroShare)
   }
 
   /// Where the words start on the artwork, which runs up under the top bar, from 0 to 1.
@@ -134,12 +134,13 @@ public struct SetPage: View {
     } action: { _, inset in
       topInset = inset
     }
-    // The height between the bars, which caps the hero. The container is already the part
-    // the bars leave visible.
+    // The height under the top bar, which caps the hero. The container is the part the bars leave
+    // visible, so the space at the bottom is added back: it changes as the mini player comes and
+    // goes, and a hero that followed it would move the page (PAL-4451).
     .onScrollGeometryChange(for: CGFloat.self) { geometry in
-      geometry.containerSize.height
+      geometry.containerSize.height + geometry.contentInsets.bottom
     } action: { _, height in
-      visibleHeight = height
+      heightUnderBar = height
     }
     // The bar names the Set only once the title has scrolled under it, as an album does.
     .onScrollGeometryChange(for: Bool.self) { geometry in

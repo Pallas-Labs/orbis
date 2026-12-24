@@ -74,6 +74,28 @@ final class ScreenDrawingTests: XCTestCase {
       XCTAssertGreaterThan(try XCTUnwrap(changed, "Saving never showed"), 0.9)
     }
 
+    /// The space at the bottom of a Set's page changes as the mini player comes and goes. For a
+    /// moment it holds the mini player and the room kept for it, and a hero that shrank then moved
+    /// the page by 4 points (PAL-4451). The sizes are those of an iPhone 17 Pro.
+    func testASetsPageStaysPutWhenTheSpaceAtItsBottomChanges() throws {
+      let probe = PageProbe()
+      let window = NSWindow(
+        contentRect: CGRect(x: 0, y: 0, width: 402, height: 758), styleMask: [.borderless],
+        backing: .buffered, defer: false)
+      window.isReleasedWhenClosed = false
+      window.contentView = NSHostingView(rootView: ProbedPage(probe: probe))
+      window.orderBack(nil)
+      defer { window.close() }
+      RunLoop.main.run(until: .now + 0.3)
+      let top = try XCTUnwrap(probe.controlsTop, "the page never drew its controls")
+
+      for bottom in [203.0, 147, 83, 139] {
+        probe.bottom = bottom
+        RunLoop.main.run(until: .now + 0.3)
+        XCTAssertEqual(try XCTUnwrap(probe.controlsTop), top, accuracy: 0.5, "\(bottom) at the bottom")
+      }
+    }
+
     /// Up Next with 300 Sets builds the rows on the screen, not all 300. Each row that is built reads
     /// its own cover into memory, so the covers in memory count the rows.
     func testUpNextBuildsOnlyTheRowsOnTheScreen() async throws {
@@ -128,3 +150,27 @@ final class ScreenDrawingTests: XCTestCase {
     }
   #endif
 }
+
+#if os(macOS)
+  @MainActor @Observable
+  private final class PageProbe {
+    var bottom = 139.0
+    @ObservationIgnored var controlsTop: CGFloat?
+  }
+
+  private struct ProbedPage: View {
+    let probe: PageProbe
+
+    var body: some View {
+      OrbisDesign.SetPage(title: "A long evening", source: "YouTube", creator: "Harbour") {
+        Color.clear.frame(height: 48)
+          .onGeometryChange(for: CGFloat.self) {
+            $0.frame(in: .global).minY
+          } action: {
+            probe.controlsTop = $0
+          }
+      }
+      .safeAreaPadding(.bottom, probe.bottom)
+    }
+  }
+#endif
