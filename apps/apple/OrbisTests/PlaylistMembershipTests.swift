@@ -33,7 +33,9 @@ final class PlaylistMembershipTests: XCTestCase {
     }
 
     func answer(_ request: URLRequest) -> (Int, String) {
+      // The route, without the address's own `/api`.
       let parts = (request.url?.path() ?? "").split(separator: "/").map(String.init)
+        .filter { $0 != "api" }
       let id = parts.count > 1 ? parts[1] : ""
       let shape = parts.enumerated().map { $0 == 1 ? ":id" : $1 }.joined(separator: "/")
       let body = request.httpBody ?? Data()
