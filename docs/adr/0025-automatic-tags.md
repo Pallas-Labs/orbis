@@ -28,6 +28,8 @@ A run is a leased job in `set_jobs`. The service tries three times, a read start
 
 **When tags are worked out (PAL-4578).** A Tracklist is evidence, so the tags wait while Versos is being asked about a Set, and a normal save costs one run. A Set that nobody is asking about, such as one that waits for its turn, is tagged at once with what is known. When a Tracklist arrives later, or the Host pastes one, its songs make the tags due once more. The same songs again change nothing. What the Host or a Person decided stays, as after every run.
 
+**When the details could not be read (PAL-4642).** A Set's description, source tags and chapters are evidence too. When their read fails, the service reads them again by itself (`details-reads.ts`): one Set at a time, at most one every 5 minutes, the Set somebody played last first. A Set gets six such reads, with the same growing waits as a failed Tracklist ask, and then the service stops. A read that found no audio node connected uses up none of the six. A read for a save goes first. When the details arrive they fill what is empty, and the tags are due once more: one run, and one more for the Host's Playlists. The clean title is due again only if the read brought a creator that the Set lacked, because the title is read from nothing else.
+
 Rejected alternatives:
 
 - **Use a Person's Tags.** A run would then overwrite what somebody typed, and every Person would need their own run.

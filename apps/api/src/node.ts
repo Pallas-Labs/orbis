@@ -89,9 +89,13 @@ const LOST_SETS_ERROR = 3;
 /** The most Set ids that one `group-audio-missing` event names. */
 const LOST_SETS_LOGGED = 20;
 
+const offline = (message: string) =>
+  new MetadataError({ message, reason: "reader-offline" });
+
 export class GroupAudioNode {
   private tail = Promise.resolve();
-  private readonly detailSlots = Semaphore.makeUnsafe(2);
+  // Two for the Sets people save, and one for the read the service repeats by itself.
+  private readonly detailSlots = Semaphore.makeUnsafe(3);
   private readonly details = new Map<
     string,
     {
@@ -407,16 +411,19 @@ export class GroupAudioNode {
   readDetails = (url: string) =>
     Effect.tryPromise({
       catch: (error) =>
-        new MetadataError({
-          message:
-            error instanceof Error
-              ? error.message
-              : "Audio node details failed.",
-          reason: "provider-unavailable",
-        }),
+        error instanceof MetadataError
+          ? error
+          : new MetadataError({
+              message:
+                error instanceof Error
+                  ? error.message
+                  : "Audio node details failed.",
+              reason: "provider-unavailable",
+            }),
       try: async (signal) => {
         // The reply arrives through a later WebSocket event.
         const { promise, reject, resolve } = Promise.withResolvers<Details>();
+
         const socket = this.socket();
 
         const [set] = this.ctx.storage.sql
@@ -424,13 +431,13 @@ export class GroupAudioNode {
           .toArray();
 
         if (!socket || !GroupAudioNode.attachment(socket).ready || !set) {
-          reject(new Error("Audio node is unavailable."));
+          reject(offline("Audio node is unavailable."));
 
           return await promise;
         }
 
         if (GroupAudioNode.attachment(socket).detailRequests.length >= 8) {
-          reject(new Error("Audio node details are busy."));
+          reject(offline("Audio node details are busy."));
 
           return await promise;
         }

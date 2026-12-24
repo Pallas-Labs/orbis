@@ -19,18 +19,15 @@ import type { SQL } from "drizzle-orm";
 import { Clock, Duration, Effect, Schedule } from "effect";
 
 import { insertBatches } from "./db/batches.js";
-import {
-  libraryEntries,
-  listens,
-  playlistSets,
-  queueEntries,
-  setCues,
-  sets,
-  tracklistAsks,
-} from "./db/schema.js";
+import { setCues, sets, tracklistAsks } from "./db/schema.js";
 import { Database } from "./db/service.js";
 import { LibraryError } from "./errors.js";
-import { forgetTagJobs, hasReference } from "./set-jobs.js";
+import {
+  forgetTagJobs,
+  hasReference,
+  heldBySomebody,
+  lastListen,
+} from "./set-jobs.js";
 import { afterFailure, afterNone, ASK_GAP_MS } from "./tracklist-plan.js";
 import { Versos } from "./versos.js";
 import type { TracklistPoll, VersosError } from "./versos.js";
@@ -139,11 +136,7 @@ const wantsVersos = and(
   ne(sets.source, "apple-music"),
   // Versos never replaces the Host's own Tracklist.
   eq(sets.tracklistSource, "versos"),
-  sql`EXISTS (
-    SELECT 1 FROM ${libraryEntries} WHERE ${libraryEntries.setId} = ${sets.id}
-    UNION ALL SELECT 1 FROM ${playlistSets} WHERE ${playlistSets.setId} = ${sets.id}
-    UNION ALL SELECT 1 FROM ${queueEntries} WHERE ${queueEntries.setId} = ${sets.id}
-  )`
+  heldBySomebody
 );
 
 /** What the service needs to know of a Set to start its next step. */
@@ -579,10 +572,6 @@ const nextToAsk = Effect.fn("Tracklists.nextToAsk")(function* nextToAsk(
   now: number
 ) {
   const db = yield* Database;
-
-  const lastListen = sql`(
-    SELECT MAX(${listens.startedAt}) FROM ${listens} WHERE ${listens.setId} = ${sets.id}
-  )`;
 
   const [row] = yield* db
     .select(dueColumns)

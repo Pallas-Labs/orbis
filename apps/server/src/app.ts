@@ -162,6 +162,8 @@ export const createApp = (
     shortLinkFetch?: (url: string, signal: AbortSignal) => Promise<Response>;
     tagProposer?: Layer.Layer<TagProposer>;
     titleReviser?: Layer.Layer<TitleReviser>;
+    /** Wakes the service to read failed details again. This host has no alarm; tests pass one. */
+    detailsAlarm?: AlarmSlot;
     /** Wakes the service for late Tracklists. This host has no alarm of its own; tests pass one. */
     tracklistAlarm?: AlarmSlot;
     versos?: Layer.Layer<Versos>;
