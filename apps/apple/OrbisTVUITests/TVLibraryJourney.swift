@@ -56,6 +56,8 @@ final class TVLibraryJourney: XCTestCase {
     XCTAssertTrue(waitUntil { !screen["library-filter-techno"].exists })
     XCTAssertEqual(menu.label, "Filter: 2 Tags")
     XCTAssertTrue(screen["library-set-\(sets[1].id)"].exists)
+    let playShown = [app.buttons["library-play-shown"], app.buttons["library-shuffle-shown"]]
+    XCTAssertTrue(playShown.allSatisfy(\.exists), app.debugDescription)
     capture("library-filtered")
     // Clear is the first row of the same menu, so nothing in the row above the Sets moves. The menu
     // opens on the first Tag, one row below it.
@@ -65,6 +67,7 @@ final class TVLibraryJourney: XCTestCase {
     remote.press(.select)
     XCTAssertTrue(waitUntil { count.label == "5 Sets" })
     XCTAssertTrue(waitUntil { !screen["library-clear-filters"].exists })
+    XCTAssertTrue(waitUntil { !playShown.contains(where: \.exists) }, "Play and Shuffle are for a filtered Library")
 
     // Clear left the remote on the menu. The menu offers nothing that would leave no Set, but the last
     // one can go elsewhere: the Library says so, and offers the way back.
