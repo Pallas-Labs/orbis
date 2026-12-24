@@ -203,6 +203,11 @@
       "tests": ["OrbisUITests/PlaybackReportUITests"]
     },
     {
+      "paths": ["apps/apple/Orbis/System/Metrics/*.swift"],
+      "platform": "ios",
+      "tests": ["OrbisUITests/SignInUITests"]
+    },
+    {
       "paths": ["apps/apple/Orbis/AppleMusic*.swift"],
       "platform": "ios",
       "tests": [

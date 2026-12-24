@@ -21,6 +21,9 @@ enum OrbisSession {
       readKeyAgain(for: model, on: UIApplication.protectedDataDidBecomeAvailableNotification)
     #endif
     followNetwork(for: model)
+    #if !os(tvOS)
+      if !(settings is MemoryClientSettings) { Metrics.start(for: model) }
+    #endif
     return model
   }()
 

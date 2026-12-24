@@ -51,7 +51,8 @@
 				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
 			</array>
 		</dict>
-		<!-- How long requests, sound and the first library take: PlaybackDiagnosticsSender. -->
+		<!-- How long requests, sound and the first library take: PlaybackDiagnosticsSender. Apple's
+		     daily numbers for battery and speed: Metrics. -->
 		<dict>
 			<key>NSPrivacyCollectedDataType</key>
 			<string>NSPrivacyCollectedDataTypePerformanceData</string>
@@ -64,8 +65,22 @@
 				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
 			</array>
 		</dict>
+		<!-- Each crash's signal, exception type, app build, system version and device model, without a
+		     call stack: Metrics. -->
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypeCrashData</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<true/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+			</array>
+		</dict>
 		<!-- Player state, errors, buffer, kind of network, CarPlay, and app and system version:
-		     PlaybackDiagnosticsSender. -->
+		     PlaybackDiagnosticsSender. Hangs and the device model: Metrics. -->
 		<dict>
 			<key>NSPrivacyCollectedDataType</key>
 			<string>NSPrivacyCollectedDataTypeOtherDiagnosticData</string>

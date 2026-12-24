@@ -177,12 +177,15 @@ private final class KeptFile<Content: Codable & Equatable & Sendable>: Sendable 
     }
     // A write that fails, as on a full disk, leaves the last copy whole, and the next change tries
     // again.
-    guard let next, let data = try? JSONEncoder().encode(next), (try? replaceFile(with: data)) != nil
+    guard let next, let data = try? JSONEncoder().encode(next), (try? data.writeOutsideBackups(to: file)) != nil
     else { return }
     state.withLock { $0.written = next }
   }
+}
 
-  private func replaceFile(with data: Data) throws {
+extension Data {
+  /// Replaces `file`, creating its folder, and keeps the folder out of backups.
+  func writeOutsideBackups(to file: URL) throws {
     let directory = file.deletingLastPathComponent()
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     #if canImport(Darwin)
@@ -192,9 +195,9 @@ private final class KeptFile<Content: Codable & Equatable & Sendable>: Sendable 
       try folder.setResourceValues(values)
       // Readable on a locked iPhone once it was unlocked after a restart, as the key is: CarPlay
       // opens Orbis there.
-      try data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+      try write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     #else
-      try data.write(to: file, options: .atomic)
+      try write(to: file, options: .atomic)
     #endif
   }
 }
