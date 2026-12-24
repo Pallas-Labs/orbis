@@ -73,6 +73,15 @@ A player can ask the node for a Set's audio as HLS: `&hls=list` on a granted aud
 
 After each new Download that it stores as Ogg, the node checks every page of the file and writes `hls-index/<set id>.json` in the audio folder: where each piece begins, and the size of the file it was made from. A release deletes the index with the audio. A file that is not made as ffmpeg makes them, a Set without an index, and an index of a file of another size all answer 404 for `hls`. The download event's `hlsIndex` says `made`, or why there is none. A node stopped before the index was written does not make it later: that Set plays from the audio file. To stop serving pieces, delete the folder `hls-index`; nothing else reads it.
 
+### Make the index of the Retained Audio already on the node
+
+`backfill:audio-index` makes each missing index and checks it against its file: all pieces, joined, must decode to the same sound with no gap between them. It only reads the audio, one Set at a time, and removes an index that does not pass. It prints one JSON line per Set and a summary, and takes up only Sets without an index, so a second run is short. Give it a number to stop after that many Sets.
+
+```sh
+cd ~/Developer/orbis-service/apps/server
+nice -n 19 ionice -c 3 bun run backfill:audio-index ~/Developer/orbis-service-data/audio 5
+```
+
 ## Update the installed service
 
 Use the approved Vanta update window. Preserve the installed unit and drop-ins.

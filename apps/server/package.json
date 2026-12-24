@@ -7,6 +7,7 @@
     "dev": "bun --watch src/node.ts",
     "bench:sets": "bun src/bench-sets.ts",
     "backfill:artwork": "bun src/backfill-artwork.ts",
+    "backfill:audio-index": "bun src/backfill-audio-index.ts",
     "backfill:auto-tags": "bun src/backfill-auto-tags.ts",
     "backfill:details": "bun src/backfill-details.ts",
     "backfill:tracklists": "bun src/backfill-tracklists.ts",
