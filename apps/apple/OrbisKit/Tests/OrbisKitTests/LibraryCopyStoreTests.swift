@@ -209,7 +209,7 @@ final class LibraryCopyStoreTests: XCTestCase {
     let marked = try Data(contentsOf: file) + Data(" ".utf8)
     try marked.write(to: file)
 
-    let places = ["1": UnsentPlace(seconds: 702, fromHere: [600])]
+    let places = ["1": UnsentPlace(confirmed: ServicePlace(seconds: 702, savedAt: 1_798_027_200_000))]
     store.writeUnsentPlaces(places, owner: "ada")
     XCTAssertEqual(store.readUnsentPlaces(owner: "ada"), places)
     XCTAssertEqual(try Data(contentsOf: file), marked)
@@ -217,7 +217,9 @@ final class LibraryCopyStoreTests: XCTestCase {
     XCTAssertEqual(next.readUnsentPlaces(owner: "ada"), places, "lost at a relaunch")
     XCTAssertEqual(next.read(owner: "ada")?.sets?.count, 1)
 
-    let ends = ["2", "1"].map { UnsentEnd(setId: $0, place: UnsentPlace(seconds: 5400, fromHere: [])) }
+    let ends = ["2", "1"].map {
+      UnsentEnd(setId: $0, place: UnsentPlace(confirmed: ServicePlace(seconds: 5400, savedAt: nil)))
+    }
     next.writeUnsentEnds(ends, owner: "ada")
     XCTAssertEqual(next.readUnsentEnds(owner: "ada"), ends)
     XCTAssertEqual(LibraryCopyStore(directory: directory).readUnsentEnds(owner: "ada"), ends)

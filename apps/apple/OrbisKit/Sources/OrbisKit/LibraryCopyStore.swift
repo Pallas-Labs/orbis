@@ -26,23 +26,10 @@ public struct LibraryCopy: Codable, Equatable, Sendable {
   }
 }
 
-/// A Playback Position from this device, until the service confirms it.
-public struct UnsentPlace: Codable, Equatable, Sendable {
-  public var seconds: Int
-  /// The places the service may hold from this device: the last one it confirmed, and each one
-  /// sent since that got no answer. Any other place there is another device's, and newer.
-  public var fromHere: Set<Int>
-
-  public init(seconds: Int, fromHere: Set<Int>) {
-    self.seconds = seconds
-    self.fromHere = fromHere
-  }
-}
-
 /// A Set that played to its end here, until the service confirms it.
 public struct UnsentEnd: Codable, Equatable, Sendable {
   public let setId: String
-  /// Its last place, and the ones the service may hold from this device.
+  /// Its last place.
   public var place: UnsentPlace
 
   public init(setId: String, place: UnsentPlace) {

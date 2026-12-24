@@ -6,7 +6,7 @@ public struct SavedSet: Identifiable, Codable, Hashable, Sendable {
   enum CodingKeys: String, CodingKey {
     case id, url, title, source, tags, createdAt, releasedAt, creator, creatorId, artworkUrl, durationSeconds
     case artworkLargeUrl
-    case metadataState, downloadState, playlistIds, playbackPositionSeconds
+    case metadataState, downloadState, playlistIds, playbackPositionSeconds, playbackPositionSavedAt
     case listenCount, finishCount, lastListenedAt
     case tracklistState
     case titleEditedByUser, cleanTitle, artistLine, autoTags, leadSuggestions, bpm
@@ -29,6 +29,9 @@ public struct SavedSet: Identifiable, Codable, Hashable, Sendable {
   public let downloadState: String
   public var playlistIds: [String]
   public let playbackPositionSeconds: Int
+  /// When that place was heard, by the service's clock in Unix milliseconds; nil when the service
+  /// does not say.
+  public var playbackPositionSavedAt: Int? = nil
   public let listenCount: Int
   public let finishCount: Int
   public let lastListenedAt: String?
@@ -99,6 +102,7 @@ extension SavedSet {
     downloadState = try values.decode(String.self, forKey: .downloadState)
     playlistIds = try values.decodeIfPresent([String].self, forKey: .playlistIds) ?? []
     playbackPositionSeconds = try values.decode(Int.self, forKey: .playbackPositionSeconds)
+    playbackPositionSavedAt = try values.decodeIfPresent(Int.self, forKey: .playbackPositionSavedAt)
     listenCount = try values.decode(Int.self, forKey: .listenCount)
     finishCount = try values.decode(Int.self, forKey: .finishCount)
     lastListenedAt = try values.decodeIfPresent(String.self, forKey: .lastListenedAt)
@@ -489,8 +493,21 @@ public enum QueuePlacement: String, Sendable {
   case end
 }
 
+/// Which of this launch's plays a request is. The service leaves its queue as it is for a play with a
+/// lower number than the newest it took from the same run, so a play that a newer one cancelled
+/// changes nothing when it lands late.
+public struct PlayTurn: Encodable, Equatable, Sendable {
+  public let run: String
+  public let number: Int
+}
+
 public struct SetIdRequest: Encodable, Sendable {
   public let setId: String
+}
+
+struct PlaySetRequest: Encodable {
+  let setId: String
+  let play: PlayTurn?
 }
 
 public struct QueueEntryRequest: Encodable, Sendable {
@@ -508,6 +525,7 @@ public enum PlaylistOrder: String, Encodable, Sendable {
 public struct PlaylistQueueRequest: Encodable, Sendable {
   public let playlistId: String
   public let order: PlaylistOrder?
+  public let play: PlayTurn?
 }
 
 /// The ranges Heavy Rotation covers. The service ranks each and weighs recent days by range.
@@ -633,22 +651,28 @@ public struct CollectionRequest: Encodable, Sendable {
 struct SetsQueueRequest: Encodable {
   let setIds: [String]
   let order: String?
+  let play: PlayTurn?
 }
 
 public struct CollectionQueueRequest: Encodable, Sendable {
   public let collectionId: String
   public let order: String?
+  public let play: PlayTurn?
 }
 
 /// `order` left out keeps the service's ranking.
 public struct HeavyRotationQueueRequest: Encodable, Sendable {
   public let range: ListeningRange
   public let order: String?
+  public let play: PlayTurn?
 }
 
 /// A Playback Position in whole seconds. The service bounds it to the Set's own length.
 public struct PlaybackPositionRequest: Encodable, Sendable {
   public let seconds: Int
+  /// When it was heard, by the service's clock in Unix milliseconds. Without it, the service takes
+  /// the place as heard now.
+  public let savedAt: Int?
   /// The device's time zone, such as `America/Los_Angeles`. The service draws the day of this
   /// Person's Listening Time in it.
   public let timeZone: String

@@ -21,18 +21,50 @@ import XCTest
 /// 8. A Set moved while it is paused waits for the tick too.
 /// 9. A Set plays on after an unsent pause, its later place lands without an answer, and the pause
 ///    is sent over it.
+/// 10. A place this device heard later is dropped, because another device saved one before it.
+/// 11. A pause goes over the place another device saved between the read and the send, or the resume
+///     after it stays at the pause.
+/// 12. An older service, which keeps no time, gets an old place over a newer one.
+/// 13. Another device plays the Set further and then plays another one, which takes the Set out of
+///     the queue, and the resume here stays at the pause (PAL-4589).
+/// 14. That resume asks for the Set only once the queue has answered, and the two requests outlast
+///     its wait.
 @MainActor
 final class UnsentPlaceTests: XCTestCase {
   /// The service as the stub plays it: the one place it holds, and each place sent to it.
   private final class Service: @unchecked Sendable {
     private let lock = NSLock()
     private var held = 600
+    /// When the held place was heard, in Unix milliseconds.
+    private var heldAt = Service.now - 60_000
+    private var keepsTimes = true
+    private var isQueued = true
+    private var holdsQueue = false
+    private var readsOfSet = 0
+    private var savedBeforeNext: Int?
     private var isDown = false
     private var losesAnswers = false
     private var places: [Int] = []
 
-    /// Another device saves a place.
-    func save(_ seconds: Int) { lock.withLock { held = seconds } }
+    private static var now: Int { Int(Date.now.timeIntervalSince1970 * 1000) }
+
+    /// Another device saves a place, `ago` seconds before now.
+    func save(_ seconds: Int, ago: Int = 0) {
+      lock.withLock { (held, heldAt) = (seconds, Self.now - ago * 1000) }
+    }
+    /// Another device saves a place just before the next one from here lands.
+    func saveBeforeNext(_ seconds: Int) { lock.withLock { savedBeforeNext = seconds } }
+    /// The service of before PAL-4361: it takes every place, and says no time.
+    func forgetTimes() { lock.withLock { keepsTimes = false } }
+    /// Another device plays another Set, which takes this one out of the queue.
+    func leaveQueue() { lock.withLock { isQueued = false } }
+    /// The queue's answer stays away for longer than a test waits.
+    func holdQueue() { lock.withLock { holdsQueue = true } }
+    func hold(_ request: URLRequest) -> TimeInterval {
+      lock.withLock { holdsQueue && request.url?.path() == "/queue" ? 5 : 0 }
+    }
+    /// How many times the Set itself was read.
+    var setReads: Int { lock.withLock { readsOfSet } }
     func goDown() { lock.withLock { isDown = true } }
     /// What it is sent lands, and no answer comes back.
     func loseAnswers() { lock.withLock { losesAnswers = true } }
@@ -50,17 +82,24 @@ final class UnsentPlaceTests: XCTestCase {
           let seconds = fields["seconds"] as? Int
         {
           places.append(seconds)
-          if !isDown { held = seconds }
+          if !isDown {
+            if let other = savedBeforeNext { (held, heldAt, savedBeforeNext) = (other, Self.now + 1000, nil) }
+            let heard = min(fields["savedAt"] as? Int ?? Self.now, Self.now)
+            if !keepsTimes || heard >= heldAt { (held, heldAt) = (seconds, heard) }
+          }
         }
+        if path == "/sets/a", request.httpMethod == "GET" { readsOfSet += 1 }
         if isDown || (losesAnswers && isPlace) { return (503, "{}") }
+        let time = keepsTimes ? "\"playbackPositionSavedAt\":\(heldAt)," : ""
         let set = """
-          {"id":"a","url":"https://www.youtube.com/watch?v=aabcdefghij","title":"Set a",
+          {\(time)"id":"a","url":"https://www.youtube.com/watch?v=aabcdefghij","title":"Set a",
           "source":"youtube","tags":[],"createdAt":"2026-01-01T00:00:00.000Z","creator":null,
           "artworkUrl":null,"durationSeconds":5400,"metadataState":"enriched",
           "downloadState":"ready","playlistIds":[],"playbackPositionSeconds":\(held),
           "listenCount":0,"finishCount":0,"lastListenedAt":null}
           """
         return switch path {
+        case "/queue" where !isQueued: (200, "{\"queue\":{\"activeSetId\":null,\"entries\":[]}}")
         case "/queue", "/queue/active":
           (200, "{\"queue\":{\"activeSetId\":\"a\",\"entries\":[\(set)]}}")
         case "/sets/a", "/sets/a/position": (200, set)
@@ -90,7 +129,9 @@ final class UnsentPlaceTests: XCTestCase {
   private func launch() throws -> AppModel {
     let client = OrbisClient(
       address: try XCTUnwrap(URL(string: "https://orbis.example.test")), token: "token",
-      session: StubProtocol.session(responder: { [service] in service.answer($0) }))
+      session: StubProtocol.session(
+        responder: { [service] in service.answer($0) }, holding: { [service] in service.hold($0) },
+        clock: { .now }))
     let player = AudioPlayer(
       session: OwnSession().session,
       engines: { [unowned self] set in
@@ -184,6 +225,89 @@ final class UnsentPlaceTests: XCTestCase {
     // The Set in the player moves to the newer place before it sounds.
     model.audioPlayer.resume()
     await settle("the resume kept the old place") { self.engine?.time == 2400 }
+    model.audioPlayer.stop()
+  }
+
+  func testAPlaceHeardHereAfterAnotherDevicesStillGoesOut() async throws {
+    let model = try await launchPlaying()
+    try await pauseUnsent(model, at: 702)
+
+    // Failure 10.
+    service.recover()
+    service.save(2400, ago: 30)
+    await model.readFirstScreens()
+    XCTAssertEqual(service.place, 702, "the later place was dropped")
+    model.audioPlayer.stop()
+  }
+
+  func testAPauseRefusedForALaterPlaceLeavesTheResumeToFindIt() async throws {
+    let model = try await launchPlaying()
+
+    // Failure 11. The service's clock runs a little ahead of what this device makes of it.
+    service.saveBeforeNext(2400)
+    try XCTUnwrap(engine).time = 702
+    model.audioPlayer.pause()
+    await settle("the pause was not sent") {
+      self.service.sent.last == 702 && self.awake.last == false
+    }
+    XCTAssertEqual(service.place, 2400, "the pause went over the later place")
+
+    model.audioPlayer.resume()
+    await settle("the resume stayed at the pause") { self.engine?.time == 2400 }
+    model.audioPlayer.stop()
+  }
+
+  func testAResumeOfASetThatLeftTheQueueFindsTheLaterPlace() async throws {
+    let model = try await launchPlaying()
+    try XCTUnwrap(engine).time = 702
+    model.audioPlayer.pause()
+    await settle("the pause was not saved") { self.service.place == 702 && self.awake.last == false }
+
+    // Failure 13.
+    service.save(2400)
+    service.leaveQueue()
+    let sent = service.sent.count
+    model.audioPlayer.resume()
+    await settle("the resume was not saved") {
+      self.service.sent.count > sent && self.awake.last == false
+    }
+    XCTAssertEqual(engine?.time, 2400, "the resume stayed at the pause")
+    XCTAssertEqual(service.place, 2400, "the old place went over the later one")
+    model.audioPlayer.stop()
+  }
+
+  func testAResumeAsksForTheSetWithoutWaitingForTheQueue() async throws {
+    let model = try await launchPlaying()
+    try XCTUnwrap(engine).time = 702
+    model.audioPlayer.pause()
+    await settle("the pause was not saved") { self.service.place == 702 && self.awake.last == false }
+
+    // Failure 14.
+    service.leaveQueue()
+    service.holdQueue()
+    let reads = service.setReads
+    model.audioPlayer.resume()
+    await settle("the Set's read waited for the queue's") { self.service.setReads > reads }
+    model.audioPlayer.stop()
+  }
+
+  func testAnOlderServiceKeepsAPlaceFromAnotherDevice() async throws {
+    service.forgetTimes()
+    let model = try await launchPlaying()
+    try await pauseUnsent(model, at: 702)
+
+    // Failure 12.
+    service.recover()
+    service.save(2400)
+    await model.readFirstScreens()
+    XCTAssertEqual(service.place, 2400, "an old place went over a newer one")
+
+    model.audioPlayer.resume()
+    await settle("the resume kept the old place") { self.engine?.time == 2400 }
+    try await pauseUnsent(model, at: 2500)
+    service.recover()
+    await model.readFirstScreens()
+    XCTAssertEqual(service.place, 2500, "the unsent place was lost")
     model.audioPlayer.stop()
   }
 

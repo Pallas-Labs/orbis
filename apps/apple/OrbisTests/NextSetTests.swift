@@ -31,6 +31,8 @@ final class NextSetTests: XCTestCase {
     private var queue = ["a", "b", "c"]
     private var active: String? = "a"
     private var places: [String: Int] = [:]
+    /// When each place was heard, in Unix milliseconds.
+    private var times: [String: Int] = [:]
     private var counted: [String] = []
     private var isDown = false
     private var losesEnds = false
@@ -55,7 +57,10 @@ final class NextSetTests: XCTestCase {
     func change(queue ids: [String], active id: String?) {
       lock.withLock { (queue, active) = (ids, id) }
     }
-    func save(_ id: String, _ seconds: Int) { lock.withLock { places[id] = seconds } }
+    func save(_ id: String, _ seconds: Int) {
+      lock.withLock { (places[id], times[id]) = (seconds, Self.now) }
+    }
+    private static var now: Int { Int(Date.now.timeIntervalSince1970 * 1000) }
     /// The Sets whose end counted, in order.
     var ends: [String] { lock.withLock { counted } }
     func place(of id: String) -> Int? { lock.withLock { places[id] } }
@@ -75,7 +80,7 @@ final class NextSetTests: XCTestCase {
           if let named, named == active, let at = queue.firstIndex(of: named) {
             active = at + 1 < queue.count ? queue[at + 1] : nil
             queue.remove(at: at)
-            places[named] = 0
+            (places[named], times[named]) = (0, Self.now)
             counted.append(named)
           }
           return losesEnds ? (503, "{}") : (200, queueBody)
@@ -96,7 +101,8 @@ final class NextSetTests: XCTestCase {
           let parts = path.split(separator: "/").map(String.init)
           guard parts.first == "sets", parts.count > 1 else { return (200, "{}") }
           if parts.last == "position", let seconds = fields["seconds"] as? Int {
-            places[parts[1]] = seconds
+            let heard = min(fields["savedAt"] as? Int ?? Self.now, Self.now)
+            if heard >= times[parts[1]] ?? 0 { (places[parts[1]], times[parts[1]]) = (seconds, heard) }
           }
           return (200, set(parts[1]))
         }
@@ -110,13 +116,14 @@ final class NextSetTests: XCTestCase {
     }
 
     private func set(_ id: String) -> String {
-      """
-      {"id":"\(id)","url":"https://www.youtube.com/watch?v=\(id)abcdefghij","title":"Set \(id)",
-      "source":"youtube","tags":[],"createdAt":"2026-01-01T00:00:00.000Z","creator":null,
-      "artworkUrl":null,"durationSeconds":5400,"metadataState":"enriched",
-      "downloadState":"ready","playlistIds":[],"playbackPositionSeconds":\(places[id] ?? 0),
-      "listenCount":0,"finishCount":0,"lastListenedAt":null}
-      """
+      let time = times[id].map { "\"playbackPositionSavedAt\":\($0)," } ?? ""
+      return """
+        {\(time)"id":"\(id)","url":"https://www.youtube.com/watch?v=\(id)abcdefghij","title":"Set \(id)",
+        "source":"youtube","tags":[],"createdAt":"2026-01-01T00:00:00.000Z","creator":null,
+        "artworkUrl":null,"durationSeconds":5400,"metadataState":"enriched",
+        "downloadState":"ready","playlistIds":[],"playbackPositionSeconds":\(places[id] ?? 0),
+        "listenCount":0,"finishCount":0,"lastListenedAt":null}
+        """
     }
   }
 
@@ -144,7 +151,7 @@ final class NextSetTests: XCTestCase {
       address: try XCTUnwrap(URL(string: "https://orbis.example.test")), token: "token",
       session: StubProtocol.session(
         responder: { [service] in service.answer($0) },
-        holding: { [service] in service.wait(for: $0) }))
+        holding: { [service] in service.wait(for: $0) }, clock: { .now }))
     let player = AudioPlayer(
       session: OwnSession().session,
       engines: { [unowned self] set in
