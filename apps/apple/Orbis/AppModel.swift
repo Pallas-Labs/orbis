@@ -463,6 +463,8 @@ final class AppModel {
   @ObservationIgnored private var readingFor: String?
   /// Whether the first screens were asked for again while they were being read.
   @ObservationIgnored private var isAskedAgain = false
+  /// Whether a wake-up in the background is what reads them.
+  @ObservationIgnored private var isWakeUpReading = false
   /// Whether the last read of the Heavy Rotation shelf failed, which no screen says.
   @ObservationIgnored private var hasRotationFailed = false
 
@@ -471,8 +473,22 @@ final class AppModel {
   /// What the first look for a key found.
   @ObservationIgnored private var launchKey = PlaybackDiagnostics.AppOpenedEvent.Key.found
   @ObservationIgnored private var hasOpened = false
-  /// Openings to record once the system has named the network, which their snapshots carry.
+  /// Openings to record once the system has named the network, which their snapshots carry, and a
+  /// person has opened the app.
   @ObservationIgnored private var unrecordedOpenings: [PlaybackDiagnostics.AppOpenedEvent] = []
+
+  /// Who this launch has been for so far. Only iOS launches the app for a wake-up.
+  private enum Visit { case nobodyYet, onlyAWakeUp, aPerson }
+  #if os(iOS)
+    @ObservationIgnored private var visit = Visit.nobodyYet
+  #else
+    @ObservationIgnored private var visit = Visit.aPerson
+  #endif
+
+  #if os(iOS)
+    /// Reads the library again while the app is closed.
+    @ObservationIgnored lazy var backgroundRefresh = BackgroundRefresh(model: self)
+  #endif
 
   init(
     settings: any ClientSettingsStore = ClientSettings.forCurrentProcess(),
@@ -782,13 +798,25 @@ final class AppModel {
   /// What is on screen stays there until its own answer arrives. The window and the car both ask as
   /// they open, and share the reads. If the library or the shelf then fails, whoever asked second
   /// gets a read of their own.
-  func readFirstScreens() async {
+  ///
+  /// A wake-up in the background asks for `listsOnly`: a link and Settings wait for a window. iOS
+  /// suspends the app once a wake-up returns, so it waits for reads already out. iOS can also stop
+  /// it halfway, so whoever opens the app meanwhile waits for it, and then they share one read.
+  func readFirstScreens(listsOnly: Bool = false) async {
     guard let client else { return }
     guard readingFor != client.token else {
-      isAskedAgain = true
+      if !isWakeUpReading {
+        isAskedAgain = true
+        guard listsOnly else { return }
+      }
+      while readingFor == client.token, listsOnly || isWakeUpReading {
+        guard (try? await sleep(.milliseconds(50))) != nil else { return }
+      }
+      if !listsOnly { await readFirstScreens() }
       return
     }
     readingFor = client.token
+    isWakeUpReading = listsOnly
     defer { if readingFor == client.token { readingFor = nil } }
     repeat {
       isAskedAgain = false
@@ -800,6 +828,7 @@ final class AppModel {
       _ = await (library, playlists, queue, collections, places)
     } while isAskedAgain && (hasLibraryFailed || hasRotationFailed) && !Task.isCancelled
       && self.client?.token == client.token
+    guard !listsOnly else { return }
     await readOpenedLink()
     #if !os(tvOS)
       // Once on a device, so that Settings has its rows in place the first time it opens.
@@ -865,14 +894,29 @@ final class AppModel {
     if hasLibraryFailed { await readFirstScreens() }
   }
 
-  /// The app came back from the background, to whatever library it still holds.
-  func returnedToApp() {
-    let isShowing = if case .loaded = library { true } else { false }
-    unrecordedOpenings.append(
-      .init(
-        start: .warm, key: isKeyUnreadable ? .unavailable : isConfigured ? .found : .absent,
-        librarySource: !isShowing ? .absent : hasReadLibrary ? .network : .disk,
-        msToLibrary: isShowing ? .init(0) : nil))
+  /// iOS woke the app in the background, which is nobody opening it.
+  func wokenInBackground() {
+    if visit == .nobodyYet { visit = .onlyAWakeUp }
+  }
+
+  /// A window is active, or the car has connected. Records the launch, which waited for this, and a
+  /// return from the background, to whatever library the app still holds. A person who comes after
+  /// a wake-up launched the app returns to one already running, so that launch is not recorded.
+  func openedByPerson(returning: Bool = false) {
+    let followsWakeUp = visit == .onlyAWakeUp
+    visit = .aPerson
+    if followsWakeUp {
+      hasOpened = true
+      unrecordedOpenings.removeAll()
+    }
+    if returning || followsWakeUp {
+      let isShowing = if case .loaded = library { true } else { false }
+      unrecordedOpenings.append(
+        .init(
+          start: .warm, key: isKeyUnreadable ? .unavailable : isConfigured ? .found : .absent,
+          librarySource: !isShowing ? .absent : hasReadLibrary ? .network : .disk,
+          msToLibrary: isShowing ? .init(0) : nil))
+    }
     recordOpenings()
   }
 
@@ -890,7 +934,7 @@ final class AppModel {
   }
 
   private func recordOpenings() {
-    guard network != nil else { return }
+    guard network != nil, visit == .aPerson else { return }
     for opening in unrecordedOpenings { audioPlayer.recordAppOpened(opening) }
     unrecordedOpenings.removeAll()
   }
@@ -971,6 +1015,9 @@ final class AppModel {
     isHost = nil
     settings.store(deviceToken: nil)
     forgetKeptCopy()
+    #if os(iOS)
+      backgroundRefresh.cancel()
+    #endif
     AudioCache.clear()
     client = nil
     signInFailure = nil
@@ -1031,12 +1078,18 @@ final class AppModel {
     library = waiting(for: client)
     do {
       let sets = try await client.library(playlistId: selectedPlaylistId)
-      guard generation == libraryGeneration, !Task.isCancelled else { return }
+      guard generation == libraryGeneration else { return }
+      guard !Task.isCancelled else { throw OrbisError.cancelled }
       publishRead(sets)
       reloadsAfterCancellation = 0
       await readOpenedLink()
     } catch OrbisError.cancelled {
-      guard generation == libraryGeneration, !Task.isCancelled else { return }
+      guard generation == libraryGeneration else { return }
+      guard !Task.isCancelled else {
+        // Left as loading, every later quiet refresh would wait for an answer nobody asked for.
+        if case .loading = library { library = .idle }
+        return
+      }
       // The screen that asked for this went away, which is not a failure. The retry runs
       // in a task that is not a child of this one, because a cancelled task cancels
       // everything it waits on, and it is bounded so a screen that keeps vanishing cannot
