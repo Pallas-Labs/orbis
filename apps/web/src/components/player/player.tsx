@@ -604,11 +604,11 @@ export const PlayerProvider = ({
   const retry = async () => {
     if (playing !== null) {
       // `playing.set` keeps the place from when the Set was loaded, however long it has played.
-      await start(
-        playing.set,
-        playing.attempt + 1,
-        lastTime.current ?? playing.startAt
-      );
+      // The element knows where a seek that lost the audio was going; `lastTime` does not.
+      const reached =
+        lastTime.current === null ? undefined : audioRef.current?.currentTime;
+
+      await start(playing.set, playing.attempt + 1, reached ?? playing.startAt);
     }
   };
 

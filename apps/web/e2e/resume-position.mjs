@@ -12,7 +12,10 @@
 // second the page paused at, and the other device saves a place 8 s after it.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { once } from "node:events";
+import { createReadStream } from "node:fs";
+import { mkdir, mkdtemp, rm, truncate, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -62,6 +65,68 @@ const api = async (method, route, body) => {
 };
 
 const dataDirectory = await mkdtemp(path.join(tmpdir(), "orbis-resume-"));
+
+// An hour of silence as 16-bit stereo WAV: far more than the browser buffers, so
+// a seek to its middle asks for audio the page does not have. The file is
+// sparse, so it takes no room.
+const longAudio = path.join(dataDirectory, "long.wav");
+const longRate = 44_100 * 4;
+const longSize = 44 + 3600 * longRate;
+
+// The 44-byte header as little-endian words: "RIFF", size, "WAVE", "fmt ", 16,
+// PCM in 2 channels, rate, bytes a second, 4 bytes a frame of 16 bits, "data", size.
+const wavHeader = Uint32Array.of(
+  0x46_46_49_52,
+  longSize - 8,
+  0x45_56_41_57,
+  0x20_74_6d_66,
+  16,
+  0x00_02_00_01,
+  44_100,
+  longRate,
+  0x00_10_00_04,
+  0x61_74_61_64,
+  longSize - 44
+);
+
+await writeFile(longAudio, wavHeader);
+
+await truncate(longAudio, longSize);
+
+// Serves the long audio by ranges, or refuses every request while it is down.
+let longAudioIsDown = false;
+
+const longAudioServer = createServer((request, response) => {
+  if (longAudioIsDown) {
+    response.writeHead(403).end();
+
+    return;
+  }
+
+  const { from, to } =
+    /^bytes=(?<from>\d+)-(?<to>\d*)$/u.exec(request.headers.range ?? "bytes=0-")
+      ?.groups ?? {};
+
+  const start = Number(from);
+  const end = to ? Number(to) : longSize - 1;
+  response.writeHead(206, {
+    "accept-ranges": "bytes",
+    "content-length": end - start + 1,
+    "content-range": `bytes ${start}-${end}/${longSize}`,
+    "content-type": "audio/wav",
+  });
+  const file = createReadStream(longAudio, { end, start });
+  response.on("close", () => {
+    file.destroy();
+  });
+  file.pipe(response);
+});
+
+longAudioServer.listen(0, "127.0.0.1");
+
+await once(longAudioServer, "listening");
+
+const longAudioUrl = `http://127.0.0.1:${longAudioServer.address().port}/`;
 
 await writeFile(
   path.join(dataDirectory, "devices.json"),
@@ -593,7 +658,75 @@ try {
       retryPause,
     });
 
-    // 8. A Set page stays open while another device plays the Set (PAL-4588).
+    // 8. A seek loses the audio (PAL-4588): the page asks for the part it moves
+    // to and is refused. Retry audio goes on from there, not from the place
+    // before the seek, which it would also save over the seek's.
+    const audioRoute = `**/sets/${saved.id}/audio?**`;
+    await page.route(audioRoute, async (route) => {
+      await route.continue({ url: longAudioUrl });
+    });
+    await page.getByRole("button", { name: "Actions for Resumed set" }).click();
+    await page.getByRole("menuitem", { exact: true, name: "Play" }).click();
+    await waitUntil(async () => {
+      const duration = await page.evaluate(
+        () => document.querySelector("audio")?.duration
+      );
+
+      return duration === 3600;
+    }, "the long audio did not load");
+    await waitUntil(async () => {
+      const state = await audioState();
+
+      return !state.paused && !state.seeking && state.currentTime > 0.5;
+    }, "the long audio did not play");
+    const { currentTime: beforeLostSeek } = await audioState();
+    const lostAudioSeek = 1800;
+    longAudioIsDown = true;
+    await page.evaluate((target) => {
+      document.querySelector("audio").currentTime = target;
+    }, lostAudioSeek);
+    await page.getByText("The audio could not load.").waitFor();
+    // Saves go out one at a time, so those from before the seek can still wait
+    // here. The seek's own place is the last of them.
+    await waitUntil(
+      () => positionSaves.at(-1).postDataJSON().seconds === lostAudioSeek,
+      "the lost seek did not save its position"
+    );
+    longAudioIsDown = false;
+    const savesBeforeRetry = positionSaves.length;
+    await page.getByRole("button", { name: "Retry audio" }).click();
+    await waitUntil(async () => {
+      const state = await audioState();
+
+      return !state.paused && !state.seeking && state.currentTime > 0.5;
+    }, "Retry audio did not play after the lost seek");
+    const { currentTime: afterLostSeek } = await audioState();
+    await waitUntil(
+      () => positionSaves.length > savesBeforeRetry,
+      "Retry audio did not save its position"
+    );
+
+    const savedAfterRetry = positionSaves
+      .slice(savesBeforeRetry)
+      .map((request) => request.postDataJSON().seconds);
+
+    await page.unroute(audioRoute);
+    assert.ok(
+      afterLostSeek >= lostAudioSeek && afterLostSeek < lostAudioSeek + 4,
+      `Retry audio played from ${afterLostSeek} s after a seek to ${lostAudioSeek} s lost the audio`
+    );
+    assert.ok(
+      savedAfterRetry.every((seconds) => seconds >= lostAudioSeek),
+      `Retry audio saved ${savedAfterRetry.join(", ")} s over ${lostAudioSeek} s`
+    );
+    step("Retry audio goes on from a seek that lost the audio", {
+      afterLostSeek,
+      beforeLostSeek,
+      lostAudioSeek,
+      savedAfterRetry,
+    });
+
+    // 9. A Set page stays open while another device plays the Set (PAL-4588).
     // Play starts at that device's place, not at the one the page loaded.
     await page.goto(`${webUrl}/sets/${next.id}`);
     await page.getByRole("heading", { level: 1, name: "Next set" }).waitFor();
@@ -634,5 +767,7 @@ try {
 } finally {
   server.kill("SIGTERM");
   web.kill("SIGTERM");
+  longAudioServer.close();
+  longAudioServer.closeAllConnections();
   await rm(dataDirectory, { force: true, recursive: true });
 }
