@@ -2866,14 +2866,39 @@ final class AppModel {
     await change(id) { try await $0.updatePlaylists(id, playlistIds: wanted) }
   }
 
+  /// The changes to who is in which Playlist that wait for the one being made. Each sends a whole
+  /// list built on what the service holds, so two at once would undo each other.
+  @ObservationIgnored private var waitingMemberChanges: [CheckedContinuation<Void, Never>] = []
+  @ObservationIgnored private var isChangingMembers = false
+
+  private func inTurn(_ change: () async -> Void) async {
+    if isChangingMembers {
+      await withCheckedContinuation { waitingMemberChanges.append($0) }
+    }
+    isChangingMembers = true
+    await change()
+    if waitingMemberChanges.isEmpty {
+      isChangingMembers = false
+    } else {
+      waitingMemberChanges.removeFirst().resume()
+    }
+  }
+
+  /// Puts a Set in a Playlist or takes it out. The service takes the Set's whole list of Playlists,
+  /// so the list is read first: one from memory can name a Playlist the Set left, or one deleted.
   func setMembership(_ id: String, in playlistId: String, _ included: Bool) async {
-    guard let current = await setToChange(id)?.playlistIds else { return }
-    var wanted = current.filter { $0 != playlistId }
-    if included { wanted.append(playlistId) }
-    guard wanted != current else { return }
-    await change(id) { try await $0.updatePlaylists(id, playlistIds: wanted) }
-    guard setFailure == nil else { return }
-    await refreshPlaylistsQuietly()
+    guard savedSet(id) != nil else { return }
+    await inTurn {
+      await change(id) { client in
+        let current = try await client.setPage(id).set
+        guard current.playlistIds.contains(playlistId) != included else { return current }
+        var wanted = current.playlistIds.filter { $0 != playlistId }
+        if included { wanted.append(playlistId) }
+        return try await client.updatePlaylists(id, playlistIds: wanted)
+      }
+      guard setFailure == nil else { return }
+      await refreshPlaylistsQuietly()
+    }
   }
 
   /// Puts a Set in a Playlist, or takes it out when it is already there. Answers whether the Set
@@ -3008,9 +3033,6 @@ final class AppModel {
       refreshPlaylistCovers()
     }
   }
-  /// Whether the service has answered with the opened Playlist's members since it was opened.
-  /// Until then the members on screen, if any, are the last ones known.
-  @ObservationIgnored private var hasReadPlaylistMembers = false
   /// Why the last read of the opened Playlist failed while older members stayed on screen.
   private var playlistRefreshError: OrbisError?
   /// Counts the member changes the service took, so a read that left before one never undoes it.
@@ -3042,7 +3064,6 @@ final class AppModel {
     if playlistPlace != place, openedPlaylistId != nil { openedSets[playlistPlace] = nil }
     playlistPlace = place
     openedPlaylistId = id
-    hasReadPlaylistMembers = false
     playlistRefreshError = nil
     playlistMembers = lastMembers(id).map(Loadable.loaded) ?? .idle
   }
@@ -3084,7 +3105,6 @@ final class AppModel {
     do {
       let sets = try await client.library(playlistId: id)
       guard openedPlaylistId == id, !Task.isCancelled, edits == playlistMemberEdits else { return }
-      hasReadPlaylistMembers = true
       playlistRefreshError = nil
       playlistMembers = .loaded(sets)
     } catch OrbisError.cancelled {
@@ -3177,53 +3197,53 @@ final class AppModel {
   }
 
   func deletePlaylist(_ id: String) async {
-    await playlistChange { client in
-      _ = try await client.deletePlaylist(id)
-      if selectedPlaylistId == id {
-        selectedPlaylistId = nil
-        await loadLibrary()
+    await inTurn {
+      await playlistChange { client in
+        _ = try await client.deletePlaylist(id)
+        if selectedPlaylistId == id {
+          selectedPlaylistId = nil
+          await loadLibrary()
+        }
+        refreshLibraryAfterPlaylistChange(playlistId: id, sets: [])
+        if openedPlaylistId == id {
+          closePlaylist()
+        }
+        await loadPlaylists()
       }
-      if openedPlaylistId == id {
-        closePlaylist()
-      }
-      await loadPlaylists()
     }
   }
 
-  /// Sends a Playlist's whole member list. One built on members the service has not confirmed
-  /// would take back what another device changed since, so they are read first, and a failed read
-  /// refuses the change.
+  /// Sends a Playlist's whole member list. One built on the members on screen would take back what
+  /// changed since they were read, so they are read again first, and a failed read refuses the
+  /// change. A page closed meanwhile does not stop it.
   func replacePlaylistMembers(_ playlistId: String, with chosen: [String]) async {
     guard case .loaded(let shown) = playlistMembers, openedPlaylistId == playlistId else {
       return
     }
     let before = shown.map(\.id)
     guard chosen != before else { return }
-    var setIds = chosen
-    if copies != nil, !hasReadPlaylistMembers {
-      playlistFailure = nil
-      await loadPlaylistMembers(playlistId)
-      guard openedPlaylistId == playlistId else { return }
-      guard hasReadPlaylistMembers, case .loaded(let read) = playlistMembers else {
-        playlistFailure = playlistRefreshError?.failure(at: serviceAddress)
-        return
+    await inTurn {
+      await playlistChange { client in
+        let read = try await client.library(playlistId: playlistId)
+        let current = read.map(\.id)
+        // The person's order, without what was removed since and with what was added.
+        let setIds =
+          chosen.filter { current.contains($0) || !before.contains($0) }
+          + current.filter { !before.contains($0) && !chosen.contains($0) }
+        let sets =
+          try await setIds == current
+          ? read : client.setPlaylistMembers(playlistId, setIds: setIds)
+        guard self.client?.token == client.token else { return }
+        playlistMemberEdits += 1
+        if openedPlaylistId == playlistId {
+          playlistRefreshError = nil
+          playlistMembers = .loaded(sets)
+        } else {
+          lastPlaylistMembers[playlistId] = sets
+        }
+        await loadPlaylists()
+        refreshLibraryAfterPlaylistChange(playlistId: playlistId, sets: sets)
       }
-      let current = read.map(\.id)
-      // The person's order, without what another device removed and with what it added.
-      setIds =
-        chosen.filter { current.contains($0) || !before.contains($0) }
-        + current.filter { !before.contains($0) && !chosen.contains($0) }
-      guard setIds != current else { return }
-    }
-    await playlistChange { client in
-      let sets = try await client.setPlaylistMembers(playlistId, setIds: setIds)
-      playlistMemberEdits += 1
-      guard openedPlaylistId == playlistId else { return }
-      hasReadPlaylistMembers = true
-      playlistRefreshError = nil
-      playlistMembers = .loaded(sets)
-      await loadPlaylists()
-      await refreshLibraryAfterPlaylistChange(playlistId: playlistId, sets: sets)
     }
   }
 
@@ -3254,9 +3274,8 @@ final class AppModel {
     await replacePlaylistMembers(playlistId, with: ids)
   }
 
-  private func refreshLibraryAfterPlaylistChange(
-    playlistId: String, sets: [SavedSet]
-  ) async {
+  /// Gives the Library the Sets a Playlist now has, and takes the Playlist off those that left it.
+  private func refreshLibraryAfterPlaylistChange(playlistId: String, sets: [SavedSet]) {
     libraryEdits += 1
     if selectedPlaylistId == playlistId {
       library = .loaded(sets)
@@ -3264,7 +3283,14 @@ final class AppModel {
     }
     guard case .loaded(let librarySets) = library else { return }
     let returned = Dictionary(uniqueKeysWithValues: sets.map { ($0.id, $0) })
-    library = .loaded(librarySets.map { returned[$0.id] ?? $0 })
+    library = .loaded(
+      librarySets.map { set in
+        if let member = returned[set.id] { return member }
+        guard set.playlistIds.contains(playlistId) else { return set }
+        var left = set
+        left.playlistIds.removeAll { $0 == playlistId }
+        return left
+      })
   }
 
   /// Whether the service was asked for the words in the field, or needs no asking.
