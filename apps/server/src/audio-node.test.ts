@@ -80,7 +80,7 @@ test("real node reconnects and handles duplicate download, details and release c
   const runner = path.join(directory, "yt-dlp");
   await writeFile(
     runner,
-    `#!/usr/bin/env python3\nimport sys, shutil, json\nif '--version' in sys.argv: print('fixture')\nelif '--dump-single-json' in sys.argv: print(json.dumps({'title':'Fixture', 'duration':1}))\nelif any('broken' in arg for arg in sys.argv): sys.exit('ERROR: fixture refused')\nelse: shutil.copyfile(${JSON.stringify(fixture)},sys.argv[sys.argv.index('-o')+1])\n`,
+    `#!/usr/bin/env python3\nimport sys, shutil, json\nif '--version' in sys.argv: print('fixture')\nelif any('broken' in arg for arg in sys.argv): sys.exit('ERROR: fixture refused')\nelif '--dump-single-json' in sys.argv: print(json.dumps({'title':'Fixture', 'duration':1}))\nelse: shutil.copyfile(${JSON.stringify(fixture)},sys.argv[sys.argv.index('-o')+1])\n`,
     { mode: 0o755 }
   );
   const { jobs, logging, named } = collect();
@@ -181,6 +181,39 @@ test("real node reconnects and handles duplicate download, details and release c
     })
   );
   await until(() => messages.some((message) => message.kind === "details"));
+
+  socket?.send(
+    JSON.stringify({
+      kind: "read-details",
+      requestId: "details2",
+      setId: "broken",
+      url: "https://youtu.be/broken00000",
+    })
+  );
+  await until(() => jobs("details-read").length === 2);
+  // The Group learns only that the read failed; the node's event says why.
+  expect(jobs("details-read")).toMatchObject([
+    {
+      level: "info",
+      ok: true,
+      requestId: "details1",
+      set: "fixture",
+    },
+    {
+      level: "warn",
+      logs: [
+        {
+          exitCode: 1,
+          message: "yt-dlp details read failed",
+          stderr: "ERROR: fixture refused",
+        },
+      ],
+      ok: false,
+      reason: "yt-dlp could not read this link.",
+      requestId: "details2",
+      set: "broken",
+    },
+  ]);
   socket?.close(4000, "fixture closed");
   await until(
     () =>
