@@ -89,9 +89,12 @@
           let title = try XCTUnwrap(lines.dropFirst().first, name)
           XCTAssertGreaterThanOrEqual(
             title.count, Int(font(.largeTitle, .heavy, at: size).capHeight), "\(name): the line is cut")
-          XCTAssertGreaterThanOrEqual(
-            drawn.reach(columns: columns, rows: title, from: 250),
-            width(of: "Second", .largeTitle, .heavy, at: size) - 8, "\(name): not the first line")
+          // The title is "Second Cue (Extended Remix)", and each later line has another width.
+          let reach = drawn.reach(columns: columns, rows: title, from: 250)
+          let firstLines = ["Second", "Second Cue"].map { width(of: $0, .largeTitle, .heavy, at: size) }
+          XCTAssertTrue(
+            firstLines.contains { abs($0 - reach) <= 8 },
+            "\(name): \(reach) points wide, the first line is one of \(firstLines)")
         }
       }
     }
