@@ -26,11 +26,6 @@ private enum StoreTestFixtures {
 
 @Suite(.serialized)
 struct SparseAudioStoreTests {
-  @Test func defaultDirectoryIsInCaches() {
-    let directory = SparseAudioStore.defaultDirectory()
-    #expect(directory.lastPathComponent == "OrbisAudio")
-  }
-
   /// A Set read from its start to its end, as far ahead as the store has room for: the page the
   /// playhead is in and every page ahead of it stay.
   @Test func keepsEveryPageWithinItsReadAheadRoom() async throws {

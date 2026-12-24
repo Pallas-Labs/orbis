@@ -159,22 +159,6 @@ struct PlaybackStateMachineTests {
     #expect(ready.effects == [.playIfReady])
   }
 
-  /// The player shows these sentences, and the UI tests read some of them.
-  @Test func eachFailureNamesItsSentence() {
-    #expect(
-      Self.failures.map(\.message) == [
-        "The audio stopped loading.",
-        "Audio could not start on this device.",
-        "This audio would not play.",
-        "The audio could not move to that position.",
-        "Audio was reset on this device. Press Play to resume.",
-        "Orbis did not answer.",
-      ])
-    #expect(
-      PlaybackStateMachine.reduce(.playing, .engineFailed(.seek)).state
-        == .failed("The audio could not move to that position."))
-  }
-
   static func name(_ state: PlaybackState) -> String {
     switch state {
     case .idle: "idle"

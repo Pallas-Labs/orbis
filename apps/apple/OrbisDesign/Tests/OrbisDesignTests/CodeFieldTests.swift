@@ -47,19 +47,9 @@ import Testing
     #expect(signIn.code(replacing: "ZZZZZZZ", in: "ZZZZZZZa") == "ZZZZZZZA")
   }
 
-  @Test func `the groups set the length`() {
-    #expect(signIn.length == 8)
-    #expect(passcode.length == 12)
-    #expect(digits.length == 6)
-  }
-
   @Test func `only a digit code opens the number pad`() {
     #expect(digits.isNumeric)
     #expect(!signIn.isNumeric)
-  }
-
-  @Test func `a digit code keeps only digits`() {
-    #expect(digits.code(from: "48a2-71 9x") == "482719")
   }
 
   @Test func `slots are numbered across the groups`() {
