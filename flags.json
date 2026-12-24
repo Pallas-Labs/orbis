@@ -36,9 +36,9 @@
       "issue": "PAL-4325",
       "owner": "Parth",
       "purpose": "Automatic tags and clean titles in the Apple apps: names, the Set page, the Library filter, facts to check and CarPlay lists.",
-      "state": "off",
-      "onAt": null,
-      "removeBy": null
+      "state": "on",
+      "onAt": "2026-12-23",
+      "removeBy": "2026-12-30"
     }
   ],
   "retired": [
