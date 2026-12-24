@@ -1,12 +1,10 @@
 // A real browser, API and SQLite database verify that the Host pastes a Set's Tracklist from the
-// Set page (PAL-4130), which ships behind the flag `web-paste-tracklist`. The build compiles the
-// flag's declared state in `src/flags.gen.ts`, so while it is off the journey has nothing to
-// drive: it says so and passes. With the flag on it pastes, previews, refuses a bad line, saves,
-// and checks that a friend's More menu has no Paste Tracklist. Then it does the same on a phone,
-// 390 px and 320 px wide, where the dialog must fit what the keyboard leaves (PAL-4380).
+// Set page (PAL-4130): it pastes, previews, refuses a bad line, saves, and checks that a friend's
+// More menu has no Paste Tracklist. Then it does the same on a phone, 390 px and 320 px wide, where
+// the dialog must fit what the keyboard leaves (PAL-4380).
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -29,25 +27,6 @@ const artifacts =
   path.join(root, ".cache/web-paste-tracklist");
 
 await mkdir(artifacts, { recursive: true });
-
-const generated = await readFile(
-  path.join(root, "apps/web/src/flags.gen.ts"),
-  "utf-8"
-);
-
-const state = /"web-paste-tracklist": "(?<state>\w+)"/u.exec(generated)?.groups
-  ?.state;
-
-if (state !== "on") {
-  await writeFile(
-    path.join(artifacts, "result.json"),
-    JSON.stringify({ ok: true, skipped: `web-paste-tracklist is ${state}` })
-  );
-  console.log(
-    `paste tracklist journey skipped: web-paste-tracklist is ${state}`
-  );
-  process.exit(0);
-}
 
 // The Tracklist from the issue: 24 lines, `To - K` keeps its dash, six Cues share a start.
 const TRACKLIST = `0:25 Locked Club - Hey Hui Track

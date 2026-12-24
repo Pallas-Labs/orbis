@@ -1,16 +1,6 @@
 {
   "flags": [
     {
-      "key": "web-paste-tracklist",
-      "kind": "release",
-      "issue": "PAL-4130",
-      "owner": "Parth",
-      "purpose": "The Host pastes a Set's Tracklist from the web Set page's More menu, with a preview before Save.",
-      "state": "on",
-      "onAt": "2026-12-19",
-      "removeBy": "2026-12-26"
-    },
-    {
       "key": "audio-cache",
       "kind": "release",
       "issue": "PAL-4295",
@@ -35,6 +25,7 @@
     "listen-history-paging",
     "set-page-v2",
     "web-set-page-v2",
-    "tv-redesign"
+    "tv-redesign",
+    "web-paste-tracklist"
   ]
 }

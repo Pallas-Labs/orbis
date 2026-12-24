@@ -3,7 +3,6 @@ import { Link, createFileRoute } from "@tanstack/react-router";
 
 import { RouteProblem } from "@/components/route-problem";
 import { SetPageV2 } from "@/components/set-page/set-page-v2";
-import { flags } from "@/flags.gen";
 import { listSets, readSet } from "@/lib/library";
 import { FAILURE_MESSAGES } from "@/lib/orbis";
 import { listPlaylists } from "@/lib/playlists";
@@ -68,7 +67,7 @@ const SetRoute = ({
   return (
     <SetPageV2
       analysis={data.analysis}
-      canPaste={flags.webPasteTracklist() && session.person.host}
+      canPaste={session.person.host}
       credentials={session}
       playlists={data.playlists}
       set={data.set}

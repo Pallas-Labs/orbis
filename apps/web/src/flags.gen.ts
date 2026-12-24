@@ -2,7 +2,7 @@
 
 export type FlagState = "off" | "internal" | "on";
 
-export type FlagKey = "web-paste-tracklist" | "audio-cache" | "automatic-tags";
+export type FlagKey = "audio-cache" | "automatic-tags";
 
 /** Who reads the flag: `internal` is the owner or a named tester. */
 export interface FlagViewer {
@@ -13,7 +13,6 @@ export const anonymous: FlagViewer = { internal: false };
 
 /** Each flag's declared state on this commit: the compiled default. */
 export const declared: Readonly<Record<FlagKey, FlagState>> = {
-  "web-paste-tracklist": "on",
   "audio-cache": "off",
   "automatic-tags": "on",
 };
@@ -59,8 +58,6 @@ export const makeClient = (provider: FlagProvider): FlagClient => ({
 
 /** One accessor per flag. */
 export interface Flags {
-  /** The Host pastes a Set's Tracklist from the web Set page's More menu, with a preview before Save. (PAL-4130, release). */
-  readonly webPasteTracklist: (viewer?: FlagViewer) => boolean;
   /** Play a Set's retained Ogg audio through the on-device page cache, streaming network bytes and falling back to the direct URL on a fault. (PAL-4295, release). */
   readonly audioCache: (viewer?: FlagViewer) => boolean;
   /** Automatic tags and clean titles in the Apple apps: names, the Set page, the Library filter, facts to check and CarPlay lists. (PAL-4325, release). */
@@ -68,8 +65,6 @@ export interface Flags {
 }
 
 export const makeFlags = (client: FlagClient): Flags => ({
-  webPasteTracklist: (viewer) =>
-    client.getBooleanValue("web-paste-tracklist", declared["web-paste-tracklist"] === "on", viewer),
   audioCache: (viewer) =>
     client.getBooleanValue("audio-cache", declared["audio-cache"] === "on", viewer),
   automaticTags: (viewer) =>

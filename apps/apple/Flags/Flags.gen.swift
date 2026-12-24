@@ -23,8 +23,6 @@ public func evaluateFlag(_ state: FlagState, _ viewer: FlagViewer) -> Bool {
 
 /// One case per declared flag. An undeclared flag does not compile.
 public enum Flag: CaseIterable, Sendable {
-    /// The Host pastes a Set's Tracklist from the web Set page's More menu, with a preview before Save. (PAL-4130, release).
-    case webPasteTracklist
     /// Play a Set's retained Ogg audio through the on-device page cache, streaming network bytes and falling back to the direct URL on a fault. (PAL-4295, release).
     case audioCache
     /// Automatic tags and clean titles in the Apple apps: names, the Set page, the Library filter, facts to check and CarPlay lists. (PAL-4325, release).
@@ -32,7 +30,6 @@ public enum Flag: CaseIterable, Sendable {
 
     public var key: String {
         switch self {
-        case .webPasteTracklist: "web-paste-tracklist"
         case .audioCache: "audio-cache"
         case .automaticTags: "automatic-tags"
         }
@@ -41,7 +38,6 @@ public enum Flag: CaseIterable, Sendable {
     /// The declared state on this commit: the compiled default.
     public var declared: FlagState {
         switch self {
-        case .webPasteTracklist: .on
         case .audioCache: .off
         case .automaticTags: .on
         }

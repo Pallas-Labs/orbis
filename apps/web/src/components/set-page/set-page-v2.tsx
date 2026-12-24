@@ -1082,7 +1082,7 @@ export const SetPageV2 = ({
   tracklist,
 }: {
   readonly analysis: SetAnalysis | null;
-  /** The Host may paste the Tracklist (behind `web-paste-tracklist`). */
+  /** The Host may paste the Tracklist. */
   readonly canPaste: boolean;
   readonly credentials: Credentials;
   readonly playlists: readonly Playlist[];
