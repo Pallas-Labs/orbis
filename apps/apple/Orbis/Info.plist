@@ -21,10 +21,21 @@
 	Playback continues with the screen locked. An array is the second thing no INFOPLIST_KEY_
 	setting can express, so this key lived in project.yml as a setting that never reached a
 	built product. macOS ignores it.
+
+	fetch lets iOS wake the app for the background refresh.
 	-->
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
+		<string>fetch</string>
+	</array>
+	<!--
+	The background refresh (System/Background/Refresh.swift). iOS refuses a request whose id is
+	not listed here.
+	-->
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>app.orbis.client.refresh</string>
 	</array>
 	<!--
 	An iPad app that does not require full screen must support all four orientations, or App

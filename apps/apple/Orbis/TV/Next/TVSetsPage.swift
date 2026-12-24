@@ -3,6 +3,26 @@ import OrbisKit
   import OrbisDesign
   import SwiftUI
 
+  extension View {
+    /// Asks before `play` replaces a queue that is playing. `pendingShuffle` holds whether the play
+    /// asked for is shuffled.
+    func tvAsksToPlay(
+      _ question: String, pending pendingShuffle: Binding<Bool?>, play: @escaping (_ shuffled: Bool) async -> Void
+    ) -> some View {
+      confirmationDialog(
+        question,
+        isPresented: Binding(
+          get: { pendingShuffle.wrappedValue != nil }, set: { if !$0 { pendingShuffle.wrappedValue = nil } }),
+        titleVisibility: .visible, presenting: pendingShuffle.wrappedValue
+      ) { shuffled in
+        Button("Replace the queue") { Task { await play(shuffled) } }
+        Button("Cancel", role: .cancel) {}
+      } message: { _ in
+        Text("This replaces what is playing now.")
+      }
+    }
+  }
+
   /// The page of a Playlist or a Collection: its picture and name, the two ways to play it, then its
   /// Sets in order as tiles.
   struct TVSetsPage<Controls: View>: View {
@@ -46,16 +66,7 @@ import OrbisKit
       .tvPage(first)
       .toolbar(.hidden, for: .tabBar)
       .defaultFocus($isOnPlay, true)
-      .confirmationDialog(
-        "Play \(title)?",
-        isPresented: Binding(get: { pendingShuffle != nil }, set: { if !$0 { pendingShuffle = nil } }),
-        titleVisibility: .visible, presenting: pendingShuffle
-      ) { shuffled in
-        Button("Replace the queue") { Task { await play(shuffled) } }
-        Button("Cancel", role: .cancel) {}
-      } message: { _ in
-        Text("This replaces what is playing now.")
-      }
+      .tvAsksToPlay("Play \(title)?", pending: $pendingShuffle, play: play)
     }
 
     private var header: some View {

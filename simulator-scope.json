@@ -67,7 +67,8 @@
     {
       "paths": [
         "apps/apple/OrbisTVUITests/TVHomeJourney.swift",
-        "apps/apple/Orbis/TV/Next/TVHomePage.swift"
+        "apps/apple/Orbis/TV/Next/TVHomePage.swift",
+        "apps/apple/Orbis/TV/Next/TVFilterMenus.swift"
       ],
       "platform": "tvos",
       "tests": ["OrbisTVUITests/TVHomeJourney"]
@@ -97,7 +98,8 @@
     {
       "paths": [
         "apps/apple/OrbisTVUITests/TVSearchJourney.swift",
-        "apps/apple/Orbis/TV/Next/TVSearchPage.swift"
+        "apps/apple/Orbis/TV/Next/TVSearchPage.swift",
+        "apps/apple/Orbis/TV/Next/TVFilterMenus.swift"
       ],
       "platform": "tvos",
       "tests": ["OrbisTVUITests/TVSearchJourney"]
@@ -138,7 +140,8 @@
     {
       "paths": [
         "apps/apple/OrbisTVUITests/TVSetDetailJourney.swift",
-        "apps/apple/Orbis/TV/Next/TVSetDetail.swift"
+        "apps/apple/Orbis/TV/Next/TVSetDetail.swift",
+        "apps/apple/Orbis/TV/Next/TVFilterMenus.swift"
       ],
       "platform": "tvos",
       "tests": ["OrbisTVUITests/TVSetDetailJourney"]
@@ -179,6 +182,22 @@
       ]
     },
     {
+      "paths": [
+        "apps/apple/Orbis/System/Intents/*.swift",
+        "apps/apple/Orbis/AVPlayerEngine.swift",
+        "apps/apple/Orbis/AudioCache.swift",
+        "apps/apple/Orbis/AudioPlayer.swift",
+        "apps/apple/Orbis/AudioResourceLoader.swift",
+        "apps/apple/Orbis/BackgroundTime.swift",
+        "apps/apple/Orbis/MusicKitEngine.swift",
+        "apps/apple/Orbis/OrbisLink.swift",
+        "apps/apple/Orbis/PlaybackDiagnostics.swift",
+        "apps/apple/Orbis/PlaybackEngine.swift"
+      ],
+      "platform": "ios",
+      "tests": ["OrbisUITests/AppIntentsUITests"]
+    },
+    {
       "paths": ["apps/apple/Orbis/PlaybackDiagnostics*.swift"],
       "platform": "ios",
       "tests": ["OrbisUITests/PlaybackReportUITests"]
@@ -195,6 +214,11 @@
       "paths": ["apps/apple/Orbis/Approval*.swift"],
       "platform": "ios",
       "tests": ["OrbisUITests/ApprovalUITests"]
+    },
+    {
+      "paths": ["apps/apple/Orbis/System/Background/Refresh.swift"],
+      "platform": "ios",
+      "tests": ["OrbisUITests/SignInUITests"]
     },
     {
       "paths": ["apps/apple/Orbis/CollectionViews.swift"],
@@ -518,6 +542,7 @@
         "apps/apple/Orbis/BackgroundTime.swift",
         "apps/apple/Orbis/AudioResourceLoader.swift",
         "apps/apple/Orbis/ClientSettings.swift",
+        "apps/apple/Orbis/SignedOutKeychain.swift",
         "apps/apple/Orbis/CollectionViews.swift",
         "apps/apple/Orbis/FactsModel.swift",
         "apps/apple/Orbis/FactsView.swift",
@@ -560,6 +585,7 @@
         "apps/apple/Orbis/Assets.xcassets/**",
         "apps/apple/Orbis/AppModel.swift",
         "apps/apple/Orbis/ClientSettings.swift",
+        "apps/apple/Orbis/SignedOutKeychain.swift",
         "apps/apple/Orbis/Flags.swift",
         "apps/apple/Orbis/LibraryFilter.swift",
         "apps/apple/Orbis/LibrarySearch.swift",

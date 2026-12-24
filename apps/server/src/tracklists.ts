@@ -46,8 +46,7 @@ const pollSchedule = Schedule.exponential("250 millis").pipe(
  * How long a run's claim holds. `tracklist_state` alone does not say where a Tracklist stands:
  * `pending` covers four states, which the run columns and `tracklist_asks` tell apart.
  *
- * - New: pending with no run and no request. Nothing asked Versos yet, or a run ended with no
- *   answer (a restart stopped it, or Versos is not set up).
+ * - New: pending with no run and no request. Nothing asked Versos yet, or a restart stopped the run.
  * - Running: a run id younger than this lease. Only its holder writes the result.
  * - Asked: no run, and a request Versos has not answered. The service looks again at `due_at`.
  * - Lost: a run id older than this lease. Its worker died before it wrote a result.
@@ -417,7 +416,7 @@ const releaseClaim = Effect.fn("Tracklists.releaseClaim")(
               tracklistState: sql`CASE
                 WHEN EXISTS (SELECT 1 FROM ${setCues} WHERE ${setCues.setId} = ${claim.id}) THEN 'ready'
                 WHEN ${sets.tracklistState} = 'none' THEN 'none'
-                ELSE ${end.kind === "failed" ? "failed" : "pending"} END`,
+                ELSE 'failed' END`,
             }),
           })
           .where(
@@ -495,6 +494,8 @@ export const runClaimedTracklist = Effect.fn("Tracklists.runClaimed")(
       const versos = yield* Versos;
 
       if (!versos.configured) {
+        // Nothing looks again on this server, so the search ends here. It counts as no failed try and
+        // stays due, for the day Versos is set up.
         yield* releaseClaim(claim, {
           dueAt: yield* Clock.currentTimeMillis,
           kind: "not-asked",
@@ -503,7 +504,7 @@ export const runClaimedTracklist = Effect.fn("Tracklists.runClaimed")(
           "set Tracklist skipped: Versos is not configured"
         ).pipe(Effect.annotateLogs({ set: claim.id }));
 
-        return "pending" as const;
+        return "failed" as const;
       }
 
       const poll = yield* askVersos(claim, options).pipe(

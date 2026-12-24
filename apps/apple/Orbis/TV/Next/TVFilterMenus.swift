@@ -1,34 +1,66 @@
 import OrbisKit
 #if os(tvOS)
+  import OrbisDesign
   import SwiftUI
 
-  /// One thing the Library can be filtered by, with a menu of its own.
+  /// What the TV pages ask about Automatic Tags.
+  @MainActor enum TVTags {
+    static var isAutomatic: Bool { Flags.client.getBooleanValue(.automaticTags) }
+
+    /// The Automatic Tags on a Set's page. Its artists and series are in its name already, and its
+    /// kind says little.
+    static func line(of set: SavedSet) -> [AutoTag] {
+      guard isAutomatic else { return [] }
+      return [AutoTagFacet.vibe, .sound, .scene, .tempo].flatMap { facet in
+        set.autoTags.filter { $0.facet == facet }
+      }
+    }
+
+    static func automatic(_ id: String, in sets: [SavedSet]) -> AutoTag? {
+      sets.lazy.compactMap { $0.autoTags.first { $0.id == id } }.first
+    }
+  }
+
+  /// One thing the Library can be filtered by.
   struct TVFilterGroup: Identifiable {
     struct Choice: Identifiable {
+      let id: String
       let name: String
+      /// The Sets that this choice would show with the rest of the filter.
       let count: Int
       let isChosen: Bool
-
-      var id: String { name }
+      let toggle: () -> Void
     }
 
     let name: String
     let choices: [Choice]
-    let toggle: (String) -> Void
 
     var id: String { name }
+    var chosen: [String] { choices.filter(\.isChosen).map(\.name) }
 
-    /// The groups that have something to choose. Only typed Tags exist so far; each kind of
-    /// automatic Tag is one more group here.
+    /// The groups that have something to choose: each kind of Automatic Tag, then the Tags a person
+    /// typed.
     @MainActor static func all(in model: AppModel) -> [TVFilterGroup] {
-      [
+      let facets: [AutoTagFacet] = TVTags.isAutomatic ? [.vibe, .sound, .artist, .series, .scene, .tempo, .kind] : []
+      let automatic = facets.map { facet in
         TVFilterGroup(
-          name: "Tags",
-          choices: model.availableTags.map {
-            Choice(name: $0, count: model.tagCounts[$0, default: 0], isChosen: model.activeTags.contains($0))
-          },
-          toggle: model.toggleTagFilter)
-      ].filter { !$0.choices.isEmpty }
+          name: facet.title,
+          choices: model.tagOptions.offered.filter { $0.choice.facet == facet }.map { option in
+            Choice(
+              id: option.id, name: option.choice.name, count: option.matchCount,
+              isChosen: model.libraryFilter.tags.isChosen(option.id)
+            ) { model.toggleAutoTag(option.choice) }
+          })
+      }.filter { !$0.choices.isEmpty }
+      let typed = TVFilterGroup(
+        name: automatic.isEmpty ? "Tags" : "Yours",
+        choices: model.availableTags.map { tag in
+          Choice(
+            id: tag, name: tag, count: model.tagOptions.tagCounts[tag, default: 0],
+            isChosen: model.activeTags.contains(tag)
+          ) { model.toggleTagFilter(tag) }
+        })
+      return automatic + (typed.choices.isEmpty ? [] : [typed])
     }
   }
 
@@ -40,7 +72,7 @@ import OrbisKit
     let clear: () -> Void
 
     private var chosen: String? {
-      let names = groups.flatMap(\.choices).filter(\.isChosen).map(\.name)
+      let names = groups.flatMap(\.chosen)
       return names.count > 1 ? "\(names.count) Tags" : names.first
     }
 
@@ -54,7 +86,10 @@ import OrbisKit
           choices(groups[0])
         } else {
           ForEach(groups) { group in
-            Menu(group.name) { choices(group) }
+            Menu(group.chosen.isEmpty ? group.name : "\(group.name): \(group.chosen.joined(separator: ", "))") {
+              choices(group)
+            }
+            .accessibilityIdentifier("library-menu-\(group.name)")
           }
         }
       } label: {
@@ -71,9 +106,11 @@ import OrbisKit
         // The system draws no value at the end of a menu's row, so the count follows the name.
         Toggle(
           "\(choice.name) (\(choice.count))",
-          isOn: Binding(get: { choice.isChosen }, set: { _ in group.toggle(choice.name) })
+          isOn: Binding(get: { choice.isChosen }, set: { _ in choice.toggle() })
         )
-        .accessibilityIdentifier("library-filter-\(choice.name)")
+        // In its place, but not to choose, when it would leave no Set.
+        .disabled(choice.count == 0 && !choice.isChosen)
+        .accessibilityIdentifier("library-filter-\(choice.id)")
       }
       .menuActionDismissBehavior(.disabled)
     }
@@ -98,6 +135,35 @@ import OrbisKit
       }
       .buttonBorderShape(.capsule)
       .accessibilityLabel("\(name): \(title(selection))")
+    }
+  }
+
+  /// Words to press, in a capsule only as tall as they need: a tag, or a name in a line of text. They
+  /// turn dark on white under the remote, because the system's button would be twice the line.
+  struct TVWordButtonStyle: ButtonStyle {
+    static let inset: CGFloat = 16
+
+    /// Draws no capsule until the remote is on it.
+    var isPlain = false
+
+    func makeBody(configuration: Configuration) -> some View {
+      TVWords(label: configuration.label, isPlain: isPlain)
+    }
+  }
+
+  private struct TVWords<Words: View>: View {
+    let label: Words
+    let isPlain: Bool
+    @Environment(\.isFocused) private var isFocused
+
+    var body: some View {
+      label
+        .lineLimit(1)
+        .foregroundStyle(isFocused ? .black : .white)
+        .padding(.horizontal, TVWordButtonStyle.inset)
+        .padding(.vertical, 6)
+        .background(isFocused ? .white : .white.opacity(isPlain ? 0 : 0.16), in: .capsule)
+        .orbisAnimation(.pressed, value: isFocused)
     }
   }
 

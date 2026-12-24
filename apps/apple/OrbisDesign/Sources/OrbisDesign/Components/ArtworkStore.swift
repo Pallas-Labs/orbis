@@ -65,6 +65,13 @@ public actor ArtworkStore {
     return try await read.value
   }
 
+  /// The first `limit` of `urls` that have no kept cover, in order.
+  @concurrent public nonisolated func missing(from urls: [URL], limit: Int) async -> [URL] {
+    Array(
+      urls.lazy.filter { !FileManager.default.fileExists(atPath: self.file(for: $0).path) }
+        .prefix(limit))
+  }
+
   /// Forgets every cover, for a sign-out.
   public nonisolated func empty() {
     Task { await removeAll() }

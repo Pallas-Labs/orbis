@@ -217,10 +217,17 @@ final class LibraryCopyStoreTests: XCTestCase {
     XCTAssertEqual(next.readUnsentPlaces(owner: "ada"), places, "lost at a relaunch")
     XCTAssertEqual(next.read(owner: "ada")?.sets?.count, 1)
 
+    let ends = ["2", "1"].map { UnsentEnd(setId: $0, place: UnsentPlace(seconds: 5400, fromHere: [])) }
+    next.writeUnsentEnds(ends, owner: "ada")
+    XCTAssertEqual(next.readUnsentEnds(owner: "ada"), ends)
+    XCTAssertEqual(LibraryCopyStore(directory: directory).readUnsentEnds(owner: "ada"), ends)
+
     next.writeUnsentPlaces([:], owner: "ada")
+    next.writeUnsentEnds([], owner: "ada")
     next.erase()
     XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path()))
     XCTAssertEqual(next.readUnsentPlaces(owner: "ada"), [:])
+    XCTAssertEqual(next.readUnsentEnds(owner: "ada"), [])
     store.writeUnsentPlaces(places, owner: "ada")
     XCTAssertEqual(store.readUnsentPlaces(owner: "grace"), [:], "another Person's place")
   }

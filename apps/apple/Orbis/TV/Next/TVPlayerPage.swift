@@ -65,7 +65,7 @@ import OrbisKit
               Text("Nothing playing")
                 .font(.title3)
                 .foregroundStyle(.secondary)
-              Text(lead.title)
+              Text(lead.shownName.title)
                 .font(.orbis.largeTitle)
                 .lineLimit(2)
             }
@@ -106,9 +106,9 @@ import OrbisKit
 
     var body: some View {
       let cue = player.currentCue
-      let byline = cue?.artist ?? set.creator ?? set.source.label
+      let byline = cue?.artist ?? set.shownName.byline ?? set.source.label
       VStack(alignment: .leading, spacing: TVSpace.words) {
-        Text(cue?.title ?? set.title)
+        Text(cue?.title ?? set.shownName.title)
           .font(.orbis.largeTitle)
           .lineLimit(2)
           .accessibilityIdentifier(cue == nil ? "now-playing-title" : "now-playing-cue")
@@ -134,7 +134,7 @@ import OrbisKit
           Label(reason, systemImage: "exclamationmark.triangle.fill")
             .accessibilityIdentifier("now-playing-failure")
         } else {
-          Text(player.currentCue == nil ? "" : set.title)
+          Text(player.currentCue == nil ? "" : set.shownName.title)
             .foregroundStyle(.secondary)
             .accessibilityIdentifier("now-playing-set")
         }

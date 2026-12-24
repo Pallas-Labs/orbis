@@ -1347,6 +1347,8 @@ export const OrbisApi = AutoTagsApi.add(
           error: InternalError,
           success: Schema.Struct({ devices: Schema.Array(DeviceSchema) }),
         }),
+        // `current` names the device that asks. The key is gone once this answers, so the next
+        // call with it is a 401.
         HttpApiEndpoint.delete("revoke", "/me/devices/:id", {
           error: [NotFound, InternalError],
           params: IdParams,

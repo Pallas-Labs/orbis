@@ -120,6 +120,8 @@ final class SignInTests: XCTestCase {
 @MainActor
 final class RefusingClientSettings: ClientSettingsStore {
   private(set) var storeAttempts = 0
+  let ownKey: String? = nil
+  var isKeyLent = false
 
   var storedKey: StoredKey { .absent }
 

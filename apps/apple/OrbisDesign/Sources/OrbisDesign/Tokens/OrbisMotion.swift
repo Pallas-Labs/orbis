@@ -64,6 +64,8 @@ public enum OrbisMotion: String, CaseIterable, Sendable {
   case cueChanged
   /// A Set's Tracklist arrived while its page was open.
   case tracklistArrived
+  /// Play Next or Add to Queue took a Set.
+  case queueConfirmed
 
   public var purpose: String {
     switch self {
@@ -77,6 +79,7 @@ public enum OrbisMotion: String, CaseIterable, Sendable {
     case .playbackToggled: "A Set started or paused."
     case .cueChanged: "The mix moved on to its next Cue."
     case .tracklistArrived: "A Set's Tracklist arrived while its page was open."
+    case .queueConfirmed: "Play Next or Add to Queue took a Set."
     }
   }
 
@@ -87,7 +90,7 @@ public enum OrbisMotion: String, CaseIterable, Sendable {
     case .filingSucceeded: .bounce
     case .filingFailed: .wiggle
     case .tagToggled, .playlistReordered, .pageTinted, .downloadProgressed, .pressed,
-      .playbackToggled, .cueChanged, .tracklistArrived:
+      .playbackToggled, .cueChanged, .tracklistArrived, .queueConfirmed:
       nil
     }
   }
@@ -103,7 +106,7 @@ public enum OrbisMotion: String, CaseIterable, Sendable {
 
   public var curve: OrbisCurve {
     switch self {
-    case .filingSucceeded, .filingFailed, .tagToggled: .snappy
+    case .filingSucceeded, .filingFailed, .tagToggled, .queueConfirmed: .snappy
     case .playlistReordered, .pageTinted, .downloadProgressed, .cueChanged, .tracklistArrived:
       .smooth
     case .pressed: .press

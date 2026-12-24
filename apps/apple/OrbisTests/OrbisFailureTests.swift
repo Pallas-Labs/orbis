@@ -21,6 +21,21 @@ final class OrbisFailureTests: XCTestCase {
       "the failure must remember the address it asked")
   }
 
+  /// A page draws the title over the message, so words in both are read twice (PAL-4392).
+  func testATitleDoesNotRepeatItsMessage() {
+    let errors: [OrbisError] = [
+      .unreachable, .offline, .notSignedIn, .duplicate, .cancelled, .malformed, .notOrbis,
+      .storageRefused, .server(status: 500, message: "Busy."),
+    ]
+    func words(_ text: String) -> Set<String> {
+      Set(text.lowercased().split { !$0.isLetter }.map(String.init).filter { $0.count > 3 })
+    }
+    for error in errors {
+      let failure = error.failure()
+      XCTAssertEqual(words(failure.title).intersection(words(failure.message)), [], "\(error)")
+    }
+  }
+
   func testAServerFaultCanBeRetriedAndAClientMistakeCannot() {
     XCTAssertTrue(OrbisError.server(status: 500, message: "Busy.").failure().isRetryable)
     XCTAssertFalse(OrbisError.server(status: 400, message: "No.").failure().isRetryable)

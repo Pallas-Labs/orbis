@@ -81,7 +81,8 @@ import OrbisKit
         }
       }
       .confirmationDialog(
-        offered?.title ?? "", isPresented: Binding(get: { offered != nil }, set: { if !$0 { offered = nil } }),
+        offered?.shownName.title ?? "",
+        isPresented: Binding(get: { offered != nil }, set: { if !$0 { offered = nil } }),
         titleVisibility: .visible, presenting: offered
       ) { set in
         Button("Save to Library") { Task { await friend.save(set) } }
@@ -95,7 +96,8 @@ import OrbisKit
       HStack(spacing: TVSpace.section) {
         if let set = presence?.set {
           TVPicture(
-            url: SetPresentation.pageArtwork(set), isSquare: set.hasSquareArtwork, nameplate: set.creator ?? set.title
+            url: SetPresentation.pageArtwork(set), isSquare: set.hasSquareArtwork,
+            nameplate: set.shownName.byline ?? set.shownName.title
           )
           .containerRelativeFrame(.horizontal, count: 3, spacing: TVSpace.section)
           .shadow(color: .black.opacity(0.45), radius: 36, y: 20)
@@ -145,7 +147,7 @@ import OrbisKit
           Text("Listening now")
             .font(.caption)
             .foregroundStyle(.white.opacity(0.7))
-          Text(set.title)
+          Text(set.shownName.title)
             .font(.headline)
             .lineLimit(2)
         }
@@ -319,9 +321,9 @@ import OrbisKit
     var body: some View {
       // Not `TVSetLockup`, whose progress and download are this person's own.
       TVLockup(
-        title: set.title, detail: detail ?? SetPresentation.subtitle(set),
+        title: set.shownName.title, detail: detail ?? SetPresentation.subtitle(set),
         artwork: set.artworkUrl.flatMap(URL.init(string:)), isSquare: set.hasSquareArtwork,
-        nameplate: set.creator.flatMap { $0.isEmpty ? nil : $0 }, status: status
+        nameplate: set.shownName.byline.flatMap { $0.isEmpty ? nil : $0 }, status: status
       ) {
         if isReady {
           model.togglePlayback(set)

@@ -82,6 +82,18 @@ final class TVSearchJourney: XCTestCase {
     remote.press(.select)
     XCTAssertTrue(screen["search-untouched"].waitForExistence(timeout: 10), app.debugDescription)
     XCTAssertFalse((field.value as? String ?? "").contains("zzz"), "The field must empty too")
+
+    // A name the Library can be filtered by leads there.
+    XCTAssertTrue(pressUntil(.up, limit: 4) { keyboard.hasFocus }, app.debugDescription)
+    app.typeText("harb")
+    let harbour = app.buttons["search-library-tag-harbour"]
+    XCTAssertTrue(harbour.waitForExistence(timeout: 15), app.debugDescription)
+    XCTAssertTrue(moveFocus(to: harbour, pressing: .down, limit: 4), app.debugDescription)
+    XCTAssertTrue(waitUntilSettled(harbour))
+    capture("search-show-in-library")
+    remote.press(.select)
+    let count = app.staticTexts["library-count"]
+    XCTAssertTrue(waitUntil(timeout: 15) { count.exists && count.label == "2 Sets" }, app.debugDescription)
   }
 
   /// A service that takes the search and never answers: the Sets this TV holds show, and one line

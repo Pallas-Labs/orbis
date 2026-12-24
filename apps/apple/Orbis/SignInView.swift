@@ -19,6 +19,7 @@ struct SignInView: View {
         SignInMark(title: "Orbis")
         Spacer()
         VStack(spacing: 12) {
+          SignOutNotice(text: model.signOutNotice)
           if model.approval?.step == .awaitingSignIn {
             Text("Sign in to approve the other device.")
               .font(.orbis.body)
@@ -78,6 +79,21 @@ struct SignInView: View {
     // The splash is dark, so the page it hands over to is dark too: a light page here flashed
     // white as the splash faded.
     .preferredColorScheme(.dark)
+  }
+}
+
+/// Says that the service has not heard of the last sign-out, until it has.
+struct SignOutNotice: View {
+  let text: String?
+
+  var body: some View {
+    if let text {
+      Text(text)
+        .font(.orbis.detail)
+        .foregroundStyle(.secondary)
+        .multilineTextAlignment(.center)
+        .accessibilityIdentifier("signin-sign-out-notice")
+    }
   }
 }
 
