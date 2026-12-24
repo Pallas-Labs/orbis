@@ -2500,18 +2500,21 @@ final class AppModel {
 
   /// Where a paused Set should play from when another device saved a newer place since this one
   /// last knew the service's, or nil to play from where the player stands. It reads the Listening
-  /// Queue, which holds the Set's position; a read that fails answers nil, so the Set still plays.
+  /// Queue, which holds the Set's position, and then the Set itself if a play of another Set took
+  /// it out of the queue. A read that fails answers nil, so the Set still plays.
   /// The newer place becomes the known one only when the player still waits for this read: a
   /// resume that a pause dropped never moved the player, so the next resume must find the same
   /// newer place again.
   private func newerSavedPosition(
     of id: String, isCurrent: @MainActor () -> Bool
   ) async -> TimeInterval? {
-    guard let client, savedPosition?.setId == id else { return nil }
-    guard let loaded = try? await timed(client).listeningQueue(), isCurrent(),
-      self.client?.token == client.token, audioPlayer.currentSetId == id,
-      let set = loaded.entries.first(where: { $0.id == id }),
-      newestPlace(of: set)?.yields(to: set.place) == true
+    guard let client, savedPosition?.setId == id,
+      let loaded = try? await timed(client).listeningQueue()
+    else { return nil }
+    var held = loaded.entries.first { $0.id == id }
+    if held == nil, isCurrent() { held = try? await client.setPage(id).set }
+    guard let set = held, isCurrent(), self.client?.token == client.token,
+      audioPlayer.currentSetId == id, newestPlace(of: set)?.yields(to: set.place) == true
     else { return nil }
     savedPosition = (id, set.place)
     unsentPlaces[id] = nil

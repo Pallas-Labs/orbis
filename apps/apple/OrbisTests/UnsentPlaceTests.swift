@@ -25,6 +25,8 @@ import XCTest
 /// 11. A pause goes over the place another device saved between the read and the send, or the resume
 ///     after it stays at the pause.
 /// 12. An older service, which keeps no time, gets an old place over a newer one.
+/// 13. Another device plays the Set further and then plays another one, which takes the Set out of
+///     the queue, and the resume here stays at the pause (PAL-4589).
 @MainActor
 final class UnsentPlaceTests: XCTestCase {
   /// The service as the stub plays it: the one place it holds, and each place sent to it.
@@ -34,6 +36,7 @@ final class UnsentPlaceTests: XCTestCase {
     /// When the held place was heard, in Unix milliseconds.
     private var heldAt = Service.now - 60_000
     private var keepsTimes = true
+    private var isQueued = true
     private var savedBeforeNext: Int?
     private var isDown = false
     private var losesAnswers = false
@@ -49,6 +52,8 @@ final class UnsentPlaceTests: XCTestCase {
     func saveBeforeNext(_ seconds: Int) { lock.withLock { savedBeforeNext = seconds } }
     /// The service of before PAL-4361: it takes every place, and says no time.
     func forgetTimes() { lock.withLock { keepsTimes = false } }
+    /// Another device plays another Set, which takes this one out of the queue.
+    func leaveQueue() { lock.withLock { isQueued = false } }
     func goDown() { lock.withLock { isDown = true } }
     /// What it is sent lands, and no answer comes back.
     func loseAnswers() { lock.withLock { losesAnswers = true } }
@@ -82,6 +87,7 @@ final class UnsentPlaceTests: XCTestCase {
           "listenCount":0,"finishCount":0,"lastListenedAt":null}
           """
         return switch path {
+        case "/queue" where !isQueued: (200, "{\"queue\":{\"activeSetId\":null,\"entries\":[]}}")
         case "/queue", "/queue/active":
           (200, "{\"queue\":{\"activeSetId\":\"a\",\"entries\":[\(set)]}}")
         case "/sets/a", "/sets/a/position": (200, set)
@@ -234,6 +240,23 @@ final class UnsentPlaceTests: XCTestCase {
 
     model.audioPlayer.resume()
     await settle("the resume stayed at the pause") { self.engine?.time == 2400 }
+    model.audioPlayer.stop()
+  }
+
+  func testAResumeOfASetThatLeftTheQueueFindsTheLaterPlace() async throws {
+    let model = try await launchPlaying()
+    try XCTUnwrap(engine).time = 702
+    model.audioPlayer.pause()
+    await settle("the pause was not saved") { self.service.place == 702 && self.awake.last == false }
+
+    // Failure 13.
+    service.save(2400)
+    service.leaveQueue()
+    model.audioPlayer.resume()
+    await settle("the resume did not sound") { model.audioPlayer.state == .playing }
+    XCTAssertEqual(engine?.time, 2400, "the resume stayed at the pause")
+    await settle("the resume was not saved") { self.awake.last == false }
+    XCTAssertEqual(service.place, 2400, "the old place went over the later one")
     model.audioPlayer.stop()
   }
 
