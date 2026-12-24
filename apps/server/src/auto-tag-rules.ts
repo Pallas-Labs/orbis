@@ -117,7 +117,7 @@ const BROAD_NAME =
   /^(?:dance|dj|electronic|full|live|mix(?:es|tape)?|music|sets?)+$/u;
 
 /** An act can be called anything, so an artist's name is never too broad. */
-const isBroad = (facet: NamedFacet, name: string): boolean =>
+export const isBroad = (facet: NamedFacet, name: string): boolean =>
   facet !== "artist" && BROAD_NAME.test(nameKey(name));
 
 const kindByKey = new Map<string, string>(

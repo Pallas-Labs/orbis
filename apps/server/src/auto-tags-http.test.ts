@@ -1308,6 +1308,94 @@ test("one tag has one facet and every spelling, and joining or splitting names f
   `);
 });
 
+test("PAL-4582: no edit of the Host makes a tag of a name that fits nearly every Set", async () => {
+  const steps = transcript();
+
+  await withServer(
+    {
+      propose: ({ set }) =>
+        Effect.succeed(
+          answer(set, "artist: Nova Kay; series: Harbour London; sound: House")
+        ),
+    },
+    async ({ call, read, save, settled, sql }) => {
+      const set = await save("boiler");
+      await settled(set);
+
+      const put = async (
+        step: string,
+        url: string,
+        payload: RequestPayload
+      ) => {
+        const response = await call("host", "PUT", url, payload);
+        const { aliases, facts, name } = response.json();
+        steps.step(
+          step,
+          response.statusCode === 200
+            ? `${name} [${aliases.join(", ")}] ${factLine(facts)}`
+            : statusLine(response)
+        );
+      };
+
+      const broad = "Electronic music";
+      const house = { aliases: [], facet: "sound", name: "House" };
+      const artist = "/auto-tags/artist:novakay";
+      const series = "/auto-tags/harbourlondon/facts";
+      const plays = { facet: "sound", relation: "plays", verdict: "right" };
+
+      await put("rename House", "/auto-tags/house", { ...house, name: broad });
+      await put("a fact", `${artist}/facts`, { ...plays, name: broad });
+      await put("a fact in place of another", `${artist}/facts`, {
+        ...plays,
+        instead: broad,
+        name: "House",
+        verdict: "wrong",
+      });
+      steps.step("read", page(await read(set)));
+      await put("an alias", "/auto-tags/house", { ...house, aliases: [broad] });
+      // As when the Host joined a broad tag, from before the rule, to this one.
+      sql(
+        "INSERT INTO set_auto_tags (set_id, name_id, origin, proposed, rank, state) VALUES (?, 'electronicmusic', 'proposed', 1, 9, 'suggested')",
+        set
+      );
+      await put("without the alias", "/auto-tags/house", house);
+      const spelled = { name: "Live set", relation: "spelled" };
+      await put("a spelling", series, { ...spelled, verdict: "right" });
+      await put("not a spelling", series, { ...spelled, verdict: "wrong" });
+      steps.step("read", page(await read(set)));
+      steps.step(
+        "tags with a broad name",
+        JSON.stringify(
+          sql(
+            "SELECT id FROM auto_tag_names WHERE id IN ('electronicmusic', 'liveset')"
+          )
+        )
+      );
+      await put("rename an artist", artist, {
+        aliases: [],
+        facet: "artist",
+        name: "Music",
+      });
+    }
+  );
+
+  expect(steps.text()).toMatchInlineSnapshot(`
+    "
+    rename House  -> 400 "Name a tag this facet can have."
+    a fact  -> 400 "Name a tag this facet can have."
+    a fact in place of another  -> 400 "Name a tag this facet can have."
+    read  -> artist: Nova Kay (title); series: Harbour London (title) | suggested sound: House (proposed)
+    an alias  -> House [Electronic music] 
+    without the alias  -> House [] 
+    a spelling  -> Harbour London [Live set] spelled Live set: host
+    not a spelling  -> Harbour London [] spelled liveset: host, wrong
+    read  -> artist: Nova Kay (title); series: Harbour London (title) | suggested sound: House (proposed)
+    tags with a broad name  -> []
+    rename an artist  -> Music [Nova Kay] 
+    "
+  `);
+});
+
 test("filters combine across facets, tempo filters and counts, and counts say how common a tag is", async () => {
   const steps = transcript();
 
