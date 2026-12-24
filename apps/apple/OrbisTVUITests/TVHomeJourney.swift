@@ -1,8 +1,8 @@
 import XCTest
 
-/// The new Home, behind `tv-redesign`: it opens with Resume under the remote, the Set it leads with
-/// is on no Continue Listening tile, its page and its playback are one press away, and a Tag that
-/// enough Sets carry has a shelf.
+/// Home: it opens with Resume under the remote, the Set it leads with is on no Continue Listening
+/// tile, its page and its playback are one press away, and a Tag that enough Sets carry has a
+/// shelf.
 final class TVHomeJourney: XCTestCase {
   private var app: XCUIApplication?
 
@@ -80,8 +80,7 @@ final class TVHomeJourney: XCTestCase {
     addTeardownBlock { _ = try? service.removeSet(set.id) }
     try service.setPosition(of: set.id, to: 12)
     let name = "tv-play-waits"
-    let app = launchOrbis(
-      address: try LaneService.quietableAddress(name), token: service.token, arguments: ["-flags", "all-on"])
+    let app = launchOrbis(address: try LaneService.quietableAddress(name), token: service.token)
     self.app = app
     let remote = XCUIRemote.shared
     let lead = app.buttons["home-lead-play"]
@@ -124,8 +123,7 @@ final class TVHomeJourney: XCTestCase {
     addTeardownBlock { for set in sets { _ = try? service.removeSet(set.id) } }
     try service.setPosition(of: sets[0].id, to: 600)
     let name = "tv-play-fails"
-    let app = launchOrbis(
-      address: try LaneService.quietableAddress(name), token: service.token, arguments: ["-flags", "all-on"])
+    let app = launchOrbis(address: try LaneService.quietableAddress(name), token: service.token)
     self.app = app
     let remote = XCUIRemote.shared
     let play = app.buttons["home-lead-play"]
@@ -164,8 +162,7 @@ final class TVHomeJourney: XCTestCase {
     let set = try service.saveReadySet(title: "Pier 26", url: "https://www.youtube.com/watch?v=tvhomelate1")
     addTeardownBlock { _ = try? service.removeSet(set.id) }
     for launch in 1...3 {
-      let app = launchOrbis(
-        address: "\(try LaneService.proxyAddress())-late", token: service.token, arguments: ["-flags", "all-on"])
+      let app = launchOrbis(address: "\(try LaneService.proxyAddress())-late", token: service.token)
       self.app = app
       let home = app.tabBars.buttons["Home"]
       let lead = app.buttons["home-lead-play"]
@@ -274,13 +271,13 @@ final class TVHomeJourney: XCTestCase {
   private func launchUnanswered(_ name: String) throws -> XCUIApplication {
     let address = try LaneService.quietableAddress(name)
     try LaneService.settingsPerson().silence(name)
-    let app = launchOrbis(address: address, token: "none", arguments: ["-flags", "all-on"])
+    let app = launchOrbis(address: address, token: "none")
     self.app = app
     return app
   }
 
   private func launch(_ service: LaneService) -> XCUIApplication {
-    let app = launchOrbis(address: service.address, token: service.token, arguments: ["-flags", "all-on"])
+    let app = launchOrbis(address: service.address, token: service.token)
     self.app = app
     return app
   }

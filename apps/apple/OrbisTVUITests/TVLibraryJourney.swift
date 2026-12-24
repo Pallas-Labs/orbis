@@ -1,8 +1,7 @@
 import XCTest
 
-/// The new Library, behind `tv-redesign`: one row to switch, filter and sort, then the Sets or the
-/// Playlists; and the page a Playlist and a Collection share, up to what the queue holds after
-/// Shuffle.
+/// The Library: one row to switch, filter and sort, then the Sets or the Playlists; and the page a
+/// Playlist and a Collection share, up to what the queue holds after Shuffle.
 final class TVLibraryJourney: XCTestCase {
   private var app: XCUIApplication?
 
@@ -662,7 +661,7 @@ final class TVLibraryJourney: XCTestCase {
   }
 
   private func launch(_ service: LaneService, address: String? = nil) -> XCUIApplication {
-    let app = launchOrbis(address: address ?? service.address, token: service.token, arguments: ["-flags", "all-on"])
+    let app = launchOrbis(address: address ?? service.address, token: service.token)
     self.app = app
     return app
   }

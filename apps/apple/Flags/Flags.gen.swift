@@ -27,8 +27,6 @@ public enum Flag: CaseIterable, Sendable {
     case webPasteTracklist
     /// Play a Set's retained Ogg audio through the on-device page cache, streaming network bytes and falling back to the direct URL on a fault. (PAL-4295, release).
     case audioCache
-    /// The Apple TV app's new design: five labelled tabs, one tile and one shelf on every screen, and a Now Playing tape. (PAL-4292, release).
-    case tvRedesign
     /// Automatic tags and clean titles in the Apple apps: names, the Set page, the Library filter, facts to check and CarPlay lists. (PAL-4325, release).
     case automaticTags
 
@@ -36,7 +34,6 @@ public enum Flag: CaseIterable, Sendable {
         switch self {
         case .webPasteTracklist: "web-paste-tracklist"
         case .audioCache: "audio-cache"
-        case .tvRedesign: "tv-redesign"
         case .automaticTags: "automatic-tags"
         }
     }
@@ -46,7 +43,6 @@ public enum Flag: CaseIterable, Sendable {
         switch self {
         case .webPasteTracklist: .on
         case .audioCache: .off
-        case .tvRedesign: .on
         case .automaticTags: .on
         }
     }

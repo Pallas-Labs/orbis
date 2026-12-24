@@ -1,7 +1,6 @@
 import XCTest
 
-/// The new Search, behind `tv-redesign`: suggestions under the system's keyboard, then the Sets and
-/// the tracks they lead to.
+/// Search: suggestions under the system's keyboard, then the Sets and the tracks they lead to.
 final class TVSearchJourney: XCTestCase {
   private var app: XCUIApplication?
 
@@ -20,7 +19,7 @@ final class TVSearchJourney: XCTestCase {
       }
     addTeardownBlock { for set in sets { _ = try? service.removeSet(set.id) } }
     try service.seedTracklist(sets[2].id)
-    let app = launchOrbis(address: service.address, token: service.token, arguments: ["-flags", "all-on"])
+    let app = launchOrbis(address: service.address, token: service.token)
     self.app = app
     let remote = XCUIRemote.shared
     let bar = app.tabBars.buttons
@@ -103,9 +102,7 @@ final class TVSearchJourney: XCTestCase {
     let set = try service.saveReadySet(
       title: "Quayside at dusk", url: "https://www.youtube.com/watch?v=tvsearch010")
     addTeardownBlock { _ = try? service.removeSet(set.id) }
-    let app = launchOrbis(
-      address: try LaneService.quietableAddress("tv-search"), token: service.token,
-      arguments: ["-flags", "all-on"])
+    let app = launchOrbis(address: try LaneService.quietableAddress("tv-search"), token: service.token)
     self.app = app
     let bar = app.tabBars.buttons
     let lead = app.buttons["home-lead-play"]
@@ -136,8 +133,7 @@ final class TVSearchJourney: XCTestCase {
     addTeardownBlock { _ = try? service.removeSet(set.id) }
     try service.seedTracklist(set.id)
     let name = "tv-track-fails"
-    let app = launchOrbis(
-      address: try LaneService.quietableAddress(name), token: service.token, arguments: ["-flags", "all-on"])
+    let app = launchOrbis(address: try LaneService.quietableAddress(name), token: service.token)
     self.app = app
     let bar = app.tabBars.buttons
     let lead = app.buttons["home-lead-play"]
