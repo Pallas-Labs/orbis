@@ -80,9 +80,9 @@ final class PlaybackDiagnosticsSenderTests: XCTestCase {
   }
 
   private func waitForState(
-    _ failure: String, until holds: (FixtureState) -> Bool
+    _ failure: String, seconds: Double = 8, until holds: (FixtureState) -> Bool
   ) async throws -> FixtureState {
-    let deadline = ProcessInfo.processInfo.systemUptime + 8
+    let deadline = ProcessInfo.processInfo.systemUptime + seconds
     repeat {
       let result = try await state()
       if holds(result) { return result }
@@ -267,10 +267,12 @@ final class PlaybackDiagnosticsSenderTests: XCTestCase {
     }
     for _ in 0..<256 { player.recordError(URLError(.timedOut)) }
     try await playFixture(on: player)
-    try await Task.sleep(for: .seconds(12))
+    // The player takes a sample every five seconds it plays, however late a busy Mac starts it.
+    _ = try await waitForState("Two samples must arrive", seconds: 40) { state in
+      state.delivered.filter { $0.event == "sample" }.count >= 2
+    }
     player.pause()
     let state = try await waitForHistory(of: player, retaining: "incidents-then-samples.json")
-    XCTAssertGreaterThanOrEqual(state.delivered.filter { $0.event == "sample" }.count, 2)
     assertEveryRecordArrived(state, through: player.diagnosticsTail())
   }
 
