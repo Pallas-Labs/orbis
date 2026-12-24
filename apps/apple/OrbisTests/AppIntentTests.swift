@@ -122,6 +122,7 @@ final class AppIntentTests: XCTestCase {
       engines: { [unowned self] set in
         let engine = FakeEngine(source: set.source)
         engines.append(engine)
+        engine.waiting = !hasAudio
         // After the player has taken the engine, as a real item is.
         if hasAudio { Task { engine.ready(duration: 5400) } }
         return engine
@@ -132,6 +133,14 @@ final class AppIntentTests: XCTestCase {
     let model = AppModel(client: client, settings: MemoryClientSettings(), player: player)
     models.append(model)
     return model
+  }
+
+  /// The audio an engine without any waited for.
+  private func audioArrives() throws {
+    let engine = try XCTUnwrap(engines.last)
+    engine.waiting = false
+    engine.ready(duration: 5400)
+    engine.send(.timeControlChanged)
   }
 
   private func signedOutModel() -> AppModel {
@@ -337,13 +346,15 @@ final class AppIntentTests: XCTestCase {
     await fails(.playlistGone) { try await self.playPlaylist("p9", on: model) }
   }
 
-  func testARefusalIsSaidInTheServicesWords() async throws {
+  func testARefusalIsSaidInTheAppsWords() async throws {
     let service = service()
     let model = try model(service)
     _ = try await sets(model).suggestedEntities()
     service.change { $0.status = 400 }
 
-    await fails(.refused("No.")) { try await self.playSet("1", on: model) }
+    await fails(.refused("The service reported 400. No.")) {
+      try await self.playSet("1", on: model)
+    }
   }
 
   // MARK: - Resume
@@ -408,7 +419,7 @@ final class AppIntentTests: XCTestCase {
 
     let resumed = Task { try await self.resume(model) }
     await settle()
-    try XCTUnwrap(engines.last).ready(duration: 5400)
+    try audioArrives()
 
     try await resumed.value
     XCTAssertEqual(model.audioPlayer.state, .playing)
@@ -619,7 +630,7 @@ final class AppIntentTests: XCTestCase {
     await fails(.tookTooLong) { try await self.playSet("1", on: model) }
 
     await eventually("the play is given up") { model.audioPlayer.shownState != .loading }
-    try XCTUnwrap(engines.last).ready(duration: 5400)
+    try audioArrives()
     XCTAssertNotEqual(model.audioPlayer.state, .playing, "it started after it said it would not")
   }
 
@@ -680,7 +691,7 @@ final class AppIntentTests: XCTestCase {
     await settle()
 
     XCTAssertEqual(model.audioPlayer.state, .loading)
-    try XCTUnwrap(engines.last).ready(duration: 5400)
+    try audioArrives()
     await eventually("the app's play sounds") { model.audioPlayer.state == .playing }
   }
 

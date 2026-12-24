@@ -228,7 +228,7 @@ For a reported jump or repeat, compare `Command seek`, `Seek completed`, `Time j
 - `Schemas27.swift` holds the audio schemas of iOS 27 and macOS 27. The build checks their shapes only after all Swift compiles, in its `ExtractAppIntentsMetadata` step.
 - An intent never asks for Apple Music access: a question with no window may never be seen. It says to play the Set once in the app.
 
-`OrbisTests/AppIntentTests` calls each intent in memory. `OrbisUITests/AppIntentsUITests` runs them through the system with `AppIntentsTesting`, and skips below iOS 27. Neither hears a phrase: say those to a device.
+`OrbisTests/AppIntentTests` calls each intent in memory. `OrbisUITests/AppIntentsUITests` runs them through the system with `AppIntentsTesting`, and skips below iOS 27; lease its simulator with `--keep com.apple.linkd`, the daemon that lists an app's intents. Neither hears a phrase: say those to a device.
 
 ### Mac hosts
 
