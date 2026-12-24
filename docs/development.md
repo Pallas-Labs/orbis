@@ -244,6 +244,7 @@ $f lease release <lease>
 - `LayoutUITests/testMainScreensInLandscape` runs only on an iPad, so it skips on the lease devices.
 - Cortex takes Xcode steps only, such as `--needs xcode` for `--unit --macos` or `swift test`. Simulators go to the MacBook, which holds 2 booted simulators at most and takes tests only from 23:00 to 09:00 America/Los_Angeles, or when Parth opens it. On the 8 GB Cortex, run one journey class at a time.
 - A wait over 30 min exits 75 and prints why; report that reason on the issue.
+- An internal TestFlight build goes through `scripts/testflight/upload.sh all`: each platform archives under its own Xcode lease, ahead of waiting tests, and uploads after it. Its header lists the options.
 - For a UI check by hand, hold the simulator: [Verify the Apple UI](agents/ui-verification.md).
 
 ### Playback reports

@@ -389,6 +389,8 @@ test("node probes a stored file again only when it changes", async () => {
   expect(inventories[0]?.files).toMatchObject([
     { format: "mp3", setId: "kept" },
   ]);
+  // The refused file is named, so the Group does not take it as missing.
+  expect(inventories[0]).toMatchObject({ unread: ["broken"] });
   expect(await probed()).toEqual(["broken.mp3", "kept.mp3"]);
   // An unchanged file keeps its result; a file that failed is tried again.
   expect(await reconnect()).toEqual(inventories[0]?.files);

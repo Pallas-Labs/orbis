@@ -158,7 +158,7 @@ In SigNoz, filter the logs on `service.name = orbis` and `severity_text = ERROR`
 | Name | Component | Level | Fields |
 | --- | --- | --- | --- |
 | `job: audio-download` | node | `info`; `error` on failure | `set`, `source`, `requestId`, `outcome`, `backend`, `attempts` (`backend`, `ok`, `reason`), `logs` |
-| `event: node-link-connected` | node | `info` | `files` (inventory size), `attempt` (failed tries before this one) |
+| `event: node-link-connected` | node | `info` | `files` (inventory size), `unread` (Sets with a file the node holds but could not read), `attempt` (failed tries before this one) |
 | `event: node-link-closed` | node | `warn`; `info` at shutdown | `code`, `reason`, `heartbeatTimedOut` |
 | `event: node-link-reconnecting` | node | `info`; `error` from the fifth failed try in a row | `attempt`, `delayMs`, `connectFailed` |
 | `event: group-node-accepted` | group | `info` | `replaced` (earlier sockets closed) |
@@ -166,10 +166,13 @@ In SigNoz, filter the logs on `service.name = orbis` and `severity_text = ERROR`
 | `event: group-node-replaced-closed` | group | `info` | `code`, `reason`, `ageMs` |
 | `event: group-download-started` | group | `info` | `set`, `source`, `requestId` |
 | `event: group-download-settled` | group | `info`; `warn` when the node reports a failure | `set`, `requestId`, `outcome` |
+| `event: group-audio-missing` | group | `warn`; `error` from three Sets at once | `lost` and `ready` (counts before the change), `sets` (the first 20 lost ids), `files`, `unread` |
 | `event: group-downloads-waiting` | group | `warn` | `queued`, `oldestQueuedMs`, `node` (`missing` or `connecting`) |
 | `job: download-canary` | canary | `info`; `warn` when a backend failed, other than a known-unsupported pair; `error` when a source has no working backend | `ok`, `failed`, `sourcesWithoutBackend`, `logs` |
 
 `group-node-disconnected` counts each lost link once. The node often sees a drop and reconnects before the Group hears of it, so the Group logs the loss when it accepts the new link. The old link's own close can arrive minutes later; it is `group-node-replaced-closed` and is not a lost link.
+
+`group-audio-missing` means that ready Sets have no file in the node's inventory, so the Group moves them to `none`. A release moves the row before the file goes, so a healthy inventory loses none. A file that ffprobe refuses, or that the node cannot look at, counts as `unread`, not as lost: its Set and its file stay as they are. When ffprobe cannot start or is killed, the node sends no inventory. It closes the link and tries again, and logs `media command did not start` or `media command failed`.
 
 `group-downloads-waiting` is the Group's sign that Downloads are queued and no node can take them. The Group checks each time it schedules work, so the event repeats while new work arrives and the node stays away. `oldestQueuedMs` is null for Downloads queued before 2026-10-20.
 
@@ -197,7 +200,7 @@ Preserve the installed provider drop-ins, `ORBIS_YTDLP_BIN`, PATH, and cookies. 
 
 ## Back up the Group
 
-After cutover, the nightly timer calls `scripts/data-transfer.ts backup`, which fetches the Group's SQL export with the node key and retains the newest 14 SQL files. The existing script then rsyncs the staging directory to `ORBIS_BACKUP_DEST`. SQL includes library and trust tables, so new backups do not need `devices.json`.
+After cutover, the nightly timer calls `scripts/data-transfer.ts backup`, which fetches the Group's SQL export with the node key and retains the newest 14 SQL files. The existing script then copies the staging directory to `ORBIS_BACKUP_DEST` and prunes the copy to its own newest 14 files, so a lost staging directory does not delete older backups there. SQL includes library and trust tables, so new backups do not need `devices.json`.
 
 Keep the installed service, timer, destination, and environment file. Do not recopy the repository templates over them. The existing private environment file needs this value alongside its destination; the node key comes from 1Password through `varlock run --path <checkout>/apps/server/` (see [Secrets](#secrets)):
 
