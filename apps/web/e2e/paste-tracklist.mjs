@@ -5,7 +5,6 @@
 // and checks that a friend's More menu has no Paste Tracklist. Then it does the same on a phone,
 // 390 px and 320 px wide, where the dialog must fit what the keyboard leaves (PAL-4380).
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -16,6 +15,7 @@ import { chromium } from "playwright";
 import {
   freePort,
   keyRecord,
+  runSql,
   signInWithKey,
   startApi,
   startPreview,
@@ -238,19 +238,16 @@ try {
   });
 
   // A two-hour Set with a wrong Tracklist from Versos, to paste over.
-  execFileSync("bun", [
-    "-e",
-    `import { Database } from "bun:sqlite";
-     const db = new Database(process.argv[1]);
-     db.query("UPDATE sets SET creator = 'Locked Club', duration_seconds = 7201, tracklist_state = 'ready' WHERE id = ?").run(process.argv[2]);
+  runSql(
+    dataDirectory,
+    `const [id] = args;
+     db.query("UPDATE sets SET creator = 'Locked Club', duration_seconds = 7201, tracklist_state = 'ready' WHERE id = ?").run(id);
      const insert = db.query("INSERT INTO set_cues (set_id, position, start_seconds, artist, title, artwork_url) VALUES (?, ?, ?, ?, ?, ?)");
-     insert.run(process.argv[2], 0, 0, "Wrong Artist", "Wrong Opener", null);
-     insert.run(process.argv[2], 1, 754, "Another Artist", "Not In This Set", null);
-     insert.run(process.argv[2], 2, null, "", "Untimed Guess", null);
-     db.close();`,
-    path.join(dataDirectory, "library.sqlite"),
-    saved.id,
-  ]);
+     insert.run(id, 0, 0, "Wrong Artist", "Wrong Opener", null);
+     insert.run(id, 1, 754, "Another Artist", "Not In This Set", null);
+     insert.run(id, 2, null, "", "Untimed Guess", null);`,
+    saved.id
+  );
   steps.push("a 2:00:01 Set has three wrong Cues, one untimed with no artist");
 
   const browser = await chromium.launch({ headless: true });

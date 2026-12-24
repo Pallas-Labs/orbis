@@ -1,6 +1,5 @@
 // A real browser, API, and SQLite database verify the Set page and Cue seek.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -10,6 +9,7 @@ import { chromium } from "playwright";
 
 import {
   freePort,
+  runSql,
   runTimesInOrder,
   signInWithKey,
   startApi,
@@ -118,19 +118,16 @@ try {
     return state.state === "ready";
   }, "audio Download did not finish");
 
-  execFileSync("bun", [
-    "-e",
-    `import { Database } from "bun:sqlite";
-     const db = new Database(process.argv[1]);
-     db.query("UPDATE sets SET tracklist_state = 'ready' WHERE id = ?").run(process.argv[2]);
+  runSql(
+    dataDirectory,
+    `const [id] = args;
+     db.query("UPDATE sets SET tracklist_state = 'ready' WHERE id = ?").run(id);
      const insert = db.query("INSERT INTO set_cues (set_id, position, start_seconds, artist, title, artwork_url) VALUES (?, ?, ?, ?, ?, ?)");
-     insert.run(process.argv[2], 0, 0, "First Artist", "Opening", null);
-     insert.run(process.argv[2], 1, 12, "Second Artist", "Middle", null);
-     insert.run(process.argv[2], 2, null, "Third Artist", "Untimed", null);
-     db.close();`,
-    path.join(dataDirectory, "library.sqlite"),
-    saved.id,
-  ]);
+     insert.run(id, 0, 0, "First Artist", "Opening", null);
+     insert.run(id, 1, 12, "Second Artist", "Middle", null);
+     insert.run(id, 2, null, "Third Artist", "Untimed", null);`,
+    saved.id
+  );
   steps.push("a saved Set has playable audio and three persisted Cues");
 
   const browser = await chromium.launch({ headless: true });
@@ -335,16 +332,12 @@ try {
       "a failed Tracklist load can be retried without requesting a new analysis"
     );
 
-    execFileSync("bun", [
-      "-e",
-      `import { Database } from "bun:sqlite";
-       const db = new Database(process.argv[1]);
-       db.query("UPDATE sets SET tracklist_state = 'failed' WHERE id = ?").run(process.argv[2]);
-       db.query("DELETE FROM set_cues WHERE set_id = ?").run(process.argv[2]);
-       db.close();`,
-      path.join(dataDirectory, "library.sqlite"),
-      saved.id,
-    ]);
+    runSql(
+      dataDirectory,
+      `db.query("UPDATE sets SET tracklist_state = 'failed' WHERE id = ?").run(args[0]);
+       db.query("DELETE FROM set_cues WHERE set_id = ?").run(args[0]);`,
+      saved.id
+    );
     await page.reload();
     await list.waitFor({ state: "detached" });
 
