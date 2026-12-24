@@ -9,8 +9,7 @@
       "await Bun.sleep(20);",
       "await Bun.sleep(50);",
       "await Bun.sleep(30);",
-      "await Bun.sleep(30);",
-      "await Bun.sleep(4000);"
+      "await Bun.sleep(30);"
     ]
   },
   "apps/api/e2e/presence.ts": {
