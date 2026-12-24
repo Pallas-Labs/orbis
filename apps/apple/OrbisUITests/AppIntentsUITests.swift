@@ -21,7 +21,9 @@ final class AppIntentsUITests: LibraryJourney {
       let app = try launch()
       let orbis = IntentDefinitions(bundleIdentifier: "app.orbis.client")
 
-      let found = try await orbis.entities["SetEntity"].entities(matching: title)
+      let found = try await onceListed {
+        try await orbis.entities["SetEntity"].entities(matching: title)
+      }
       XCTAssertEqual(found.count, 1, "the whole title names one Set")
       let entity = try XCTUnwrap(found.first)
       _ = try await orbis.intents["PlaySetIntent"].makeIntent(set: entity).run()
@@ -47,5 +49,24 @@ final class AppIntentsUITests: LibraryJourney {
     #else
       throw XCTSkip("AppIntentsTesting needs the iOS 27 SDK")
     #endif
+  }
+
+  /// The system lists a newly installed app a moment after its first launch. Until then it answers
+  /// each question with "not present", so this asks again; any other error fails at once.
+  @MainActor
+  private func onceListed<Answer>(
+    _ ask: @MainActor () async throws -> Answer
+  ) async throws -> Answer {
+    let deadline = Date().addingTimeInterval(30)
+    while true {
+      do {
+        return try await ask()
+      } catch let error as NSError
+        where error.domain == "AppIntentsServicesMetadataErrorDomain" && error.code == 400
+        && Date() < deadline
+      {
+        continue
+      }
+    }
   }
 }
