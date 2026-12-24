@@ -47,7 +47,7 @@ Background work writes one event per job, named by its `job` field, such as `aud
 The level tells a person whether to look:
 
 - `error` marks a failed download, a failed playlist import, a canary source with no working backend, a node that failed to reconnect five times in a row, and a request that failed with a 5xx status.
-- `warn` marks work that degraded but was handled, such as a lost backend or a lost node link, and a request refused with a 4xx status.
+- `warn` marks work that degraded but was handled, such as a lost backend, a failed details read or a lost node link, and a request refused with a 4xx status.
 - `info` marks everything else, including a cancelled request or download.
 
 An alert on any `error` from service `orbis` stays useful only while new code follows these levels.
@@ -170,7 +170,7 @@ Record the commit, exact command, target platform and simulator ID, result, and 
 
 - `OrbisClient`, `OrbisError` and the models (`SavedSet`, `ListeningQueue`, and the rest of the service's contract).
 - `ListeningQueueStore`: the queue's state and its rules. Mutations run one at a time in the order asked, only the newest mutation's answer is published, an answer that arrives after a sign-out is dropped, and a mutation queued under one key is never sent under another. `AppModel` owns one and starts and stops the player from what it answers.
-- `LibraryCopyStore`: one file with what the service last answered for the library, Playlists, queue, Collections and Heavy Rotation, for the one Person signed in (PAL-4294). For each Playlist whose members the service has sent, it also keeps their ids, in order, so a Playlist's page and its CarPlay list open on them; a change to those members reads the Playlist first. Nothing kept waits for the network, also when a service takes the request and never answers. With no copy and no network, a first read shows its failure while it waits. `AppModel` reads it before the first frame, then reads all five from the service at once in `readFirstScreens`. The file names its owner by a digest of the address and the key; another owner, another `version` or a damaged file is no copy. It is in Application Support, or Caches on a TV, outside backups, and readable on a locked device after the first unlock. Signing out erases it, cancels the reads still out and empties `URLCache`. Raise `version` when a stored field changes its meaning.
+- `LibraryCopyStore`: one file with what the service last answered for the library, Playlists, queue, Collections and Heavy Rotation, for the one Person signed in (PAL-4294). For each Playlist whose members the service has sent, it also keeps their ids, in order, so a Playlist's page and its CarPlay list open on them; a change to those members reads the Playlist first. Nothing kept waits for the network, also when a service takes the request and never answers. With no copy and no network, a first read shows its failure while it waits. `AppModel` reads it before the first frame, then reads all five from the service at once in `readFirstScreens`. The file names its owner by a digest of the address and the key; another owner, another `version` or a damaged file is no copy. It is in Application Support, or Caches on a TV, outside backups, and readable on a locked device after the first unlock. A second small file beside it holds the places the service has not confirmed (PAL-4352), because those change every 5 s while a Set plays with no network. Signing out erases both, cancels the reads still out and empties `URLCache`. Raise `version` when a stored field changes its meaning.
 - `OrbisKitTesting`: `StubProtocol`, which answers `URLSession` requests from a test, and `Fixtures`. The app's unit tests use it too.
 - `orbis`: a command line tool over the same client and store, for checking a queue by hand. It reads the device key from `ORBIS_TOKEN` and the address from `ORBIS_ADDRESS`, so the key is not in the process list:
 
@@ -244,6 +244,7 @@ $f lease release <lease>
 - `LayoutUITests/testMainScreensInLandscape` runs only on an iPad, so it skips on the lease devices.
 - Cortex takes Xcode steps only, such as `--needs xcode` for `--unit --macos` or `swift test`. Simulators go to the MacBook, which holds 2 booted simulators at most and takes tests only from 23:00 to 09:00 America/Los_Angeles, or when Parth opens it. On the 8 GB Cortex, run one journey class at a time.
 - A wait over 30 min exits 75 and prints why; report that reason on the issue.
+- An internal TestFlight build goes through `scripts/testflight/upload.sh all`: each platform archives under its own Xcode lease, ahead of waiting tests, and uploads after it. Its header lists the options.
 - For a UI check by hand, hold the simulator: [Verify the Apple UI](agents/ui-verification.md).
 
 ### Playback reports

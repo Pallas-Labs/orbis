@@ -16,7 +16,7 @@ The Orbis desktop client in Rune, for Parth's Linux desktop. It talks to the Orb
 
 - `src/main.rs`: `App` (one field per feature), the live events, `poll`, the keys and `main`.
 - `src/screens.rs`: `Screen` and its `Def`. Each feature holds its screen's `Def` as `SCREEN` (title, view, toolbar actions, `enter`, player bar, shortcut). To add a screen: a variant, one line in `Screen::def`, and the feature's `SCREEN`.
-- Features, each with its state and logic in `mod.rs` and its views beside it: `library/`, `playlists/`, `queue.rs`, `playing/` (`finish.rs` is a Set's end, `report.rs` the playback report), `presence.rs`, `account/` (sign-in and Settings).
+- Features, each with its state and logic in `mod.rs` and its views beside it: `library/`, `playlists/`, `queue.rs`, `playing/` (`finish.rs` is a Set's end, `resume.rs` Play after a pause or a failure, `report.rs` the playback report), `presence.rs`, `account/` (sign-in and Settings).
 - Shared: `sets.rs` keeps the Set copies in step; `rows.rs` is the Set row and its menu; `dialogs.rs` hosts the one open dialog; `shell.rs` draws the window.
 - `src/api/` is the one door. Every call goes through `App::spawn(work, land)`, which binds `App.server` to the work and answers from `api::fixture` in tests. `api/audio.rs` starts mpv, `api/config.rs` keeps the key file, and `api/host.rs` reads the kernel release and time zone.
 - `src/demo/` holds the made-up data and every scene; each scene is one `demo::Scene` (name, what it does, light, window size, hover), which `src/goldens.rs` turns into `goldens/<name>.txt` (and `<name>-light.txt` for a light one) and `scripts/shots` reads through `--scene-table`; `src/tests/` holds the press tests.

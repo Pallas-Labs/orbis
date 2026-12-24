@@ -4,7 +4,7 @@ import path from "node:path";
 import { SetIdSchema } from "@orbis/contracts/http-api";
 import type { NodeCommand, NodeMessage } from "@orbis/contracts/node";
 import { NodeCommandSchema, NodeMessageSchema } from "@orbis/contracts/node";
-import { Clock, Effect, Layer, ManagedRuntime, Schema } from "effect";
+import { Clock, Effect, Layer, ManagedRuntime, Result, Schema } from "effect";
 
 import { makeAudioAnalysis, readStoredAnalysis } from "./audio-analysis.js";
 import { Cobalt } from "./cobalt.js";
@@ -12,11 +12,14 @@ import type { CobaltOptions } from "./cobalt.js";
 import { DownloadBackends } from "./download-backends.js";
 import type { BackendName } from "./download-backends.js";
 import {
+  annotateWideEvent,
   describeCause,
   logEvent,
   loggingLayer,
+  raiseWideEventLevel,
   startJobLog,
   tracingLayer,
+  withWideEvent,
 } from "./logging.js";
 import type { LoggedRecord, LoggingOptions } from "./logging.js";
 import { MediaStore } from "./media-store.js";
@@ -160,8 +163,8 @@ export const startAudioNode = async (options: AudioNodeOptions) => {
     let failure: Error | undefined;
 
     try {
-      const inventory = await runtime.runPromise(media.inventory(setId));
-      const existing = inventory.find((file) => file.setId === setId);
+      const { files } = await runtime.runPromise(media.inventory(setId));
+      const existing = files.find((file) => file.setId === setId);
 
       if (existing) {
         const message = decodeNodeMessage({
@@ -355,7 +358,26 @@ export const startAudioNode = async (options: AudioNodeOptions) => {
             throw new Error("yt-dlp is not configured.");
           }
 
-          const details = await Effect.runPromise(metadata.read(command.url));
+          // A failed read is a warning: the Set keeps working without its details.
+          const details = await runtime.runPromise(
+            metadata.read(command.url).pipe(
+              Effect.result,
+              Effect.tap((read) =>
+                Result.isSuccess(read)
+                  ? annotateWideEvent({ ok: true })
+                  : annotateWideEvent({
+                      ok: false,
+                      reason: read.failure.message,
+                    }).pipe(Effect.andThen(raiseWideEventLevel("warn")))
+              ),
+              withWideEvent(
+                { job: "details-read", requestId, set: setId },
+                options.logging
+              ),
+              Effect.flatMap(Effect.fromResult)
+            )
+          );
+
           finish(command, { details, kind: "details", requestId, setId });
         } catch (error) {
           finish(command, {
@@ -420,7 +442,9 @@ export const startAudioNode = async (options: AudioNodeOptions) => {
       }, options.heartbeatMs ?? 30_000);
 
       try {
-        const files = await runtime.runPromise(media.inventory());
+        // Fails when ffprobe cannot run: the link closes and tries again, because the Group
+        // would take a short list as lost audio.
+        const { files, unread } = await runtime.runPromise(media.inventory());
 
         if (socket !== current || closed) {
           return;
@@ -430,12 +454,18 @@ export const startAudioNode = async (options: AudioNodeOptions) => {
           decodeNodeMessage({
             files,
             kind: "inventory",
+            unread,
           })
         );
         inventorySent = true;
         logEvent(
           "info",
-          { attempt, event: "node-link-connected", files: files.length },
+          {
+            attempt,
+            event: "node-link-connected",
+            files: files.length,
+            unread: unread.length,
+          },
           options.logging
         );
         attempt = 0;

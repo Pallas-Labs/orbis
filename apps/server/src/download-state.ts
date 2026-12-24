@@ -105,7 +105,7 @@ export const DownloadMoves = {
       name: "Finish",
       to: State.Ready(audio),
     }) satisfies DownloadMove,
-  /** A node's inventory no longer holds the file of a ready Download. */
+  /** A node's inventory neither lists nor names as unread the file of a ready Download. */
   lose: {
     from: ["ready"],
     name: "Lose",

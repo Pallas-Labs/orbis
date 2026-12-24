@@ -19,7 +19,7 @@ export class Group extends ProductionGroup {
         now
       );
 
-      for (const id of ["slow-set", "second-set"]) {
+      for (const id of ["slow-set", "second-set", "late-set"]) {
         this.ctx.storage.sql.exec(
           `INSERT OR IGNORE INTO sets (id, url, title, source, tags, created_at, title_edited_by_user, description, details_state)
            VALUES (?, ?, ?, 'youtube', '[]', ?, 1, '00:00 Opening track', 'filled')`,
@@ -34,6 +34,13 @@ export class Group extends ProductionGroup {
           now
         );
       }
+
+      // Versos still worked on this one when an earlier Group stopped.
+      this.ctx.storage.sql.exec(
+        "INSERT OR IGNORE INTO tracklist_asks (set_id, asked_at, due_at, request_id) VALUES ('late-set', ?, ?, 'https://www.youtube.com/watch?v=late-set')",
+        now,
+        now
+      );
 
       return new Response("seeded");
     }

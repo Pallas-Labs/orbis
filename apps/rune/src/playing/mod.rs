@@ -13,6 +13,7 @@
 
 mod finish;
 mod report;
+mod resume;
 mod select;
 mod view;
 mod writes;
@@ -48,6 +49,8 @@ enum Write {
     Save(String, f64),
     /// The Set played out, for the generation that came after it.
     Complete(String, u64),
+    /// Not a write: a resume's read of the Set, in line so it answers after the saves before it.
+    Read(String, u64),
 }
 
 /// Who asked for a command, for the playback report.
@@ -106,6 +109,12 @@ pub struct State {
     clock: Option<f64>,
     /// The place last saved.
     pub(crate) saved: f64,
+    /// The place Orbis last confirmed for the loaded Set: the one it opened with, then the answer
+    /// to each save. Another value on Orbis came from another device.
+    confirmed: f64,
+    /// Counts the reads a resume makes, and the one Play waits for now ([`App::resume`]).
+    reads: u64,
+    resuming: Option<u64>,
     /// Counts the plays the person asked for (a Set, a Playlist, Next, Play after a failure).
     /// A play's answer acts only while its count is still the latest, so the newest choice wins.
     intent: u64,
@@ -140,8 +149,20 @@ impl State {
         let Some(loaded) = self.set.as_mut().filter(|x| x.id == id) else { return };
         loaded.playback_position_seconds = seconds;
         if self.status == Status::Idle {
-            (self.position, self.saved) = (seconds, seconds);
+            (self.position, self.saved, self.confirmed) = (seconds, seconds, seconds);
         }
+    }
+
+    /// Orbis answered a save of `set`'s place.
+    fn confirm(&mut self, set: &Set) {
+        if self.set.as_ref().is_some_and(|x| x.id == set.id) {
+            self.confirmed = set.playback_position_seconds;
+        }
+    }
+
+    /// Whether it plays, or will once Orbis answers a resume's read: the button then pauses.
+    pub fn wants_sound(&self) -> bool {
+        self.status == Status::Playing || self.resuming.is_some()
     }
 
     /// Orbis's queue names another Set active: the loaded one asks again before it plays.
@@ -149,8 +170,9 @@ impl State {
         self.activated = false;
     }
 
-    /// Counts a play the person asked for, and returns its count.
+    /// Counts a play the person asked for, and returns its count. It replaces a resume that waits.
     pub fn intend(&mut self) -> u64 {
+        self.resuming = None;
         self.intent += 1;
         self.intent
     }
@@ -174,6 +196,7 @@ impl State {
         self.set = Some(set);
         self.position = position;
         self.saved = position;
+        self.confirmed = position;
         self.status = status;
         self.tracklist = Load::default();
         match tracklist {
@@ -185,6 +208,7 @@ impl State {
     /// Stops the sound and forgets the Set.
     fn stop(&mut self) {
         self.player = Player::None;
+        self.resuming = None;
         self.generation += 1;
     }
 }
@@ -200,6 +224,7 @@ impl App {
         p.duration = set.duration_seconds;
         p.position = set.playback_position_seconds;
         p.saved = p.position;
+        p.confirmed = p.position;
         p.tracklist = Load::default();
         p.tracklist.begin();
         let id = set.id.clone();
@@ -316,12 +341,12 @@ impl App {
             None => {
                 self.save_place();
                 self.set_status(Status::Idle);
-                let (generation, intent, resends) = (self.playing.generation + 1, self.playing.intent, self.playing.resends);
+                let (generation, intent, resends, reads) = (self.playing.generation + 1, self.playing.intent, self.playing.resends, self.playing.reads);
                 // Writes still waiting or out, and an activation still out with the completion
                 // it holds, outlive the Set: they keep their order.
                 let p = &mut self.playing;
                 let (writes, writing, activating, held, lane) = (std::mem::take(&mut p.writes), p.writing, p.activating.take(), p.held.take(), std::mem::take(&mut p.lane));
-                self.playing = State { generation, intent, resends, writes, writing, activating, held, lane, ..State::default() };
+                self.playing = State { generation, intent, resends, reads, writes, writing, activating, held, lane, ..State::default() };
                 generation
             }
         }
@@ -331,38 +356,20 @@ impl App {
     pub fn toggle(&mut self) {
         self.command("toggle", Origin::App, None);
         let p = &mut self.playing;
-        match (&p.status, &p.player) {
-            (Status::Playing, Player::Live(mpv)) => mpv.pause(true),
-            (Status::Paused, Player::Live(mpv)) if p.activated => mpv.pause(false),
-            (Status::Playing, _) => {}
-            (Status::Paused, _) if p.activated => {}
-            (Status::Loading, _) => return,
-            // Idle, failed, or paused on a Set Orbis no longer has active.
-            (Status::Idle | Status::Failed(_) | Status::Paused, _) => {
-                // Trying the loaded Set again resumes where the person was in it, not where it opened.
-                let here = p.set.clone().map(|mut x| {
-                    x.playback_position_seconds = p.position;
-                    x
-                });
-                // Orbis never confirmed it as the active Set (its Play failed): ask again first.
-                let confirmed = p.activated;
-                let next = here.or_else(|| self.queue.items.data.as_ref().and_then(|q| q.active().cloned()));
-                if let Some(set) = next.filter(|set| self.can("play", set)) {
-                    if confirmed || self.playing.set.is_none() {
-                        self.playing.intend();
-                        self.start(Some(set));
-                        self.playing.activated = true;
-                    } else {
-                        self.activate(set);
-                    }
-                }
-                return;
-            }
+        // Play again while a resume waits for Orbis is a pause: the Set stays where it is.
+        if p.resuming.take().is_some() {
+            return;
         }
-        let to = if self.playing.status == Status::Playing { Status::Paused } else { Status::Playing };
-        self.set_status(to);
-        if self.playing.status == Status::Paused {
-            self.save_place();
+        match p.status {
+            Status::Loading => {}
+            Status::Playing => {
+                if let Player::Live(mpv) = &p.player {
+                    mpv.pause(true);
+                }
+                self.set_status(Status::Paused);
+                self.save_place();
+            }
+            Status::Idle | Status::Failed(_) | Status::Paused => self.resume(),
         }
     }
 
@@ -386,6 +393,8 @@ impl App {
         // The place left, then the new one: the steps on each side of the jump count.
         self.save_place();
         let p = &mut self.playing;
+        // The person's place wins over the one a resume waits for, and plays at once.
+        let resuming = p.resuming.take().is_some();
         p.position = target;
         p.seeks += 1;
         if let Player::Live(mpv) = &p.player {
@@ -394,6 +403,9 @@ impl App {
         let event = json!({ "seekResult": { "_0": { "actual": target, "duration": p.duration, "finished": true, "seekID": p.seeks, "target": target } } });
         self.report(event);
         self.mark_place();
+        if resuming {
+            self.go_on();
+        }
     }
 
     /// Ends the Set now, as if it had played out: the next one in the queue plays.
@@ -410,6 +422,10 @@ impl App {
         let p = &mut self.playing;
         p.stop();
         p.activated = false;
+        // A Set tried again carries the place here, which Orbis may not have.
+        if p.set.as_ref().is_none_or(|x| x.id != set.id) {
+            p.confirmed = set.playback_position_seconds;
+        }
         let near_end = set.duration_seconds.is_some_and(|d| set.playback_position_seconds > d - 5.0);
         p.position = if near_end { 0.0 } else { set.playback_position_seconds };
         p.saved = p.position;

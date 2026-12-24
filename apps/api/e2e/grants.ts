@@ -76,6 +76,8 @@ try {
     }),
     headers: {
       authorization: "Bearer smoke-token",
+      // The Worker closes a connection that idles for 5 s, and a POST that reuses it is not sent again.
+      connection: "close",
       "content-type": "application/json",
     },
     method: "POST",

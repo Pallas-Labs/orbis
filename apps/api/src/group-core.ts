@@ -177,6 +177,8 @@ export class GroupCore {
         apiKey: env.ANTHROPIC_API_KEY,
         model: env.ORBIS_TITLE_MODEL,
       }),
+      detailsAlarm: this.alarms.slot("details"),
+      tracklistAlarm: this.alarms.slot("tracklists"),
       trustPath,
       versos:
         present(env.VERSOS_URL) && present(env.VERSOS_API_KEY)
@@ -234,15 +236,17 @@ export class GroupCore {
   private async runAlarm(): Promise<void> {
     this.alarms.fired(wallClockMillis());
 
-    const [presence, imports] = await Promise.allSettled([
+    const outcomes = await Promise.allSettled([
       this.app.expirePresence(),
       this.app.resumeImports(),
+      this.app.readDueTracklists(),
+      this.app.readDueDetails(),
     ]);
 
     await this.alarms.sync();
 
     // A failure makes Cloudflare run the alarm again.
-    for (const outcome of [presence, imports]) {
+    for (const outcome of outcomes) {
       if (outcome.status === "rejected") {
         throw outcome.reason;
       }

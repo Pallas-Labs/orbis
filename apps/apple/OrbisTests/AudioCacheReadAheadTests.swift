@@ -30,6 +30,7 @@ final class AudioCacheReadAheadTests: XCTestCase {
       var pages: [Int] = []
       var holds = false
       var held: [AudioService] = []
+      var answered: Set<Int> = []
       var onRequest: ([Int]) -> Void = { _ in }
     }
 
@@ -47,17 +48,26 @@ final class AudioCacheReadAheadTests: XCTestCase {
         onRequest(state.pages)
       }
     }
-    /// The held requests that the loader has not cancelled.
-    static var held: Int { lock.withLock { state.held.count } }
+    /// How many pages have a held request that the loader has not cancelled.
+    static var held: Int { lock.withLock { Set(state.held.map(\.page)).count } }
     static func hold() { lock.withLock { state.holds = true } }
     /// Answers every request from now on, and the held ones.
     static func release() {
-      lock.withLock { state.holds = false }
-      while held > 0 { answerOne() }
+      let held = lock.withLock {
+        state.holds = false
+        defer { state.held = [] }
+        return state.held
+      }
+      for request in held { request.answer() }
     }
-    /// Answers the oldest held request.
-    static func answerOne() {
-      lock.withLock { state.held.isEmpty ? nil : state.held.removeFirst() }?.answer()
+    /// Answers a page, now and when it is asked for again.
+    static func answer(_ page: Int) {
+      let held = lock.withLock {
+        state.answered.insert(page)
+        defer { state.held.removeAll { $0.page == page } }
+        return state.held.filter { $0.page == page }
+      }
+      for request in held { request.answer() }
     }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -68,13 +78,15 @@ final class AudioCacheReadAheadTests: XCTestCase {
         .split(separator: "-").compactMap { Int($0) }
       return bounds[0]..<(bounds[1] + 1)
     }
+    private var page: Int { range.lowerBound / SparseAudioStore.pageBytes }
 
     override func startLoading() {
       let isHeld = Self.lock.withLock {
-        Self.state.pages.append(range.lowerBound / SparseAudioStore.pageBytes)
-        if Self.state.holds { Self.state.held.append(self) }
+        let isHeld = Self.state.holds && !Self.state.answered.contains(page)
+        Self.state.pages.append(page)
+        if isHeld { Self.state.held.append(self) }
         Self.state.onRequest(Self.state.pages)
-        return Self.state.holds
+        return isHeld
       }
       if !isHeld { answer() }
     }
@@ -171,17 +183,48 @@ final class AudioCacheReadAheadTests: XCTestCase {
     return await XCTWaiter().fulfillment(of: [another], timeout: 0.3) == .completed
   }
 
-  func testReadsHalfAnHourAheadAndRestsUntilHalfOfThatIsPlayed() async throws {
+  /// Checks that the loader asked for each page up to `last`, in order, and for none past it. AVPlayer
+  /// can drop a request and make another, and the page under way is then asked for a second time.
+  private func assertAsked(upTo last: Int, _ message: String = "") {
+    var asks: [Int: Int] = [:]
+    let new = AudioService.pages.filter { page in
+      asks[page, default: 0] += 1
+      return asks[page] == 1
+    }
+    XCTAssertEqual(new, Array(0...last), message)
+    XCTAssertEqual(asks.filter { $0.value > 2 }, [:], "asked for more than twice \(message)")
+  }
+
+  func testReadsHalfAnHourAheadAndKeepsAtLeastTwentyMinutes() async throws {
     try await withSet(ofMinutes: 120) { set in
-      // Paused at the start, then at each minute: no page until less than 15 minutes are left.
-      for (burst, rests) in [(30.0, 1...14), (46.0, 17...30), (62.0, 33...46)] {
+      // The file is small for its 120 minutes, under 2 KB a second: the rule holds there too.
+      // Paused at the start, then at each minute: no page until less than 20 minutes are left.
+      for (burst, rests) in [(30.0, 1...9), (41.0, 12...20), (52.0, 23...31)] {
         let last = set.page(before: burst)
         await wait("audio up to minute \(burst)") { $0.last == last }
         for minute in rests { set.loader.updatePlayhead(Double(minute) * 60) }
         let asksOn = await asksForMore()
         XCTAssertFalse(asksOn)
-        XCTAssertEqual(AudioService.pages, Array(0...last))
-        set.loader.updatePlayhead((burst - 14) * 60)
+        assertAsked(upTo: last)
+        set.loader.updatePlayhead((burst - 19) * 60)
+      }
+    }
+  }
+
+  func testKnowsWhatItHandedOver() async throws {
+    try await withSet(ofMinutes: 120) { set in
+      let loader = set.loader
+      let handed: @Sendable () -> [[Int]] = {
+        loader.handedRanges(duration: 7200).map {
+          [Int(($0.start / 60).rounded()), Int((($0.start + $0.duration) / 60).rounded())]
+        }
+      }
+      for (minute, ranges) in [(0.0, [[0, 30]]), (11, [[0, 41]]), (120, [[0, 120]])] {
+        loader.updatePlayhead(minute * 60)
+        let met = XCTNSPredicateExpectation(
+          predicate: NSPredicate { _, _ in handed() == ranges }, object: nil)
+        await fulfillment(of: [met], timeout: 20)
+        XCTAssertEqual(handed(), ranges)
       }
     }
   }
@@ -223,9 +266,10 @@ final class AudioCacheReadAheadTests: XCTestCase {
       // Each page takes as long as it plays, so no burst ever ends.
       for page in 0..<30 {
         await wait("page \(page)") { $0.last == page }
-        XCTAssertEqual(AudioService.held, 1)
+        XCTAssertLessThanOrEqual(AudioService.held, 1)
+        assertAsked(upTo: page)
         set.loader.updatePlayhead(Double(max(0, page - 1)) * 120 * 60 / 46)
-        AudioService.answerOne()
+        AudioService.answer(page)
       }
     }
   }
@@ -233,7 +277,7 @@ final class AudioCacheReadAheadTests: XCTestCase {
   func testLowDataModeRestsBetweenItsOwnSmallBursts() async throws {
     // Two minutes are more than the least the loader gives any request.
     try await withSet(ofMinutes: 10, holds: true) { set in
-      await wait("the first page") { $0 == [0] }
+      await wait("the first page") { $0.last == 0 }
       // The Mac's own network must not take the place of the test's.
       set.loader.monitor.cancel()
       set.loader.queue.sync { set.loader.applyPath(satisfied: true, constrained: true) }
@@ -243,11 +287,11 @@ final class AudioCacheReadAheadTests: XCTestCase {
         while last < set.page(before: end) {
           last += 1
           await wait("page \(last)") { [last] in $0.last == last }
-          AudioService.answerOne()
+          AudioService.answer(last)
         }
         let asksOn = await asksForMore()
         XCTAssertFalse(asksOn)
-        XCTAssertEqual(AudioService.pages, Array(0...last), "at minute \(playhead)")
+        assertAsked(upTo: last, "at minute \(playhead)")
       }
     }
   }
@@ -276,7 +320,8 @@ final class AudioCacheReadAheadTests: XCTestCase {
           await Task.yield()
         }
       }
-      XCTAssertEqual(AudioService.pages, Array(0...end))
+      assertAsked(upTo: end)
+      XCTAssertLessThanOrEqual(AudioService.pages.count, end + 2, "more than one page asked for again")
     }
   }
 }

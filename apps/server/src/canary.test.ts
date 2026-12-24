@@ -34,6 +34,14 @@ const OtlpBody = Schema.Struct({
 const decodeOtlpBody = Schema.decodeUnknownSync(OtlpBody);
 
 const LastRun = Schema.Struct({
+  details: Schema.NullOr(
+    Schema.Struct({
+      attempts: Schema.Number,
+      firstFailure: Schema.NullOr(Schema.String),
+      ok: Schema.Boolean,
+      reason: Schema.NullOr(Schema.String),
+    })
+  ),
   ok: Schema.Boolean,
   results: Schema.Array(
     Schema.Struct({
@@ -44,6 +52,7 @@ const LastRun = Schema.Struct({
       ok: Schema.Boolean,
     })
   ),
+  slow: Schema.Array(Schema.String),
   sourcesWithoutBackend: Schema.Array(Schema.String),
 });
 
@@ -87,13 +96,18 @@ beforeAll(async () => {
   await writeFile(
     path.join(directory, "yt-dlp"),
     `#!/usr/bin/env python3
-import os, shutil, sys
+import json, os, shutil, sys
 here = ${JSON.stringify(directory)}
 if '--version' in sys.argv:
     print('fixture')
     sys.exit(0)
 if any('soundcloud' in arg for arg in sys.argv) and os.path.exists(os.path.join(here, 'fail-soundcloud')):
     sys.exit('ERROR: fixture soundcloud refused')
+if '--dump-single-json' in sys.argv:
+    if os.path.exists(os.path.join(here, 'fail-details')):
+        sys.exit('ERROR: fixture details refused')
+    print(json.dumps({'title': 'Fixture', 'description': 'About the fixture'}))
+    sys.exit(0)
 name = 'short.mp3' if any('YE7VzlLtp-4' in arg for arg in sys.argv) else 'long.mp3'
 shutil.copyfile(os.path.join(here, name), sys.argv[sys.argv.index('-o') + 1])
 `,
@@ -159,7 +173,7 @@ afterAll(async () => {
   await rm(directory, { force: true, recursive: true });
 });
 
-const runCanary = async () => {
+const runCanary = async (settings: Record<string, string> = {}) => {
   bodies.length = 0;
 
   const child = Bun.spawn([process.execPath, "src/canary.ts"], {
@@ -172,6 +186,7 @@ const runCanary = async () => {
       ORBIS_DATA_DIR: directory,
       ORBIS_OTLP_LOGS_URL: `http://127.0.0.1:${collector?.port}/v1/logs`,
       ORBIS_YTDLP_BIN: path.join(directory, "yt-dlp"),
+      ...settings,
     },
     stderr: "pipe",
     stdout: "pipe",
@@ -214,7 +229,12 @@ const severity = (run: Awaited<ReturnType<typeof runCanary>>) => {
 test("a known-unsupported backend passes, a lost safety net warns, and a dead source errors", async () => {
   const healthy = await runCanary();
   expect(healthy.exitCode).toBe(0);
-  expect(healthy.last).toMatchObject({ ok: true, sourcesWithoutBackend: [] });
+  expect(healthy.last).toMatchObject({
+    details: { attempts: 1, firstFailure: null, ok: true, reason: null },
+    ok: true,
+    slow: [],
+    sourcesWithoutBackend: [],
+  });
   expect(severity(healthy)).toBe("INFO");
   expect(healthy.canaryEvents[0]?.resource.attributes).toContainEqual({
     key: "orbis.component",
@@ -273,5 +293,52 @@ test("a known-unsupported backend passes, a lost safety net warns, and a dead so
   expect(severity(broken)).toBe("ERROR");
   expect(JSON.stringify(broken.canaryEvents[0]?.record.attributes)).toContain(
     "soundcloud"
+  );
+  await rm(path.join(directory, "fail-soundcloud"));
+});
+
+test("a slow YouTube check warns although every download arrived", async () => {
+  // Every run takes longer than no time at all, so this limit makes each YouTube check slow.
+  const slow = await runCanary({ ORBIS_CANARY_SLOW_MS: "0" });
+  expect(slow.exitCode).toBe(1);
+  expect(slow.last).toMatchObject({
+    ok: false,
+    slow: [
+      "youtube-short with ytdlp",
+      "youtube-short with cobalt",
+      "youtube-long with ytdlp",
+      "youtube-long with cobalt",
+    ],
+    sourcesWithoutBackend: [],
+  });
+  expect(
+    slow.last.results
+      .filter((result) => result.fixture.startsWith("youtube"))
+      .every((result) => result.ok && result.attempts === 1)
+  ).toBe(true);
+  expect(severity(slow)).toBe("WARN");
+});
+
+test("a refused details read warns although every download arrived", async () => {
+  const flag = path.join(directory, "fail-details");
+  await writeFile(flag, "");
+  const refused = await runCanary();
+  await rm(flag);
+  expect(refused.exitCode).toBe(1);
+  expect(refused.last).toMatchObject({
+    details: {
+      attempts: 2,
+      firstFailure: "yt-dlp could not read this link.",
+      ok: false,
+      reason: "yt-dlp could not read this link.",
+    },
+    ok: false,
+    slow: [],
+    sourcesWithoutBackend: [],
+  });
+  expect(severity(refused)).toBe("WARN");
+  // The canary's event carries yt-dlp's own words.
+  expect(JSON.stringify(refused.canaryEvents[0]?.record.attributes)).toContain(
+    "fixture details refused"
   );
 });
