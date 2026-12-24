@@ -1,7 +1,6 @@
 // A real browser, API and SQLite database verify the Set page v2 design and its player bar
 // (PAL-2295). The journey drives both widths and writes screenshots.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -12,6 +11,7 @@ import { chromium } from "playwright";
 import {
   freePort,
   keyRecord,
+  runSql,
   signInWithKey,
   startApi,
   startPreview,
@@ -46,18 +46,6 @@ const call = async (method, route, payload) => {
 
   return body;
 };
-
-const sql = (script, ...args) =>
-  execFileSync("bun", [
-    "-e",
-    `import { Database } from "bun:sqlite";
-     const db = new Database(process.argv[1]);
-     const args = JSON.parse(process.argv[2]);
-     ${script}
-     db.close();`,
-    path.join(dataDirectory, "library.sqlite"),
-    JSON.stringify(args),
-  ]);
 
 /** Artwork drawn in the browser, as a data URL the page's CSP allows. */
 const drawArtwork = async (page, hues) => {
@@ -137,7 +125,8 @@ try {
 
     await drawing.close();
 
-    sql(
+    runSql(
+      dataDirectory,
       `const [ids, art] = args;
        const update = db.query("UPDATE sets SET creator = 'Floating Points', creator_id = 'UCfloatingpoints', artwork_url = ?, artwork_large_url = ?, duration_seconds = 30, released_at = '2024-03-09T00:00:00.000Z' WHERE id = ?");
        ids.forEach((id, index) => update.run(art[index], art[index], id));

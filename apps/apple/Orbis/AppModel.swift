@@ -1717,7 +1717,7 @@ final class AppModel {
       recordPendingActivation(.intentChanged)
       return
     }
-    if audioPlayer.currentSetId == id {
+    if audioPlayer.currentSetId == id, audioPlayer.canResume {
       switch audioPlayer.state {
       case .loading, .playing, .paused, .interrupted:
         supersedePendingActivation(reassertCurrent: true)
