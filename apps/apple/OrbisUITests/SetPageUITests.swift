@@ -90,6 +90,10 @@ final class SetPageUITests: LibraryJourney {
       "renaming must offer a field\n\(app.debugDescription)"
     )
     field.tap()
+    // The keyboard pushes the sheet up, so Save has its place only once the keyboard is there.
+    XCTAssertTrue(
+      app.keyboards.firstMatch.waitForExistence(timeout: 15),
+      "the field must bring up the keyboard\n\(app.debugDescription)")
     field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 24))
     field.typeText("Renamed by the journey")
     app.buttons["rename-save"].tap()
