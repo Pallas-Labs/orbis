@@ -453,6 +453,10 @@ import OrbisKit
               .id(cue.position)
           }
           .listStyle(.plain)
+          // The list cuts off a row that grows under the remote, except where it has a safe area, as it
+          // has at the right. This gives it one at the other sides, and leaves the rows in place.
+          .safeAreaPadding([.top, .leading], TVSpace.item)
+          .padding([.top, .leading], -TVSpace.item)
           .defaultFocus($focus, marked ?? cues.first?.position, priority: .userInitiated)
           .onAppear {
             if let marked { proxy.scrollTo(marked, anchor: .center) }

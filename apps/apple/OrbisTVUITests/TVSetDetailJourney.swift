@@ -66,6 +66,8 @@ final class TVSetDetailJourney: XCTestCase {
     XCTAssertTrue(moveFocus(to: stopped, pressing: .up, limit: 1))
     let first = track("First Cue", in: app)
     XCTAssertTrue(moveFocus(to: first, pressing: .up, limit: 1))
+    XCTAssertTrue(waitUntilSettled(first))
+    capture("set-page-first-track")
     remote.press(.select)
     XCTAssertTrue(waitUntil(timeout: 20) { play.label == "Pause" }, "A press on a track must play it")
     XCTAssertTrue(waitUntil { first.label.hasSuffix("Playing") }, first.label)
