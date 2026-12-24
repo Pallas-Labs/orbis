@@ -719,7 +719,12 @@ export class Library extends Context.Service<
             yield* buildAll(
               yield* builtSets()
                 .where(and(...conditions))
-                .orderBy(desc(sets.createdAt), desc(sql`${sets}.rowid`))
+                .orderBy(
+                  desc(
+                    sql`coalesce(${libraryEntries.savedAt}, ${sets.createdAt})`
+                  ),
+                  desc(sql`${sets}.rowid`)
+                )
             )
           );
         })
