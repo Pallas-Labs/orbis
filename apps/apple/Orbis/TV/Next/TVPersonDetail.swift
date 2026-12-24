@@ -337,11 +337,8 @@ import OrbisKit
         }
       }
       .contextMenu {
-        if isSaved {
-          Button("Open Set", systemImage: "music.note") { model.openSet(set.id) }
-        } else {
-          Button("Save to Library", systemImage: "plus", action: save)
-        }
+        TVFriendSetMenu(
+          model: model, set: set, stage: stage, isSaved: isSaved, open: { model.openSet(set.id) }, save: save)
       }
     }
   }

@@ -31,6 +31,23 @@ extension XCTestCase {
     }
   }
 
+  /// Holds the remote on the tile that has it, and waits for a menu with these entries in this order.
+  func holdForMenu(_ entries: [String], in app: XCUIApplication) {
+    XCUIRemote.shared.press(.select, forDuration: 1.5)
+    let rows = entries.map { app.descendants(matching: .any)[$0].firstMatch }
+    XCTAssertTrue(rows.last?.waitForExistence(timeout: 10) == true, "\(entries)\n\(app.debugDescription)")
+    XCTAssertTrue(rows.allSatisfy { $0.exists }, "\(entries)\n\(app.debugDescription)")
+    XCTAssertTrue(rows.last.map { waitUntilSettled($0) } == true)
+    let tops = rows.map { $0.frame.minY }
+    XCTAssertEqual(tops, tops.sorted(), "\(entries)")
+  }
+
+  /// Presses one entry of the open menu, which has the remote on its first.
+  func press(_ entry: String, of entries: [String]) {
+    for _ in 0..<(entries.firstIndex(of: entry) ?? 0) { XCUIRemote.shared.press(.down) }
+    XCUIRemote.shared.press(.select)
+  }
+
   func record(_ name: String, _ values: [String: Any]) throws {
     let data = try JSONSerialization.data(withJSONObject: values, options: [.prettyPrinted, .sortedKeys])
     let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.json")

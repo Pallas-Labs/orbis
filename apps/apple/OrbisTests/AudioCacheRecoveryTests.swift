@@ -10,6 +10,8 @@ import XCTest
 /// again once the service answers 206, with the cache off and with it on. A 404 answer after the
 /// sound still ends the Set at once on the cache path. While the direct audio loads after a fault
 /// of the cache, the Set keeps its place (PAL-4620).
+///
+/// The player is muted, so "sound" here means that its clock moves. Nothing here listens.
 @MainActor
 final class AudioCacheRecoveryTests: XCTestCase {
   private final class RangeServer: @unchecked Sendable {

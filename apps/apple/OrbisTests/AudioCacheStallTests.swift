@@ -18,6 +18,8 @@ import XCTest
 /// - The playback records give AVPlayer's guess at what is loaded, not what it was given.
 /// - The whole Set was handed over, and its end with no network waits in Loading.
 /// - The audio came from the direct URL, so the test says nothing of the cache.
+///
+/// The player is muted, so "sound" here means that its clock moves. Nothing here listens.
 @MainActor
 final class AudioCacheStallTests: XCTestCase {
   /// How many bytes of the file an item gets before its body slows to 16 bytes a second, or its
