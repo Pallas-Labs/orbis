@@ -48,6 +48,7 @@ const groupLogging = (
   const otlp =
     present(id) && present(secret)
       ? {
+          commit: commitFromEnvironment({ ORBIS_COMMIT: env.ORBIS_COMMIT }),
           component: "group" as const,
           headers: {
             "CF-Access-Client-Id": id,
@@ -60,7 +61,7 @@ const groupLogging = (
         }
       : undefined;
 
-  return { otlp, pretty: false, silent: false };
+  return { environment: "production", otlp, pretty: false, silent: false };
 };
 
 /**
