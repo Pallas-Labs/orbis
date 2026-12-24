@@ -61,7 +61,7 @@ public struct Artwork: View {
     case lead
     /// A small card, or artwork tucked in a Playlist's folder: 150 points wide.
     case rail
-    /// A card in a horizontal rail on Home: 168 points wide.
+    /// A card in a horizontal rail on Home: one card column wide.
     case card
     /// A card read from across a room, on a television: 400 points wide.
     case tile
@@ -81,7 +81,7 @@ public struct Artwork: View {
       case .row: 88
       case .lead: 120
       case .rail: 150
-      case .card: 168
+      case .card: CardColumn.width
       case .tile: 400
       case .header: nil
       }

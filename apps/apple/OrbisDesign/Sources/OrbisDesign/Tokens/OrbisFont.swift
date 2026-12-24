@@ -20,6 +20,15 @@ public enum OrbisFont {
   }
   /// Section heading in content ("Recently Filed").
   public static let sectionTitle = Font.title2.bold()
+  /// The two lines under a card. A Mac's `.subheadline` is 11 pt, too small under artwork read at
+  /// a desk, so a Mac takes its body and callout sizes.
+  #if os(macOS)
+    public static let cardTitle = Font.body.weight(.medium)
+    public static let cardDetail = Font.callout
+  #else
+    public static let cardTitle = Font.subheadline.weight(.medium)
+    public static let cardDetail = Font.subheadline
+  #endif
   /// A Set's title in a row.
   public static let rowTitle = Font.headline
   /// Controls and sidebar rows.

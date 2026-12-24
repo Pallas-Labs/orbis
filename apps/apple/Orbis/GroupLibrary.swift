@@ -211,7 +211,7 @@ struct GroupLibrarySection: View {
         .accessibilityIdentifier("group-library-see-all")
       }
       ScrollView(.horizontal, showsIndicators: false) {
-        LazyHStack(alignment: .top, spacing: 14) {
+        LazyHStack(alignment: .top, spacing: CardColumn.gap) {
           ForEach(library.entries.prefix(Self.railLimit)) { entry in
             Button {
               library.play(entry.set)
@@ -334,9 +334,9 @@ struct GroupLibraryScreen: View {
 
   private var savedByMore: some View {
     VStack(alignment: .leading, spacing: 14) {
-      SectionHeading("Saved by more than one", subtitle: "What your Group keeps coming back to.")
+      SectionHeading("Saved by more than one")
       ScrollView(.horizontal, showsIndicators: false) {
-        LazyHStack(alignment: .top, spacing: 14) {
+        LazyHStack(alignment: .top, spacing: CardColumn.gap) {
           ForEach(inCommon) { entry in
             Button {
               library.play(entry.set)

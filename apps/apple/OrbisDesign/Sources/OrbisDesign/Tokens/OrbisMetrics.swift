@@ -23,6 +23,20 @@ public enum Radius {
   public static let hero: CGFloat = 22
 }
 
+/// The columns cards stand in. A Mac window is wide, so it shows fewer, larger cards with more
+/// room between them than a phone's rail does.
+public enum CardColumn {
+  #if os(macOS)
+    public static let width: CGFloat = 216
+    public static let gap: CGFloat = 24
+  #else
+    public static let width: CGFloat = 168
+    public static let gap: CGFloat = 14
+  #endif
+  /// Two columns and the gap between them.
+  public static let double = width * 2 + gap
+}
+
 /// The shadow of the large cover that leads Home.
 public enum HeroShadow {
   /// Fainter in light, where the caption under the cover stands in it.

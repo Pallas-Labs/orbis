@@ -1,28 +1,19 @@
 import SwiftUI
 
-/// A heading over a section of cards, the size Apple Music gives its own, with an optional line
-/// under it.
+/// A heading over a section of cards, the size Apple Music gives its own. The name says what the
+/// section holds, so it takes no line under it.
 public struct SectionHeading: View {
   let title: String
-  let subtitle: String?
 
-  public init(_ title: String, subtitle: String? = nil) {
+  public init(_ title: String) {
     self.title = title
-    self.subtitle = subtitle
   }
 
   public var body: some View {
-    VStack(alignment: .leading, spacing: 2) {
-      Text(title)
-        .font(.orbis.sectionTitle)
-        .accessibilityAddTraits(.isHeader)
-      if let subtitle {
-        Text(subtitle)
-          .font(.orbis.detail)
-          .foregroundStyle(Color.orbis.muted)
-      }
-    }
-    .frame(maxWidth: .infinity, alignment: .leading)
+    Text(title)
+      .font(.orbis.sectionTitle)
+      .accessibilityAddTraits(.isHeader)
+      .frame(maxWidth: .infinity, alignment: .leading)
   }
 }
 
@@ -77,12 +68,12 @@ public struct SetCard: View {
         }
       VStack(alignment: .leading, spacing: 1) {
         Text(title)
-          .font(.subheadline.weight(.medium))
+          .font(.orbis.cardTitle)
           .lineLimit(1)
           .foregroundStyle(isCurrent ? Color.orbis.tint : Color.primary)
         if let detail {
           Text(detail)
-            .font(.subheadline)
+            .font(.orbis.cardDetail)
             .foregroundStyle(Color.orbis.muted)
             .lineLimit(1)
         }
@@ -376,13 +367,13 @@ public struct PlaylistSleeve: View {
         SleeveStack(covers: covers, count: count)
         VStack(alignment: .leading, spacing: 1) {
           Text(name)
-            .fontWeight(.medium)
+            .font(.orbis.cardTitle)
           Text(caption)
+            .font(.orbis.cardDetail)
             .monospacedDigit()
             .foregroundStyle(Color.orbis.muted)
             .accessibilityIdentifier(detail == nil ? "" : detailIdentifier)
         }
-        .font(.subheadline)
         .multilineTextAlignment(.leading)
         .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
       }
