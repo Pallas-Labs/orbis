@@ -117,7 +117,7 @@ fn controls(p: &State, l: &Look) -> El {
 /// The round Play and Pause button, or a spinner while the stream starts.
 fn play_button(p: &State, l: &Look, side: f32, key: &str) -> El {
     let ink = l.k.on(rune::Color::WHITE, l.accent);
-    let (glyph, label) = if p.status == Status::Playing { (&theme::PAUSE, "Pause") } else { (&theme::PLAY, "Play") };
+    let (glyph, label) = if p.wants_sound() { (&theme::PAUSE, "Pause") } else { (&theme::PLAY, "Play") };
     let face = if p.status == Status::Loading { Spinner::new().size(side * 0.38).color(ink).build(&l.k) } else { icon(glyph, side * 0.4).color(ink) };
     row()
         .key(key.to_owned())
