@@ -335,6 +335,11 @@ test("a diff that changes the app builds and tests it in the leased Mac step", (
     readFileSync(factoryLog, "utf-8"),
     /native-lanes\.mjs --unit --macos --unsigned/u
   );
+  // The step needs this much of the MacBook's hours, not the 90 minutes of a lease that says nothing.
+  assert.match(
+    readFileSync(factoryLog, "utf-8"),
+    /lease run --needs xcode --expect 20m /u
+  );
   // No OrbisTests test fails on main, so the lane skips none (PAL-3275).
   assert.doesNotMatch(readFileSync(factoryLog, "utf-8"), /--skip /u);
 });

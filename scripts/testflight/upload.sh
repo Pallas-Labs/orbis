@@ -161,7 +161,8 @@ all() {
   ssh "$ssh_host" "mkdir -p ~/.cache/orbis-testflight/$build && cat > ~/.cache/orbis-testflight/$build/notes.txt" < "$notes"
   for one in $platforms; do
     echo "testflight: $one build $build waits for an Xcode place"
-    "$factory" lease run --needs xcode --expect 30m --wait-up-to 3h -- \
+    # The upload step runs on the Mac that ORBIS_TESTFLIGHT_SSH names, so the archive must be made there.
+    "$factory" lease run --needs xcode --host mac --expect 30m --wait-up-to 3h -- \
       bash scripts/testflight/upload.sh archive --platform "$one" --build "$build" </dev/null &
     if wait $!; then
       # In the background, so the next platform's archive does not wait for Apple.

@@ -125,7 +125,7 @@ final class AudioCacheReadAheadTests: XCTestCase {
 
     func seek(to minute: Double) {
       loader.updatePlayhead(minute * 60)
-      let seconds = 0.2 * Double(audioPages) * minute / minutes
+      let seconds = 0.22 * Double(audioPages) * minute / minutes
       player.seek(
         to: CMTime(seconds: seconds, preferredTimescale: 600), toleranceBefore: .zero,
         toleranceAfter: .zero)

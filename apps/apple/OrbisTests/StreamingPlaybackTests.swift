@@ -5,6 +5,7 @@ import XCTest
 @testable import Orbis
 @testable import OrbisKit
 
+/// The player is muted, so "sound" here means that its clock moves. Nothing here listens.
 @MainActor
 final class StreamingPlaybackTests: XCTestCase {
   private struct Fixture {

@@ -34,7 +34,9 @@ final class AVPlayerEngine: PlaybackEngine {
   var isSystemMusicPlayer: Bool { false }
 
   /// Whether this process plays muted. A simulator and a hosted unit test play through the
-  /// speakers of the Mac they run on. Muting leaves the player's time, rate and buffering alone.
+  /// speakers of the Mac they run on. Muting leaves the player's time, rate and buffering alone, but
+  /// after a few seconds a muted AVPlayer decodes only silence. In a test a clock that moves is no
+  /// proof of sound (PAL-4648).
   /// A Release build for a device or a Mac compiles to `false`.
   private static var isSilent: Bool {
     #if targetEnvironment(simulator)

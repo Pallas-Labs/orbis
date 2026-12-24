@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import { startAudioNode } from "./audio-node.js";
+import { hostCommit } from "./host-commit.js";
 import {
   configureLogging,
   flushTelemetry,
@@ -34,7 +35,7 @@ if (streamSecret.length !== 32) {
 
 const logging = {
   environment: process.env.NODE_ENV ?? "development",
-  otlp: otlpFromEnvironment("node"),
+  otlp: otlpFromEnvironment("node", hostCommit()),
 };
 
 configureLogging(logging);
