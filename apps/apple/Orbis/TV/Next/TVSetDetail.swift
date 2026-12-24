@@ -18,7 +18,7 @@ import OrbisKit
     var body: some View {
       Group {
         if let set = model.savedSet(setId) {
-          TVSetPage(model: model, set: set)
+          TVLibrarySet(model: model, set: set)
         } else if case .loaded = model.library, let link = model.openedLink, link.setId == setId {
           TVLinkedSet(model: model, state: link.state)
         } else if case .loaded = model.library {
@@ -51,7 +51,7 @@ import OrbisKit
 
   /// The page of a Set in this Library: in two halves with a Tracklist, and one group without. The
   /// buttons are the same views in both, so the remote stays on its button when a Tracklist arrives.
-  private struct TVSetPage: View {
+  private struct TVLibrarySet: View {
     let model: AppModel
     let set: SavedSet
     /// How the page is laid out. Nil before it appears.
