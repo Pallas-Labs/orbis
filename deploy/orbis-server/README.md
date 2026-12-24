@@ -67,6 +67,12 @@ ORBIS_ANALYZE_CHECKPOINT=<checkpoint> .venv/bin/python -m orbis_analysis.backfil
   ~/Developer/orbis-service-data/audio ~/.cache/orbis-audio-intel-2026-11-11/out/dglib
 ```
 
+## Serve a Set in pieces
+
+A player can ask the node for a Set's audio as HLS: `&hls=list` on a granted audio address answers the list of its pieces, `&hls=init` their shared header, and `&hls=<n>` one piece of 6 seconds. The node cuts each piece from the stored Ogg file when it is asked for, with the packets unchanged. No client asks for them yet (PAL-4712), and an address without `hls` answers the audio file as before.
+
+After each new Download that it stores as Ogg, the node checks every page of the file and writes `hls-index/<set id>.json` in the audio folder: where each piece begins, and the size of the file it was made from. A release deletes the index with the audio. A file that is not made as ffmpeg makes them, a Set without an index, and an index of a file of another size all answer 404 for `hls`. The download event's `hlsIndex` says `made`, or why there is none. A node stopped before the index was written does not make it later: that Set plays from the audio file. To stop serving pieces, delete the folder `hls-index`; nothing else reads it.
+
 ## Update the installed service
 
 Use the approved Vanta update window. Preserve the installed unit and drop-ins.
@@ -191,7 +197,7 @@ journalctl --user -u orbis-server --since today -o cat |
   jq -cR 'fromjson? | select(.ingress == "funnel-audio" and .audio.set == "<id>") | {timestamp, status, audio}'
 ```
 
-On the node, `audio.grant` is `valid`, `missing`, `malformed`, `bad-signature`, `expired`, or `future-expiry`. `bad-signature` on every request means the node's grant secret differs from the Group's `STREAM_GRANT_SECRET`; `expired` or `future-expiry` on a fresh grant means the two clocks disagree. `audio.file: missing` means the node has no file for the Set. A served request records `range`, `size`, and `bytes`, the body length the response declares. The node writes a response with a body to the log when the body ends, not when its headers go out: `audio.sent` is the bytes the node handed to the connection, `audio.lastByteMs` is the time from the request to the last byte or to the client leaving, and `audio.aborted` is true when the client left first (`outcome: cancelled`). A 206 whose `sent` equals `bytes` with a small `lastByteMs` left the node whole and at once, so a client that still timed out lost the bytes after the node. A large `lastByteMs` means the connection drained slowly. `sent` counts what entered the socket, so it can run ahead of what the client received by the socket buffers.
+On the node, `audio.grant` is `valid`, `missing`, `malformed`, `bad-signature`, `expired`, or `future-expiry`. `bad-signature` on every request means the node's grant secret differs from the Group's `STREAM_GRANT_SECRET`; `expired` or `future-expiry` on a fresh grant means the two clocks disagree. `audio.file: missing` means the node has no file for the Set, or, when `audio.hls` names a part, no index or no such piece. A served request records `range`, `size`, and `bytes`, the body length the response declares. The node writes a response with a body to the log when the body ends, not when its headers go out: `audio.sent` is the bytes the node handed to the connection, `audio.lastByteMs` is the time from the request to the last byte or to the client leaving, and `audio.aborted` is true when the client left first (`outcome: cancelled`). A 206 whose `sent` equals `bytes` with a small `lastByteMs` left the node whole and at once, so a client that still timed out lost the bytes after the node. A large `lastByteMs` means the connection drained slowly. `sent` counts what entered the socket, so it can run ahead of what the client received by the socket buffers.
 
 On Cloudflare, the Api worker keeps Workers Logs. Filter on `audio.set` in the dashboard's Observability view. `audio.result` is `redirected` (with the `node` origin), `served`, or `refused`, and a refusal's `audio.reason` is `grant-refused` (with `audio.grant`), `set-not-found`, or `no-audio` (with `downloadState`). A request that died records `cause` with the error name and a cleaned message.
 

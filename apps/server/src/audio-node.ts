@@ -7,6 +7,7 @@ import { NodeCommandSchema, NodeMessageSchema } from "@orbis/contracts/node";
 import { Clock, Effect, Layer, ManagedRuntime, Result, Schema } from "effect";
 
 import { makeAudioAnalysis, readStoredAnalysis } from "./audio-analysis.js";
+import { makeAudioIndex } from "./audio-pieces.js";
 import { Cobalt } from "./cobalt.js";
 import type { CobaltOptions } from "./cobalt.js";
 import { DownloadBackends } from "./download-backends.js";
@@ -271,6 +272,16 @@ export const startAudioNode = async (options: AudioNodeOptions) => {
         })
       );
       analysis?.queue(setId, media.fileFor(setId, stored.format));
+
+      if (stored.format === "ogg") {
+        // A release waits for this Download, so it removes the index after it is written.
+        try {
+          await makeAudioIndex(audioDir, setId);
+          job.annotate({ hlsIndex: "made" });
+        } catch (error) {
+          job.annotate({ hlsIndex: describeCause(error).message });
+        }
+      }
     } catch (error) {
       if (!signal.aborted) {
         outcome = "failure";

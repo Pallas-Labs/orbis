@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import {
+  mkdir,
   mkdtemp,
   readdir,
   readFile,
@@ -12,6 +13,7 @@ import path from "node:path";
 
 import { Effect } from "effect";
 
+import { audioIndexPath } from "./audio-pieces.js";
 import type { LibraryError } from "./errors.js";
 import { MediaStore } from "./media-store.js";
 import type { MediaStoreOptions } from "./media-store.js";
@@ -151,4 +153,32 @@ test("a remux that a stopped process left goes at the next start or with its Set
   await writeFile(left, "part");
   await withMedia({ audioDir }, (media) => media.removeFiles("held"));
   expect(await readdir(audioDir)).toEqual([]);
+});
+
+test("PAL-4710: an index is neither audio nor an unread file, and goes with its Set", async () => {
+  const audioDir = await folder();
+  const ffprobePath = await script("ffprobe", probeAnswers("ogg"));
+  const indexes = path.dirname(audioIndexPath(audioDir, "one"));
+  await mkdir(indexes);
+
+  await Promise.all(
+    ["one", "two", "three"].flatMap((id) => [
+      writeFile(path.join(audioDir, `${id}.ogg`), "audio"),
+      writeFile(audioIndexPath(audioDir, id), "{}"),
+    ])
+  );
+
+  const { files, unread } = await withMedia(
+    { audioDir, ffprobePath },
+    (media) => media.inventory()
+  );
+
+  expect(new Set(files.map((file) => file.setId))).toEqual(
+    new Set(["one", "two", "three"])
+  );
+  expect(unread).toEqual([]);
+
+  await withMedia({ audioDir }, (media) => media.removeFiles("one"));
+  await Effect.runPromise(MediaStore.removeFiles("two", { audioDir }));
+  expect(await readdir(indexes)).toEqual(["three.json"]);
 });

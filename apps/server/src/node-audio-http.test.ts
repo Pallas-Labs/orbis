@@ -6,10 +6,12 @@ import path from "node:path";
 import { Schema } from "effect";
 import type { WideEvent } from "evlog";
 
+import { makeAudioIndex } from "./audio-pieces.js";
 import { makeNodeAudioHandler } from "./node-audio-http.js";
 import { listen } from "./node-listener.js";
 import { grantSecret, issueStreamGrant } from "./stream-grant.js";
 import { transcript, waitUntil } from "./test-http.js";
+import { opusTone } from "./test-ogg.js";
 
 const LONG_AGO_MS = Date.UTC(2020, 0, 1);
 const FAR_FUTURE_MS = Date.UTC(2100, 0, 1);
@@ -212,6 +214,24 @@ test("the audio node checks grants before keys and serves full, ranged, and HEAD
     expect(Number(head.headers.get("content-length"))).toBe(bytes.length);
     expect(await head.text()).toBe("");
 
+    // RFC 9110: a range's unit has no case, one the server does not know asks for nothing, and
+    // only GET has ranges.
+    const shouted = await fetch(url, { headers: { range: "BYTES=7-22" } });
+    expect(shouted.status).toBe(206);
+    expect(await shouted.arrayBuffer()).toEqual(bytes.slice(7, 23).buffer);
+    const unknown = await fetch(url, { headers: { range: "seconds=7-22" } });
+    expect(unknown.status).toBe(200);
+    expect(await unknown.arrayBuffer()).toEqual(bytes.buffer);
+
+    const rangedHead = await fetch(url, {
+      headers: { range: "bytes=7-22" },
+      method: "HEAD",
+    });
+
+    expect(rangedHead.status).toBe(200);
+    expect(rangedHead.headers.get("content-range")).toBeNull();
+    expect(Number(rangedHead.headers.get("content-length"))).toBe(bytes.length);
+
     const beyond = await fetch(url, {
       headers: { range: `bytes=${bytes.length}-` },
     });
@@ -335,6 +355,98 @@ test("the audio node logs when each body left it, and how much, including a clie
     expect(deliveryOf(events[1]).sent).toBeLessThan(size);
   } finally {
     await server.stop();
+    await rm(audioDir, { force: true, recursive: true });
+  }
+});
+
+test("PAL-4710: an index adds the pieces and leaves every answer of /audio as it was", async () => {
+  const audioDir = await mkdtemp(path.join(tmpdir(), "orbis-node-hls-"));
+  const file = path.join(audioDir, "tone.ogg");
+  await opusTone(file, 8);
+  const audio = Bun.file(file);
+  const bytes = Buffer.from(await audio.arrayBuffer());
+  const streamSecret = grantSecret(path.join(audioDir, "stream-grant.key"));
+  const grant = issueStreamGrant(streamSecret, "tone", "host");
+  const events: WideEvent[] = [];
+
+  const node = makeNodeAudioHandler({
+    audioDir,
+    logging: {
+      onEvent: (event) => {
+        events.push(event);
+      },
+      silent: true,
+    },
+    streamSecret,
+  });
+
+  const ask = async (query: string, init?: RequestInit) => {
+    const response = await node(
+      new Request(`http://node/api/sets/tone/audio?${query}`, init)
+    );
+
+    return {
+      body: Buffer.from(await response.arrayBuffer()),
+      headers: Object.fromEntries(response.headers),
+      status: response.status,
+    };
+  };
+
+  /** What the players of today ask for, and what they get. */
+  const answers = async () =>
+    await Promise.all([
+      ask(`grant=${grant}`),
+      ask(`grant=${grant}`, { method: "HEAD" }),
+      ...["bytes=0-1", "bytes=70000-90000", "bytes=-500", "bytes=9999999-"].map(
+        (range) => ask(`grant=${grant}`, { headers: { range } })
+      ),
+      ask("grant=altered"),
+    ]);
+
+  try {
+    const missing = await ask(`grant=${grant}&hls=list`);
+    expect(missing.status).toBe(404);
+
+    const before = await answers();
+    expect(before[0]?.body.equals(bytes)).toBe(true);
+    expect(before[3]?.body.equals(bytes.subarray(70_000, 90_001))).toBe(true);
+    expect(before.map((answer) => answer.status)).toEqual([
+      200, 200, 206, 206, 206, 416, 401,
+    ]);
+    await makeAudioIndex(audioDir, "tone");
+    expect(await answers()).toEqual(before);
+
+    events.length = 0;
+    const list = await ask(`grant=${grant}&hls=list`);
+    expect(list.headers["content-type"]).toBe("application/vnd.apple.mpegurl");
+    const text = list.body.toString();
+    // A player reads each address as beside the list's own.
+    const parts = text.match(/(?<=audio\?).*hls=\w+/gu) ?? [];
+    expect(parts.length).toBe(3);
+
+    const small = await ask(`grant=${grant}&hls=list`, {
+      headers: { "accept-encoding": "gzip, deflate" },
+    });
+
+    expect(small.headers["content-encoding"]).toBe("gzip");
+    expect(Buffer.from(Bun.gunzipSync(small.body)).toString()).toBe(text);
+
+    const pieces = await Promise.all(parts.map((part) => ask(part)));
+    expect(pieces.map((piece) => piece.status)).toEqual([200, 200, 200]);
+    expect(pieces.map((piece) => piece.headers["content-length"])).toEqual(
+      pieces.map((piece) => String(piece.body.length))
+    );
+
+    const refused = await Promise.all([
+      ask("hls=list"),
+      ask("grant=altered&hls=0"),
+      ask(`grant=${grant}&hls=2`),
+    ]);
+
+    expect(refused.map((answer) => answer.status)).toEqual([401, 401, 404]);
+    expect(events[0]?.audio).toMatchObject({ file: "found", hls: "list" });
+    expect(JSON.stringify(events)).not.toContain(grant);
+  } finally {
     await rm(audioDir, { force: true, recursive: true });
   }
 });

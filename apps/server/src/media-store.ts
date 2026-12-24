@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { Context, Effect, Layer, Predicate, Schema } from "effect";
 
+import { audioIndexPath } from "./audio-pieces.js";
 import { CommandDidNotRun } from "./command-did-not-run.js";
 import { LibraryError } from "./errors.js";
 import { outputTail } from "./logging.js";
@@ -140,13 +141,14 @@ export class MediaStore extends Context.Service<
           statusCode: 500,
         }),
       try: async () => {
-        // A release clears the three formats a stored Set can have and its
-        // analysis, and no more, so the list at the call names every file it removes.
+        // A release clears the three formats a stored Set can have, its analysis and
+        // its index, and no more, so the list at the call names every file it removes.
         await Promise.all([
           removeAudioFile(directory, id, "ogg"),
           removeAudioFile(directory, id, "mp3"),
           removeAudioFile(directory, id, "m4a"),
           removeAudioFile(directory, id, "analysis.json"),
+          rm(audioIndexPath(directory, id), { force: true }),
         ]);
       },
     });
@@ -460,8 +462,8 @@ export class MediaStore extends Context.Service<
       Effect.tryPromise({
         catch: storageFailed,
         try: async () =>
-          // A stored Set has at most a partial pair, a remux, the three audio
-          // formats and its analysis, so the list at the call names every file it removes.
+          // A stored Set has at most a partial pair, a remux, the three audio formats, its
+          // analysis and its index, so the list at the call names every file it removes.
           await Promise.all([
             removeAudioFile(audioDir, id, "part"),
             removeAudioFile(audioDir, id, "part.ytdl"),
@@ -470,6 +472,7 @@ export class MediaStore extends Context.Service<
             removeAudioFile(audioDir, id, "mp3"),
             removeAudioFile(audioDir, id, "m4a"),
             removeAudioFile(audioDir, id, "analysis.json"),
+            rm(audioIndexPath(audioDir, id), { force: true }),
           ]),
       }).pipe(Effect.asVoid)
     );

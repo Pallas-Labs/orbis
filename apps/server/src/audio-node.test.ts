@@ -12,6 +12,7 @@ import { startAudioNode } from "./audio-node.js";
 import { configureLogging } from "./logging.js";
 import type { LoggingOptions } from "./logging.js";
 import { runInOrder, waitUntil } from "./test-http.js";
+import { opusTone } from "./test-ogg.js";
 
 const decodeNodeMessage = Schema.decodeUnknownSync(NodeMessageSchema);
 
@@ -63,24 +64,14 @@ const until = (predicate: () => boolean) =>
 test("real node reconnects and handles duplicate download, details and release commands without a database", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "orbis-node-"));
   cleanups.push(() => rm(directory, { force: true, recursive: true }));
-  const fixture = path.join(directory, "fixture.mp3");
-
-  const generated = Bun.spawn([
-    "ffmpeg",
-    "-v",
-    "error",
-    "-f",
-    "lavfi",
-    "-i",
-    "sine=frequency=440:duration=1",
-    fixture,
-  ]);
-
-  expect(await generated.exited).toBe(0);
+  // As most Downloads come: Opus in WebM, which the node stores as Ogg.
+  const stereo = path.join(directory, "stereo.webm");
+  const mono = path.join(directory, "mono.webm");
+  await Promise.all([opusTone(stereo, 1), opusTone(mono, 1, 1)]);
   const runner = path.join(directory, "yt-dlp");
   await writeFile(
     runner,
-    `#!/usr/bin/env python3\nimport sys, shutil, json\nif '--version' in sys.argv: print('fixture')\nelif any('broken' in arg for arg in sys.argv): sys.exit('ERROR: fixture refused')\nelif '--dump-single-json' in sys.argv: print(json.dumps({'title':'Fixture', 'duration':1}))\nelse: shutil.copyfile(${JSON.stringify(fixture)},sys.argv[sys.argv.index('-o')+1])\n`,
+    `#!/usr/bin/env python3\nimport sys, shutil, json\nif '--version' in sys.argv: print('fixture')\nelif any('broken' in arg for arg in sys.argv): sys.exit('ERROR: fixture refused')\nelif '--dump-single-json' in sys.argv: print(json.dumps({'title':'Fixture', 'duration':1}))\nelse: shutil.copyfile(${JSON.stringify(mono)} if any('mono' in arg for arg in sys.argv) else ${JSON.stringify(stereo)},sys.argv[sys.argv.index('-o')+1])\n`,
     { mode: 0o755 }
   );
   const { jobs, logging, named } = collect();
@@ -139,7 +130,7 @@ test("real node reconnects and handles duplicate download, details and release c
   socket?.send(JSON.stringify(start));
   await until(() => messages.some((message) => message.kind === "finished"));
   expect(messages.find((message) => message.kind === "finished")).toMatchObject(
-    { format: "mp3", requestId: "run1", setId: "fixture" }
+    { format: "ogg", requestId: "run1", setId: "fixture" }
   );
   socket?.send(
     JSON.stringify({
@@ -155,6 +146,7 @@ test("real node reconnects and handles duplicate download, details and release c
     {
       attempts: [{ backend: "ytdlp", ok: true }],
       backend: "ytdlp",
+      hlsIndex: "made",
       level: "info",
       outcome: "success",
       requestId: "run1",
@@ -171,6 +163,31 @@ test("real node reconnects and handles duplicate download, details and release c
   ]);
   expect(JSON.stringify(jobs("audio-download")[1])).toContain(
     "fixture refused"
+  );
+  // An index that cannot be made leaves the Download finished.
+  socket?.send(
+    JSON.stringify({
+      ...start,
+      requestId: "run3",
+      setId: "mono",
+      url: "https://youtu.be/mono0000000",
+    })
+  );
+  await until(() => jobs("audio-download").length === 3);
+  expect(jobs("audio-download")[2]).toMatchObject({
+    hlsIndex: expect.stringContaining("not stereo Opus"),
+    outcome: "success",
+  });
+
+  const answers = messages.filter(
+    (message) => "requestId" in message && message.requestId === "run3"
+  );
+
+  expect(answers.at(-1)).toMatchObject({ kind: "finished", setId: "mono" });
+  const indexes = path.join(directory, "audio", "hls-index");
+  expect(await readdir(indexes)).toEqual(["fixture.json"]);
+  socket?.send(
+    JSON.stringify({ kind: "release", requestId: "release0", setId: "mono" })
   );
   socket?.send(
     JSON.stringify({
@@ -241,12 +258,15 @@ test("real node reconnects and handles duplicate download, details and release c
   ]);
   expect(
     messages.filter((message) => message.kind === "inventory")[1]
-  ).toMatchObject({ files: [{ format: "mp3", setId: "fixture" }] });
+  ).toMatchObject({ files: [{ format: "ogg", setId: "fixture" }] });
   socket?.send(
     JSON.stringify({ kind: "release", requestId: "release1", setId: "fixture" })
   );
-  await until(() => messages.some((message) => message.kind === "released"));
-  expect(await readdir(path.join(directory, "audio"))).toEqual([]);
+  await until(
+    () => messages.filter((message) => message.kind === "released").length === 2
+  );
+  expect(await readdir(path.join(directory, "audio"))).toEqual(["hls-index"]);
+  expect(await readdir(indexes)).toEqual([]);
   const names = await readdir(directory);
   expect(names.some((name) => /sqlite|devices/u.test(name))).toBe(false);
 });

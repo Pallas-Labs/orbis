@@ -1,5 +1,6 @@
 import path from "node:path";
 
+import { hlsAnswer } from "./audio-pieces.js";
 import type { LoggingOptions } from "./logging.js";
 import {
   describeCause,
@@ -29,11 +30,12 @@ type AudioRange =
   | { readonly kind: "unsatisfiable" };
 
 const parseRange = (header: string | null, size: number): AudioRange => {
-  if (header === null || header === "") {
+  // A range in a unit that the server does not know asks for nothing (RFC 9110, section 14.2).
+  if (header === null || !/^\s*bytes=/iu.test(header)) {
     return { kind: "full" };
   }
 
-  const match = /^bytes=(?<first>\d*)-(?<last>\d*)$/u.exec(header.trim());
+  const match = /^bytes=(?<first>\d*)-(?<last>\d*)$/iu.exec(header.trim());
 
   if (!match?.groups) {
     return { kind: "unsatisfiable" };
@@ -69,6 +71,8 @@ interface AudioRequestFields {
   readonly person?: string;
   readonly file?: "found" | "missing";
   readonly format?: string;
+  /** Which part of the Set's audio as HLS: `list`, `init`, or the number of a piece. */
+  readonly hls?: string;
   readonly range?: string | undefined;
   readonly size?: number;
   /** The response body length. A client that disconnects early receives fewer. */
@@ -82,6 +86,44 @@ interface AudioRequestFields {
 }
 
 const MAX_RANGE_CHARACTERS = 64;
+
+/** The audio as HLS, for a player that asks for it. Without an index it answers 404. */
+const serveHls = async (
+  request: Request,
+  audioDir: string,
+  ask: { readonly grant: string; readonly part: string; readonly set: string },
+  record: (fields: AudioRequestFields) => void
+): Promise<Response> => {
+  record({ hls: ask.part.slice(0, MAX_RANGE_CHARACTERS) });
+  const answer = await hlsAnswer(audioDir, ask.set, ask.part, ask.grant);
+
+  if (answer === null) {
+    record({ file: "missing" });
+
+    return Response.json(
+      { message: "This Set's audio has no such part." },
+      { status: 404 }
+    );
+  }
+
+  const headers = new Headers({ "content-type": answer.contentType });
+  let { body } = answer;
+
+  // The list says the same again for each piece, so it shrinks to a tenth.
+  if (
+    ask.part === "list" &&
+    /\bgzip\b/u.test(request.headers.get("accept-encoding") ?? "")
+  ) {
+    body = Bun.gzipSync(body);
+    headers.set("content-encoding", "gzip");
+  }
+
+  const isHead = request.method === "HEAD";
+  headers.set("content-length", String(body.length));
+  record({ bytes: isHead ? 0 : body.length, file: "found" });
+
+  return new Response(isHead ? null : body, { headers });
+};
 
 const serveAudio = async (
   request: Request,
@@ -109,11 +151,8 @@ const serveAudio = async (
     });
   }
 
-  const verdict = checkStreamGrant(
-    options.streamSecret,
-    id,
-    url.searchParams.get("grant")
-  );
+  const grant = url.searchParams.get("grant");
+  const verdict = checkStreamGrant(options.streamSecret, id, grant);
 
   record({ grant: verdict.kind });
 
@@ -122,6 +161,13 @@ const serveAudio = async (
   }
 
   record({ person: verdict.personId });
+  const part = url.searchParams.get("hls");
+
+  if (part !== null && grant !== null) {
+    const ask = { grant, part, set: id };
+
+    return await serveHls(request, options.audioDir, ask, record);
+  }
 
   // The three audio formats Orbis stores, each named at the call so the count is visible.
   const files = await Promise.all([
@@ -149,7 +195,12 @@ const serveAudio = async (
     range: rangeHeader?.slice(0, MAX_RANGE_CHARACTERS),
     size: file.size,
   });
-  const range = parseRange(rangeHeader, file.size);
+
+  // Only GET has ranges.
+  const range = parseRange(
+    request.method === "GET" ? rangeHeader : null,
+    file.size
+  );
 
   const headers = new Headers({
     "accept-ranges": "bytes",
@@ -174,10 +225,10 @@ const serveAudio = async (
       `bytes ${range.start}-${range.end}/${file.size}`
     );
 
-    return new Response(
-      request.method === "HEAD" ? null : file.slice(range.start, range.end + 1),
-      { headers, status: 206 }
-    );
+    return new Response(file.slice(range.start, range.end + 1), {
+      headers,
+      status: 206,
+    });
   }
 
   return new Response(request.method === "HEAD" ? null : file, { headers });
