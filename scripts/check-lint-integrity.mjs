@@ -8,10 +8,10 @@
 //   configs, so a spread or a computed rule counts; an override is known by its `files` and
 //   `excludeFiles`, so moving one also counts.
 // - a file added to `scripts/lint-rules.baseline.json` for a rule the base already ran;
-// - a task that the branch drops from the root `check` script, a check script that it removes
-//   from any workspace's `package.json`, a `--deny-warnings` it drops, or a flag that hides
-//   failures (`|| true`, `--passWithNoTests`). A check script is `check`, `check:force`, `ci`, or
-//   one that `check` runs as a Turbo task;
+// - a task that the branch drops from the root `check` or `check:commit` script, a check script
+//   that it removes from any workspace's `package.json`, a `--deny-warnings` it drops, or a flag
+//   that hides failures (`|| true`, `--passWithNoTests`). A check script is `check`,
+//   `check:commit`, `check:force`, `ci`, or one that `check` runs as a Turbo task;
 // - an added lint, TypeScript or Effect diagnostic suppression with no reason, or an added skipped
 //   or focused test with no `quarantine:` comment.
 //
@@ -191,21 +191,26 @@ const hidingFlags = ["|| true", "--passWithNoTests", "--no-verify", "--silent"];
  */
 export const scriptFindings = (base, head) => {
   const findings = [];
-  const baseCheck = base["package.json"]?.check ?? "";
-  const headCheck = head["package.json"]?.check ?? "";
-  const tasks = new Set(checkSteps(baseCheck));
+  const tasks = new Set(checkSteps(base["package.json"]?.check ?? ""));
 
-  for (const step of tasks) {
-    if (!checkSteps(headCheck).includes(step)) {
-      findings.push({
-        file: "package.json",
-        message: `check no longer runs \`${step}\``,
-      });
+  for (const name of ["check", "check:commit"]) {
+    const after = checkSteps(head["package.json"]?.[name] ?? "");
+
+    for (const step of new Set(
+      checkSteps(base["package.json"]?.[name] ?? "")
+    )) {
+      if (!after.includes(step)) {
+        findings.push({
+          file: "package.json",
+          message: `${name} no longer runs \`${step}\``,
+        });
+      }
     }
   }
 
   const isCheckScript = (name) =>
-    ["check", "check:force", "ci"].includes(name) || tasks.has(name);
+    ["check", "check:commit", "check:force", "ci"].includes(name) ||
+    tasks.has(name);
 
   for (const [file, scripts] of Object.entries(base)) {
     for (const [name, before] of Object.entries(scripts)) {

@@ -580,7 +580,7 @@ describe("shared git hooks", () => {
 
   const platform = `lefthook-${process.platform}-${process.arch}`;
 
-  // A repository with this one's hook setup, and a `check` that only says it ran.
+  // A repository with this one's hook setup, and a `check:commit` that only says it ran.
   const withWorktrees = (body) => {
     const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "hooks-")));
     const main = path.join(dir, "main");
@@ -669,7 +669,7 @@ describe("shared git hooks", () => {
       );
       writeFileSync(
         path.join(main, "package.json"),
-        JSON.stringify({ scripts: { check: "echo the-check-ran" } })
+        JSON.stringify({ scripts: { "check:commit": "echo the-check-ran" } })
       );
       writeFileSync(path.join(main, ".gitignore"), "node_modules\n");
       git(main, "add", ".");

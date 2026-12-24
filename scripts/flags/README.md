@@ -3,7 +3,7 @@
 `flags.bundle` is a JavaScript bundle of the `flags` CLI from `packages/flags` in Pallas-Labs/factory (PAL-1848). Its first comment names the factory commit. The factory repo is private, so a checkout cannot install the package; Orbis commits the bundle and runs it as `bun run flags <command>`:
 
 - `bun run flags generate` writes `flags.json` in canonical form, `flags.schema.json`, `apps/apple/Flags/Flags.gen.swift` and `apps/web/src/flags.gen.ts`.
-- `bun run flags:check` fails when `flags.json` is malformed or not canonical, a generated file is stale, or no code reads a declared flag. `bun run check` runs it, so the commit hook and `bun run ci` do too.
+- `bun run flags:check` fails when `flags.json` is malformed or not canonical, a generated file is stale, or no code reads a declared flag. The commit hook, `bun run check` and `bun run ci` run it.
 
 The bundle has no code extension such as `.js`, so `flags check` does not read it when it looks for code that reads a flag. With a `.js` name, the CLI's own property names, such as `.name` or `.state`, would count as reads. Bun runs the file as JavaScript all the same.
 
