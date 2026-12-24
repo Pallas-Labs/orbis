@@ -20,6 +20,7 @@ Source ownership, local setup, and verification.
 | Web routes and player | [`apps/web/src/routes`](../apps/web/src/routes) and [`player.tsx`](../apps/web/src/components/player/player.tsx) |
 | Orbis service client, models and Listening Queue state (Swift, no simulator) | [`apps/apple/OrbisKit`](../apps/apple/OrbisKit) and [OrbisKit](#orbiskit) |
 | Apple client and project specification | [`apps/apple/Orbis`](../apps/apple/Orbis) and [`project.yml`](../apps/apple/project.yml) |
+| Siri, Shortcuts and Spotlight playback | [`apps/apple/Orbis/System/Intents`](../apps/apple/Orbis/System/Intents) and [Siri and Shortcuts](#siri-and-shortcuts) |
 | Code Mode MCP server (`search` and `execute` over the API) | [`apps/mcp`](../apps/mcp) and its [README](../apps/mcp/README.md) |
 | Rune desktop client | [`apps/rune`](../apps/rune) and its [README](../apps/rune/README.md) |
 | Native fixture setup and HTTP client | [`scripts/native-lanes.mjs`](../scripts/native-lanes.mjs), [`seed-lane-audio.mjs`](../scripts/seed-lane-audio.mjs) with its audio faults and `/via` proxy in [`lane-audio-faults.mjs`](../scripts/lane-audio-faults.mjs), and [`LaneService.swift`](../apps/apple/OrbisUITests/LaneService.swift) |
@@ -217,6 +218,17 @@ log stream --level debug --predicate 'subsystem == "app.orbis" AND category == "
 ```
 
 For a reported jump or repeat, compare `Command seek`, `Seek completed`, `Time jumped`, and `Timeline discontinuity` with the numeric buffer and access records. A generation identifies one player item and a seek number identifies an app-requested seek. A discontinuity compares actual media time with monotonic time during uninterrupted playback. These records can distinguish requested seeks from unexplained timeline movement; they cannot prove that the audio file contains no repeated sound.
+
+### Siri and Shortcuts
+
+`apps/apple/Orbis/System/Intents` holds the App Intents behind Siri, Shortcuts, Spotlight and the Action button, on iOS and macOS. Each `perform()` is one call into `IntentPlayback`, which plays only through `AppModel`, as CarPlay does, and turns what became of the play into an `IntentFailure` that Siri speaks. An intent gives up after 25 seconds, because the system stops it at about 30. It then stops only a play that an intent started and no other intent still waits for (`IntentPlay`).
+
+- `OrbisShortcuts.register` runs in `OrbisApp.init`, so an intent works in an app started with no window. It gives the intents the one model and tells the system the names to listen for whenever the library, the Playlists or the sign-in changes.
+- `SetEntity` and `PlaylistEntity` answer from the library the model holds, or its kept copy. People's shortcuts save the type names and the ids, so never rename an intent, a parameter or an entity.
+- `Schemas27.swift` holds the audio schemas of iOS 27 and macOS 27. The build checks their shapes only after all Swift compiles, in its `ExtractAppIntentsMetadata` step.
+- An intent never asks for Apple Music access: a question with no window may never be seen. It says to play the Set once in the app.
+
+`OrbisTests/AppIntentTests` calls each intent in memory. `OrbisUITests/AppIntentsUITests` runs them through the system with `AppIntentsTesting`, and skips below iOS 27; lease its simulator with `--keep com.apple.linkd`, the daemon that lists an app's intents. Neither hears a phrase: say those to a device.
 
 ### Mac hosts
 

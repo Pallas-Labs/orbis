@@ -102,8 +102,9 @@ targets:
         # The TV builds its own screens under Orbis/TV, and these phone and Mac screens carry
         # API tvOS lacks (filing, sharing, the slider transport, swipe actions), so they are
         # left out of the tvOS build here rather than wrapped in the files themselves.
+        # From AppShortcuts.swift on they are Orbis/System/Intents, which the TV app does without.
         "EXCLUDED_SOURCE_FILE_NAMES[sdk=appletv*]": >-
-          AddToPlaylistSheet.swift AppleMusicSearchSection.swift ApprovalSheet.swift FactsView.swift FilingSheet.swift LibraryFilterViews.swift LibraryView.swift NowPlayingScreen.swift PeopleDestination.swift PlaylistImportViews.swift PlaylistViews.swift QueueScreen.swift RootView.swift SetDetailScreen.swift SetManagementSection.swift SetPageV2.swift SetTagLine.swift SettingsView.swift Transport.swift Refresh.swift
+          AddToPlaylistSheet.swift AppleMusicSearchSection.swift ApprovalSheet.swift FactsView.swift FilingSheet.swift LibraryFilterViews.swift LibraryView.swift NowPlayingScreen.swift PeopleDestination.swift PlaylistImportViews.swift PlaylistViews.swift QueueScreen.swift RootView.swift SetDetailScreen.swift SetManagementSection.swift SetPageV2.swift SetTagLine.swift SettingsView.swift Transport.swift AppShortcuts.swift FindInOrbisIntent.swift IntentFailure.swift IntentLibrary.swift IntentPlay.swift IntentPlayback.swift NextTrackIntent.swift PauseIntent.swift PlayPlaylistIntent.swift PlaySetIntent.swift PlaylistEntity.swift PreviousTrackIntent.swift ResumeIntent.swift Schemas27.swift SetEntity.swift SpokenName.swift Refresh.swift
   OrbisShare:
     type: app-extension
     supportedDestinations: [iOS, macOS]
@@ -158,7 +159,7 @@ targets:
         # under Contents/MacOS, so the SDK condition supplies the right one.
         TEST_HOST[sdk=macosx*]: "$(BUILT_PRODUCTS_DIR)/Orbis.app/Contents/MacOS/Orbis"
         BUNDLE_LOADER[sdk=macosx*]: "$(TEST_HOST)"
-        "EXCLUDED_SOURCE_FILE_NAMES[sdk=appletv*]": AddToPlaylistTests.swift ClipboardLinkTests.swift ScreenDrawingTests.swift
+        "EXCLUDED_SOURCE_FILE_NAMES[sdk=appletv*]": AddToPlaylistTests.swift AppIntentTests.swift ClipboardLinkTests.swift ScreenDrawingTests.swift
   OrbisUITests:
     type: bundle.ui-testing
     # iOS only. The macOS UI test runner is killed before bootstrap on the host that runs
