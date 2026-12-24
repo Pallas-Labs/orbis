@@ -22,6 +22,7 @@ import { currentTags, readSetTags } from "./auto-tags.js";
 import type { SetTags } from "./auto-tags.js";
 import { boundBatches, insertBatches } from "./db/batches.js";
 import {
+  detailsReads,
   downloadJobs,
   downloadRequesters,
   libraryEntries,
@@ -32,7 +33,6 @@ import {
   playlistSets,
   playlists,
   setCues,
-  setJobs,
   sets,
 } from "./db/schema.js";
 import { Database } from "./db/service.js";
@@ -56,6 +56,7 @@ import {
 } from "./library-limits.js";
 import { LibraryPerson } from "./library-person.js";
 import type { EnrichedMetadata, SourceExtras } from "./metadata.js";
+import { forgetTagJobs, forgetTitleJob } from "./set-jobs.js";
 import { normalizeSourceUrl } from "./source-url.js";
 import { resolveVisibleSet, visibleSetIds } from "./visibility.js";
 import type { SourceDetails } from "./ytdlp-metadata.js";
@@ -100,6 +101,19 @@ const TEMPORARY_TITLES: Record<SetSource, string> = {
   soundcloud: "SoundCloud track",
   youtube: "YouTube video",
 };
+
+/** What follows when a Set whose details could not be read has them after all. */
+const detailsArrived = Effect.fn("Library.detailsArrived")(
+  function* detailsArrived(tx: typeof Database.Service, id: string) {
+    // The row stays: it says when the service last read. A later failure starts afresh.
+    yield* tx
+      .update(detailsReads)
+      .set({ dueAt: sql`${detailsReads.readAt}`, tries: 0 })
+      .where(eq(detailsReads.setId, id));
+    // The Set's tags were worked out without the details.
+    yield* forgetTagJobs(tx, id);
+  }
+);
 
 const setNotFound = () =>
   new LibraryError({
@@ -1009,7 +1023,11 @@ export class Library extends Context.Service<
             const row = yield* db.transaction((tx) =>
               Effect.gen(function* recordEnrichmentRows() {
                 const [before] = yield* tx
-                  .select({ creator: sets.creator, title: sets.title })
+                  .select({
+                    creator: sets.creator,
+                    detailsState: sets.detailsState,
+                    title: sets.title,
+                  })
                   .from(sets)
                   .where(eq(sets.id, id))
                   .limit(1);
@@ -1020,11 +1038,11 @@ export class Library extends Context.Service<
                   before.creator !== metadata.creator;
 
                 if (renamed) {
-                  yield* tx
-                    .delete(setJobs)
-                    .where(
-                      and(eq(setJobs.setId, id), eq(setJobs.job, "title"))
-                    );
+                  yield* forgetTitleJob(tx, id);
+                }
+
+                if (metadata.extras && before?.detailsState === "failed") {
+                  yield* detailsArrived(tx, id);
                 }
 
                 const [updated] = yield* tx
@@ -1082,34 +1100,57 @@ export class Library extends Context.Service<
     const recordDetails = Effect.fn("Library.recordDetails")(
       (id: string, details: SourceDetails) =>
         execute(
-          Effect.gen(function* recordDetailsEffect() {
-            const rows = yield* db
-              .update(sets)
-              .set({
-                ...extrasColumns(details),
-                artworkLargeUrl: sql`coalesce(${sets.artworkLargeUrl}, ${details.thumbnailUrl})`,
-                artworkUrl: sql`coalesce(${sets.artworkUrl}, ${details.thumbnailUrl})`,
-                creator: sql`coalesce(${sets.creator}, ${details.creator})`,
-                durationSeconds: sql`coalesce(${sets.durationSeconds}, ${details.durationSeconds})`,
-                releasedAt: sql`coalesce(${sets.releasedAt}, ${details.releasedAt})`,
-              })
-              .where(eq(sets.id, id))
-              .returning({ id: sets.id });
+          db.transaction((tx) =>
+            Effect.gen(function* recordDetailsEffect() {
+              const [before] = yield* tx
+                .select({
+                  creator: sets.creator,
+                  detailsState: sets.detailsState,
+                })
+                .from(sets)
+                .where(eq(sets.id, id))
+                .limit(1);
 
-            if (rows.length === 0) {
-              return yield* Effect.fail(setNotFound());
-            }
-          })
+              if (!before) {
+                return yield* Effect.fail(setNotFound());
+              }
+
+              yield* tx
+                .update(sets)
+                .set({
+                  ...extrasColumns(details),
+                  artworkLargeUrl: sql`coalesce(${sets.artworkLargeUrl}, ${details.thumbnailUrl})`,
+                  artworkUrl: sql`coalesce(${sets.artworkUrl}, ${details.thumbnailUrl})`,
+                  creator: sql`coalesce(${sets.creator}, ${details.creator})`,
+                  durationSeconds: sql`coalesce(${sets.durationSeconds}, ${details.durationSeconds})`,
+                  releasedAt: sql`coalesce(${sets.releasedAt}, ${details.releasedAt})`,
+                })
+                .where(eq(sets.id, id));
+
+              if (before.detailsState !== "failed") {
+                return;
+              }
+
+              yield* detailsArrived(tx, id);
+
+              if (before.creator === null && details.creator !== null) {
+                yield* forgetTitleJob(tx, id);
+              }
+            })
+          )
         )
     );
 
     // Versos scans the description the details read brings, so a Tracklist that waited for it
     // fails with it: the clients then offer Try again, which reads the details again. A
-    // Tracklist with a run or an answer keeps its state.
+    // Tracklist with a run or an answer keeps its state, and a Set keeps the details it has.
     const recordDetailsFailure = Effect.fn("Library.recordDetailsFailure")(
       (id: string) =>
         execute(
-          db.update(sets).set({ detailsState: "failed" }).where(eq(sets.id, id))
+          db
+            .update(sets)
+            .set({ detailsState: "failed" })
+            .where(and(eq(sets.id, id), ne(sets.detailsState, "filled")))
         ).pipe(Effect.asVoid)
     );
 

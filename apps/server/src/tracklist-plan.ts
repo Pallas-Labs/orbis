@@ -10,7 +10,10 @@ const DAY_MS = 24 * HOUR_MS;
  */
 export const ASK_GAP_MS = 5 * MINUTE_MS;
 
-/** The wait after each failure in a row. After the last one only a person asks again. */
+/**
+ * The wait after each failure in a row, of an ask or of a read of a Set's details. After the last one
+ * the service stops, and only a person asks again.
+ */
 const RETRY_AFTER_MS = [
   5 * MINUTE_MS,
   30 * MINUTE_MS,

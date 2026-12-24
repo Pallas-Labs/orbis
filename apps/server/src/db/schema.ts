@@ -272,6 +272,20 @@ export const tracklistAsks = sqliteTable("tracklist_asks", {
   tries: integer("tries").notNull().default(0),
 });
 
+/**
+ * What the service did about a Set whose details could not be read (`details-reads.ts`). A failed Set
+ * with no row waits for its first turn.
+ */
+export const detailsReads = sqliteTable("details_reads", {
+  /** When the service reads this Set again by itself. Null when it has stopped trying. */
+  dueAt: text("due_at"),
+  readAt: text("read_at").notNull(),
+  setId: text("set_id")
+    .primaryKey()
+    .references(() => sets.id, { onDelete: "cascade" }),
+  tries: integer("tries").notNull(),
+});
+
 export const libraryEntries = sqliteTable(
   "library_entries",
   {
@@ -612,6 +626,7 @@ export const schema = {
   setCues,
   setJobs,
   sets,
+  detailsReads,
   tracklistAsks,
 };
 

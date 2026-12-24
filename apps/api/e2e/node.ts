@@ -295,11 +295,18 @@ const save = async (suffix: string, token = "client-token") => {
   return decodeSavedSet(await response.json());
 };
 
-const readDetailsFor = (commands: NodeCommand[], setId: string) =>
+const readDetailsFor = (
+  commands: NodeCommand[],
+  setId: string,
+  after?: string
+) =>
   until(
     () =>
       commands.find(
-        (command) => command.kind === "read-details" && command.setId === setId
+        (command) =>
+          command.kind === "read-details" &&
+          command.setId === setId &&
+          command.requestId !== after
       ),
     (value) => value !== undefined
   );
@@ -316,7 +323,7 @@ const detailsFilled = (setId: string) =>
 
 /**
  * Refuses each details read the link carries until none of these Sets waits for one. The Group
- * runs two reads at a time, and an open one holds its place for 15 s, so a read left open here
+ * runs three reads at a time, and an open one holds its place for 15 s, so a read left open here
  * keeps a later link's read waiting.
  */
 const refuseDetails = async (
@@ -429,8 +436,23 @@ try {
 
   node.send(finished);
   node.send(finished);
-  const read = await readDetailsFor(node.commands, set.id);
-  assert.ok(read);
+  const failedRead = await readDetailsFor(node.commands, set.id);
+  assert.ok(failedRead);
+  node.send({
+    kind: "failed",
+    reason: "fixture could not read the source",
+    requestId: failedRead.requestId,
+    setId: set.id,
+  });
+
+  // Nobody asks for this read. The Group's own alarm starts it.
+  const read = await readDetailsFor(
+    node.commands,
+    set.id,
+    failedRead.requestId
+  );
+
+  assert.ok(read, "the Group reads failed details again by itself");
 
   const details = {
     chapters: [],
@@ -599,6 +621,13 @@ try {
   await runTimesInOrder(21, async (index) => {
     queued.push(await save(`limit-${index}`));
   });
+  assert.ok(
+    await until(
+      () => groupLog.some((text) => text.includes('"reason":"reader-offline"')),
+      (isLogged) => isLogged
+    ),
+    "a details read with no node says nothing about the Set"
+  );
   const overflow = queued.at(20);
   assert.ok(overflow);
 

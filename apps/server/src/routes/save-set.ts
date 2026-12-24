@@ -8,6 +8,11 @@ import type { AlarmSlot } from "../alarm-scheduler.js";
 import { Audio } from "../audio-service.js";
 import { sets as setRows } from "../db/schema.js";
 import { Database } from "../db/service.js";
+import {
+  claimDetailsRead,
+  nextDetailsRead,
+  returnDetailsRead,
+} from "../details-reads.js";
 import { LibraryError } from "../errors.js";
 import type { PersonRecord } from "../identity.js";
 import { Library } from "../library.js";
@@ -47,6 +52,8 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
     readonly logging?: LoggingOptions | undefined;
     /** Starts the runs that read a Set's facts, each once it has what it needs. */
     readonly startRuns: SetRuns["startRuns"];
+    /** Where the service says when it next reads details that failed. Without it, it never does. */
+    readonly detailsAlarm?: AlarmSlot | undefined;
     /**
      * Where the service says when it next has a Tracklist to look for. Without it, only a person
      * who reads a pending Tracklist finds a late answer.
@@ -81,29 +88,44 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
 
     const runningTracklists = new Set<string>();
 
-    /** Sets the alarm for the next look. A missed write is made good by the next run or start. */
-    const planNextLook = Effect.suspend(() => {
-      const alarm = options.tracklistAlarm;
-
-      return alarm === undefined || !versos.configured
+    /** Sets an alarm for the next wake, clears it for null, or leaves the one that is set. A missed write is made good by the next run or start. */
+    const planWake = <E>(
+      name: "Tracklist" | "details",
+      alarm: AlarmSlot | undefined,
+      next: Effect.Effect<number | null | "keep", E, Database>
+    ) =>
+      alarm === undefined
         ? Effect.void
-        : nextTracklistLook().pipe(
+        : next.pipe(
             Effect.provideService(Database, db),
             Effect.flatMap((at) =>
-              Effect.tryPromise({
-                catch: () =>
-                  new LibraryError({
-                    message: "The Tracklist alarm could not be set.",
-                    statusCode: 500,
-                  }),
-                try: async () => {
-                  await (at === null ? alarm.cancel() : alarm.set(at));
-                },
-              })
+              at === "keep"
+                ? Effect.void
+                : Effect.tryPromise({
+                    catch: () =>
+                      new LibraryError({
+                        message: `The ${name} alarm could not be set.`,
+                        statusCode: 500,
+                      }),
+                    try: async () => {
+                      await (at === null ? alarm.cancel() : alarm.set(at));
+                    },
+                  })
             ),
-            Effect.ignore({ log: "Warn", message: "Tracklist alarm not set" })
+            Effect.ignore({ log: "Warn", message: `${name} alarm not set` })
           );
-    });
+
+    const planNextLook = planWake(
+      "Tracklist",
+      versos.configured ? options.tracklistAlarm : undefined,
+      nextTracklistLook()
+    );
+
+    const planNextRead = planWake(
+      "details",
+      options.detailsAlarm,
+      nextDetailsRead()
+    );
 
     const startTracklist = Effect.fn("SaveSet.startTracklist")(
       (id: string, starter: TracklistStarter = "reader") =>
@@ -163,6 +185,13 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
 
     // Every owner of the Group's alarm states its time when the Group starts.
     yield* planNextLook;
+    // The alarm may be what wakes the Group now, and a later time or none would cancel its run. So a
+    // due Set is planned for now, and with nothing to read this says nothing.
+    yield* planWake(
+      "details",
+      options.detailsAlarm,
+      nextDetailsRead(0).pipe(Effect.map((at) => at ?? ("keep" as const)))
+    );
 
     /** The Set's details state. A first Tracklist run waits for the details: they may hold it. */
     const detailsState = Effect.fn("SaveSet.detailsState")(
@@ -177,7 +206,11 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
       }
     );
 
-    const readDetails = (set: SourceSet, firstAsk: FirstAsk) =>
+    const readDetails = (
+      set: SourceSet,
+      firstAsk: FirstAsk,
+      whenOffline: Effect.Effect<void>
+    ) =>
       metadata.details({ source: set.source, url: set.url }).pipe(
         Effect.flatMap((details) => library.recordDetails(set.id, details)),
         Effect.catchTags({
@@ -193,6 +226,11 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
                         message: "set details failure not recorded",
                       })
                     )
+                  ),
+                  Effect.andThen(
+                    error.reason === "reader-offline"
+                      ? whenOffline
+                      : Effect.void
                   )
                 ),
         }),
@@ -200,6 +238,7 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
         Effect.andThen(
           firstAsk === "now" ? startTracklist(set.id) : planNextLook
         ),
+        Effect.andThen(planNextRead),
         withWideEvent({ job: "set-details", set: set.id }, options.logging),
         Effect.andThen(options.startRuns(set.id))
       );
@@ -210,7 +249,11 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
     // failure is logged and marks the Set's details failed; the save itself is unaffected.
     // One read per Set at a time: a read while one runs starts nothing.
     const fillDetails = Effect.fn("SaveSet.fillDetails")(
-      (set: SourceSet, firstAsk: FirstAsk = "now") =>
+      (
+        set: SourceSet,
+        firstAsk: FirstAsk = "now",
+        whenOffline: Effect.Effect<void> = Effect.void
+      ) =>
         Effect.suspend(() => {
           if (runningDetails.has(set.id)) {
             return Effect.void;
@@ -218,7 +261,7 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
 
           runningDetails.add(set.id);
 
-          return readDetails(set, firstAsk).pipe(
+          return readDetails(set, firstAsk, whenOffline).pipe(
             Effect.interruptible,
             Effect.ensuring(
               Effect.sync(() => {
@@ -252,6 +295,38 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
           { concurrency: 1, discard: true }
         );
         yield* planNextLook;
+      }
+    );
+
+    /**
+     * Reads the details of the Set whose turn it is, after an earlier read failed. The Group's alarm
+     * calls it. A read for a save goes first: while one is out, this looks again later. The Set's
+     * Tracklist keeps its own plan, so this read asks Versos nothing.
+     */
+    const readDueDetails = Effect.fn("SaveSet.readDueDetails")(
+      function* readDueDetails() {
+        const set =
+          runningDetails.size > 0
+            ? null
+            : yield* claimDetailsRead().pipe(
+                Effect.provideService(Database, db)
+              );
+
+        if (set) {
+          yield* fillDetails(
+            set,
+            "in-turn",
+            returnDetailsRead(set.id).pipe(
+              Effect.provideService(Database, db),
+              Effect.ignore({
+                log: "Warn",
+                message: "details try not returned",
+              })
+            )
+          );
+        }
+
+        yield* planNextRead;
       }
     );
 
@@ -416,6 +491,7 @@ export const makeSaveSet = Effect.fn("App.saveSet")(
       enrichSavedSet,
       fillDetails,
       readAlbumBeforeSave,
+      readDueDetails,
       readDueTracklists,
       recordMetadata,
       resumeTracklist,
