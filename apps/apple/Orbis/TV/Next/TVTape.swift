@@ -20,7 +20,6 @@ import OrbisKit
     @State private var held: TapeCursor.Direction?
     @State private var width: CGFloat = 1
 
-    private static let gap: CGFloat = 6
     private static let bubbleHeight: CGFloat = 60
     /// The height of the bar's row, and of the piece that is picked.
     private static let height: CGFloat = 98
@@ -151,24 +150,12 @@ import OrbisKit
             Capsule().fill(.white.opacity(0.25)).frame(height: height)
           }
           ForEach(tracks) { track in
-            let isLast = track.end == length
-            let width = max((track.end - track.start) * scale - (isLast ? 0 : Self.gap), 2)
-            let played = min(max((player.elapsed - track.start) / (track.end - track.start), 0), 1)
             let isPicked = pickedTrack == track.start
-            Rectangle()
-              .fill(isPicked ? AnyShapeStyle(.white) : AnyShapeStyle(.white.opacity(0.25)))
-              .overlay(alignment: .leading) {
-                if !isPicked {
-                  Rectangle()
-                    .fill(isPlain ? Color.white : Color.orbis.tint)
-                    .frame(width: width * played)
-                }
-              }
-              .clipShape(.rect(cornerRadius: isPlain ? 7 : min(8, width / 2)))
-              .frame(width: width, height: isPicked ? Self.height : height)
-              .shadow(color: .black.opacity(isPicked ? 0.4 : 0), radius: 12, y: 6)
-              .offset(x: track.start * scale)
-              .zIndex(isPicked ? 1 : 0)
+            TVTapePiece(
+              track: track, elapsed: player.elapsed, length: length, width: proxy.size.width,
+              height: isPicked ? Self.height : height, isPlain: isPlain, isPicked: isPicked
+            )
+            .zIndex(isPicked ? 1 : 0)
           }
           if let seconds = thumb(tracks: tracks) {
             Capsule()

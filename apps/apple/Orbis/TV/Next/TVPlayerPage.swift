@@ -43,18 +43,23 @@ import OrbisKit
           fallbackDuration: set.durationSeconds.map(TimeInterval.init),
           focus: $focus
         )
-        TVPlayerFootnote(player: player, set: set)
+        TVPlayerFootnote(player: player, set: set, mayRetry: model.retryFailedPlay != nil)
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
       .focusSection()
       // The tape, not Up Next, which is nearer to the tab bar.
       .defaultFocus($focus, .tape, priority: .userInitiated)
-      .tvPage(set, leads: true)
+      .tvPage(set, leads: true, saysFailure: !hasFailed(player))
       .task(id: model.tracklistRead(set.id)) {
         if model.followsTracklist(set) { await model.loadTracklist(set.id) }
       }
       .accessibilityElement(children: .contain)
       .accessibilityIdentifier("now-playing")
+    }
+
+    /// The footnote says so then, and the line above the page stays away.
+    private func hasFailed(_ player: AudioPlayer) -> Bool {
+      if case .failed = player.shownState { true } else { false }
     }
 
     private var resting: some View {
@@ -69,11 +74,14 @@ import OrbisKit
                 .font(.orbis.largeTitle)
                 .lineLimit(2)
             }
-            TVPlayButton(model: model, setId: lead.id, word: home.isResume ? "Resume" : "Play") {
-              model.togglePlayback(lead.id)
+            HStack(spacing: TVSpace.heading) {
+              TVPlayButton(model: model, setId: lead.id, word: home.isResume ? "Resume" : "Play") {
+                model.togglePlayback(lead.id)
+              }
+              .buttonBorderShape(.capsule)
+              .accessibilityIdentifier("now-playing-rest-play")
+              TVPlayFailurePlace(keys: [lead.id])
             }
-            .buttonBorderShape(.capsule)
-            .accessibilityIdentifier("now-playing-rest-play")
           }
           .frame(maxWidth: 1200, alignment: .leading)
           .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
@@ -124,11 +132,13 @@ import OrbisKit
   private struct TVPlayerFootnote: View {
     let player: AudioPlayer
     let set: SavedSet
+    let mayRetry: Bool
 
     var body: some View {
       Group {
         if case .failed(let reason) = player.shownState {
-          Label(reason, systemImage: "exclamationmark.triangle.fill")
+          let words = mayRetry ? "\(reason) Press Play/Pause to try again." : reason
+          Label(words, systemImage: "exclamationmark.triangle.fill")
             .accessibilityIdentifier("now-playing-failure")
         } else {
           Text(player.currentCue == nil ? "" : set.shownName.title)
