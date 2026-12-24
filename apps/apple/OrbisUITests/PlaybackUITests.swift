@@ -613,6 +613,316 @@ final class PlaybackUITests: LibraryJourney {
     [snapshot.identifier] + snapshot.children.flatMap { identifiers(in: $0) }
   }
 
+  /// The page of the Set that plays has no seek bar, so its mini player is the way to the player
+  /// (PAL-4387). The bar arrives under the open page, and the page's last line clears it.
+  func testThePlayingSetsPageLeadsToThePlayer() throws {
+    let service = try LaneService()
+    let seeded = try service.saveReadySet(
+      title: "Own page journey", url: "https://www.youtube.com/watch?v=ownpagemini")
+    try service.seedTracklist(seeded.id)
+    let app = try launch()
+    openLibrary(in: app)
+    let row = app.descendants(matching: .any)["set-row-\(seeded.id)"]
+    XCTAssertTrue(row.waitForExistence(timeout: 60))
+    tapAtCentre(of: row, in: app)
+    let play = app.buttons["detail-play-toggle"]
+    XCTAssertTrue(play.waitForExistence(timeout: 30))
+    play.tap()
+
+    let pause = app.buttons.matching(
+      NSPredicate(format: "identifier == %@ AND label == %@", "mini-player", "Pause")
+    ).firstMatch
+    XCTAssertTrue(
+      pause.waitForExistence(timeout: 10), "the page of the Set that plays must show the mini player")
+    // The lane's Set lasts 30 seconds, and the bar goes when it ends.
+    pause.tap()
+    capture("mini-player-on-set-page")
+
+    let miniPlayer = app.buttons.matching(
+      NSPredicate(
+        format: "identifier == %@ AND label == %@", "mini-player", "Now playing, \(seeded.title)")
+    ).firstMatch
+    let facts = app.descendants(matching: .any)["detail-facts"]
+    for _ in 0..<6 { app.swipeUp() }
+    XCTAssertTrue(
+      waitUntil(
+        facts, NSPredicate { _, _ in facts.exists && facts.frame.maxY <= miniPlayer.frame.minY },
+        timeout: 5), "the page's last line must clear the bar\n\(app.debugDescription)")
+    capture("mini-player-set-page-end")
+
+    app.navigationBars.buttons.firstMatch.tap()
+    XCTAssertTrue(row.waitForExistence(timeout: 10))
+    tapAtCentre(of: row, in: app)
+    XCTAssertTrue(app.staticTexts["detail-title"].waitForExistence(timeout: 10))
+    XCTAssertTrue(miniPlayer.isHittable, "the bar must stay when the page opens")
+    miniPlayer.tap()
+    XCTAssertTrue(app.sliders["now-playing-seek"].waitForExistence(timeout: 10))
+  }
+
+  /// Play Next is confirmed on the page it was asked from, over the page, and the confirmation goes
+  /// by itself (PAL-4392).
+  func testPlayNextIsConfirmedOnEachPageAndMovesNothing() throws {
+    let service = try LaneService()
+    let word = String((0..<8).map { _ in "abcdefghijklmnopqrstuvwxyz".randomElement() ?? "a" })
+    let seeded = try service.saveReadySet(
+      title: "Queued \(word)", url: "https://www.youtube.com/watch?v=\(word)que")
+    try service.seedTracklist(seeded.id)
+    let app = try launch()
+    submitSearch(word, in: app, spot: openSearch(in: app))
+    let playNext = app.buttons["Play Next"]
+    XCTAssertTrue(playNext.waitForExistence(timeout: 30))
+    playNext.tap()
+    // Its words are part of the query: read on their own, they can come after it has gone.
+    let notice = app.descendants(matching: .any).matching(
+      NSPredicate(
+        format: "identifier == %@ AND label == %@", "detail-queue-notice", "Plays next")
+    ).firstMatch
+    XCTAssertTrue(notice.waitForExistence(timeout: 5), "Search must say what Play Next did")
+    capture("queue-confirmed-search")
+    XCTAssertTrue(notice.waitForNonExistence(timeout: 6), "the confirmation must go by itself")
+
+    app.buttons["search-top-result"].tap()
+    let tracklist = app.descendants(matching: .any)["tracklist"]
+    XCTAssertTrue(tracklist.waitForExistence(timeout: 30))
+    let queue = app.buttons["detail-queue-actions"]
+    XCTAssertTrue(queue.isHittable)
+    let resting = tracklist.frame
+    queue.tap()
+    XCTAssertTrue(notice.waitForExistence(timeout: 5))
+    XCTAssertEqual(tracklist.frame, resting, "the confirmation must not push the page down")
+    capture("queue-confirmed-set-page")
+    XCTAssertTrue(notice.waitForNonExistence(timeout: 6))
+  }
+
+  /// The last Set ends while its page is at its end, with the mini player at full size: the bar goes
+  /// and the page stays where it is (PAL-4387).
+  func testAPageAtItsEndStaysPutWhenTheLastSetEnds() throws {
+    let service = try LaneService()
+    // A title of several lines makes the page longer than the screen.
+    let title = "Page end journey" + String(repeating: ", with a name as long as many have", count: 4)
+    let seeded = try service.saveReadySet(
+      title: title, url: "https://www.youtube.com/watch?v=pageendmini")
+    try service.seedTracklist(seeded.id)
+    let app = try launchAndPlay(seeded, at: 8, service: service)
+    let play = pausePlayer(in: app)
+    assertStaysPut(app.descendants(matching: .any)["detail-facts"], resuming: play, in: app)
+    capture("set-page-end-after-last-set")
+  }
+
+  /// The same for the Library, the first page of a tab: every page keeps the room (PAL-4451).
+  func testTheLibraryAtItsEndStaysPutWhenTheLastSetEnds() throws {
+    let service = try LaneService()
+    let word = String((0..<7).map { _ in "abcdefghijklmnopqrstuvwxyz".randomElement() ?? "a" })
+    // Older Sets fill more than a screen under the one that plays, as other journeys' Sets do.
+    let older = try (0..<12).map { index in
+      try service.saveSet(
+        title: "Older \(index) \(word)",
+        url: "https://www.youtube.com/watch?v=\(word)e\(String(format: "%03d", index))")
+    }
+    let playing = try service.saveReadySet(
+      title: "Library end \(word)", url: "https://www.youtube.com/watch?v=\(word)last")
+    addTeardownBlock { for set in older + [playing] { _ = try? service.removeSet(set.id) } }
+    // The Library ends with its oldest Set, which another journey may have saved.
+    let oldest = try XCTUnwrap(service.library().last)
+    XCTAssertNotEqual(oldest.id, playing.id)
+    let app = try launchAndPlay(playing, at: 8, service: service)
+    let play = pausePlayer(in: app)
+    app.navigationBars.buttons.firstMatch.tap()
+    XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 10))
+
+    assertStaysPut(
+      app.descendants(matching: .any)["set-row-\(oldest.id)"], resuming: play, in: app)
+    capture("library-end-after-last-set")
+  }
+
+  /// The same for the pages the two journeys above do not open: a Set opened from another Set's
+  /// page, a Playlist, a Person and the Group Library (PAL-4451).
+  func testEveryOtherPageAtItsEndStaysPutWhenTheLastSetEnds() throws {
+    let service = try LaneService()
+    let friend = try LaneService.settingsPerson()
+    try service.turnOnSocial()
+    try friend.turnOnSocial()
+    let word = String((0..<7).map { _ in "abcdefghijklmnopqrstuvwxyz".randomElement() ?? "a" })
+    // Ten rows make each page longer than the screen. One creator makes each Set's page offer the
+    // others, and a friend who saved them too has them on their page and in the Group Library.
+    let sets = try (0..<10).map { index in
+      let title = "Every page \(index) \(word)"
+      let url = "https://www.youtube.com/watch?v=\(word)p\(String(format: "%03d", index))"
+      let set = try service.saveReadySet(title: title, url: url)
+      try service.dress(set.id, index: index, creator: "Harbour \(word)", seconds: 30)
+      _ = try friend.saveSet(title: title, url: url)
+      return set
+    }
+    let playlist = try service.createPlaylist(named: "Every page \(word)")
+    try service.setMembers(of: playlist.id, to: sets.map(\.id))
+    addTeardownBlock {
+      try? service.deletePlaylist(playlist.id)
+      for set in sets {
+        _ = try? friend.removeSet(set.id)
+        _ = try? service.removeSet(set.id)
+      }
+    }
+    // Lists start with the newest Set, and the Playlist with the first.
+    let (above, under, inPerson, inGroup, inPlaylist) = (sets[9], sets[8], sets[7], sets[6], sets[0])
+    try service.seedNoTracklist(under.id)
+    try service.seedTracklist(above.id)
+    try service.emptyQueue(with: above.id)
+    for set in [above, inPerson, inGroup, inPlaylist] { try service.setPosition(of: set.id, to: 8) }
+    let app = launchOrbis(
+      address: service.address, token: service.token, arguments: ["-orbisKeepsTabBar"])
+
+    openLibrary(in: app)
+    open(app.descendants(matching: .any)["set-row-\(under.id)"], in: app)
+    open(app.buttons["more-from-creator-card-\(above.id)"], in: app)
+    let title = app.staticTexts.matching(
+      NSPredicate(format: "identifier == 'detail-title' AND label BEGINSWITH %@", above.title)
+    ).firstMatch
+    XCTAssertTrue(title.waitForExistence(timeout: 30), app.debugDescription)
+    assertStaysPut(
+      "set-above-a-set", playing: app.buttons["detail-play-toggle"].firstMatch,
+      end: app.descendants(matching: .any)["detail-facts"].firstMatch, in: app)
+
+    selectTab("Playlists", in: app, sidebarIdentifier: "sidebar-playlists")
+    open(app.buttons["playlist-row-\(playlist.name)"].firstMatch, in: app)
+    assertStaysPut(
+      "playlist", playing: app.descendants(matching: .any)["playlist-member-\(inPlaylist.id)"],
+      end: app.descendants(matching: .any)["playlist-member-\(sets[9].id)"], in: app)
+
+    selectTab("People", in: app, sidebarIdentifier: "sidebar-people")
+    let name = try friend.me().username
+    open(app.buttons["person-\(name)"], in: app)
+    XCTAssertTrue(
+      app.descendants(matching: .any)["person-page"].waitForExistence(timeout: 30),
+      app.debugDescription)
+    assertStaysPut(
+      "person", playing: row(inPerson.title, in: app),
+      end: app.descendants(matching: .any)["people-appear-\(name)"].firstMatch, in: app)
+
+    app.navigationBars.buttons.firstMatch.tap()
+    XCTAssertTrue(app.navigationBars["People"].waitForExistence(timeout: 30), app.debugDescription)
+    open(app.buttons["group-library"], in: app)
+    XCTAssertTrue(
+      app.descendants(matching: .any)["group-library-page"].waitForExistence(timeout: 30),
+      app.debugDescription)
+    // The friend's oldest Set ends the list, which another journey may have saved.
+    let oldest = try XCTUnwrap(friend.library().last)
+    assertStaysPut(
+      "group-library", playing: row("\(inGroup.title), saved by", in: app),
+      end: app.buttons["group-save-\(oldest.id)"], in: app)
+  }
+
+  private func row(_ label: String, in app: XCUIApplication) -> XCUIElement {
+    app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch
+  }
+
+  /// Opens what a row or a card leads to, scrolling to it when the page draws it further down.
+  private func open(_ element: XCUIElement, in app: XCUIApplication) {
+    _ = element.waitForExistence(timeout: 30)
+    for _ in 0..<8 where !(element.exists && element.isHittable) { app.swipeUp(velocity: .slow) }
+    XCTAssertTrue(element.exists, app.debugDescription)
+    settle()
+    tapAtCentre(of: element, in: app)
+  }
+
+  /// Plays a Set from the page on screen, where the mini player must move nothing as it comes, and
+  /// then lets it end with the page at its end.
+  private func assertStaysPut(
+    _ page: String, playing control: XCUIElement, end: XCUIElement, in app: XCUIApplication,
+    file: StaticString = #filePath, at sourceLine: UInt = #line
+  ) {
+    XCTAssertTrue(
+      waitUntil(control, NSPredicate(format: "hittable == true"), timeout: 30),
+      "\(page) must offer the Set\n\(app.debugDescription)", file: file, line: sourceLine)
+    uncover(control, in: app)
+    settle()
+    let top = control.frame.minY
+    // A row's artwork plays, and the rest of some rows opens the Set.
+    control.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).tap()
+    let play = pausePlayer(in: app, file: file, at: sourceLine)
+    settle()
+    XCTAssertEqual(
+      control.frame.minY, top, accuracy: 1, "\(page) must not move as the mini player comes",
+      file: file, line: sourceLine)
+    capture("\(page)-mini-player-came")
+
+    assertStaysPut(end, resuming: play, in: app, file: file, at: sourceLine)
+    capture("\(page)-end-after-last-set")
+    XCTAssertTrue(
+      !control.exists || control.frame.minY < top - 64,
+      "\(page) must be long enough to drop when its room goes", file: file, line: sourceLine)
+  }
+
+  /// Pauses the Set as soon as the mini player shows, so that it waits for a slow Mac to look, and
+  /// returns the button that plays on.
+  private func pausePlayer(
+    in app: XCUIApplication, file: StaticString = #filePath, at sourceLine: UInt = #line
+  ) -> XCUIElement {
+    let pause = miniPlayerButton("Pause", in: app)
+    XCTAssertTrue(
+      pause.waitForExistence(timeout: 20), "the mini player must show", file: file,
+      line: sourceLine)
+    pause.tap()
+    let play = miniPlayerButton("Play", in: app)
+    XCTAssertTrue(play.waitForExistence(timeout: 10), file: file, line: sourceLine)
+    return play
+  }
+
+  private func miniPlayerButton(_ label: String, in app: XCUIApplication) -> XCUIElement {
+    app.buttons.matching(
+      NSPredicate(format: "identifier == %@ AND label == %@", "mini-player", label)
+    ).firstMatch
+  }
+
+  /// Plays a Set from its page, `seconds` into the lane's 30, with a tab bar that keeps its size.
+  private func launchAndPlay(
+    _ set: LaneService.Set, at seconds: Int, service: LaneService
+  ) throws -> XCUIApplication {
+    try service.emptyQueue(with: set.id)
+    try service.setPosition(of: set.id, to: seconds)
+    let app = launchOrbis(
+      address: service.address, token: service.token, arguments: ["-orbisKeepsTabBar"])
+    openLibrary(in: app)
+    let row = app.descendants(matching: .any)["set-row-\(set.id)"]
+    XCTAssertTrue(row.waitForExistence(timeout: 60))
+    tapAtCentre(of: row, in: app)
+    let play = app.buttons["detail-play-toggle"]
+    XCTAssertTrue(play.waitForExistence(timeout: 30))
+    play.tap()
+    return app
+  }
+
+  /// Scrolls to the end of the page, where `line` stands, then plays the last Set on and looks at
+  /// the line as it ends.
+  private func assertStaysPut(
+    _ line: XCUIElement, resuming play: XCUIElement, in app: XCUIApplication,
+    file: StaticString = #filePath, at sourceLine: UInt = #line
+  ) {
+    let miniPlayer = app.buttons.matching(identifier: "mini-player").firstMatch
+    XCTAssertTrue(miniPlayer.waitForExistence(timeout: 10), file: file, line: sourceLine)
+    // A page can be as long as the journeys before this one made it.
+    for _ in 0..<30 where !(line.exists && line.frame.maxY <= miniPlayer.frame.minY) {
+      app.swipeUp(velocity: .fast)
+    }
+    // Once more, for the space under the line.
+    app.swipeUp(velocity: .fast)
+    settle()
+    XCTAssertTrue(
+      line.exists, "the page must end with the line\n\(app.debugDescription)", file: file,
+      line: sourceLine)
+    let resting = line.frame.minY
+    XCTAssertTrue(miniPlayer.exists, "the Set must still be there", file: file, line: sourceLine)
+    XCTAssertLessThanOrEqual(
+      miniPlayer.frame.maxY, app.tabBars.firstMatch.frame.minY, "the bar must be at full size",
+      file: file, line: sourceLine)
+    play.tap()
+    XCTAssertTrue(
+      miniPlayer.waitForNonExistence(timeout: 60), "the bar goes with the last Set", file: file,
+      line: sourceLine)
+    XCTAssertEqual(
+      line.frame.minY, resting, accuracy: 1, "the page must stay where it is", file: file,
+      line: sourceLine)
+  }
+
   func testMiniPlayerNowPlayingAndStoredPosition() throws {
     let service = try LaneService()
     let seeded = try service.saveReadySet(
@@ -626,7 +936,6 @@ final class PlaybackUITests: LibraryJourney {
     let play = app.buttons["detail-play-toggle"]
     XCTAssertTrue(play.waitForExistence(timeout: 30))
     play.tap()
-    XCTAssertFalse(app.buttons.matching(identifier: "mini-player").firstMatch.exists)
     capture("17-playing-on-set-page")
 
     app.navigationBars.buttons.firstMatch.tap()

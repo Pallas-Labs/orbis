@@ -167,7 +167,7 @@ final class PlaybackRecoveryUITests: LibraryJourney {
   }
 
   /// A service that stops answering: the mini player shows the wait, then the reason, and keeps the
-  /// tapped Set. The card on Home can be closed, and its Try Again plays the Set again.
+  /// tapped Set. No card says it again (PAL-4392), and Play there plays the Set again.
   func testTheMiniPlayerShowsAPlayThatWaitsAndWhyItFailed() throws {
     // Home must lead with this Set. The host's Home leads with whatever an earlier journey on
     // this simulator left part-way, so the lane's second Person plays this one.
@@ -214,19 +214,47 @@ final class PlaybackRecoveryUITests: LibraryJourney {
         mini, NSPredicate(format: "value == %@", "Orbis did not answer."),
         timeout: 30), "the mini player must say why\n\(app.debugDescription)")
     XCTAssertEqual(toggle.label, "Play")
-    let card = app.staticTexts["detail-error"].firstMatch
-    XCTAssertTrue(card.exists)
-    capture("mini-player-failed-with-card")
-    app.buttons["detail-error-retry"].firstMatch.tap()
+    capture("mini-player-failed")
+    XCTAssertFalse(
+      app.staticTexts["detail-error"].firstMatch.exists, "one failed play, one message")
+    toggle.tap()
     XCTAssertTrue(
       waitUntil(toggle, NSPredicate(format: "value == %@", "Loading audio"), timeout: 5),
-      "Try Again must play the Set again")
-    XCTAssertFalse(card.exists, "the card must go when a play starts")
+      "Play must play the Set again")
+  }
 
+  /// A failed play with nothing in the player: the card says so on the page, and its Try Again asks
+  /// again.
+  func testAFailedPlayWithNoMiniPlayerKeepsTheCard() throws {
+    let service = try LaneService.settingsPerson()
+    let seeded = try service.saveReadySet(
+      title: "Unanswered playlist", url: "https://www.youtube.com/watch?v=unanswered2")
+    let playlist = try service.createPlaylist(named: "Unanswered \(seeded.id.prefix(6))")
+    addTeardownBlock {
+      try? service.deletePlaylist(playlist.id)
+      _ = try? service.removeSet(seeded.id)
+    }
+    _ = try service.setMembers(of: playlist.id, to: [seeded.id])
+    let name = "playlist-play-failure"
+    let app = launchOrbis(address: try LaneService.quietableAddress(name), token: service.token)
+    selectTab("Playlists", in: app, sidebarIdentifier: "sidebar-playlists")
+    let folder = app.buttons["playlist-row-\(playlist.name)"]
+    XCTAssertTrue(folder.waitForExistence(timeout: 30))
+    folder.tap()
+    let play = app.buttons["playlist-play"]
+    XCTAssertTrue(play.waitForExistence(timeout: 30))
+    try service.silence(name)
+    play.tap()
+
+    let card = app.staticTexts["detail-error"].firstMatch
     XCTAssertTrue(card.waitForExistence(timeout: 30))
+    XCTAssertFalse(app.buttons.matching(identifier: "mini-player").firstMatch.exists)
+    capture("playlist-failed-card")
+    app.buttons["detail-error-retry"].firstMatch.tap()
+    XCTAssertTrue(card.waitForNonExistence(timeout: 5), "the card must go when a play starts")
+    XCTAssertTrue(card.waitForExistence(timeout: 30), "Try Again must ask again")
     app.buttons["detail-error-close"].firstMatch.tap()
     XCTAssertTrue(card.waitForNonExistence(timeout: 5))
-    capture("mini-player-failed")
   }
 
   private func launchThroughProxy(_ service: LaneService, cached: Bool) throws -> XCUIApplication {
@@ -358,9 +386,17 @@ final class PlaybackRecoveryUITests: LibraryJourney {
     XCTAssertTrue(detailPlay.waitForExistence(timeout: 30))
     detailPlay.tap()
     let failure = app.staticTexts["This audio would not play."]
-    XCTAssertTrue(failure.waitForExistence(timeout: 30), "The unavailable file must fail playback")
-    // The page itself says why, not only the player.
-    XCTAssertTrue(app.staticTexts["detail-playback-failure"].waitForExistence(timeout: 5))
+    let mini = app.buttons.matching(
+      NSPredicate(
+        format: "identifier == %@ AND label == %@", "mini-player", "Now playing, \(seeded.title)")
+    ).firstMatch
+    XCTAssertTrue(
+      waitUntil(
+        mini, NSPredicate(format: "value == %@", "This audio would not play."), timeout: 30),
+      "The unavailable file must fail playback")
+    XCTAssertEqual(
+      app.staticTexts.matching(identifier: "This audio would not play.").count, 1,
+      "the page must not say again what the mini player says")
     capture("\(surface.rawValue)-retry-failed-item")
 
     if surface == .nowPlaying {

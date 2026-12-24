@@ -1731,9 +1731,11 @@ final class AppModel {
   }
 
   /// Records how a play's queue action ended, and answers the queue to play from when it applied.
-  /// `retry` is offered beside the failure when asking again may help.
+  /// `retry` is offered beside the failure when asking again may help. `setId` is the Set the play
+  /// was for, or nil for a play of many.
   private func acceptedQueue(
-    _ outcome: QueueOutcome, at address: URL, retry: (@MainActor () async -> Void)? = nil
+    _ outcome: QueueOutcome, at address: URL, playing setId: String? = nil,
+    retry: (@MainActor () async -> Void)? = nil
   ) -> ListeningQueue? {
     switch outcome {
     case .applied(let queue):
@@ -1745,7 +1747,10 @@ final class AppModel {
     case .failed(let error):
       recordPendingActivation(.failed)
       setFailure = error.failure(at: address)
-      if !ListeningQueueStore.isRefusal(error) { retryFailedPlay = retry }
+      if !ListeningQueueStore.isRefusal(error) {
+        retryFailedPlay = retry
+        failedPlaySetId = setId
+      }
       return nil
     }
   }
@@ -1824,7 +1829,7 @@ final class AppModel {
     }
     guard
       let loaded = acceptedQueue(
-        outcome, at: client.address,
+        outcome, at: client.address, playing: id,
         retry: { [weak self] in await self?.playSet(id, startAt: chosenStart) })
     else { return }
     guard let playing = loaded.entries.first(where: { $0.id == id }) else { return }
@@ -2747,10 +2752,15 @@ final class AppModel {
   /// The Sets opened from the page of the tab's open Set, and from theirs, the last one on top.
   private(set) var setsAbove: [Destination: [String]] = [:]
 
-  /// The mini player stands aside while the page on screen is the Set it would show.
+  /// The mini player shows on every page while a Set is in the player. On the Mac it stands aside
+  /// on that Set's own page, which has the seek bar.
   var showsMiniPlayer: Bool {
     guard let current = audioPlayer.currentSetId else { return false }
-    return openedSetId != current
+    #if os(macOS)
+      return openedSetId != current
+    #else
+      return true
+    #endif
   }
 
   /// The Set whose page is on top in the tab on screen. Setting it closes the pages above the first.
@@ -2775,11 +2785,24 @@ final class AppModel {
   /// What the last change from the page said. The Set stays where it is and the message stays
   /// in front of the person, who can try the same action again.
   var setFailure: OrbisFailure? {
-    didSet { retryFailedPlay = nil }
+    didSet {
+      retryFailedPlay = nil
+      failedPlaySetId = nil
+    }
   }
   /// Asks again for the play `setFailure` tells of, or nil when it tells of something else or the
   /// service refused.
   private(set) var retryFailedPlay: (@MainActor () async -> Void)?
+  /// The Set whose play `setFailure` tells of, when that play may be asked again.
+  private var failedPlaySetId: String?
+  /// Whether the mini player already tells of `setFailure`: it holds the Set that did not play, says
+  /// why, and its Play button asks again.
+  var miniPlayerTellsFailure: Bool {
+    guard showsMiniPlayer, let failedPlaySetId, failedPlaySetId == audioPlayer.currentSetId,
+      case .failed = audioPlayer.shownState
+    else { return false }
+    return true
+  }
   var isWorkingOnSet = false
 
   func savedSet(_ id: String) -> SavedSet? {

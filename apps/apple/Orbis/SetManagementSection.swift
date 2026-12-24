@@ -361,14 +361,24 @@ struct BulkTagSheet: View {
 }
 
 /// What the last change from the management rows left behind, pinned to the bottom of the
-/// screen: the refusal, readable where the action was taken, or the wait, so the five writes
-/// a Set takes never leave the screen looking idle, which reads as a tap that did nothing.
+/// screen: the refusal, readable where the action was taken, or a wait that lasts, so the five
+/// writes a Set takes never leave the screen looking idle, which reads as a tap that did nothing.
+/// It also says what Play Next and Add to Queue did. A failed play that the mini player tells of
+/// gets no card, so it is said once, where the retry is.
 struct SetChangeStatus: ViewModifier {
   let model: AppModel
 
   func body(content: Content) -> some View {
     content.overlay(alignment: .bottom) {
-      if let failure = model.setFailure {
+      status
+        .orbisAnimation(.queueConfirmed, value: model.queueNotice)
+    }
+  }
+
+  private var status: some View {
+    // A stack, not a bare `if`, so the confirmation has a place to arrive in and leave from.
+    ZStack(alignment: .bottom) {
+      if let failure = model.setFailure, !model.miniPlayerTellsFailure {
         VStack(alignment: .leading, spacing: 6) {
           HStack(alignment: .top) {
             Text(failure.message)
@@ -402,24 +412,78 @@ struct SetChangeStatus: ViewModifier {
         .padding()
         .orbisRaised(radius: Radius.row)
         .padding()
+      } else if let notice = model.queueNotice {
+        Label(notice, systemImage: "checkmark")
+          .font(.subheadline.weight(.semibold))
+          .padding(.horizontal, 18)
+          .padding(.vertical, 12)
+          .orbisGlass(radius: 100)
+          .padding()
+          .allowsHitTesting(false)
+          .transition(.opacity.combined(with: .scale(0.96, anchor: .bottom)))
+          .accessibilityElement(children: .combine)
+          .accessibilityIdentifier("detail-queue-notice")
       } else if model.isWorkingOnSet {
-        HStack(spacing: 8) {
-          ProgressView()
-          Text("Saving")
-            .font(.orbis.detail)
-            .foregroundStyle(.secondary)
-        }
-        .padding()
-        .orbisRaised(radius: Radius.row)
-        .padding()
-        .accessibilityIdentifier("detail-saving")
+        SavingNotice()
       }
     }
+  }
+}
+
+/// Says a change is being saved once it has taken a second. Most take less, and a box that flashes
+/// by reads as a fault.
+private struct SavingNotice: View {
+  @State private var isShown = false
+
+  var body: some View {
+    HStack(spacing: 8) {
+      ProgressView()
+      Text("Saving")
+        .font(.orbis.detail)
+        .foregroundStyle(.secondary)
+    }
+    .padding()
+    .orbisRaised(radius: Radius.row)
+    .padding()
+    .opacity(isShown ? 1 : 0)
+    .accessibilityHidden(!isShown)
+    .accessibilityIdentifier("detail-saving")
+    .task {
+      try? await Task.sleep(for: .seconds(1))
+      isShown = !Task.isCancelled
+    }
+  }
+}
+
+/// Confirms Play Next and Add to Queue in the hand and to VoiceOver, and ends the confirmation
+/// after about two seconds. The app has one, because a stack keeps every page under the one on
+/// screen, and each of them draws `SetChangeStatus`.
+struct QueueConfirmation: ViewModifier {
+  let model: AppModel
+
+  func body(content: Content) -> some View {
+    content
+      .sensoryFeedback(.success, trigger: model.queueNotice) { _, notice in notice != nil }
+      .task(id: model.queueNotice) {
+        guard let notice = model.queueNotice else { return }
+        // The menu the action came from moves the focus as it closes, which cuts off a plain
+        // announcement.
+        var words = AttributedString(notice)
+        words.accessibilitySpeechAnnouncementPriority = .high
+        AccessibilityNotification.Announcement(words).post()
+        try? await Task.sleep(for: .seconds(2))
+        guard !Task.isCancelled else { return }
+        model.queueNotice = nil
+      }
   }
 }
 
 extension View {
   func setChangeStatus(_ model: AppModel) -> some View {
     modifier(SetChangeStatus(model: model))
+  }
+
+  func queueConfirmation(_ model: AppModel) -> some View {
+    modifier(QueueConfirmation(model: model))
   }
 }

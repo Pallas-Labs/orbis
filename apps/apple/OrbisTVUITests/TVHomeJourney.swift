@@ -179,7 +179,7 @@ final class TVHomeJourney: XCTestCase {
     // The app waits 15 s for an answer.
     XCTAssertTrue(waitUntil(timeout: 120) { again.exists && again.hasFocus }, app.debugDescription)
     XCTAssertTrue(screen["home-error"].exists)
-    XCTAssertTrue(app.staticTexts["Cannot reach your library"].exists, app.debugDescription)
+    XCTAssertTrue(app.staticTexts["Orbis did not answer"].exists, app.debugDescription)
     capture("home-error")
     XCUIRemote.shared.press(.select)
     XCTAssertTrue(waitUntil { screen["home-loading"].exists }, "Try again must read the Library again")
