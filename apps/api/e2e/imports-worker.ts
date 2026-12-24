@@ -26,6 +26,12 @@ export class Group extends ProductionGroup {
         new Date().toISOString()
       );
 
+      // This journey has no node, so every details read fails and would keep an alarm of its own.
+      // The Sets count as read here, and the only alarm is the import's.
+      this.ctx.storage.sql.exec(
+        "CREATE TRIGGER IF NOT EXISTS details_read AFTER UPDATE OF details_state ON sets WHEN NEW.details_state = 'failed' BEGIN UPDATE sets SET details_state = 'filled' WHERE id = NEW.id; END"
+      );
+
       return new Response("seeded");
     }
 

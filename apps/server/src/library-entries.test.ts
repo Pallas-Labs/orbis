@@ -391,6 +391,18 @@ test("legacy Host entry migrates and two People keep separate Library state", as
     expect(bFinal.json().sets.map((set: { id: string }) => set.id)).toEqual([
       hostUnedited.json().id,
     ]);
+
+    // The Host saved this Set months before, and B saves it again today: it leads B's Library.
+    const savedAgain = await request(
+      app,
+      remote("POST", "/sets", { url: SOURCE_URL })
+    );
+
+    expect(savedAgain.statusCode).toBe(201);
+    const bSavedAgain = await request(app, remote("GET", "/sets"));
+    expect(
+      bSavedAgain.json().sets.map((set: { id: string }) => set.id)
+    ).toEqual(["shared-set", hostUnedited.json().id]);
     const hostFinal = await request(app, { method: "GET", url: "/sets" });
     expect(
       hostFinal

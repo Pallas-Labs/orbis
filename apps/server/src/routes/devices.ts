@@ -91,7 +91,7 @@ export const devicesGroup = ({
         withFailureResponse(
           deviceCall((storePath, personId, keyId) =>
             revokeDevice(storePath, personId, keyId, params.id)
-          ).pipe(Effect.tap(() => clearRevokedPresence(params.id)))
+          ).pipe(Effect.tap(({ id }) => clearRevokedPresence(id)))
         )
       )
       .handleRaw("signInCode", () =>

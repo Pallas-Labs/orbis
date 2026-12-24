@@ -6,6 +6,7 @@ import type { ReactNode, SyntheticEvent } from "react";
 import { AudioPlayerElement } from "@/components/ai-elements/audio-player";
 import { PlayerBar } from "@/components/player/player-bar";
 import { detach } from "@/lib/detach";
+import { readSet } from "@/lib/library";
 import type { SavedSet } from "@/lib/library";
 import { FAILURE_MESSAGES } from "@/lib/orbis";
 import type { ApiResult, Credentials } from "@/lib/orbis";
@@ -443,29 +444,35 @@ export const PlayerProvider = ({
       await written.current;
       const answer = await readQueue(credentials);
 
+      let held = answer.ok
+        ? answer.value.queue.entries.find((candidate) => candidate.id === setId)
+        : undefined;
+
+      // A play of another Set on another device takes this one out of the queue.
+      if (answer.ok && held === undefined) {
+        const page = await readSet(credentials, setId);
+        held = page.ok ? page.value : undefined;
+      }
+
       if (audioRef.current !== audio) {
         return;
       }
-
-      const entry = answer.ok
-        ? answer.value.queue.entries.find((candidate) => candidate.id === setId)
-        : undefined;
 
       const known = savedPosition.current;
 
       if (
         read === resumeRead.current &&
-        entry !== undefined &&
+        held !== undefined &&
         known?.setId === setId &&
-        entry.playbackPositionSeconds !== known.seconds
+        held.playbackPositionSeconds !== known.seconds
       ) {
         savedPosition.current = {
-          seconds: entry.playbackPositionSeconds,
+          seconds: held.playbackPositionSeconds,
           setId,
         };
-        lastTime.current = entry.playbackPositionSeconds;
-        audio.currentTime = entry.playbackPositionSeconds;
-        setElapsed(entry.playbackPositionSeconds);
+        lastTime.current = held.playbackPositionSeconds;
+        audio.currentTime = held.playbackPositionSeconds;
+        setElapsed(held.playbackPositionSeconds);
       }
 
       if (holding.current) {
@@ -596,7 +603,12 @@ export const PlayerProvider = ({
 
   const retry = async () => {
     if (playing !== null) {
-      await start(playing.set, playing.attempt + 1);
+      // `playing.set` keeps the place from when the Set was loaded, however long it has played.
+      // The element knows where a seek that lost the audio was going; `lastTime` does not.
+      const reached =
+        lastTime.current === null ? undefined : audioRef.current?.currentTime;
+
+      await start(playing.set, playing.attempt + 1, reached ?? playing.startAt);
     }
   };
 

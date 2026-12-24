@@ -19,26 +19,35 @@ final class TagsUITests: LibraryJourney {
     let roofOnly = try service.saveSet(
       title: "Rooftop house", url: "https://www.youtube.com/watch?v=tagscombo03",
       tags: ["rooftop"])
+    try seedVibe()
     let app = try launch()
     openLibrary(in: app)
 
-    let dub = app.buttons["tag-filter-dub"]
-    let rooftop = app.buttons["tag-filter-rooftop"]
+    let dub = app.buttons["library-tag-dub"]
     XCTAssertTrue(
       dub.waitForExistence(timeout: 60), "the Tag must appear above the rows\n\(app.debugDescription)")
+    reveal(dub, in: app)
     tapAtCentre(of: dub, in: app)
     XCTAssertTrue(
       row(dubOnly, in: app).waitForExistence(timeout: 15), "one Tag admits every Set carrying it")
-    XCTAssertTrue(rooftop.waitForExistence(timeout: 5))
-    tapAtCentre(of: rooftop, in: app)
 
-    let footer = app.descendants(matching: .any)
-      .matching(NSPredicate(format: "label CONTAINS %@", "1 set tagged dub and rooftop")).firstMatch
+    // The second joins in the sheet, which the choice opens.
+    let choice = app.buttons["library-filter-choice"]
+    XCTAssertTrue(choice.waitForExistence(timeout: 5), "\(app.debugDescription)")
+    choice.tap()
+    let yours = app.buttons["filter-page-Yours"]
+    XCTAssertTrue(yours.waitForExistence(timeout: 10), "\(app.debugDescription)")
+    yours.tap()
+    let rooftop = app.buttons["filter-row-own-rooftop"]
+    XCTAssertTrue(rooftop.waitForExistence(timeout: 10), "\(app.debugDescription)")
+    XCTAssertTrue(app.buttons["filter-row-own-dub"].isSelected, "the first Tag stays on")
+    rooftop.tap()
+    app.buttons["filter-done"].tap()
+
     XCTAssertTrue(
-      footer.waitForExistence(timeout: 20),
-      "the footer must name both Tags\n\(app.debugDescription)")
-    XCTAssertTrue(dub.isSelected, "the first Tag stays on")
-    XCTAssertTrue(rooftop.isSelected, "the second Tag joins it")
+      waitUntil(timeout: 20) { choice.exists && choice.label == "Filter: dub and rooftop" },
+      "the choice must name both Tags\n\(app.debugDescription)")
+    XCTAssertTrue(app.staticTexts["1 set"].exists, "only the Set with both is counted")
     XCTAssertTrue(row(both, in: app).exists, "the Set carrying both stays")
     XCTAssertFalse(row(dubOnly, in: app).exists, "a Set missing the second Tag leaves")
     XCTAssertFalse(row(roofOnly, in: app).exists, "a Set missing the first Tag leaves")

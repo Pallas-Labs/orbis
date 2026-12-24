@@ -54,6 +54,7 @@ impl App {
             move |s, (reset, got)| {
                 // The Set starts over next time, wherever the app shows it.
                 if let Ok(set) = reset {
+                    s.playing.confirm(&set);
                     s.replace_set(&set);
                 }
                 s.complete_tried(id, generation, got, 0);

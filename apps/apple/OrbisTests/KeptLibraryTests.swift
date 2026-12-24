@@ -735,6 +735,8 @@ final class KeptLibraryTests: XCTestCase {
 @MainActor
 private final class LockedSettings: ClientSettingsStore {
   var storedKey: StoredKey = .notReadable
+  let ownKey: String? = nil
+  var isKeyLent = false
 
   @discardableResult
   func store(deviceToken newToken: String?) -> Bool {

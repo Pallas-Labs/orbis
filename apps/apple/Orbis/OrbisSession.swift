@@ -10,12 +10,13 @@ import OrbisKit
 enum OrbisSession {
   static let model: AppModel = {
     let settings = ClientSettings.forCurrentProcess()
-    // A journey whose settings live in memory keeps no library either: nothing it does may outlive
-    // the launch.
+    // A journey whose settings live in memory keeps no library and no signed-out key either: nothing
+    // it does may outlive the launch.
     let model = AppModel(
       settings: settings, recentStore: .standard,
       copies: settings is MemoryClientSettings
-        ? nil : LibraryCopyStore(directory: LibraryCopyStore.deviceDirectory))
+        ? nil : LibraryCopyStore(directory: LibraryCopyStore.deviceDirectory),
+      signedOutKeys: settings is MemoryClientSettings ? SignedOutMemory() : SignedOutKeychain())
     #if canImport(UIKit)
       readKeyAgain(for: model, on: UIApplication.protectedDataDidBecomeAvailableNotification)
     #endif

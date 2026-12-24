@@ -7,11 +7,17 @@ import { and, eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { decodeSources, factOf, loadFacts } from "./auto-tag-facts.js";
-import { findOrAddTag, loadNames, oneOf } from "./auto-tag-names.js";
+import {
+  findOrAddTag,
+  forgetNames,
+  loadNames,
+  oneOf,
+} from "./auto-tag-names.js";
 import type { Names, Tag } from "./auto-tag-names.js";
 import {
   acceptTags,
   cleanName,
+  isBroad,
   keyOf,
   nameId,
   PERSONAL_PREFIX,
@@ -33,6 +39,9 @@ const tagNotFound = () =>
 
 const refused = (message: string) =>
   new LibraryError({ message, statusCode: 400 });
+
+/** The refusal of a name that `acceptTags` keeps out of the vocabulary. */
+const nameRefused = () => refused("Name a tag this facet can have.");
 
 type Decision = (typeof DecideAutoTagsPayload.Type)["decisions"][number];
 
@@ -158,7 +167,7 @@ export const decideTags = Effect.fn("AutoTags.decide")(function* decideTags(
           const [named] = acceptTags([decision]);
 
           if (!named) {
-            return yield* refused("Name a tag this facet can have.");
+            return yield* nameRefused();
           }
 
           ({ tag } = yield* findOrAddTag(tx, names, named));
@@ -255,6 +264,10 @@ export const defineTag = Effect.fn("AutoTags.define")(function* defineTag(
         return yield* refused("The kinds are a fixed list.");
       }
 
+      if (isBroad(input.facet, input.name)) {
+        return yield* nameRefused();
+      }
+
       const wanted = new Map<string, string>();
 
       for (const raw of [...input.aliases, tag.name, input.name]) {
@@ -282,7 +295,7 @@ export const defineTag = Effect.fn("AutoTags.define")(function* defineTag(
 
       const members = new Set([newId, ...wanted.keys(), ...joining]);
 
-      // Each row the tag loses becomes a tag of its own before the rest move.
+      // Each row the tag loses becomes a tag of its own before the rest move, unless it is too broad.
       yield* tx
         .update(autoTagNames)
         .set({ canonicalId: sql`${autoTagNames.id}` })
@@ -306,6 +319,13 @@ export const defineTag = Effect.fn("AutoTags.define")(function* defineTag(
           .values({ ...row, id: name })
           .onConflictDoUpdate({ set: row, target: autoTagNames.id });
       }
+
+      yield* forgetNames(
+        tx,
+        names
+          .idsOf(tag.id)
+          .filter((name) => !members.has(name) && isBroad(tag.facet, name))
+      );
 
       const renamed = yield* loadNames(tx);
       yield* weighTags(tx, renamed, yield* loadFacts(tx, renamed));

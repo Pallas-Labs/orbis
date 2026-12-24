@@ -89,6 +89,8 @@
   @MainActor
   private final class LockedKey: ClientSettingsStore {
     var storedKey: StoredKey = .notReadable
+    let ownKey: String? = nil
+    var isKeyLent = false
 
     @discardableResult
     func store(deviceToken newToken: String?) -> Bool {

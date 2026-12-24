@@ -72,7 +72,9 @@
           Button(count == 1 ? "Import 1 Link" : "Import \(count) Links") {
             guard let client = model.client else { return }
             Task {
-              await importer.run(client: client, filed: filedLinks)
+              await importer.run(
+                client: client, filed: filedLinks,
+                isSignedIn: { model.client?.token == client.token })
               await model.refreshLibraryQuietly()
             }
           }

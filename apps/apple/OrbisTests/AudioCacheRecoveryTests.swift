@@ -8,7 +8,8 @@ import XCTest
 
 /// A Set that has sounded keeps playing when a range request gets 502 and can ask for the range
 /// again once the service answers 206, with the cache off and with it on. A 404 answer after the
-/// sound still ends the Set at once on the cache path.
+/// sound still ends the Set at once on the cache path. While the direct audio loads after a fault
+/// of the cache, the Set keeps its place (PAL-4620).
 @MainActor
 final class AudioCacheRecoveryTests: XCTestCase {
   private final class RangeServer: @unchecked Sendable {
@@ -18,13 +19,13 @@ final class AudioCacheRecoveryTests: XCTestCase {
     }
 
     let data: Data
-    let holdFrom: Int
     let partialBytes: Int?
     private let queue = DispatchQueue(label: "orbis.audio-cache-recovery")
     private let lock = NSLock()
     private var listener: NWListener?
     private(set) var port: UInt16 = 0
     private var mode: Mode = .ok
+    private var holdFrom: Int
     private var holdActive = true
     private var held: [(NWConnection, Int, Int)] = []
     private var bodyConnection: NWConnection?
@@ -69,9 +70,11 @@ final class AudioCacheRecoveryTests: XCTestCase {
       lock.unlock()
     }
 
-    func releaseHeld() {
+    /// Answers what waits, and holds every later request when `holdingRest`.
+    func releaseHeld(holdingRest: Bool = false) {
       lock.lock()
-      holdActive = false
+      holdActive = holdingRest
+      holdFrom = 0
       let pending = held
       held = []
       let mode = self.mode
@@ -79,6 +82,14 @@ final class AudioCacheRecoveryTests: XCTestCase {
       for (connection, start, end) in pending {
         respond(connection, start: start, end: end, mode: mode)
       }
+    }
+
+    /// Whether a request from the first byte waits, which only the direct audio makes once the cache
+    /// holds the first page.
+    var holdsDirectAudio: Bool {
+      lock.lock()
+      defer { lock.unlock() }
+      return held.contains { $0.1 == 0 }
     }
 
     func abortBody() {
@@ -287,6 +298,43 @@ final class AudioCacheRecoveryTests: XCTestCase {
         return false
       }
       XCTAssertEqual(player.state, .failed("This audio would not play."))
+    }
+  }
+
+  /// The place on the screen, or the one a report would save when that is lower.
+  private func lowerPlace(_ player: AudioPlayer) -> TimeInterval {
+    min(player.elapsed, player.settledPosition ?? player.elapsed)
+  }
+
+  /// The cache fails in the middle of a Set and the direct audio is slow. Neither the clock on the
+  /// screen nor the place to save falls back meanwhile, whether the direct audio then plays or not.
+  func testAFaultInTheMiddleOfASetKeepsItsPlace() async throws {
+    for directPlays in [true, false] {
+      try await withPlayer(cache: true) { player, server in
+        try await wait("the middle of the Set") { player.elapsed > 2 }
+        let place = player.elapsed
+        var lowest = place
+        server.setMode(.fail(404))
+        server.releaseHeld(holdingRest: true)
+        try await wait("the direct audio to be asked for") {
+          lowest = min(lowest, lowerPlace(player))
+          return server.holdsDirectAudio
+        }
+        for _ in 0..<40 {
+          lowest = min(lowest, lowerPlace(player))
+          await pause(ms: 30)
+        }
+        if directPlays { server.setMode(.ok) }
+        server.releaseHeld()
+        try await wait("the end of the fault, direct audio \(directPlays)") {
+          lowest = min(lowest, lowerPlace(player))
+          if directPlays { return player.state == .playing && player.elapsed > place + 0.5 }
+          return player.state == .failed("This audio would not play.")
+        }
+        lowest = min(lowest, lowerPlace(player))
+        // A seek lands within a packet of the last tick.
+        XCTAssertGreaterThan(lowest, place - 0.1, "direct audio \(directPlays)")
+      }
     }
   }
 

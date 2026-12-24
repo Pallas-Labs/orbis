@@ -10,6 +10,7 @@ mod artwork;
 mod landings;
 mod library;
 mod playback;
+mod resume;
 
 use rune::Runtime;
 use serde_json::{Value, json};
