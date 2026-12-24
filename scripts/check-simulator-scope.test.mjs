@@ -241,7 +241,7 @@ test("runs one TV page's own journeys, and the whole TV suite for what the pages
     "apps/apple/Orbis/TV/Next/TVLockup.swift",
     "apps/apple/Orbis/TV/Next/TVRoot.swift",
     "apps/apple/Orbis/TV/Next/ANewFile.swift",
-    "apps/apple/Orbis/TV/TVHome.swift",
+    "apps/apple/Orbis/TV/TVShared.swift",
     "apps/apple/project.yml",
     "scripts/native-lanes.mjs",
   ]) {

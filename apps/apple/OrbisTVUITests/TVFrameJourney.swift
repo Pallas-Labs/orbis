@@ -1,7 +1,7 @@
 import XCTest
 
-/// The new TV frame, behind `tv-redesign`: five tabs that stay in the bar, the one tile in each of
-/// its states, Menu going back a step at a time, and Now Playing keeping the person when a Set ends.
+/// The TV's frame: five tabs that stay in the bar, the one tile in each of its states, Menu going
+/// back a step at a time, and Now Playing keeping the person when a Set ends.
 final class TVFrameJourney: XCTestCase {
   private static let tabs = ["Home", "Library", "People", "Now Playing", "Search"]
   private var app: XCUIApplication?
@@ -38,7 +38,7 @@ final class TVFrameJourney: XCTestCase {
     // A TV set to light: every capture must still be dark.
     systemAppearance = XCUIDevice.shared.appearance
     XCUIDevice.shared.appearance = .light
-    let app = launchOrbis(address: service.address, token: service.token, arguments: ["-flags", "all-on"])
+    let app = launchOrbis(address: service.address, token: service.token)
     self.app = app
     let remote = XCUIRemote.shared
     let bar = app.tabBars.buttons
@@ -171,7 +171,7 @@ final class TVFrameJourney: XCTestCase {
     let service = try LaneService.settingsPerson()
     let set = try service.saveReadySet(title: "Early ferry", url: "https://www.youtube.com/watch?v=tvframe0004")
     addTeardownBlock { _ = try? service.removeSet(set.id) }
-    let app = launchOrbis(address: service.address, token: service.token, arguments: ["-flags", "all-on"])
+    let app = launchOrbis(address: service.address, token: service.token)
     self.app = app
     let remote = XCUIRemote.shared
     let bar = app.tabBars.buttons

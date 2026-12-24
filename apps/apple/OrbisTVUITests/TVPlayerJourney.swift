@@ -1,7 +1,7 @@
 import XCTest
 
-/// The new Now Playing, behind `tv-redesign`: the tape under the remote, the plain bar of a Set with
-/// no Tracklist, Up Next, and the page at rest.
+/// Now Playing: the tape under the remote, the plain bar of a Set with no Tracklist, Up Next, and
+/// the page at rest.
 final class TVPlayerJourney: XCTestCase {
   private var app: XCUIApplication?
 
@@ -132,7 +132,7 @@ final class TVPlayerJourney: XCTestCase {
   }
 
   private func launch(_ service: LaneService) -> XCUIApplication {
-    let app = launchOrbis(address: service.address, token: service.token, arguments: ["-flags", "all-on"])
+    let app = launchOrbis(address: service.address, token: service.token)
     self.app = app
     // Orbis opens on Home's Resume once the Library is read; the journeys start from the bar.
     let lead = app.buttons["home-lead-play"]

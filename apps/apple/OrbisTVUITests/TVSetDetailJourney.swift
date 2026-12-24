@@ -1,8 +1,7 @@
 import XCTest
 
-/// The new Set page, behind `tv-redesign`: Resume and Start Over, the More menu, the tag line, and a
-/// Tracklist that opens where the person stopped. Also the page of an Apple Music Set this TV cannot
-/// play.
+/// The Set page: Resume and Start Over, the More menu, the tag line, and a Tracklist that opens
+/// where the person stopped. Also the page of an Apple Music Set this TV cannot play.
 final class TVSetDetailJourney: XCTestCase {
   private var app: XCUIApplication?
 
@@ -262,7 +261,7 @@ final class TVSetDetailJourney: XCTestCase {
   }
 
   private func open(_ set: LaneService.Set, on service: LaneService) -> XCUIApplication {
-    let app = launchOrbis(address: service.address, token: service.token, arguments: ["-flags", "all-on"])
+    let app = launchOrbis(address: service.address, token: service.token)
     self.app = app
     let tile = app.buttons["home-recent-\(set.id)"]
     XCTAssertTrue(tile.waitForExistence(timeout: 30), app.debugDescription)

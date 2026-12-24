@@ -1,8 +1,8 @@
 import XCTest
 
-/// The states of the new People, behind `tv-redesign`, that `TVPeopleJourney` does not pass
-/// through: nobody sharing, a larger Group, a friend with nothing to show, one who does not load,
-/// and Sign Out for real. Each test has a Person of its own.
+/// The states of People that `TVPeopleJourney` does not pass through: nobody sharing, a larger
+/// Group, a friend with nothing to show, one who does not load, and Sign Out for real. Each test
+/// has a Person of its own.
 final class TVPeopleStatesJourney: XCTestCase {
   private var app: XCUIApplication?
 
@@ -112,7 +112,7 @@ final class TVPeopleStatesJourney: XCTestCase {
     capture("people-offline")
 
     app.terminate()
-    app = launchOrbis(address: address, token: viewer.service.token, arguments: ["-flags", "all-on"])
+    app = launchOrbis(address: address, token: viewer.service.token)
     self.app = app
     bar = app.tabBars.buttons
     XCTAssertTrue(screen["home-loading"].waitForExistence(timeout: 15), app.debugDescription)
@@ -134,7 +134,7 @@ final class TVPeopleStatesJourney: XCTestCase {
   }
 
   private func openPeople(as person: LaneService, at address: String) -> XCUIApplication {
-    let app = launchOrbis(address: address, token: person.token, arguments: ["-flags", "all-on"])
+    let app = launchOrbis(address: address, token: person.token)
     self.app = app
     let bar = app.tabBars.buttons
     XCTAssertTrue(bar["Home"].waitForExistence(timeout: 30), app.debugDescription)

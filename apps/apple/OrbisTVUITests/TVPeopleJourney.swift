@@ -1,7 +1,7 @@
 import XCTest
 
-/// The new People, behind `tv-redesign`: from the invite to a friend's Set playing on this TV and
-/// saved, and You, which holds Settings.
+/// People: from the invite to a friend's Set playing on this TV and saved, and You, which holds
+/// Settings.
 final class TVPeopleJourney: XCTestCase {
   private var app: XCUIApplication?
 
@@ -276,8 +276,7 @@ final class TVPeopleJourney: XCTestCase {
   }
 
   private func openPeople(as person: LaneService, address: String? = nil) -> XCUIApplication {
-    let app = launchOrbis(
-      address: address ?? person.address, token: person.token, arguments: ["-flags", "all-on"])
+    let app = launchOrbis(address: address ?? person.address, token: person.token)
     self.app = app
     let bar = app.tabBars.buttons
     let lead = app.buttons["home-lead-play"]
