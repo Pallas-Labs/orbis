@@ -69,7 +69,7 @@ import OrbisKit
           .accessibilityIdentifier("queue-empty")
         } else {
           ForEach(Array(queue.entries.enumerated()), id: \.element.id) { index, set in
-            entry(set, position: index + 1, isActive: queue.isActive(set.id))
+            entry(set, position: index + 1, isActive: model.isPlayingNow(set.id, in: queue))
           }
         }
       }

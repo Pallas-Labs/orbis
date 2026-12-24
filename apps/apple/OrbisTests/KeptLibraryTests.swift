@@ -706,7 +706,7 @@ final class KeptLibraryTests: XCTestCase {
 
     await model.networkChanged(to: Self.wifi)
     await model.readFirstScreens()
-    model.returnedToApp()
+    model.openedByPerson(returning: true)
 
     let entries = try openings(model)
     XCTAssertEqual(entries.map(\.event.start), [.cold, .warm])
@@ -735,6 +735,8 @@ final class KeptLibraryTests: XCTestCase {
 @MainActor
 private final class LockedSettings: ClientSettingsStore {
   var storedKey: StoredKey = .notReadable
+  let ownKey: String? = nil
+  var isKeyLent = false
 
   @discardableResult
   func store(deviceToken newToken: String?) -> Bool {

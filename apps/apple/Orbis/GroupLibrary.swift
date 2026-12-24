@@ -300,6 +300,7 @@ struct GroupLibraryScreen: View {
     }
     .searchable(text: $query, prompt: "Search the Group’s Sets")
     .refreshable { await library.load(people.people) }
+    .keepsMiniPlayerRoom(model)
     .background {
       ArtworkGlow(url: library.entries.first.flatMap { SetPresentation.pageArtwork($0.set) }, reach: 0.5)
     }
@@ -430,7 +431,6 @@ private struct GroupSetRow: View {
         .contentShape(.rect)
       }
       .buttonStyle(.plain)
-      .accessibilityElement(children: .ignore)
       .accessibilityLabel("\(set.shownName.title), saved by \(saverNames)")
       .accessibilityHint(set.downloadState == "ready" ? "Plays this Set" : "Not downloaded yet")
       Button {

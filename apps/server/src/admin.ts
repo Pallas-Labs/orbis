@@ -399,13 +399,20 @@ export const revokeKey = (path: string, id: string, ownerId?: string) =>
     }
   );
 
+/** The id by which a device names itself, because no device is told the id of its own key. */
+export const CURRENT_DEVICE = "current";
+
 export const revokeDevice = (
   path: string,
   personId: string,
   currentKeyId: string,
-  id: string
+  deviceId: string
 ) => {
-  const { addedAt, label, lastUsedAt } = revokeKey(path, id, personId);
+  const { addedAt, id, label, lastUsedAt } = revokeKey(
+    path,
+    deviceId === CURRENT_DEVICE ? currentKeyId : deviceId,
+    personId
+  );
 
   return { addedAt, current: id === currentKeyId, id, label, lastUsedAt };
 };

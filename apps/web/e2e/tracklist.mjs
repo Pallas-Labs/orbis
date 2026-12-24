@@ -351,7 +351,7 @@ try {
     await findItem.click();
     const response = await retried;
     assert.equal(response.status(), 200);
-    // Without a description or Versos, the search finds no Tracklist, so More offers it again.
+    // Without Versos the search cannot find a Tracklist, so More offers it again.
     await closeMenu(await menuItem("Find Tracklist"));
     assert.equal(await list.count(), 0);
     await page.screenshot({

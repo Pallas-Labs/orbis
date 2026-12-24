@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Now playing, docked above the tab bar on every screen but the Set's own page.
+/// Now playing, docked above the tab bar on every page.
 ///
 /// Glass, because it floats over content the way the tab bar does. Tapping it opens Now Playing.
 ///
@@ -14,6 +14,10 @@ public struct MiniPlayer: View {
     /// The player floats on its own and draws Regular glass.
     case floating
   }
+
+  /// The room it takes at the end of a page: a little more than the 56 points that the tab bar
+  /// grows by. Spare room moves nothing, and too little would (PAL-4451).
+  public static let room: CGFloat = 64
 
   public let title: String
   /// The track playing inside the Set, when its Tracklist knows.
