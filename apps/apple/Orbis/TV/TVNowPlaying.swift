@@ -307,13 +307,15 @@ import OrbisKit
         // step is title (76 pt) over title2 (57 pt).
         Text(cue.title)
           .font(isCurrent ? .title.weight(.heavy) : .title2.weight(.heavy))
-        Text(
-          Cue.line(
-            [cue.artist, isCurrent ? "playing" : cue.startSeconds.map(SetPresentation.timestamp)])
-        )
-        .font(.title3.weight(.semibold))
-        .monospacedDigit()
-        .foregroundStyle(.secondary)
+        let line = Cue.line([
+          cue.artist, isCurrent ? "playing" : cue.startSeconds.map(SetPresentation.timestamp),
+        ])
+        if !line.isEmpty {
+          Text(line)
+            .font(.title3.weight(.semibold))
+            .monospacedDigit()
+            .foregroundStyle(.secondary)
+        }
       }
       .opacity(isCurrent ? 1 : isFocused ? 0.85 : isHeard ? 0.4 : 0.65)
       .frame(maxWidth: .infinity, alignment: .leading)

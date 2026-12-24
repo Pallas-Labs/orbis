@@ -483,22 +483,21 @@ private struct LyricsTracklist: View {
           ForEach(cues) { cue in
             let isCurrent = cue.position == current
             let isHeard = current.map { cue.position < $0 } ?? false
+            let line = Cue.line([
+              cue.artist, isCurrent ? "playing" : cue.startSeconds.map(SetPresentation.timestamp),
+            ])
             Button {
               Task { await model.playCue(cue, in: set.id) }
             } label: {
               VStack(alignment: .leading, spacing: 4) {
                 Text(cue.title)
                   .font(isCurrent ? .largeTitle.weight(.heavy) : .title.weight(.heavy))
-                Text(
-                  Cue.line(
-                    [
-                      cue.artist,
-                      isCurrent ? "playing" : cue.startSeconds.map(SetPresentation.timestamp),
-                    ])
-                )
-                .font(.subheadline.weight(.semibold))
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
+                if !line.isEmpty {
+                  Text(line)
+                    .font(.subheadline.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                }
               }
               .opacity(isCurrent ? 1 : isHeard ? 0.4 : 0.65)
               .frame(maxWidth: .infinity, alignment: .leading)

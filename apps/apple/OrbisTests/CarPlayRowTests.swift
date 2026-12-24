@@ -106,7 +106,8 @@
     func testTheMarkMovesOnceWithANewCue() async throws {
       let cues =
         #"[{"position":1,"startSeconds":0,"artist":"","title":"One"},"#
-        + #"{"position":2,"startSeconds":300,"artist":"B","title":"Two"}]"#
+        + #"{"position":2,"startSeconds":300,"artist":"B","title":"Two"},"#
+        + #"{"position":3,"artist":"","title":"Three"}]"#
       let address = try XCTUnwrap(URL(string: "https://orbis.example.test"))
       let model = AppModel(
         client: OrbisClient(
@@ -130,8 +131,9 @@
       }
       draw()
       let shown = items(template)
-      XCTAssertEqual(shown.map(\.isPlaying), [true, false])
-      XCTAssertEqual(shown.map(\.detailText), ["0:00", "B · 5:00"], "an unknown artist leaves no gap")
+      XCTAssertEqual(shown.map(\.isPlaying), [true, false, false])
+      XCTAssertEqual(
+        shown.map(\.detailText), ["0:00", "B · 5:00", nil], "an unknown artist leaves no gap")
 
       player.seek(to: 120)
       XCTAssertEqual(redraws, 0, "the clock redrew the car")
@@ -139,7 +141,7 @@
       XCTAssertEqual(redraws, 1)
       draw()
 
-      XCTAssertEqual(shown.map(\.isPlaying), [false, true])
+      XCTAssertEqual(shown.map(\.isPlaying), [false, true, false])
       XCTAssertTrue(items(template).elementsEqual(shown) { $0 === $1 }, "the list was filled again")
       player.stop()
     }

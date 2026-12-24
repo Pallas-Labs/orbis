@@ -173,7 +173,7 @@ final class PlaybackUITests: LibraryJourney {
     XCTAssertTrue(second.exists)
     XCTAssertEqual(second.label, "Second Cue, Second Artist, starts at 0:12")
     XCTAssertFalse(app.buttons["cue-2"].exists)
-    XCTAssertTrue(app.descendants(matching: .any)["cue-2"].exists)
+    XCTAssertEqual(app.descendants(matching: .any)["cue-2"].label, "Untimed Cue", "Its artist is unknown")
     for _ in 0..<3 {
       if second.isHittable { break }
       app.swipeUp()

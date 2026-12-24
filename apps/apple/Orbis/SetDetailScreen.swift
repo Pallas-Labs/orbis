@@ -577,10 +577,13 @@ struct TracklistSection: View {
       VStack(alignment: .leading, spacing: 1) {
         Text(cue.title)
           .font(.body.weight(selected ? .semibold : .regular))
-        Text(Cue.line([cue.artist, start.map(SetPresentation.timestamp)]))
-          .font(.footnote)
-          .monospacedDigit()
-          .foregroundStyle(Color.orbis.muted)
+        let line = Cue.line([cue.artist, start.map(SetPresentation.timestamp)])
+        if !line.isEmpty {
+          Text(line)
+            .font(.footnote)
+            .monospacedDigit()
+            .foregroundStyle(Color.orbis.muted)
+        }
       }
       .lineLimit(1)
       Spacer(minLength: 0)
