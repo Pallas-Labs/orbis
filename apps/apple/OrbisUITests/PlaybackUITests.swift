@@ -225,6 +225,168 @@ final class PlaybackUITests: LibraryJourney {
     capture("tracklist-now-playing")
   }
 
+  /// At the largest text the player's controls stay apart, large enough to tap and on the screen
+  /// with no scroll: with the artwork, with the Tracklist in its place, and on its side. The next
+  /// track's name is whole (PAL-4381).
+  func testThePlayersControlsStayInReachAtTheLargestText() throws {
+    let service = try LaneService()
+    let seeded = try service.saveReadySet(
+      title: "Large text journey", url: "https://www.youtube.com/watch?v=largetext01")
+    try service.seedTracklist(seeded.id)
+    XCUIDevice.shared.orientation = .portrait
+    defer { XCUIDevice.shared.orientation = .portrait }
+    let app = launchOrbis(
+      address: service.address, token: service.token,
+      arguments: [
+        "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+      ])
+    openLibrary(in: app)
+    let row = app.descendants(matching: .any)["set-row-\(seeded.id)"]
+    XCTAssertTrue(row.waitForExistence(timeout: 60))
+    tapAtCentre(of: row, in: app)
+    let play = app.buttons["detail-play-toggle"]
+    XCTAssertTrue(play.waitForExistence(timeout: 30))
+    for _ in 0..<3 where !play.isHittable { app.swipeUp() }
+    // Paused before the second Cue, so the next track stays on the page.
+    play.tap()
+    XCTAssertTrue(waitUntil(play, NSPredicate(format: "label == %@", "Pause"), timeout: 8))
+    play.tap()
+    let seek = openNowPlaying(seeded.title, in: app)
+
+    capture("largest-text-artwork")
+    try assertControlsInReach("artwork", in: app)
+    let next = app.buttons["now-playing-next-cue-bar"]
+    for _ in 0..<4 where next.frame.maxY > seek.frame.minY {
+      app.staticTexts["now-playing-title"].swipeUp()
+    }
+    XCTAssertLessThanOrEqual(next.frame.maxY, seek.frame.minY)
+    XCTAssertTrue(next.label.contains("Second Artist — Second Cue"), next.label)
+    capture("largest-text-next-track")
+
+    let tracklist = app.buttons["now-playing-tracklist"]
+    tracklist.tap()
+    let cue = app.buttons["now-playing-cue-1"]
+    XCTAssertTrue(cue.waitForExistence(timeout: 10))
+    capture("largest-text-tracklist")
+    try assertControlsInReach("tracklist", in: app)
+
+    XCUIDevice.shared.orientation = .landscapeLeft
+    let window = app.windows.firstMatch
+    let isOnItsSide = NSPredicate { _, _ in window.frame.width > window.frame.height }
+    XCTAssertTrue(waitUntil(window, isOnItsSide, timeout: 10))
+    capture("largest-text-landscape-tracklist")
+    try assertControlsInReach("landscape-tracklist", in: app)
+    tracklist.tap()
+    XCTAssertTrue(cue.waitForNonExistence(timeout: 10))
+    capture("largest-text-landscape-artwork")
+    try assertControlsInReach("landscape-artwork", in: app)
+  }
+
+  /// On its side the player stands in two columns with every control on the screen. A turn of the phone
+  /// either way keeps the Tracklist open, and the Set paused or playing on from its place. The Tracklist
+  /// button, the only way back to the artwork there, says that it is on (PAL-4546).
+  func testThePlayerFitsOnItsSide() throws {
+    let service = try LaneService()
+    let seeded = try service.saveReadySet(
+      title: "Landscape journey with a name too long for one line beside the artwork",
+      url: "https://www.youtube.com/watch?v=landscape01")
+    try service.seedTracklist(seeded.id)
+    XCUIDevice.shared.orientation = .portrait
+    defer { XCUIDevice.shared.orientation = .portrait }
+    let app = launchOrbis(address: service.address, token: service.token)
+    openLibrary(in: app)
+    let row = app.descendants(matching: .any)["set-row-\(seeded.id)"]
+    XCTAssertTrue(row.waitForExistence(timeout: 60))
+    tapAtCentre(of: row, in: app)
+    let play = app.buttons["detail-play-toggle"]
+    XCTAssertTrue(play.waitForExistence(timeout: 30))
+    play.tap()
+    XCTAssertTrue(waitUntil(play, NSPredicate(format: "label == %@", "Pause"), timeout: 8))
+    play.tap()
+    let seek = openNowPlaying(seeded.title, in: app)
+    let tracklist = app.buttons["now-playing-tracklist"]
+    XCTAssertFalse(tracklist.isSelected)
+    tracklist.tap()
+    let cue = app.buttons["now-playing-cue-1"]
+    XCTAssertTrue(cue.waitForExistence(timeout: 10))
+
+    turn(to: .landscapeLeft, in: app)
+    XCTAssertTrue(cue.exists)
+    XCTAssertTrue(tracklist.isSelected)
+    let playToggle = app.buttons["now-playing-play-toggle"]
+    XCTAssertEqual(playToggle.label, "Play")
+    // The line may be cut, but a reader hears the whole name.
+    XCTAssertEqual(app.staticTexts["now-playing-title"].label, seeded.title)
+    XCTAssertTrue(app.staticTexts["now-playing-title"].isHittable)
+    capture("landscape-tracklist")
+    try assertControlsInReach("landscape-tracklist", in: app)
+    let playFrame = playToggle.frame
+
+    tracklist.tap()
+    XCTAssertTrue(cue.waitForNonExistence(timeout: 10))
+    XCTAssertFalse(tracklist.isSelected)
+    XCTAssertEqual(playToggle.frame, playFrame)
+    XCTAssertTrue(app.buttons["now-playing-next-cue-bar"].isHittable)
+    capture("landscape-artwork")
+    try assertControlsInReach("landscape-artwork", in: app)
+
+    tracklist.tap()
+    XCTAssertTrue(cue.waitForExistence(timeout: 10))
+    for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
+      // The Set is 30 seconds long, so each turn starts from its first Cue.
+      app.buttons["now-playing-cue-0"].tap()
+      XCTAssertTrue(waitUntil(playToggle, NSPredicate(format: "label == %@", "Pause"), timeout: 8))
+      wait(for: [elapsed(on: seek) { (2..<12).contains($0) }], timeout: 10)
+      let before = try XCTUnwrap(Self.elapsedSeconds(seek.value as? String))
+      turn(to: orientation, in: app)
+      let after = try XCTUnwrap(Self.elapsedSeconds(seek.value as? String))
+      XCTAssertGreaterThanOrEqual(after, before, "the turn moved the place back")
+      wait(for: [elapsed(on: seek) { $0 > after }], timeout: 10)
+      XCTAssertEqual(playToggle.label, "Pause")
+      XCTAssertTrue(cue.exists)
+      XCTAssertTrue(tracklist.isSelected)
+      // Paused, so "Pause" on the button after the next Cue's tap means that the jump is made.
+      playToggle.tap()
+      XCTAssertTrue(waitUntil(playToggle, NSPredicate(format: "label == %@", "Play"), timeout: 4))
+    }
+  }
+
+  private func turn(to orientation: UIDeviceOrientation, in app: XCUIApplication, line: UInt = #line) {
+    XCUIDevice.shared.orientation = orientation
+    let window = app.windows.firstMatch
+    let isTurned = NSPredicate { _, _ in
+      (window.frame.width > window.frame.height) == orientation.isLandscape
+    }
+    XCTAssertTrue(waitUntil(window, isTurned, timeout: 10), line: line)
+  }
+
+  private func assertControlsInReach(
+    _ name: String, in app: XCUIApplication, line: UInt = #line
+  ) throws {
+    let controls = [
+      "close", "back", "previous-cue", "play-toggle", "next-cue", "forward", "tracklist", "queue",
+    ]
+    let frames = controls.map { app.buttons["now-playing-\($0)"].frame }
+    try record(
+      "controls-\(name)",
+      Dictionary(uniqueKeysWithValues: zip(controls, frames.map { "\($0)" })))
+    XCTAssertTrue(app.buttons["now-playing-play-toggle"].isHittable, line: line)
+    XCTAssertFalse(
+      app.sliders["now-playing-seek"].frame.intersects(frames[0].insetBy(dx: 0.5, dy: 0.5)),
+      "seek under close", line: line)
+    let window = app.windows.firstMatch.frame
+    for (index, frame) in frames.enumerated() {
+      XCTAssertTrue(window.contains(frame), "\(controls[index]) \(frame)", line: line)
+      // Half a point for a frame that lands between two pixels.
+      XCTAssertGreaterThanOrEqual(min(frame.width, frame.height), 43.5, controls[index], line: line)
+      for other in frames.indices.dropFirst(index + 1) {
+        XCTAssertFalse(
+          frame.insetBy(dx: 0.5, dy: 0.5).intersects(frames[other]),
+          "\(controls[index]) \(frame) lies over \(controls[other]) \(frames[other])", line: line)
+      }
+    }
+  }
+
   func testRefreshKeepsAReadyTracklist() throws {
     let service = try LaneService()
     let seeded = try service.saveReadySet(
