@@ -41,7 +41,7 @@ final class AudioPlayer {
 
   @ObservationIgnored var onCommand: ((Command) -> Bool)?
   /// Asked for a Set whose item can play no more, with the place to start at, or nil to leave the
-  /// place to the service.
+  /// place to the service. Told when `canResume` is false; a resume in answer would ask again.
   @ObservationIgnored var onReloadNeeded: ((String, TimeInterval?) -> Void)?
   /// Asked before a paused or interrupted Set plays again, with the Set's id and a test that
   /// answers whether the player still waits for this check. Answers a place to move to first,
@@ -1048,8 +1048,15 @@ final class AudioPlayer {
     resumePlayback(checkingPosition: false)
   }
 
+  /// Whether Play goes on with the Set in the player. When false, only a new load plays it. A Set
+  /// that waits for the network loads again on its own, so Play leaves it to that.
+  var canResume: Bool {
+    guard let engine else { return false }
+    return (state == .loading && itemNeedsReload) || !isItemDead(engine)
+  }
+
   private func resumePlayback(checkingPosition: Bool = true) {
-    if let currentSetId, itemNeedsReload || engine?.status == .failed {
+    if let currentSetId, !canResume {
       if let unanswered {
         onReloadNeeded?(currentSetId, unanswered.startAt)
       } else {
