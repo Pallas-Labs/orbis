@@ -9,7 +9,7 @@
 
   /// The player on an iPhone on its side, read from the page as drawn: two columns, with every control
   /// whole and on the page (PAL-4546). The audio cannot be read, so the page also shows the line for
-  /// that, which leaves the controls the least room.
+  /// that, which leaves the controls the least room. The Tracklist is read upright too (PAL-4667).
   @MainActor
   final class LandscapePlayerTests: XCTestCase {
     func testThePlayerFitsOnItsSideAtEveryWidth() async throws {
@@ -28,7 +28,7 @@
           for panel in [nil, NowPlayingPanel.tracklist] {
             model.nowPlayingPanel = panel
             let name = "\(Int(page.width))-\(panel?.rawValue ?? "Artwork")-\(size.rawValue)"
-            let drawn = try await drawnPage(model, page: page, size: size, name: name)
+            let drawn = try await drawnPage(model, page: page, size: size, name: "landscape-\(name)")
             let middle = Int(page.width / 2)
             let end = Int(page.width) - 20
 
@@ -50,6 +50,15 @@
 
             XCTAssertFalse(
               drawn.bands(columns: 24..<68, rows: 0..<44).isEmpty, "\(name): the close button")
+            if panel == nil, size == .extraExtraExtraLarge {
+              // The next track is the last white line on the left, under its time.
+              let nextTrack = try XCTUnwrap(
+                drawn.bands(columns: 24..<middle - 12, rows: 44..<Int(page.height), from: 250).last)
+              XCTAssertGreaterThanOrEqual(
+                drawn.reach(columns: 24..<middle - 12, rows: nextTrack, from: 250),
+                width(of: "Second Artist", .subheadline, .semibold, at: size) - 8,
+                "\(name): the next track's name")
+            }
             if panel == .tracklist, size == .large, page.width == 750 {
               // Three tracks, each a name over its artist, and the second name takes two lines.
               let lines = drawn.bands(columns: 24..<middle - 12, rows: 44..<Int(page.height))
@@ -61,8 +70,48 @@
       }
     }
 
+    /// At the largest text sizes the Tracklist opens with the first line of the playing Cue's title
+    /// whole and clear of the fade, also where the Cue is taller than the Tracklist.
+    func testTheTracklistOpensAtThePlayingCuesTitle() async throws {
+      let model = try await failedPlayer(startAt: 300)
+      XCTAssertEqual(model.audioPlayer.currentCue?.position, 1)
+      model.nowPlayingPanel = .tracklist
+      let pages = [
+        CGSize(width: 320, height: 538), CGSize(width: 375, height: 637), CGSize(width: 568, height: 320),
+      ]
+      for page in pages {
+        for size in [UIContentSizeCategory.accessibilityExtraLarge, .accessibilityExtraExtraExtraLarge] {
+          let name = "tracklist-\(Int(page.width))-\(size.rawValue)"
+          let drawn = try await drawnPage(model, page: page, size: size, name: name)
+          let columns = 24..<Int(page.width > page.height ? page.width / 2 - 12 : page.width - 24)
+          // White at full strength: the Set's name in the header, then the playing Cue's title.
+          let lines = drawn.bands(columns: columns, rows: 44..<Int(page.height), from: 250)
+          let title = try XCTUnwrap(lines.dropFirst().first, name)
+          XCTAssertGreaterThanOrEqual(
+            title.count, Int(font(.largeTitle, .heavy, at: size).capHeight), "\(name): the line is cut")
+          XCTAssertGreaterThanOrEqual(
+            drawn.reach(columns: columns, rows: title, from: 250),
+            width(of: "Second", .largeTitle, .heavy, at: size) - 8, "\(name): not the first line")
+        }
+      }
+    }
+
+    private func font(
+      _ style: UIFont.TextStyle, _ weight: UIFont.Weight, at size: UIContentSizeCategory
+    ) -> UIFont {
+      let traits = UITraitCollection(preferredContentSizeCategory: size)
+      return .systemFont(
+        ofSize: UIFont.preferredFont(forTextStyle: style, compatibleWith: traits).pointSize, weight: weight)
+    }
+
+    private func width(
+      of words: String, _ style: UIFont.TextStyle, _ weight: UIFont.Weight, at size: UIContentSizeCategory
+    ) -> Int {
+      Int((words as NSString).size(withAttributes: [.font: font(style, weight, at: size)]).width)
+    }
+
     /// A player with three Cues whose audio did not load.
-    private func failedPlayer() async throws -> AppModel {
+    private func failedPlayer(startAt: TimeInterval = 0) async throws -> AppModel {
       let cues =
         #"[{"position":0,"startSeconds":0,"artist":"First Artist","title":"First Cue"},"#
         + #"{"position":1,"startSeconds":300,"artist":"Second Artist","title":"Second Cue (Extended Remix)"},"#
@@ -82,7 +131,8 @@
       await model.loadTracklist("1")
       let player = model.audioPlayer
       player.play(
-        set: try XCTUnwrap(model.savedSet("1")), baseURL: address, token: "token", autoplay: false)
+        set: try XCTUnwrap(model.savedSet("1")), baseURL: address, token: "token", startAt: startAt,
+        autoplay: false)
       player.setCues(try XCTUnwrap(model.tracklists["1"]).cues)
       let failed = XCTNSPredicateExpectation(
         predicate: NSPredicate { _, _ in
@@ -121,7 +171,7 @@
         last = data
       }
       let picture = XCTAttachment(image: image)
-      picture.name = "landscape-\(name)"
+      picture.name = name
       picture.lifetime = .keepAlways
       add(picture)
       return try DrawnPage(try XCTUnwrap(image.cgImage), page: page)
@@ -130,7 +180,7 @@
 
   /// Where a page is bright, in points: the player's words and glyphs are light on a dark page.
   private struct DrawnPage {
-    private let isBright: [Bool]
+    private let brightness: [UInt8]
     private let width: Int
 
     init(_ image: CGImage, page: CGSize) throws {
@@ -144,23 +194,32 @@
           bytesPerRow: image.width, space: CGColorSpaceCreateDeviceGray(),
           bitmapInfo: CGImageAlphaInfo.none.rawValue))
       context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-      var bright = [Bool](repeating: false, count: width * height)
+      var brightest = [UInt8](repeating: 0, count: width * height)
       for y in 0..<height * scale {
-        for x in 0..<width * scale where pixels[y * image.width + x] > 70 {
-          bright[y / scale * width + x / scale] = true
+        for x in 0..<width * scale {
+          let point = y / scale * width + x / scale
+          brightest[point] = max(brightest[point], pixels[y * image.width + x])
         }
       }
-      isBright = bright
+      brightness = brightest
     }
 
     /// The rows with something drawn in them, as runs with an empty row between them.
-    func bands(columns: Range<Int>, rows: Range<Int>) -> [Range<Int>] {
-      runs(rows) { row in columns.contains { isBright[row * width + $0] } }
+    func bands(columns: Range<Int>, rows: Range<Int>, from least: UInt8 = 71) -> [Range<Int>] {
+      runs(rows) { row in columns.contains { brightness[row * width + $0] >= least } }
+    }
+
+    /// How far what is drawn in a band reaches from side to side.
+    func reach(columns: Range<Int>, rows: Range<Int>, from least: UInt8) -> Int {
+      let drawn = columns.filter { column in
+        rows.contains { brightness[$0 * width + column] >= least }
+      }
+      return (drawn.last ?? 0) - (drawn.first ?? 0)
     }
 
     /// What stands side by side in a band. Parts less than four points apart are one glyph.
     func shapes(columns: Range<Int>, rows: Range<Int>) -> [Range<Int>] {
-      runs(columns) { column in rows.contains { isBright[$0 * width + column] } }
+      runs(columns) { column in rows.contains { brightness[$0 * width + column] > 70 } }
         .reduce(into: []) { shapes, part in
           if let last = shapes.last, part.lowerBound - last.upperBound < 4 {
             shapes[shapes.count - 1] = last.lowerBound..<part.upperBound

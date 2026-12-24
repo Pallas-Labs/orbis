@@ -386,7 +386,7 @@ struct NowPlayingScreen: View {
       !cues.isEmpty
       || TracklistSection.isReading(model.tracklists[set.id], saved: set.tracklistState)
     return ZStack {
-      NextCueBar(player: model.audioPlayer) { model.nowPlayingPanel = .tracklist }
+      NextCueBar(player: model.audioPlayer, isNarrow: isLandscape) { model.nowPlayingPanel = .tracklist }
     }
     .frame(minHeight: holdsBar ? NextCueBar.height : 0)
   }
@@ -570,6 +570,8 @@ private struct TrackTitle: View {
 /// The track the mix moves into next and how long until it does. Tapping it opens the Tracklist.
 private struct NextCueBar: View {
   let player: AudioPlayer
+  /// Half as wide as the page, on a phone on its side.
+  let isNarrow: Bool
   let open: () -> Void
 
   static let height: CGFloat = 52
@@ -577,11 +579,12 @@ private struct NextCueBar: View {
 
   var body: some View {
     // At the largest text sizes the time stands over the name, and the name takes the lines it
-    // needs: the bar scrolls with the artwork there.
+    // needs: the bar scrolls with the artwork there. A narrow bar has no room for both on one line
+    // from XXXL.
     let isLarge = dynamicTypeSize.isAccessibilitySize
     let layout =
-      isLarge
-      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+      isLarge || (isNarrow && dynamicTypeSize >= .xxxLarge)
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: isLarge ? 4 : 0))
       : AnyLayout(HStackLayout(spacing: 12))
     if let next = player.nextCue, let start = next.startSeconds {
       Button(action: open) {
@@ -618,13 +621,15 @@ private struct NextCueBar: View {
 private struct ControlsFade: ViewModifier {
   /// Where the fade starts, as a part of the page's height.
   static let start: CGFloat = 0.88
+  /// Where the fade at the top ends.
+  static let topEnd: CGFloat = 0.08
   var isAtTop = false
 
   func body(content: Content) -> some View {
     content.mask {
       LinearGradient(
         stops: [
-          .init(color: isAtTop ? .clear : .black, location: 0), .init(color: .black, location: 0.08),
+          .init(color: isAtTop ? .clear : .black, location: 0), .init(color: .black, location: Self.topEnd),
           .init(color: .black, location: Self.start), .init(color: .clear, location: 1),
         ],
         startPoint: .top, endPoint: .bottom
@@ -641,38 +646,48 @@ private struct LyricsTracklist: View {
   let set: SavedSet
   let cues: [Cue]
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
   var body: some View {
     let player = model.audioPlayer
     let current = player.currentSetId == set.id ? player.currentCue?.position : nil
+    // At the largest text sizes a line can be taller than the view, so its title goes to the top.
+    let isLarge = dynamicTypeSize.isAccessibilitySize
+    let anchor: UnitPoint = isLarge ? .top : .center
     ScrollViewReader { proxy in
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 22) {
           ForEach(cues) { cue in
             let isCurrent = cue.position == current
             let isHeard = current.map { cue.position < $0 } ?? false
-            Button {
-              Task { await model.playCue(cue, in: set.id) }
-            } label: {
-              VStack(alignment: .leading, spacing: 4) {
-                Text(cue.title)
-                  .font(isCurrent ? .largeTitle.weight(.heavy) : .title.weight(.heavy))
-                Text(
-                  isCurrent
-                    ? "\(cue.artist) · playing"
-                    : "\(cue.artist) · \(cue.startSeconds.map(SetPresentation.timestamp) ?? "")"
-                )
-                .font(.subheadline.weight(.semibold))
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
+            VStack(spacing: 0) {
+              if isLarge {
+                // Keeps the title clear of the fade.
+                Color.clear.containerRelativeFrame(.vertical) { height, _ in height * ControlsFade.topEnd }
               }
-              .opacity(isCurrent ? 1 : isHeard ? 0.4 : 0.65)
-              .frame(maxWidth: .infinity, alignment: .leading)
-              .contentShape(.rect)
+              Button {
+                Task { await model.playCue(cue, in: set.id) }
+              } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                  Text(cue.title)
+                    .font(isCurrent ? .largeTitle.weight(.heavy) : .title.weight(.heavy))
+                  Text(
+                    isCurrent
+                      ? "\(cue.artist) · playing"
+                      : "\(cue.artist) · \(cue.startSeconds.map(SetPresentation.timestamp) ?? "")"
+                  )
+                  .font(.subheadline.weight(.semibold))
+                  .monospacedDigit()
+                  .foregroundStyle(.secondary)
+                }
+                .opacity(isCurrent ? 1 : isHeard ? 0.4 : 0.65)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(.rect)
+              }
+              .buttonStyle(.plain)
+              .accessibilityAddTraits(isCurrent ? .isSelected : [])
+              .accessibilityIdentifier("now-playing-cue-\(cue.position)")
             }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(isCurrent ? .isSelected : [])
-            .accessibilityIdentifier("now-playing-cue-\(cue.position)")
             .id(cue.position)
           }
         }
@@ -680,13 +695,13 @@ private struct LyricsTracklist: View {
       }
       .scrollIndicators(.hidden)
       .modifier(ControlsFade(isAtTop: true))
-      .onAppear { if let current { proxy.scrollTo(current, anchor: .center) } }
+      .onAppear { if let current { proxy.scrollTo(current, anchor: anchor) } }
       .onChange(of: current) { _, position in
         guard let position else { return }
         if reduceMotion {
-          proxy.scrollTo(position, anchor: .center)
+          proxy.scrollTo(position, anchor: anchor)
         } else {
-          withAnimation(.smooth) { proxy.scrollTo(position, anchor: .center) }
+          withAnimation(.smooth) { proxy.scrollTo(position, anchor: anchor) }
         }
       }
     }
