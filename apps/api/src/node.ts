@@ -79,6 +79,16 @@ type Details = typeof SourceDetails.Type;
 
 const ACCEPTED_AT_KEY = "orbis:node-accepted-at";
 
+/**
+ * An inventory that loses this many ready Sets logs an error. A release moves the row before
+ * the file goes, so a healthy inventory loses none. One or two can be files removed by hand;
+ * more at once means the node's folder or its probe is at fault.
+ */
+const LOST_SETS_ERROR = 3;
+
+/** The most Set ids that one `group-audio-missing` event names. */
+const LOST_SETS_LOGGED = 20;
+
 export class GroupAudioNode {
   private tail = Promise.resolve();
   private readonly detailSlots = Semaphore.makeUnsafe(2);
@@ -609,7 +619,7 @@ export class GroupAudioNode {
           return;
         }
 
-        await this.reconcile(socket, message.files);
+        await this.reconcile(socket, message.files, message.unread ?? []);
 
         const resent = [...this.details.values()].map(
           (pending) => pending.command
@@ -724,11 +734,50 @@ export class GroupAudioNode {
     });
   }
 
+  /** Logs the ready Sets an inventory is about to lose, while their rows still say so. */
+  private reportLost(heldIds: string, files: number, unread: number) {
+    const lost = this.ctx.storage.sql
+      .exec<{ id: string; lost: number; ready: number }>(
+        `SELECT id, COUNT(*) OVER () AS lost, (SELECT COUNT(*) FROM sets WHERE download_state = 'ready') AS ready FROM sets WHERE download_state = 'ready' AND id NOT IN (SELECT value FROM json_each(?)) LIMIT ${LOST_SETS_LOGGED}`,
+        heldIds
+      )
+      .toArray();
+
+    const [counts] = lost;
+
+    if (counts === undefined) {
+      return;
+    }
+
+    logEvent(
+      counts.lost >= LOST_SETS_ERROR ? "error" : "warn",
+      {
+        event: "group-audio-missing",
+        files,
+        lost: counts.lost,
+        ready: counts.ready,
+        sets: lost.map((set) => set.id),
+        unread,
+      },
+      this.logging
+    );
+  }
+
   private async reconcile(
     socket: WebSocket,
-    files: Extract<NodeMessage, { kind: "inventory" }>["files"]
+    files: Extract<NodeMessage, { kind: "inventory" }>["files"],
+    unread: readonly SetId[]
   ) {
-    const ids = new Set(files.map((file) => file.setId));
+    // The node holds an unread file but cannot say what is in it, so this pass neither
+    // loses nor releases its Set. A later inventory that reads the file settles it.
+    const untouched = new Set(unread);
+
+    const heldIds = JSON.stringify([
+      ...files.map((file) => file.setId),
+      ...unread,
+    ]);
+
+    this.reportLost(heldIds, files.length, untouched.size);
     await this.runtime.runPromise(
       Database.pipe(
         Effect.flatMap((db) =>
@@ -736,7 +785,7 @@ export class GroupAudioNode {
           moveDownload(
             db,
             DownloadMoves.lose,
-            sql`${sets.id} NOT IN (SELECT value FROM json_each(${JSON.stringify([...ids])}))`
+            sql`${sets.id} NOT IN (SELECT value FROM json_each(${heldIds}))`
           )
         )
       )
@@ -785,7 +834,7 @@ export class GroupAudioNode {
       await reconcileFile(remaining);
     };
 
-    await reconcileFile(files);
+    await reconcileFile(files.filter((file) => !untouched.has(file.setId)));
     await this.runtime.runPromise(
       Library.pipe(Effect.flatMap((library) => library.resetStuckDownloads))
     );

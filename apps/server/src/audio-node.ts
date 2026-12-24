@@ -160,8 +160,8 @@ export const startAudioNode = async (options: AudioNodeOptions) => {
     let failure: Error | undefined;
 
     try {
-      const inventory = await runtime.runPromise(media.inventory(setId));
-      const existing = inventory.find((file) => file.setId === setId);
+      const { files } = await runtime.runPromise(media.inventory(setId));
+      const existing = files.find((file) => file.setId === setId);
 
       if (existing) {
         const message = decodeNodeMessage({
@@ -420,7 +420,9 @@ export const startAudioNode = async (options: AudioNodeOptions) => {
       }, options.heartbeatMs ?? 30_000);
 
       try {
-        const files = await runtime.runPromise(media.inventory());
+        // Fails when ffprobe cannot run: the link closes and tries again, because the Group
+        // would take a short list as lost audio.
+        const { files, unread } = await runtime.runPromise(media.inventory());
 
         if (socket !== current || closed) {
           return;
@@ -430,12 +432,18 @@ export const startAudioNode = async (options: AudioNodeOptions) => {
           decodeNodeMessage({
             files,
             kind: "inventory",
+            unread,
           })
         );
         inventorySent = true;
         logEvent(
           "info",
-          { attempt, event: "node-link-connected", files: files.length },
+          {
+            attempt,
+            event: "node-link-connected",
+            files: files.length,
+            unread: unread.length,
+          },
           options.logging
         );
         attempt = 0;
