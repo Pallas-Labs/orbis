@@ -353,7 +353,8 @@ const pieceOf = (ogg: Buffer, number: number, pieceSeconds: number) => {
 /** The list of a Set's pieces. Each address holds the grant, because a player adds none itself. */
 const listOf = (index: AudioIndex, grant: string): string => {
   const { pieceSeconds, seconds, starts } = index;
-  const address = (part: string | number) => `audio?grant=${grant}&hls=${part}`;
+  const query = `grant=${encodeURIComponent(grant)}`;
+  const address = (part: string | number) => `audio?${query}&hls=${part}`;
 
   return [
     "#EXTM3U",

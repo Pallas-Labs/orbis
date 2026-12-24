@@ -56,6 +56,22 @@ const refusal = async (audioDir: string) => {
 const startOf = (piece: Buffer) =>
   Number(piece.readBigUInt64BE(piece.indexOf("tfdt") + 8));
 
+test("a grant with odd characters comes back whole from the list's addresses", async () => {
+  const { audioDir } = await withTone(1);
+  await makeAudioIndex(audioDir, "set");
+  const grant = "9.a&b c+d#e.signature";
+  const list = await hlsAnswer(audioDir, "set", "list", grant);
+
+  const lines = Buffer.from(list?.body ?? "")
+    .toString()
+    .split("\n");
+
+  const address = lines.find((line) => line.startsWith("audio?")) ?? "";
+  const { searchParams } = new URL(address, "http://node/sets/set/");
+  expect(searchParams.get("grant")).toBe(grant);
+  expect(searchParams.get("hls")).toBe("0");
+});
+
 test("the pieces hold every packet of the Ogg file, each piece at its own time", async () => {
   const { audioDir, file } = await withTone(14.5);
   const before = await readFile(file);
