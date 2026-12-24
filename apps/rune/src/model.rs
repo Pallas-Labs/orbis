@@ -119,6 +119,13 @@ pub struct Cue {
     pub start_seconds: Option<f64>,
 }
 
+impl Cue {
+    /// The title and artist as a screen reader says them. An unknown artist is empty.
+    pub fn spoken(&self) -> String {
+        if self.artist.is_empty() { self.title.clone() } else { format!("{} by {}", self.title, self.artist) }
+    }
+}
+
 /// Where a Set's Tracklist stands.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -286,5 +293,17 @@ pub fn day(iso: &str) -> String {
     match (parts.next().flatten(), parts.next().flatten(), parts.next().flatten()) {
         (Some(y), Some(m @ 1..=12), Some(d)) => format!("{d} {} {y}", MONTHS[m - 1]),
         _ => iso.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Cue;
+
+    #[test]
+    fn a_cue_without_an_artist_is_its_title_alone() {
+        let cue = |artist: &str| Cue { artist: artist.to_owned(), title: "Glass Harbour".to_owned(), start_seconds: None };
+        assert_eq!(cue("Mira Holt").spoken(), "Glass Harbour by Mira Holt");
+        assert_eq!(cue("").spoken(), "Glass Harbour");
     }
 }

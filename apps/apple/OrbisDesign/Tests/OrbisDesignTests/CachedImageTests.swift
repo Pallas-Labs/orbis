@@ -9,6 +9,16 @@
   /// What a picture on the screen does when the shared cache drops it, and when its first load
   /// fails. Both left the placeholder up for good (PAL-4333).
   @MainActor @Suite(.serialized) struct CachedImageTests {
+    /// Set before the first draw, so no other process empties the covers of this run.
+    private static let folder: URL = {
+      let own = URL.temporaryDirectory.appending(
+        path: "cached-image-\(UUID())", directoryHint: .isDirectory)
+      ArtworkStore.folder = own
+      return own
+    }()
+
+    init() { _ = Self.folder }
+
     private final class Shown {
       private(set) var isImage = false
       func show(image: Bool) { isImage = image }
@@ -99,6 +109,9 @@
       defer { next.close() }
       #expect(next.shown.isImage == false, "the picture was still in memory")
       #expect(try await eventually(5) { next.shown.isImage }, "the cover was not kept")
+      #expect(
+        FileManager.default.fileExists(atPath: Self.folder.path),
+        "the cover was kept in the folder that every process shares")
       await ArtworkStore.shared.removeAll()
     }
 

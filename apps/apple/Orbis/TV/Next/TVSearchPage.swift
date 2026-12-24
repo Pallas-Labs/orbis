@@ -232,7 +232,7 @@ import OrbisKit
           VStack(alignment: .leading, spacing: TVSpace.words) {
             Text(match.cue.title)
               .font(.body.weight(.semibold))
-            Text("\(match.cue.artist) · in \(match.set.shownName.title)")
+            Text(Cue.line([match.cue.artist, "in \(match.set.shownName.title)"]))
               .font(.callout)
               .foregroundStyle(.secondary)
           }
@@ -249,7 +249,7 @@ import OrbisKit
       }
       .buttonStyle(.card)
       .disabled(match.cue.startSeconds == nil || !match.set.isPlayable)
-      .accessibilityLabel("\(match.cue.title), \(match.cue.artist), in \(match.set.shownName.title)")
+      .accessibilityLabel(match.cue.spoken("in \(match.set.shownName.title)"))
       .accessibilityValue(match.cue.startSeconds.map { "starts at \(SetPresentation.spoken($0))" } ?? "")
       .accessibilityHint("Plays the Set from this track")
       .accessibilityIdentifier("search-cue-\(match.id)")

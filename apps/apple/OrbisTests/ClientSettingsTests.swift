@@ -1,4 +1,5 @@
 import Foundation
+import OrbisDesign
 import OrbisKitTesting
 import XCTest
 
@@ -70,6 +71,13 @@ final class ClientSettingsTests: XCTestCase {
 
     XCTAssertEqual(
       liveConstructions, 0, "the live store must never be built for a test process")
+  }
+
+  /// On a Mac a hosted test runs as the app, so its sign-outs would empty the app's own folder.
+  func testATestProcessKeepsItsCoversOutOfTheAppsFolder() {
+    _ = OrbisSession.model
+    XCTAssertFalse(
+      ArtworkStore.folder.path.hasPrefix(URL.cachesDirectory.path), ArtworkStore.folder.path)
   }
 
   func testAnOrdinaryDebugProcessBuildsTheLiveStoreOnce() {

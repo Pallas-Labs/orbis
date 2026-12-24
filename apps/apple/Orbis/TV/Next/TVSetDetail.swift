@@ -468,14 +468,13 @@ import OrbisKit
             content(cue, state: state)
           }
           .accessibilityLabel(
-            [cue.title, cue.artist, "starts at \(SetPresentation.spoken(start))", state]
-              .compactMap { $0 }.joined(separator: ", "))
+            cue.spoken("starts at \(SetPresentation.spoken(start))", state))
         } else {
           // It has no place to go to, but the remote must be able to scroll past it.
           content(cue, state: nil)
             .focusable()
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(cue.title), \(cue.artist)")
+            .accessibilityLabel(cue.spoken())
         }
       }
       .focused($focus, equals: cue.position)
@@ -495,9 +494,11 @@ import OrbisKit
         VStack(alignment: .leading, spacing: TVSpace.words) {
           Text(cue.title)
             .font(.body.weight(.medium))
-          Text(cue.artist)
-            .font(.caption)
-            .foregroundStyle(.secondary)
+          if !cue.artist.isEmpty {
+            Text(cue.artist)
+              .font(.caption)
+              .foregroundStyle(.secondary)
+          }
         }
         Spacer(minLength: 0)
         if let state {

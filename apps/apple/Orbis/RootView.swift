@@ -1776,7 +1776,7 @@ private struct TracklistMatches: View {
               Text(match.cue.title)
                 .font(.body.weight(.semibold))
                 .lineLimit(1)
-              Text("\(match.cue.artist) · in \(match.set.shownName.title)")
+              Text(Cue.line([match.cue.artist, "in \(match.set.shownName.title)"]))
                 .font(.subheadline)
                 .foregroundStyle(Color.orbis.muted)
                 .lineLimit(1)
