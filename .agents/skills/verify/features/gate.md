@@ -32,7 +32,7 @@ Preconditions:
 ## Gotchas
 
 - `helpers/doctor` fails before the run when HEAD is on no remote branch; push first.
-- The macOS lane waits for a free Xcode slot on Cortex or the MacBook. After 30 min a lease asks again; when the factory gives up it exits 75 with its reason. Report that reason; do not count the run.
+- The macOS lane waits for a free Xcode slot on Cortex or the MacBook. After 30 min a lease asks again; when the factory gives up it exits 75 with its reason. `bun run ci` then exits 75 when nothing else failed, or 1 when another check failed too; neither posts a status. Report that reason; do not count the run.
 - The Linux lane runs `bun install` first, then the OrbisKit `swift test` beside the JS checks; the OrbisKit output prints whole after the checks lane. It skips `playwright install chromium` when Chromium, its headless shell and ffmpeg each hold Playwright's `INSTALLATION_COMPLETE` marker for the revisions in Playwright's `browsers.json`.
 - The app build and `OrbisTests` took 225 s of a warm run (PAL-3270).
 - `scripts/local-ci.test.mjs` stubs `factory`, `gh`, `agent-feedback`, `bun`, `bunx` and `sh`, so it starts no Mac lease, posts no status and sends no report. `bun run test:scripts` runs it.

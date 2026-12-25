@@ -18,6 +18,10 @@
 // checks the checkout still is the starting commit and still clean; otherwise it posts nothing
 // (PAL-1138).
 //
+// When the only failure is that the macOS checks did not run because no Mac lease came free, it
+// exits 75 (EX_TEMPFAIL) so a queue can retry it; any check that failed, including beside a lease
+// wait that timed out, exits 1. Neither posts a status.
+//
 // After `bun install`, the Linux lane runs the OrbisKit tests beside the checks that come before
 // the web journeys in `bun run check`, and skips the Chromium install when Playwright's browsers
 // are already there (PAL-3950). A run that passes on
@@ -140,7 +144,9 @@ const lane = async (name, [first, ...rest], log) => {
     `[${name}] ${step}: ${code === 0 ? "passed" : `exited ${code}`} in ${seconds} s`
   );
 
-  return code === 0 ? lane(name, rest, log) : `${name}: ${step}`;
+  return code === 0
+    ? lane(name, rest, log)
+    : { code, label: `${name}: ${step}` };
 };
 
 const kitTest = "swift test --package-path apps/apple/OrbisKit";
@@ -233,7 +239,7 @@ const linux = async () => {
   ]);
 
   if (installFailed) {
-    return [installFailed];
+    return [installFailed.label];
   }
 
   const browser = journeyBrowsersInstalled()
@@ -267,7 +273,7 @@ const linux = async () => {
   ]);
 
   const ends = await Promise.all([checks, kit]);
-  const failed = ends.filter(Boolean);
+  const failed = ends.filter(Boolean).map((failure) => failure.label);
   process.stdout.write(Buffer.concat(kitLog));
 
   if (failed.length > 0) {
@@ -294,7 +300,7 @@ const linux = async () => {
     ],
   ]);
 
-  return rest ? [rest] : [];
+  return rest ? [rest.label] : [];
 };
 
 // On a Mac the same tests also compile the Apple-only code the Linux build leaves out: the event
@@ -322,6 +328,12 @@ const appLane = [
   ].join(" "),
 ].join(" && ");
 
+// `factory lease run` exits with the command's own code, so a check that itself exited 75 would
+// look like a wait for a Mac that never came free. Map that code to 1 inside the lease; the
+// lease's own 75 then means only that it gave up waiting for a Mac.
+const leasedCommand = (command) =>
+  `${command}\nstatus=$?\nif [ "$status" -eq 75 ]; then echo "local-ci: the leased Mac step itself exited 75; reporting it as a failed check" >&2; exit 1; fi\nexit "$status"`;
+
 // One lease for every remote step. The checkout is clean at `sha`, so the copy is that commit. The
 // build folders stay in the issue's sat- folder on the Mac until the PR merges, so the next run
 // builds warm.
@@ -343,9 +355,11 @@ const leasedMacStep = (withApp) => [
     "--",
     "sh",
     "-c",
-    withApp
-      ? `${appLane} && ${kitMacTest}`
-      : `${scripts["native:format"]} && ${designTest("apps/apple/OrbisDesign/.build")} && ${kitMacTest}`,
+    leasedCommand(
+      withApp
+        ? `${appLane} && ${kitMacTest}`
+        : `${scripts["native:format"]} && ${designTest("apps/apple/OrbisDesign/.build")} && ${kitMacTest}`
+    ),
   ],
 ];
 
@@ -404,7 +418,7 @@ const mac = async (skipReason, withApp) => {
     return { log };
   }
 
-  const failed = onThisMac
+  const failure = onThisMac
     ? await lane(
         "macos",
         [
@@ -419,7 +433,7 @@ const mac = async (skipReason, withApp) => {
       )
     : await lane("macos on a leased Mac", [leasedMacStep(withApp)], log);
 
-  return { failed, log };
+  return { code: failure?.code, failed: failure?.label, log };
 };
 
 const heavySlot =
@@ -489,22 +503,36 @@ const linuxMs = Math.round(performance.now() - linuxStarted);
 place?.stdin.end();
 
 const linuxFailed = linuxFailures.length > 0;
-const { failed: macFailed, log } = await macRun;
+const { code: macCode, failed: macFailed, log } = await macRun;
 
 process.stdout.write(Buffer.concat(log));
 
 // On this Mac the app lane shares the checkout's node_modules, so it starts after the Linux lane's
 // `bun install` and `bun run check` have finished with them.
-const appFailed =
+const appFailure =
   onThisMac && skipReason === undefined && withApp && !linuxFailed && !macFailed
     ? await lane("macos app", [
         ["Build and test the app on macOS", ["sh", "-c", appLane]],
       ])
     : undefined;
 
-const failures = [...linuxFailures, macFailed, appFailed].filter(Boolean);
+const failures = [...linuxFailures, macFailed, appFailure?.label].filter(
+  Boolean
+);
 
 if (failures.length > 0) {
+  if (
+    !onThisMac &&
+    skipReason === undefined &&
+    macCode === 75 &&
+    failures.length === 1
+  ) {
+    console.error(
+      "\nlocal-ci: the macOS checks did not run because no Mac came free (factory lease run exited 75). No status posted."
+    );
+    process.exit(75);
+  }
+
   console.error(
     `\nlocal-ci: failed at ${failures.join("; ")}. No status posted.`
   );

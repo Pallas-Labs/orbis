@@ -20,7 +20,7 @@ This directory is the maintained source for verifying an Orbis commit. Read this
 
 - Gate proof is `ci.log`, `statuses.json` and `summary.json` from one `helpers/gate` run, all naming the same SHA.
 - Flag proof is the command, its output and its exit code.
-- Report a lane that could not run (for example, a Mac lease that exited 75) with its printed reason. A run that did not post `verify` is not verified.
+- Report a lane that could not run (for example, a Mac lease that exited 75, for which `bun run ci` exits 75 when that was the only failure and 1 when another check failed too) with its printed reason. A run that did not post `verify` is not verified.
 
 ## Feature entry contract
 
