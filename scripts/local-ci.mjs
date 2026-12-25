@@ -332,7 +332,7 @@ const appLane = [
 // look like a wait for a Mac that never came free. Map that code to 1 inside the lease; the
 // lease's own 75 then means only that it gave up waiting for a Mac.
 const leasedCommand = (command) =>
-  `${command}\nstatus=$?\nif [ "$status" -eq 75 ]; then echo "local-ci: the leased Mac step itself exited 75; reporting it as a failed check" >&2; exit 1; fi\nexit "$status"`;
+  `${command}; code=$?; [ $code -ne 75 ] || code=1; exit $code`;
 
 // One lease for every remote step. The checkout is clean at `sha`, so the copy is that commit. The
 // build folders stay in the issue's sat- folder on the Mac until the PR merges, so the next run
@@ -521,12 +521,7 @@ const failures = [...linuxFailures, macFailed, appFailure?.label].filter(
 );
 
 if (failures.length > 0) {
-  if (
-    !onThisMac &&
-    skipReason === undefined &&
-    macCode === 75 &&
-    failures.length === 1
-  ) {
+  if (!onThisMac && macCode === 75 && failures.length === 1) {
     console.error(
       "\nlocal-ci: the macOS checks did not run because no Mac came free (factory lease run exited 75). No status posted."
     );

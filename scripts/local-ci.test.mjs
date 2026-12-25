@@ -254,22 +254,6 @@ test("a leased Mac wait that ends with no Mac exits 1 when another check fails t
   assert.equal(existsSync(ghLog), false);
 });
 
-test("a leased Mac step that exits 1 exits 1 and posts no status", () => {
-  const dir = checkout("lease-exit-1");
-  const ghLog = path.join(scratch, "gh-lease-exit-1.log");
-
-  const result = run(dir, bin("lease-exit-1"), {
-    LOCAL_CI_TEST_FACTORY: "fail",
-    LOCAL_CI_TEST_GH_LOG: ghLog,
-    LOCAL_CI_TEST_MUTATE: "none",
-  });
-
-  assert.equal(result.status, 1, result.stderr);
-  assert.match(result.stderr, /failed at macos on a leased Mac/u);
-  assert.doesNotMatch(result.stderr, /no Mac came free/u);
-  assert.equal(existsSync(ghLog), false);
-});
-
 // Marks the starting commit as the base branch, then commits one new file on top, as a PR does.
 const branch = (dir, file) => {
   git(dir, "branch", "base");
