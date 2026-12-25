@@ -69,8 +69,9 @@ const checkout = (name) => {
 // same worktree would; the rest succeed quietly and
 // the gh stub records any call, so a test can tell that no status was posted. The factory stub
 // stands in for `factory lease run` and `factory metrics record-budget`, so no test waits on a
-// real Mac lease or writes a real reading; it fails when LOCAL_CI_TEST_FACTORY is `fail`, and
-// records its call in LOCAL_CI_TEST_FACTORY_LOG. The bunx stub records its call in
+// real Mac lease or writes a real reading; it exits 1 when LOCAL_CI_TEST_FACTORY is `fail`, or 75
+// when it is `75` (no Mac came free), and records its call in LOCAL_CI_TEST_FACTORY_LOG. The bunx
+// stub records its call in
 // LOCAL_CI_TEST_BUNX_LOG. The OrbisKit tests and `bun run check` fail
 // when LOCAL_CI_TEST_KIT and LOCAL_CI_TEST_CHECK are `fail`. The gh stub answers
 // the repository name without recording it, or fails when LOCAL_CI_TEST_GH is `no-repo`; its status
@@ -122,7 +123,7 @@ exit 0
   );
   write(
     "factory",
-    'if [ -n "$LOCAL_CI_TEST_FACTORY_LOG" ]; then echo "$@" >> "$LOCAL_CI_TEST_FACTORY_LOG"; fi\nif [ "$LOCAL_CI_TEST_FACTORY" = "fail" ]; then exit 1; fi\nexit 0\n'
+    'if [ -n "$LOCAL_CI_TEST_FACTORY_LOG" ]; then echo "$@" >> "$LOCAL_CI_TEST_FACTORY_LOG"; fi\ncase "$LOCAL_CI_TEST_FACTORY" in\n  fail) exit 1 ;;\n  75) exit 75 ;;\nesac\nexit 0\n'
   );
   write(
     "gh",
@@ -211,6 +212,45 @@ test("a leased Mac step that fails exits 1 and posts no status", () => {
   assert.equal(result.status, 1, result.stderr);
   assert.match(result.stderr, /failed at macos on a leased Mac/u);
   assert.match(result.stderr, /No status posted/u);
+  assert.equal(existsSync(ghLog), false);
+});
+
+test("a leased Mac wait that ends with no Mac exits 75 when the other checks pass", () => {
+  const dir = checkout("lease-timeout");
+  const ghLog = path.join(scratch, "gh-lease-timeout.log");
+
+  const result = run(dir, bin("lease-timeout"), {
+    LOCAL_CI_TEST_FACTORY: "75",
+    LOCAL_CI_TEST_GH_LOG: ghLog,
+    LOCAL_CI_TEST_MUTATE: "none",
+  });
+
+  assert.equal(result.status, 75, result.stderr);
+  assert.match(
+    result.stderr,
+    /macOS checks did not run because no Mac came free/u
+  );
+  assert.match(result.stderr, /No status posted/u);
+  assert.equal(existsSync(ghLog), false);
+});
+
+test("a leased Mac wait that ends with no Mac exits 1 when another check fails too", () => {
+  const dir = checkout("lease-timeout-checks-fail");
+  const ghLog = path.join(scratch, "gh-lease-timeout-checks-fail.log");
+
+  const result = run(dir, bin("lease-timeout-checks-fail"), {
+    LOCAL_CI_TEST_CHECK: "fail",
+    LOCAL_CI_TEST_FACTORY: "75",
+    LOCAL_CI_TEST_GH_LOG: ghLog,
+    LOCAL_CI_TEST_MUTATE: "none",
+  });
+
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(
+    result.stderr,
+    /failed at checks: bun run check, part 1 of 2: turbo run lint; macos on a leased Mac/u
+  );
+  assert.doesNotMatch(result.stderr, /no Mac came free/u);
   assert.equal(existsSync(ghLog), false);
 });
 
