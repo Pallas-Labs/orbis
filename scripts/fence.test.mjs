@@ -599,12 +599,7 @@ describe("shared git hooks", () => {
       spawnSync(command, args, {
         cwd,
         encoding: "utf-8",
-        env: {
-          ...env,
-          // The hook must not wait for one of Vanta's places for heavy runs.
-          HEAVY_SLOT_HELD: "1",
-          PATH: `${extraPath}${stubs}:${env.PATH}`,
-        },
+        env: { ...env, PATH: `${extraPath}${stubs}:${env.PATH}` },
       });
 
     const git = (cwd, ...args) => {
