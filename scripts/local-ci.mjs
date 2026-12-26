@@ -29,10 +29,6 @@
 // through `factory metrics record-budget`, when the factory command exists; a run whose status
 // post fails reports it with `agent-feedback submit --tool verify-orbis` (AGENT_FEEDBACK names
 // another command). Neither changes the exit code.
-//
-// On Vanta the Linux lane first takes one of the places for heavy runs, through factory's heavy-slot
-// (HEAVY_SLOT names another command): two run at once, and the next waits up to 15 minutes. The
-// recorded time leaves that wait out.
 
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
@@ -436,30 +432,6 @@ const mac = async (skipReason, withApp) => {
   return { code: failure?.code, failed: failure?.label, log };
 };
 
-const heavySlot =
-  process.env.HEAVY_SLOT ??
-  path.join(os.homedir(), ".local/share/factory/bin/heavy-slot");
-
-/// Waits for a place for this heavy run where the host has heavy-slot, and returns the process that
-/// has it: `cat`, which ends with its input, so also when this process is killed.
-const takePlace = async () => {
-  if (!existsSync(heavySlot)) {
-    return;
-  }
-
-  const holder = spawn(
-    heavySlot,
-    ["Orbis bun run ci", "bash", "-c", "echo; exec cat"],
-    { cwd: root, stdio: ["pipe", "pipe", "inherit"] }
-  );
-
-  await Promise.race([once(holder.stdout, "data"), once(holder, "close")]);
-  // The checks' own tests commit and must not wait for a second place.
-  process.env.HEAVY_SLOT_HELD = "1";
-
-  return holder;
-};
-
 /// The repository the statuses go to, as owner/name. It asks the REST API, because GitHub can refuse
 /// GraphQL, which `gh repo view` uses, while it still takes the status post (PAL-4525).
 const repositoryName = () => {
@@ -494,13 +466,10 @@ const skipReason = reaches(changed, macInputs)
 
 const withApp = reaches(changed, appInputs);
 const macRun = mac(skipReason, withApp);
-const place = await takePlace();
 
 const linuxStarted = performance.now();
 const linuxFailures = await linux();
 const linuxMs = Math.round(performance.now() - linuxStarted);
-
-place?.stdin.end();
 
 const linuxFailed = linuxFailures.length > 0;
 const { code: macCode, failed: macFailed, log } = await macRun;

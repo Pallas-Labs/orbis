@@ -14,18 +14,11 @@ no_auto_install: true
 
 commit-msg:
   parallel: false
-  # Shows the output while the check runs, so a wait for a place is seen.
-  follow: true
   commands:
     check:
       # Git exports its own variables to a hook; tests that build temporary repositories must not
       # see them.
-      # On Vanta, factory's heavy-slot lets two such checks run at once and has the next one wait. A
-      # commit whose type checks are all in Turbo's cache takes no place.
-      run: |
-        slot="$HOME/.local/share/factory/bin/heavy-slot"
-        if [ -x "$slot" ]; then set -- "$slot" --unless-cached "typecheck" "Orbis commit"; fi
-        env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_PREFIX -u GIT_EXEC_PATH ORBIS_COMMIT_MSG_FILE="$(realpath {1})" "$@" bun run check:commit
+      run: env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_PREFIX -u GIT_EXEC_PATH ORBIS_COMMIT_MSG_FILE="$(realpath {1})" bun run check:commit
 
 pre-push:
   commands:
