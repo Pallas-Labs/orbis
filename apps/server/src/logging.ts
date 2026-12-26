@@ -630,11 +630,22 @@ export const effectLogBridge: Logger.Logger<unknown, void> = Logger.make(
   }
 );
 
-/** Why a request died, as its event records it: a name and a cleaned message, never a stack. */
+/** Why a request or job died, as its event records it: a name, a cleaned message and the code it died in. */
 export interface LoggedCause {
   readonly name: string;
   readonly message: string;
+  /** The stack's code locations, without its message, which can quote a grant or a request body. */
+  readonly stack?: string;
 }
+
+const STACK_FRAME = /^\s*at .*:\d+:\d+\)?$/u;
+
+const stackFrames = (error: Error): string =>
+  (error.stack ?? "")
+    .replace(error.message, "")
+    .split("\n")
+    .filter((line) => STACK_FRAME.test(line))
+    .join("\n");
 
 const QUERY_STRING = /\?[^\s"'<>]*/gu;
 const BEARER_CREDENTIAL = /\bbearer\s+\S+/giu;
@@ -663,14 +674,21 @@ type UnparsedFailure = Cause.Die["defect"];
 
 export const describeCause = (value: UnparsedFailure): LoggedCause => {
   if (isObject(value) && "_tag" in value && isText(value._tag)) {
-    return {
-      message: value instanceof Error ? cleanErrorText(value.message) : "",
-      name: value._tag,
-    };
+    return value instanceof Error
+      ? {
+          message: cleanErrorText(value.message),
+          name: value._tag,
+          stack: stackFrames(value),
+        }
+      : { message: "", name: value._tag };
   }
 
   if (value instanceof Error) {
-    return { message: cleanErrorText(value.message), name: value.name };
+    return {
+      message: cleanErrorText(value.message),
+      name: value.name,
+      stack: stackFrames(value),
+    };
   }
 
   return { message: "", name: "unknown" };
@@ -678,13 +696,13 @@ export const describeCause = (value: UnparsedFailure): LoggedCause => {
 
 /**
  * The failure behind a dead request, skipping the response the router turned a typed
- * failure into. A typed failure keeps only its name: a request-decoding failure's
+ * failure into. A typed failure keeps no message: a request-decoding failure's
  * message can quote the request body.
  */
 const deathCause = (cause: Cause.Cause<unknown>): LoggedCause | undefined => {
   for (const reason of cause.reasons) {
     if (Cause.isFailReason(reason)) {
-      return { message: "", name: describeCause(reason.error).name };
+      return { ...describeCause(reason.error), message: "" };
     }
 
     if (
@@ -901,8 +919,8 @@ export const startJobLog = (
     },
     finish: (outcome, failure) => {
       if (failure !== undefined) {
-        const { message } = describeCause(failure);
-        logger.set({ reason: message === "" ? "unknown" : message });
+        const { message, ...cause } = describeCause(failure);
+        logger.set({ cause, reason: message === "" ? "unknown" : message });
       }
 
       finishRequestLog(logger, { outcome }, options);
