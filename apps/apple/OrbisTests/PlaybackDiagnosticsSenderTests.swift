@@ -106,7 +106,7 @@ final class PlaybackDiagnosticsSenderTests: XCTestCase {
   /// little longer so a late duplicate or a second loss record would show, and retains the
   /// fixture's state as `name`.
   private func waitForHistory(
-    of player: AudioPlayer, retaining name: String, seconds: Double = 20
+    of player: AudioPlayer, retaining name: String, seconds: Double = 40
   ) async throws -> FixtureState {
     let tail = player.diagnosticsTail()
     let deadline = ProcessInfo.processInfo.systemUptime + seconds

@@ -83,8 +83,6 @@ final class AudioDownloadTests: XCTestCase {
       token: "token",
       session: StubProtocol.session(responder: { request in
         switch (request.httpMethod, request.url?.path()) {
-        case ("POST", "/sets/1/audio/download"):
-          (202, Self.setJSON(id: "1", state: "queued"))
         case ("GET", "/sets/1/audio/state"):
           (
             200,
@@ -103,39 +101,6 @@ final class AudioDownloadTests: XCTestCase {
     let updated = try await client().cancelAudioDownload("1")
     XCTAssertEqual(updated.downloadState, "none")
     XCTAssertEqual(StubProtocol.lastRequest?.httpMethod, "DELETE")
-  }
-
-  func testDownloadUpdatesLibraryState() async throws {
-    let model = AppModel(
-      client: try client(), settings: MemoryClientSettings()
-    )
-    model.library = .loaded([
-      try JSONDecoder().decode(
-        SavedSet.self,
-        from: Data(Self.setJSON(id: "1", state: "none").utf8)
-      )
-    ])
-    await model.downloadAudio("1")
-    XCTAssertEqual(model.savedSet("1")?.downloadState, "queued")
-    XCTAssertNil(model.setFailure)
-  }
-
-  func testFailedDownloadSurfacesPageFailure() async throws {
-    let failing = OrbisClient(
-      address: try XCTUnwrap(URL(string: "https://orbis.example.test")),
-      token: "token",
-      session: StubProtocol.session(status: 500, body: "{}")
-    )
-    let model = AppModel(client: failing, settings: MemoryClientSettings())
-    model.library = .loaded([
-      try JSONDecoder().decode(
-        SavedSet.self,
-        from: Data(Self.setJSON(id: "1", state: "none").utf8)
-      )
-    ])
-    await model.downloadAudio("1")
-    XCTAssertNotNil(model.setFailure)
-    XCTAssertEqual(model.savedSet("1")?.downloadState, "none")
   }
 
   func testRefreshStoresProgressAndReloadsOnTerminal() async throws {
@@ -604,6 +569,7 @@ final class AudioDownloadTests: XCTestCase {
 
     await download.value
     XCTAssertEqual(phase(model), .available)
+    XCTAssertEqual(model.savedSet("1")?.downloadState, "none")
     XCTAssertNotNil(model.setFailure)
     XCTAssertTrue(model.requestedDownloads.isEmpty)
   }

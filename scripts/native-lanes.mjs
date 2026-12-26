@@ -232,6 +232,9 @@ const xcodebuild = async (action, env = {}) =>
       // identity from project.yml instead, or no signing at all with --unsigned.
       ...(macos ? [] : ["CODE_SIGN_IDENTITY=-"]),
       ...(unsigned ? ["CODE_SIGNING_ALLOWED=NO"] : []),
+      // The app only hosts these tests, on a Mac that a person may be using. As a background app it
+      // never comes to the front, so it takes neither their screen nor their keys (PAL-4720).
+      ...(macos ? ["INFOPLIST_KEY_LSBackgroundOnly=YES"] : []),
       "-derivedDataPath",
       path.join(native, "DerivedData"),
       ...(action === "build-for-testing"
