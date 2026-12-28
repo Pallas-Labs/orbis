@@ -18,7 +18,7 @@
   "dependencies": {
     "@orbis/contracts": "workspace:*",
     "@raycast/api": "2.2.1",
-    "effect": "4.2.1"
+    "effect": "4.2.2"
   },
   "devDependencies": {
     "@types/bun": "^1.5.0",
