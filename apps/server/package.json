@@ -25,11 +25,11 @@
     "record:apple-music": "bun src/record-apple-music-album.ts"
   },
   "dependencies": {
-    "@effect/ai-anthropic": "4.2.1",
-    "@effect/sql-sqlite-bun": "4.2.1",
+    "@effect/ai-anthropic": "4.2.2",
+    "@effect/sql-sqlite-bun": "4.2.2",
     "@orbis/contracts": "workspace:*",
     "drizzle-orm": "1.0.0-rc.5",
-    "effect": "4.2.1",
+    "effect": "4.2.2",
     "evlog": "2.40.1",
     "jpeg-js": "0.4.4"
   },

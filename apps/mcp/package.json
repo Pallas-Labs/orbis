@@ -21,9 +21,9 @@
     "diagnostics": "effect-tsgo diagnostics --project tsconfig.json --format text"
   },
   "dependencies": {
-    "@effect/platform-bun": "4.2.1",
+    "@effect/platform-bun": "4.2.2",
     "@orbis/contracts": "workspace:*",
-    "effect": "4.2.1",
+    "effect": "4.2.2",
     "psychoscript": "0.20.0"
   },
   "devDependencies": {
