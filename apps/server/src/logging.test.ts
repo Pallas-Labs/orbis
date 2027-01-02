@@ -193,7 +193,7 @@ test("redacts credential-shaped values before they reach a listener", () => {
   expect(serialized).not.toContain("sk-live-abcdefghijklmnop");
 });
 
-test("records why a route died, without its credentials or stack", async () => {
+test("records why and where a route died, without its credentials", async () => {
   const { events, logging } = collect();
 
   const routes = Layer.mergeAll(
@@ -203,7 +203,7 @@ test("records why a route died, without its credentials or stack", async () => {
       Effect.gen(function* boom() {
         return yield* Effect.die(
           new TypeError(
-            "Invalid URL: https://node.example/sets/a/audio?grant=1.host.abc token=tok-123 Bearer bearer-456"
+            "Invalid URL: https://node.example/sets/a/audio?grant=1.host.abc token=tok-123 Bearer bearer-456\n    at typed (tok-789:1:2)"
           )
         );
       })
@@ -223,14 +223,19 @@ test("records why a route died, without its credentials or stack", async () => {
     expect(event.outcome).toBe("failure");
     expect(event.status).toBe(500);
     expect(event.level).toBe("error");
-    expect(event.cause).toEqual({
-      message:
-        "Invalid URL: https://node.example/sets/a/audio?[redacted] token=[redacted] Bearer [redacted]",
+    expect(event.cause).toMatchObject({
+      message: expect.stringContaining(
+        "Invalid URL: https://node.example/sets/a/audio?[redacted] token=[redacted] Bearer [redacted]"
+      ),
       name: "TypeError",
+      stack: expect.stringContaining("logging.test.ts"),
+    });
+    expect(event.cause).not.toMatchObject({
+      stack: expect.stringContaining("typed"),
     });
     const serialized = JSON.stringify(event);
 
-    for (const secret of ["1.host.abc", "tok-123", "bearer-456", "    at "]) {
+    for (const secret of ["1.host.abc", "tok-123", "bearer-456"]) {
       expect(serialized).not.toContain(secret);
     }
   } finally {
