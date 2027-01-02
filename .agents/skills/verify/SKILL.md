@@ -24,7 +24,7 @@ Ready means `helpers/doctor` prints no `FAIL`.
 .agents/skills/verify/helpers/doctor
 ```
 
-Read-only. One `PASS` or `FAIL` line each for: a clean tree, HEAD on a remote branch, `bun`, `gh` (signed in), `ffprobe`, and, off a Mac, the factory CLI for the Mac lease. Exit 1 on any `FAIL`. Run it first when anything looks off.
+Read-only. One `PASS` or `FAIL` line for: a clean tree, HEAD on a remote branch, `bun`, `gh` (signed in), `ffprobe`, `swift`, and, off a Mac, the factory CLI for the Mac lease. Exit 1 on any `FAIL`. Run it first when anything looks off.
 
 ## Drive
 
