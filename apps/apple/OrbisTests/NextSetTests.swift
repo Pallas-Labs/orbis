@@ -44,14 +44,17 @@ final class NextSetTests: XCTestCase {
     func loseEnds() { lock.withLock { losesEnds = true } }
     /// No end lands, and all else works.
     func refuseEnds() { lock.withLock { refusesEnds = true } }
-    /// A read of the queue and an end get no answer for 5 s.
+    /// How long a silent service holds its answers. The app gives a request up after 15 s, so a play
+    /// that waits for one ends no sooner than this.
+    static let silence = 14.0
+    /// A read of the queue and an end get no answer for `silence` seconds.
     func goSilent() { lock.withLock { isSilent = true } }
     func recover() {
       lock.withLock { (isDown, losesEnds, refusesEnds, isSilent) = (false, false, false, false) }
     }
     func wait(for request: URLRequest) -> TimeInterval {
       let isHeld = ["/queue", "/queue/completion"].contains(request.url?.path() ?? "")
-      return lock.withLock { isSilent && isHeld } ? 5 : 0
+      return lock.withLock { isSilent && isHeld } ? Self.silence : 0
     }
     /// Another device changes the queue or a place.
     func change(queue ids: [String], active id: String?) {
@@ -312,7 +315,8 @@ final class NextSetTests: XCTestCase {
     service.goSilent()
     let tapped = ContinuousClock.now
     await model.playSet("x")
-    XCTAssertLessThan(ContinuousClock.now - tapped, .seconds(2), "the tap waited for the end")
+    XCTAssertLessThan(
+      ContinuousClock.now - tapped, .seconds(Service.silence), "the tap waited for the end")
     XCTAssertEqual(model.audioPlayer.currentSetId, "x")
     model.audioPlayer.stop()
 

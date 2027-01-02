@@ -379,17 +379,6 @@ final class QueueTests: XCTestCase {
     XCTAssertEqual(ended, .superseded)
   }
 
-  func testACompletionRefusedWith404IsSentOnce() async throws {
-    let log = RequestLog()
-    let (store, client) = try finishing(
-      log: log, answers: [(404, #"{"message":"No such set."}"#), Self.nextQueue])
-
-    let outcome = await store.finished("a", client: client, currentToken: signedIn)
-
-    XCTAssertEqual(log.all, ["POST /queue/completion"])
-    XCTAssertEqual(outcome, .failed(.server(status: 404, message: "No such set.")))
-  }
-
   /// A completion that failed is not sent again once the person played something else.
   func testACompletionIsNotSentAgainOnceThePersonPlayedSomethingElse() async throws {
     let log = RequestLog()

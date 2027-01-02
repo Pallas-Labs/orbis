@@ -619,16 +619,26 @@ final class PlaybackReliabilityTests: XCTestCase {
   }
 
   /// The pause's report reaches the service, but its answer is lost, so this device does not know
-  /// what the service holds. The report goes again once the service answers, so this device hears
-  /// the pause. Another device then saves the place this device last heard before the loss: only
-  /// a device that heard the resent pause sees that save as newer, and resumes there (PAL-3192).
-  func testAPauseWhoseAnswerIsLostIsSentAgain() async throws {
+  /// what the service holds, and keeps the place as unsent. It then learns the place, from a read of
+  /// the Set or from a report that is heard. Another device then saves the place this device last
+  /// heard before the loss: a device that learned of its pause sees that save as newer, and resumes
+  /// there (PAL-3192).
+  func testAPauseWhoseAnswerIsLostIsLearnedLater() async throws {
     let fixture = try await fixture()
+    let directory = URL.temporaryDirectory.appending(path: "orbis-pause-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let isHeldAsUnsent = {
+      let kept = try? String(
+        contentsOf: directory.appending(path: "unsent-places.json"), encoding: .utf8)
+      return kept?.contains(fixture.set.id) == true
+    }
     let answers = PositionAnswers()
     let client = OrbisClient(
       address: fixture.client.address, token: fixture.client.token,
       session: Self.sessionLosingPositionAnswers(answers))
-    let model = AppModel(client: client, settings: MemoryClientSettings(), player: Self.patientPlayer())
+    let model = AppModel(
+      client: client, settings: MemoryClientSettings(), player: Self.patientPlayer(),
+      copies: LibraryCopyStore(directory: directory))
     defer { model.signOut() }
     let otherDevice = OrbisClient(address: fixture.client.address, token: fixture.client.token)
     try await start(model, fixture)
@@ -641,18 +651,20 @@ final class PlaybackReliabilityTests: XCTestCase {
     try await waitUntil("The seek to 14 s must land") {
       model.audioPlayer.settledPosition.map { $0 >= 14 && $0 < 15 } ?? false
     }
+    // The seek reports the same second as the pause can, so its answer must be lost first.
+    try await waitUntil("The seek must reach the service unheard") {
+      answers.lost.contains(14) && isHeldAsUnsent()
+    }
+    let lostBeforePause = answers.lost.count
     model.togglePlayback()
     try await waitUntil("The Set must pause") { model.audioPlayer.state == .paused }
     let paused = Int(try XCTUnwrap(model.audioPlayer.settledPosition).rounded(.down))
     try await waitUntil("The pause must reach the service unheard") {
-      answers.lost.contains(paused)
+      answers.lost.dropFirst(lostBeforePause).contains(paused)
     }
     XCTAssertNotEqual(heard, paused)
-    let heardBeforeAnswering = answers.heard.count
     answers.lose(false)
-    try await waitUntil("The pause must be sent again and heard") {
-      answers.heard.dropFirst(heardBeforeAnswering).contains(paused)
-    }
+    try await waitUntil("This device must learn that the pause arrived") { !isHeldAsUnsent() }
 
     _ = try await otherDevice.reportPosition(fixture.set.id, seconds: heard)
     model.togglePlayback()

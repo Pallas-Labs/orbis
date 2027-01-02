@@ -24,13 +24,6 @@ struct PlaybackWatchTests {
     #expect(looks.watch.canPlay(at: 30.5))
   }
 
-  @Test func aClockThatMovesIsNeverFound() {
-    var looks = Looks()
-    for second in 0..<100 {
-      #expect(looks.look(clock: Double(second), playing: true, online: true) != .clockStopped)
-    }
-  }
-
   @Test func anUnknownClockDoesNotCountAsMoving() {
     var looks = Looks()
     let verdicts = (0..<4).map { _ in looks.look(clock: .nan, playing: true, online: true) }

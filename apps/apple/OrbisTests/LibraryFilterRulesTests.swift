@@ -118,6 +118,7 @@ struct LibraryFilterRulesTests {
       set(id: "2", creator: "New Name", creatorId: "UC1"),
       set(id: "3", creator: "New Name", creatorId: "UC2"),
       set(id: "4", creator: "New Name"),
+      set(id: "5", creator: "Someone Else"),
     ])
     var filter = LibraryFilter()
     filter.activeCreator = CreatorFilter(id: "UC1", name: "Old Name")

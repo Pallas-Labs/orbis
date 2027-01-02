@@ -26,9 +26,13 @@ private enum StoreTestFixtures {
 
 @Suite(.serialized)
 struct SparseAudioStoreTests {
-  @Test func defaultDirectoryIsInCaches() {
+  /// Sign-out removes this folder, so it must never be Caches itself.
+  @Test func defaultDirectoryIsInCaches() throws {
     let directory = SparseAudioStore.defaultDirectory()
+    let caches = try #require(
+      FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first)
     #expect(directory.lastPathComponent == "OrbisAudio")
+    #expect(directory.deletingLastPathComponent().path == caches.path)
   }
 
   /// A Set read from its start to its end, as far ahead as the store has room for: the page the

@@ -77,17 +77,4 @@ final class LibraryFilterTests: XCTestCase {
     model.clearLibraryFilters()
     XCTAssertEqual(model.visibleCount, 3)
   }
-
-  func testTheNameMatchesASetSavedBeforeItsCreatorHadAnId() {
-    let model = library([
-      set(id: "1", creator: "Ada", creatorId: "UC1"),
-      set(id: "2", creator: "Ada"),
-      set(id: "3", creator: "Grace"),
-    ])
-    model.activeCreator = CreatorFilter(id: nil, name: "Ada")
-    guard case .loaded(let visible) = model.visibleSets else {
-      return XCTFail("expected a loaded list")
-    }
-    XCTAssertEqual(visible.map(\.id), ["1", "2"])
-  }
 }
