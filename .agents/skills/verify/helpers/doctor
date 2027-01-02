@@ -38,6 +38,16 @@ for tool in bun gh ffprobe; do
   fi
 done
 
+# The gate's Linux lane runs `swift test` from PATH on every host, a Mac too.
+swiftly="${HOME:-}/.local/share/swiftly/bin"
+if command -v swift >/dev/null 2>&1; then
+  pass "swift on PATH"
+elif [ -x "$swiftly/swift" ]; then
+  fail "swift not on PATH, but swiftly installed it: put $swiftly on PATH"
+else
+  fail "swift not on PATH: the OrbisKit tests need it. Install a Swift toolchain and put it on PATH"
+fi
+
 if gh auth status >/dev/null 2>&1; then
   pass "gh is signed in"
 else
